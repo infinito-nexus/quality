@@ -1,6 +1,6 @@
 # kvb-quality-audit
 
-Release security audit of [requirement 011](../../docs/requirements/011-release-security-audit.md).
+Release security audit of [requirement 011](../../docs/requirements/audit/011-release-security-audit.md).
 
 ## Attribution
 

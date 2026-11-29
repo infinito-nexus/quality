@@ -4,7 +4,7 @@ Homepage: https://github.com/infinito-nexus/quality
 
 ## Install
 
-`flake.lock` is the only pin source ([requirement 001](docs/requirements/001-language-agnostic-quality-check.md), decision 18). On a host with Nix, install `packages.default`, the runner wrapped with every tool by absolute store path, and call it by absolute path:
+`flake.lock` is the only pin source ([requirement 001](docs/requirements/scan/001-language-agnostic-quality-check.md), decision 18). On a host with Nix, install `packages.default`, the runner wrapped with every tool by absolute store path, and call it by absolute path:
 
 ```sh
 nix profile install github:infinito-nexus/quality/<release-tag>
@@ -13,7 +13,7 @@ nix profile install github:infinito-nexus/quality/<release-tag>
 
 ### Agent skills
 
-The `kvb-quality-*` analysis skills ([requirement 003](docs/requirements/003-analysis-skills-in-quality.md)) install from a checkout:
+The `kvb-quality-*` analysis skills ([requirement 003](docs/requirements/audit/003-analysis-skills-in-quality.md)) install from a checkout:
 
 ```sh
 make install
@@ -21,7 +21,7 @@ make install
 
 It mirrors `skills/kvb-quality-*` into `~/.claude/skills`, `~/.agents/skills` and, when `~/.codex` exists, `~/.codex/skills`; installs the checkout into `~/.local/share/kvb-quality/venv`; and writes `~/.local/bin/kvb-quality-python`, the interpreter every skill script starts with.
 
-`kvb-quality-audit` ([requirement 011](docs/requirements/011-release-security-audit.md)) audits the code a release changes and writes one attestation per tree; skills' `kvb-release-cut` runs it before every release. Its `upstream/` folder is Cloudflare's [security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT, vendored unchanged at a pinned commit with its licence; see `skills/kvb-quality-audit/README.md`.
+`kvb-quality-audit` ([requirement 011](docs/requirements/audit/011-release-security-audit.md)) audits the code a release changes and writes one attestation per tree; skills' `kvb-release-cut` runs it before every release. Its `upstream/` folder is Cloudflare's [security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT, vendored unchanged at a pinned commit with its licence; see `skills/kvb-quality-audit/README.md`.
 
 ## Dev stack
 
@@ -50,7 +50,7 @@ quality-check:
 
 ## Image scan
 
-`quality image <ref|archive|dir>... [--json]` scans container images with Trivy and osv-scanner, offline, on the bundle of `quality db update` ([requirement 010](docs/requirements/010-image-vulnerability-scan.md)). It writes one `security.vulnerable-image` finding per vulnerable package and image, in the schema of `quality check --json` plus `package`, `installed`, `fixed`, `vulnerabilities`, `engines` and `message`, and exits 1 when an image has a finding or stays unscanned.
+`quality image <ref|archive|dir>... [--json]` scans container images with Trivy and osv-scanner, offline, on the bundle of `quality db update` ([requirement 010](docs/requirements/scan/010-image-vulnerability-scan.md)). It writes one `security.vulnerable-image` finding per vulnerable package and image, in the schema of `quality check --json` plus `package`, `installed`, `fixed`, `vulnerabilities`, `engines` and `message`, and exits 1 when an image has a finding or stays unscanned.
 
 - **Local only**: quality never pulls. A reference is exported from the local Docker daemon with `docker save`, once per image id; a `docker save` tar or an OCI layout directory is read as it is. A reference the daemon does not hold is listed as unscanned with the reason `not local`, as is an image an engine could not read, with the engine's first error line.
 - **Bundle**: `quality db update` fetches Trivy's vulnerability and Java databases and the osv-scanner databases of every ecosystem in `rules/tools.yml`, the Debian, Alpine and Ubuntu packages included; an image with JAR files stays unscanned on a bundle without the Java database, so update a bundle older than v1.2.0 first.
@@ -81,7 +81,7 @@ jobs:
 
 ## Layer contracts
 
-A repository that holds `.quality/architecture.yml` gets the rules `architecture.layer` and `architecture.cycle` ([requirement 005](docs/requirements/005-architecture-score.md), decision 3); each new hit lowers the architecture score by 25. Python runs through `lint-imports` of import-linter, JavaScript through `depcruise` of dependency-cruiser, both bundled like every other tool. Each section is optional, every key inside it is required, and a malformed file stops the check with an error naming the key. `source` is the directory holding the code, `.` for the root, and for JavaScript also the scope of the cycle check; `layers` lists the highest layer first, and no layer may import one above it:
+A repository that holds `.quality/architecture.yml` gets the rules `architecture.layer` and `architecture.cycle` ([requirement 005](docs/requirements/score/005-architecture-score.md), decision 3); each new hit lowers the architecture score by 25. Python runs through `lint-imports` of import-linter, JavaScript through `depcruise` of dependency-cruiser, both bundled like every other tool. Each section is optional, every key inside it is required, and a malformed file stops the check with an error naming the key. `source` is the directory holding the code, `.` for the root, and for JavaScript also the scope of the cycle check; `layers` lists the highest layer first, and no layer may import one above it:
 
 ```yaml
 python:
@@ -100,7 +100,7 @@ javascript:
 
 A comment on the finding's line waives it: `nocheck: <rule> -- <reason>` in any comment syntax, where a group such as `coding` names all its rules. A `.nocheck` file waives rules for its folder and every folder below it, one `# nocheck: <rule> -- <reason>` per line; a line naming nothing in the catalogue is left to the project's own lints, and a catalogue line without a reason stops the check with exit 2. Hard and changed_only rules are waived only in `.qualityignore.yml`, whose `--base` entries come from the base side, so a change cannot waive its own finding there: a `.nocheck` line naming a group waives only its other rules, and one naming nothing else exits 2. `--all` stops on a `.nocheck` or `.qualityignore.yml` entry that waives nothing.
 
-A repository with its own waiver markers declares their spelling in `.quality/comments.yml` ([requirement 007](docs/requirements/007-repo-directive-spellings.md)): `directives` lists groups in the schema of `rules/comments.yml` (`tool`, `spellings`, optional `languages`, `marker`, `tight`, `position`), whose comments `clean.comment` then accepts, and `pragmas_allowed` lists the tool pragmas `clean.tool-pragma` lets through. A declared directive waives nothing; each side of a `--base` check reads its own file, and a malformed one stops the check with exit 2:
+A repository with its own waiver markers declares their spelling in `.quality/comments.yml` ([requirement 007](docs/requirements/rules/007-repo-directive-spellings.md)): `directives` lists groups in the schema of `rules/comments.yml` (`tool`, `spellings`, optional `languages`, `marker`, `tight`, `position`), whose comments `clean.comment` then accepts, and `pragmas_allowed` lists the tool pragmas `clean.tool-pragma` lets through. A declared directive waives nothing; each side of a `--base` check reads its own file, and a malformed one stops the check with exit 2:
 
 ```yaml
 directives:
@@ -109,7 +109,7 @@ directives:
 pragmas_allowed: ['noqa:\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*']
 ```
 
-`clean.em-dash` refuses an added em dash in every text kind ([requirement 008](docs/requirements/008-no-em-dash.md)); translation catalogues (`.po`) have no kind and stay out.
+`clean.em-dash` refuses an added em dash in every text kind ([requirement 008](docs/requirements/rules/008-no-em-dash.md)); translation catalogues (`.po`) have no kind and stay out.
 
 ## Text presence tests
 
@@ -117,7 +117,7 @@ pragmas_allowed: ['noqa:\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*']
 
 ## Hosted scan
 
-The role `web-app-cst-quality-check` serves the scan as a web page ([requirement 002](docs/requirements/002-hosted-quality-scan.md)).
+The role `web-app-cst-quality-check` serves the scan as a web page ([requirement 002](docs/requirements/scan/002-hosted-quality-scan.md)).
 
 | Command | What it does |
 | --- | --- |
@@ -138,7 +138,7 @@ The role `web-app-cst-quality-check` serves the scan as a web page ([requirement
 
 ## Benchmarks
 
-The speed criteria of [requirement 001](docs/requirements/001-language-agnostic-quality-check.md) and its recall bound on core run apart from `test-unit` and `test-integration`. The core checkout is only read.
+The speed criteria of [requirement 001](docs/requirements/scan/001-language-agnostic-quality-check.md) and its recall bound on core run apart from `test-unit` and `test-integration`. The core checkout is only read.
 
 | Command | What it does |
 | --- | --- |
