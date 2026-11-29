@@ -6,12 +6,12 @@ As the maintainer of many GitHub repositories, I want quality to know which revi
 
 ## Decisions (operator-confirmed 2026-11-28; do not re-litigate)
 
-1. **Reference set**: the bots of koala73/worldmonitor PR 11478 and its repository (CodeRabbit, Greptile, Strix, Vercel, Dependabot, CODEOWNERS), plus CodeQL, OpenSSF Scorecard and OpenSSF Allstar.
-2. **Free for public only**: a bot is required only when it is free for public repositories and only on public repositories (decision 5ac6056c). The catalogue records `free_for_public` with a source URL and check date per bot. As of 2026-11-28 required: CodeRabbit, Dependabot, CODEOWNERS, CodeQL, Scorecard, Allstar. Optional (opt-in): Greptile (free only after an application for non-commercial OSI-licensed projects), Strix (PR review only on the paid hosted platform; the free CLI needs own LLM tokens), Vercel (Hobby is non-commercial and blocks organization repositories). Rejected: every bot everywhere (paid plans per repository).
+1. **Reference set**: the bots of koala73/worldmonitor PR 11478 and its repository (CodeRabbit, Greptile, Strix, Vercel, Dependabot, CODEOWNERS), plus CodeQL and OpenSSF Scorecard. Rejected 2026-11-29: OpenSSF Allstar (its hosted GitHub App is retired, see the ossf/allstar README; self-hosting needs an own GitHub App and a scheduled run, while `repo.bots.*` and Scorecard already check the same settings).
+2. **Free for public only**: a bot is required only when it is free for public repositories and only on public repositories (decision 5ac6056c). The catalogue records `free_for_public` with a source URL and check date per bot. As of 2026-11-28 required: CodeRabbit, Dependabot, CODEOWNERS, CodeQL, Scorecard. Optional (opt-in): Greptile (free only after an application for non-commercial OSI-licensed projects), Strix (PR review only on the paid hosted platform; the free CLI needs own LLM tokens), Vercel (Hobby is non-commercial and blocks organization repositories). Rejected: every bot everywhere (paid plans per repository).
 3. **Visibility**: public repositories get every required bot unless `.quality/scanning.yml` disables it with a reason; private repositories get AI bots only by opt-in there (decision e2bc26f8); Dependabot and CODEOWNERS apply to private ones too. quality reads the visibility from the GitHub API; without a token the online rules report `not_covered`, never a guess. Rejected: AI bots on private repositories by default (code leaves for third parties).
 4. **One opt-out file**: `.quality/scanning.yml`, shared with requirement 013 and Skills: `tools: {<name>: {enabled: <bool>, reason: <text>}}` plus `paths: {exclude: [...]}`; an entry without `reason` is refused.
-5. **Three layers** (decision 6141536f, options 1, 2 and 3): (a) rule family `repo.bots.*`, offline file rules plus online evidence rules that read check runs and settings with a read-only token; (b) Allstar enforces the native repository settings organization-wide, quality generates its `.allstar` configuration; (c) `quality bots apply` switches on through the GitHub API what the API allows (vulnerability alerts, Dependabot security updates, secret scanning with push protection, private vulnerability reporting) and opens one pull request with the generated files. It plans by default (`--dry-run`); a write needs `--apply` and runs only as an operator row outside the sandbox. Rejected: a README checklist set up by hand (drifts per repository); no SaaS bots at all (loses free review coverage on public code).
-6. **Generated configs**: `quality export <coderabbit|dependabot|allstar>` writes the files from the catalogue; `repo.bots.config-drift` fails when a repository's file differs. The Dependabot default follows the reference: security updates only, grouped per ecosystem, weekly. CODEOWNERS is checked for existence and a default owner, never generated.
+5. **Two layers** (decision 6141536f, options 1 and 3; option 2, Allstar, dropped 2026-11-29 per decision 1): (a) rule family `repo.bots.*`, offline file rules plus online evidence rules that read check runs and settings with a read-only token; (b) `quality bots apply` switches on through the GitHub API what the API allows (vulnerability alerts, Dependabot security updates, secret scanning with push protection, private vulnerability reporting) and opens one pull request with the generated files. It plans by default (`--dry-run`); a write needs `--apply` and runs only as an operator row outside the sandbox. Rejected: a README checklist set up by hand (drifts per repository); no SaaS bots at all (loses free review coverage on public code).
+6. **Generated configs**: `quality export <coderabbit|dependabot>` writes the files from the catalogue; `repo.bots.config-drift` fails when a repository's file differs. The Dependabot default follows the reference: security updates only, grouped per ecosystem, weekly. CODEOWNERS is checked for existence and a default owner, never generated.
 7. **App installation stays manual**: installing a GitHub App needs the operator's click; `quality bots apply` lists each missing installation as an operator step with its install URL.
 
 ## Approach
@@ -25,7 +25,7 @@ flowchart TD
     P2 -- "🤖 yes" --> A1
     subgraph A["📚 A · Catalogue, offline rules, export"]
         A1["🗂️ rules/bots.yml with free_for_public and sources"] --> A2["📄 repo.bots.missing-config and config-drift"]
-        A2 --> A3["🧾 quality export coderabbit, dependabot, allstar"]
+        A2 --> A3["🧾 quality export coderabbit, dependabot"]
         A3 --> A4{"🧪 Unit tests green?"}
         A4 -- "🔴 no: fix" --> A1
     end
@@ -36,9 +36,8 @@ flowchart TD
         B3 -- "🔴 no: fix" --> B1
     end
     B3 -- "🟢 yes" --> C1
-    subgraph C["🔧 C · Apply and Allstar"]
-        C1["📝 quality bots apply, dry-run by default"] --> C2["🛡️ Allstar configuration"]
-        C2 --> C3{"🧪 Dry-run on the quality repository plans the expected calls?"}
+    subgraph C["🔧 C · Apply"]
+        C1["📝 quality bots apply, dry-run by default"] --> C3{"🧪 Dry-run on the quality repository plans the expected calls?"}
         C3 -- "🔴 no: fix" --> C1
         C3 -- "🟢 yes" --> CF{"💬 Operator feedback with screenshots of a test PR's bot checks?"}
         CF -- "✏️ changes" --> C1
@@ -50,7 +49,7 @@ flowchart TD
 
 ### Catalogue
 
-- [ ] `rules/bots.yml` lists the nine bots of decision 1, each with kind (app, file, native), `free_for_public`, source URL, check date, evidence (check-run app slug, file path or API setting) and `required_for` (public or opt-in).
+- [ ] `rules/bots.yml` lists the eight bots of decision 1, each with kind (app, file, native), `free_for_public`, source URL, check date, evidence (check-run app slug, file path or API setting) and `required_for` (public or opt-in).
 - [ ] A unit test fails when an entry with `free_for_public: false` is `required_for: public`.
 
 ### Offline rules
@@ -68,8 +67,7 @@ flowchart TD
 ### Apply
 
 - [ ] `quality bots apply --repo <owner/name>` without `--apply` prints the planned API calls and the config pull request and writes nothing.
-- [ ] With `--apply` it calls only the endpoints of decision 5 (c) and opens one pull request; missing app installations come out as operator steps with install URLs.
-- [ ] `quality export allstar` writes an `.allstar` configuration that Allstar's schema accepts.
+- [ ] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
 
 ### Docs
 
@@ -78,5 +76,5 @@ flowchart TD
 ### Tests
 
 - Unit: catalogue schema, the free-for-public guard, the opt-out schema, export drift, the visibility branches.
-- Integration: recorded GitHub API responses for evidence, settings and an apply dry-run; Allstar schema check.
+- Integration: recorded GitHub API responses for evidence, settings and an apply dry-run.
 - E2E: on the public quality repository, `quality check --github` shows every required bot active, `quality bots apply --dry-run` plans nothing after setup, and the operator checkpoint shows screenshots of a test pull request with the CodeRabbit, CodeQL and Scorecard checks.
