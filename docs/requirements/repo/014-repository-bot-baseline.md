@@ -63,7 +63,7 @@ flowchart TD
 
 - [ ] `quality check --github` reads the repository visibility; without a token it reports every online rule as `not_covered`.
 - [ ] `repo.bots.missing-evidence` reports a required app with no check run on the newest pull request, tested against recorded API responses.
-- [ ] `repo.bots.setting-off` reports vulnerability alerts, secret scanning, push protection or private vulnerability reporting that are off.
+- [ ] `repo.bots.setting-off` reports vulnerability alerts, Dependabot security updates, secret scanning, push protection or private vulnerability reporting that are off.
 
 ### Apply
 
