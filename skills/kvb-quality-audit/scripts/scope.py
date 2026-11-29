@@ -1,4 +1,5 @@
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -8,6 +9,8 @@ TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 BUILD_INPUTS = ("requirements", "constraints", "cmakelists")
+MANIFEST_WORDS = ("requirements", "constraints")
+INCLUDE = re.compile(r"^\s*(?:-r|-c|--requirement|--constraint)(?:=|\s+)(\S+)", re.MULTILINE)
 INSTRUCTIONS = ("skill", "agent", "claude", "gemini", "copilot-instructions")
 AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".gemini", ".cursor"})
 SHARED_WRITE = 0o022
@@ -161,31 +164,80 @@ def resolved_range(root: Path, option: str | None) -> tuple[str, str]:
     return start, end
 
 
+def names(output: str) -> list[str]:
+    return sorted(name for name in output.split("\0") if name)
+
+
 def changed(root: Path, start: str, end: str) -> list[str]:
-    listed_names = git(root, "diff", "--name-only", "--diff-filter=d", "-z", start, end)
-    return sorted(name for name in listed_names.split("\0") if name)
+    """
+    Returns:
+        Every path the range adds, changes or deletes; a rename counts as the
+        deletion of its source and the addition of its target, so neither
+        side escapes the reviewed-path gate.
+    """
+    return names(git(root, "diff", "--name-only", "--no-renames", "-z", start, end))
 
 
-def documentation(name: str) -> bool:
+def deleted(root: Path, start: str, end: str) -> list[str]:
+    return names(git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", start, end))
+
+
+def manifest(name: str) -> bool:
+    path = Path(name)
+    lowered = path.name.lower()
+    folders = [part.lower() for part in path.parts[:-1]]
+    if lowered.startswith(BUILD_INPUTS):
+        return True
+    in_folder = any(part.startswith(BUILD_INPUTS) for part in folders)
+    return path.suffix.lower() in {".txt", ".in"} and (in_folder or any(word in lowered for word in MANIFEST_WORDS))
+
+
+def included(root: Path, refs: tuple[str, ...]) -> frozenset:
+    """
+    Args:
+        root: The target's work tree.
+        refs: The commits whose manifests are read.
+
+    Returns:
+        Every path a dependency manifest of those commits pulls in with -r,
+        -c, --requirement or --constraint, resolved against the manifest's
+        folder.
+    """
+    found = set()
+    for ref in refs:
+        for name in git(root, "ls-tree", "-r", "--name-only", "-z", ref).split("\0"):
+            if name and manifest(name):
+                text = git(root, "show", f"{ref}:{name}")
+                found |= pulled(name, text)
+    return frozenset(found)
+
+
+def pulled(name: str, text: str) -> set:
+    folder = posixpath.dirname(name)
+    return {posixpath.normpath(posixpath.join(folder, target)) for target in INCLUDE.findall(text)}
+
+
+def documentation(name: str, inputs: frozenset) -> bool:
     """
     Args:
         name: A path the range touches.
+        inputs: The paths dependency manifests pull in.
 
     Returns:
         True for a documentation file. Never for a build input (a file whose
-        name starts with requirements, constraints or CMakeLists, or a .txt
-        file under a folder named so), an agent instruction (SKILL*, AGENT*,
-        CLAUDE*, GEMINI*, copilot-instructions* or *.instructions.md) or
-        anything under an agent folder (skills, agents, .claude, .agents,
-        .codex, .gemini, .cursor).
+        name starts with requirements, constraints or CMakeLists, a .txt or
+        .in file whose name holds requirements or constraints or that lies
+        under a folder named so, or a file a manifest pulls in), an agent
+        instruction (SKILL*, AGENT*, CLAUDE*, GEMINI*, copilot-instructions*
+        or *.instructions.md) or anything under an agent folder (skills,
+        agents, .claude, .agents, .codex, .gemini, .cursor).
     """
     path = Path(name)
     lowered = path.name.lower()
-    suffix = path.suffix.lower()
-    folders = [part.lower() for part in path.parts[:-1]]
-    build_input = lowered.startswith(BUILD_INPUTS) or (suffix == ".txt" and any(part.startswith(BUILD_INPUTS) for part in folders))
+    folders = {part.lower() for part in path.parts[:-1]}
+    build_input = manifest(name) or name in inputs
     instruction = lowered.startswith(INSTRUCTIONS) or lowered.endswith(".instructions.md")
-    return suffix in DOCS and not build_input and not instruction and not AGENT_DIRS & set(folders)
+    return path.suffix.lower() in DOCS and not build_input and not instruction and not AGENT_DIRS & folders
 
 
 def docs_only(root: Path, plan: dict) -> bool:
@@ -202,5 +254,5 @@ def docs_only(root: Path, plan: dict) -> bool:
     if plan["seeds"]:
         return False
     start, end = plan["range"].split("..")
-    names = git(root, "diff", "--name-only", "--no-renames", "-z", start, end).split("\0")
-    return all(documentation(name) for name in names if name)
+    inputs = included(root, (start, end))
+    return all(documentation(name, inputs) for name in changed(root, start, end))

@@ -69,12 +69,58 @@ def test_a_write_lands_private_in_the_checked_out_dir(scope, tmp_path):
         "docs/agents/a.md",
         "AGENT.md",
         "CLAUDE.local.md",
+        "dev-requirements.txt",
+        "test-requirements.txt",
+        "pip-constraints.in",
     ],
 )
 def test_manifests_and_agent_instructions_are_no_documentation(scope, name):
-    assert scope.documentation(name) is False
+    assert scope.documentation(name, frozenset()) is False
 
 
 @pytest.mark.parametrize("name", ["docs/requirements/scan/013-results.md", "README.md", "docs/guide.txt"])
 def test_plain_documents_stay_documentation(scope, name):
-    assert scope.documentation(name) is True
+    assert scope.documentation(name, frozenset()) is True
+
+
+def test_a_file_a_manifest_pulls_in_is_no_documentation(scope):
+    assert scope.documentation("base.txt", frozenset({"base.txt"})) is False
+
+
+@pytest.mark.parametrize(
+    ("text", "pulled"),
+    [
+        ("-r base.txt\n", {"deps/base.txt"}),
+        ("--requirement=../shared.txt\nflask==3\n", {"shared.txt"}),
+        ("-c pins.txt\n--constraint lock.txt\n", {"deps/pins.txt", "deps/lock.txt"}),
+        ("flask==3\n# -r not.txt\n", set()),
+    ],
+)
+def test_manifest_includes_resolve_against_the_manifest_folder(scope, tmp_path, text, pulled):
+    repo = tmp_path / "repo"
+    (repo / "deps").mkdir(parents=True)
+    (repo / "deps" / "requirements.txt").write_text(text, encoding="utf-8")
+    scope.git(repo, "init", "-q", "-b", "main")
+    committed(scope, repo, "deps")
+    assert scope.included(repo, ("HEAD",)) == frozenset(pulled)
+
+
+def committed(scope, repo: Path, message: str) -> None:
+    scope.git(repo, "add", "-A")
+    scope.git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+
+
+def test_deleted_paths_and_both_sides_of_a_rename_are_changed(scope, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "rules").mkdir(parents=True)
+    (repo / "rules" / "security.yml").write_text("- id: a\n", encoding="utf-8")
+    (repo / "old.py").write_text("x = 1\n" * 20, encoding="utf-8")
+    (repo / "app.py").write_text("print(1)\n", encoding="utf-8")
+    scope.git(repo, "init", "-q", "-b", "main")
+    committed(scope, repo, "base")
+    (repo / "rules" / "security.yml").unlink()
+    (repo / "old.py").rename(repo / "new.py")
+    (repo / "app.py").write_text("print(2)\n", encoding="utf-8")
+    committed(scope, repo, "change")
+    assert scope.changed(repo, "HEAD~1", "HEAD") == ["app.py", "new.py", "old.py", "rules/security.yml"]
+    assert scope.deleted(repo, "HEAD~1", "HEAD") == ["old.py", "rules/security.yml"]
