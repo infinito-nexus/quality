@@ -4,6 +4,12 @@
 - rule: clean.folder-items
   paths: ["ansible/roles/web-app-cst-quality-check/meta"]
   reason: Infinito.Nexus core fixes one file per topic under a role's meta/ (utils/roles/mapping.py in core), so the folder cannot be split
+- rule: clean.folder-items
+  paths: ["rules"]
+  reason: requirement 016 decision 1 names rules/spot.yml for the version SPOT pairs as the thirteenth item, and the rule data loader reads only the catalogue files directly under rules/, so no catalogue file can move into a subfolder
+- rule: version.duplicate-literal
+  paths: ["service/compose.yml", "service/dev/Dockerfile"]
+  reason: the state helper of the inspect stack and the dev launcher image both pin docker:29.10.0-cli, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
 - rule: coding.implicit-namespace
   paths:
     - ansible/roles/web-app-cst-quality-check/files/python/script.py

@@ -1,0 +1,79 @@
+- id: version.spot-drift
+  severity: medium
+  summary: Version copy differs from the source pin of its pair in rules/spot.yml; derive the copy from the source
+  lens: DRY
+  enforcer:
+    any:
+      builtin: spot-drift
+      files: &spot-files
+        - Makefile
+        - makefile
+        - GNUmakefile
+        - "*.mk"
+        - Dockerfile
+        - Containerfile
+        - "Dockerfile.*"
+        - "*.Dockerfile"
+        - "*.env*"
+        - env.example
+        - compose.yml
+        - compose.yaml
+        - "compose.*.yml"
+        - "compose.*.yaml"
+        - "docker-compose*.yml"
+        - "docker-compose*.yaml"
+        - /.github/workflows/*.yml
+        - /.github/workflows/*.yaml
+        - "*.sh"
+        - "*.bash"
+        - package-lock.json
+        - npm-shrinkwrap.json
+        - "*requirements*.txt"
+        - "**/requirements/*.txt"
+      sources: &spot-sources
+        npm: [package-lock.json, npm-shrinkwrap.json]
+        pip: ["*requirements*.txt", "**/requirements/*.txt"]
+      pairs: &spot-pairs
+        - name: playwright
+          source:
+            ecosystem: npm
+            package: "@playwright/test"
+          copy: mcr.microsoft.com/playwright:v<version>
+- id: version.spot-literal
+  severity: medium
+  summary: Version copy of a pair in rules/spot.yml is a literal; compute it from the source pin at build time
+  lens: DRY
+  enforcer:
+    any:
+      builtin: spot-literal
+      files: *spot-files
+      sources: *spot-sources
+      pairs: *spot-pairs
+- id: version.duplicate-literal
+  severity: low
+  summary: One version literal of one name repeats in several build files; keep it in one place and read it from there
+  lens: DRY
+  enforcer:
+    any:
+      builtin: duplicate-literal
+      files:
+        - Makefile
+        - makefile
+        - GNUmakefile
+        - "*.mk"
+        - Dockerfile
+        - Containerfile
+        - "Dockerfile.*"
+        - "*.Dockerfile"
+        - "*.env*"
+        - env.example
+        - compose.yml
+        - compose.yaml
+        - "compose.*.yml"
+        - "compose.*.yaml"
+        - "docker-compose*.yml"
+        - "docker-compose*.yaml"
+        - /.github/workflows/*.yml
+        - /.github/workflows/*.yaml
+        - "*.sh"
+        - "*.bash"

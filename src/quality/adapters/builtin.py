@@ -9,6 +9,7 @@ from quality.adapters.textpresence import text_presence
 from quality.gate import code_hit, metric_hit
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.ruledata import YAML_LOADER, require
+from quality.version.checks import BUILTINS as VERSION_BUILTINS
 
 ROOT_FOLDER = "."
 SEPARATOR = re.compile(r"[_-]")
@@ -305,6 +306,7 @@ def syntax(parser):
 
 
 BUILTINS = {
+    **VERSION_BUILTINS,
     "file-lines": file_lines,
     "inline-script": inline_scripts,
     "uncounted-line-break": uncounted_line_breaks,
