@@ -37,7 +37,17 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from scope import Usage, changed, docs_only, git, output_dir, resolved_range, toplevel
+from scope import (
+    Usage,
+    changed,
+    deleted,
+    docs_only,
+    git,
+    output_dir,
+    put,
+    resolved_range,
+    toplevel,
+)
 
 SKILL = Path(__file__).resolve().parents[1]
 UPSTREAM = SKILL / "upstream"
@@ -51,6 +61,8 @@ SKIPPED = "skipped: docs-only"
 SEED = "medusa:{rule}:{place}"
 REUSED = ("tree", "range", "upstream", "profile", "budget")
 UNFINISHED = frozenset({"planned", "in_progress"})
+HUNT_WAVE = 1
+COVERAGE_WAVE = 2
 REASON_CHARS = 200
 LISTED = 5
 
@@ -132,6 +144,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "budget": args.budget,
         "out": str(folder),
         "files": files,
+        "deleted": deleted(root, start, end),
         "seeds": seeds(report, files),
         "skill": str(UPSTREAM / "SKILL.md"),
     }
@@ -167,20 +180,49 @@ def emitted(document: dict) -> int:
 
 
 def written(folder: Path, document: dict) -> int:
-    (folder / f"attestation-{document['tree']}.json").write_text(json.dumps(document, indent=2, sort_keys=True), encoding="utf-8")
+    put(folder, f"attestation-{document['tree']}.json", json.dumps(document, indent=2, sort_keys=True))
     return emitted(document)
 
 
-def validated(run: Path, files: list[str]) -> tuple[list, list]:
+def waves(ledger: list, profile: str) -> None:
+    """
+    Args:
+        ledger: The validated coverage ledger.
+        profile: The plan's profile.
+
+    Raises:
+        Usage when a quick audit reviewed paths in a wave past the coverage
+        wave, or its coverage wave read a file a hunt-wave unit had already
+        reviewed: quick runs one hunt wave plus one coverage wave for the
+        files nobody owned, never a second hunt.
+    """
+    if profile != "quick":
+        return
+    reviewed = [(unit["coverage_id"], state) for unit in ledger for state in (unit, *unit["attempts"]) if state["reviewed_paths"]]
+    hunted = {path for _name, state in reviewed if state["wave"] == HUNT_WAVE for path in state["reviewed_paths"]}
+    for name, state in reviewed:
+        kept_wave(name, state, hunted)
+
+
+def kept_wave(name: str, state: dict, hunted: set) -> None:
+    if state["wave"] > COVERAGE_WAVE:
+        raise Usage(f"the quick profile runs one coverage wave at most: {name} reviewed paths in wave {state['wave']}")
+    owned = sorted(hunted & set(state["reviewed_paths"]))
+    if state["wave"] == COVERAGE_WAVE and owned:
+        raise Usage(f"the coverage wave reads only files no hunt-wave unit reviewed: {name} read {listed(owned)}")
+
+
+def validated(run: Path, plan: dict) -> tuple[list, list]:
     """
     Args:
         run: The audit's output directory.
-        files: The plan's changed files.
+        plan: The derived plan.
 
     Returns:
         The findings and the coverage ledger, once both upstream validators
-        pass and the ledger reviewed every changed file: the validators
-        accept an empty ledger, which would attest an audit that read nothing.
+        pass, the ledger reviewed every changed file and keeps the profile's
+        waves: the validators accept an empty ledger, which would attest an
+        audit that read nothing.
     """
     node = shutil.which("node")
     if node is None:
@@ -191,9 +233,10 @@ def validated(run: Path, files: list[str]) -> tuple[list, list]:
             raise Usage(f"{validator} refused {run / name}: {result.stderr.strip()[:REASON_CHARS]}")
     ledger = json.loads((run / "coverage-ledger.json").read_text(encoding="utf-8"))
     reviewed = {path for unit in ledger for path in unit["reviewed_paths"]}
-    unread = [name for name in files if name not in reviewed]
+    unread = [name for name in plan["files"] if name not in reviewed]
     if unread:
         raise Usage(f"the coverage ledger reviewed none of {listed(unread)}")
+    waves(ledger, plan["profile"])
     return json.loads((run / "findings.json").read_text(encoding="utf-8")), ledger
 
 
@@ -246,7 +289,7 @@ def judged(plan: dict, folder: Path) -> tuple[list, dict, bool]:
         record, a confirmed critical or high finding, or a blocked unit or
         archived attempt.
     """
-    findings, ledger = validated(folder / f"run-{plan['tree']}", plan["files"])
+    findings, ledger = validated(folder / f"run-{plan['tree']}", plan)
     finished(plan, findings, ledger)
     verdicts, severities = counted(findings)
     blocked = verdicts["needs_validation"] or any(severities[name] for name in BLOCKING) or any(state["status"] == "blocked" for state in states(ledger))
@@ -304,7 +347,7 @@ def prepare(args: argparse.Namespace) -> int:
         return emitted(document)
     if docs_only(root, plan):
         return written(folder, attestation(plan, SKIPPED, empty_run()))
-    (folder / f"plan-{plan['tree']}.json").write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+    put(folder, f"plan-{plan['tree']}.json", json.dumps(plan, indent=2, sort_keys=True))
     print(json.dumps(plan, indent=2, sort_keys=True))
     return 0
 

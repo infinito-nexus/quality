@@ -1,15 +1,21 @@
 import os
+import posixpath
+import re
 import stat
 import subprocess
 from pathlib import Path
 
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
+RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 BUILD_INPUTS = ("requirements", "constraints", "cmakelists")
-INSTRUCTIONS = frozenset({"skill.md", "agents.md", "claude.md", "gemini.md"})
-AGENT_DIRS = frozenset({"skills", ".claude", ".agents", ".codex", ".gemini"})
+MANIFEST_WORDS = ("requirements", "constraints")
+INCLUDE = re.compile(r"^\s*(?:-r|-c|--requirement|--constraint)(?:=|\s+)(\S+)", re.MULTILINE)
+INSTRUCTIONS = ("skill", "agent", "claude", "gemini", "copilot-instructions")
+AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".gemini", ".cursor"})
 SHARED_WRITE = 0o022
 PRIVATE = 0o700
+WRITTEN = 0o600
 
 
 class Usage(Exception):
@@ -42,24 +48,38 @@ def maps_root(uid_map: str) -> bool:
     return False
 
 
-def owners() -> set[int]:
+def overflow() -> int | None:
     """
     Returns:
-        Root and the caller, plus the overflow uid in a user namespace that
-        maps no root: there root's directories show up as that uid.
+        The overflow uid in a user namespace that maps no root, None
+        elsewhere: there root's and every other user's directories show up as
+        that uid, so it never proves who owns a directory.
     """
-    trusted = {0, os.getuid()}
     try:
-        if not maps_root(Path("/proc/self/uid_map").read_text(encoding="utf-8")):
-            trusted.add(int(Path("/proc/sys/kernel/overflowuid").read_text(encoding="utf-8")))
+        if maps_root(Path("/proc/self/uid_map").read_text(encoding="utf-8")):
+            return None
+        return int(Path("/proc/sys/kernel/overflowuid").read_text(encoding="utf-8"))
     except OSError:
-        pass
-    return trusted
+        return None
 
 
-def foreign(status: os.stat_result, trusted: set[int]) -> bool:
-    shared = status.st_mode & SHARED_WRITE and not status.st_mode & stat.S_ISVTX
-    return status.st_uid not in trusted or bool(shared)
+def foreign(status: os.stat_result, unmapped: int | None) -> bool:
+    """
+    Args:
+        status: The stat of a directory above --out.
+        unmapped: The overflow uid of a namespace without root, else None.
+
+    Returns:
+        True when another user can change the directory: it belongs to
+        neither root nor the caller, or others can write it without the
+        sticky bit; an unmapped owner counts only for a directory nobody but
+        its owner can write, sticky or not.
+    """
+    writable = status.st_mode & SHARED_WRITE
+    if unmapped is not None and status.st_uid == unmapped:
+        return bool(writable)
+    shared = writable and not status.st_mode & stat.S_ISVTX
+    return status.st_uid not in {0, os.getuid()} or bool(shared)
 
 
 def output_dir(root: Path, out: str) -> Path:
@@ -70,36 +90,64 @@ def output_dir(root: Path, out: str) -> Path:
 
     Returns:
         The directory, created private when missing. A path inside the tree
-        must be ignored by git, the directory must belong to the caller and
-        be writable by no one else, and every directory above it must belong
-        to one of owners() and be sticky or writable by no one else, so no
-        other user can swap it once checked.
+        must be ignored by git, the directory must belong to the caller, be
+        writable by no one else and be no symbolic link, and no directory
+        above it may be foreign(), so no other user can swap it once checked.
     """
     folder = Path(out).resolve()
     if folder.is_relative_to(root):
         ignored = subprocess.run(["git", "check-ignore", "-q", "--", str(folder)], cwd=root, check=False)
         if ignored.returncode != 0:
-            raise Usage(f"--out {folder} lies in the tracked tree: use /tmp or a git-ignored directory")
+            raise Usage(f"--out {folder} lies in the tracked tree: use a git-ignored directory or one under your home")
     folder.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
-    trusted = owners()
+    unmapped = overflow()
     for ancestor in folder.parents:
-        if foreign(ancestor.stat(), trusted):
+        if foreign(ancestor.stat(), unmapped):
             raise Usage(f"--out {folder} lies under {ancestor}, which another user can change")
-    status = folder.stat()
-    if status.st_uid != os.getuid() or status.st_mode & SHARED_WRITE:
-        raise Usage(f"--out {folder} must belong to you and be writable by no one else")
+    owned(folder, folder.lstat())
     return folder
+
+
+def owned(folder: Path, status: os.stat_result) -> None:
+    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid() or status.st_mode & SHARED_WRITE:
+        raise Usage(f"--out {folder} must be a directory of yours, writable by no one else and no symbolic link")
+
+
+def put(folder: Path, name: str, text: str) -> None:
+    """
+    Args:
+        folder: A directory output_dir() returned.
+        name: The file name inside it.
+        text: The content.
+
+    Raises:
+        Usage when the directory turned into a symbolic link or changed hands
+        since output_dir() checked it: the write goes through a descriptor of
+        the checked directory, never through its path again.
+    """
+    try:
+        directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        raise Usage(f"--out {folder} changed since it was checked ({error.strerror})") from None
+    try:
+        owned(folder, os.fstat(directory))
+        handle = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, WRITTEN, dir_fd=directory)
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+    finally:
+        os.close(directory)
 
 
 def release_start(root: Path) -> str:
     """
     Returns:
         The newest vX.Y.Z tag on the first-parent line of HEAD: a tag on a
-        merged side commit never moves the start past that commit.
+        merged side commit never moves the start past that commit, and a
+        prerelease, nightly or four-part tag never counts as a release.
     """
     line = set(git(root, "rev-list", "--first-parent", "HEAD").split())
     for tag in git(root, "tag", "--merged", "HEAD", "--list", TAGS, "--sort=-v:refname").split():
-        if git(root, "rev-parse", f"{tag}^{{commit}}").strip() in line:
+        if RELEASE.fullmatch(tag) and git(root, "rev-parse", f"{tag}^{{commit}}").strip() in line:
             return tag
     raise Usage("no vX.Y.Z tag lies on the first-parent line of HEAD: pass --range <a>..<b>")
 
@@ -116,20 +164,80 @@ def resolved_range(root: Path, option: str | None) -> tuple[str, str]:
     return start, end
 
 
+def names(output: str) -> list[str]:
+    return sorted(name for name in output.split("\0") if name)
+
+
 def changed(root: Path, start: str, end: str) -> list[str]:
-    listed_names = git(root, "diff", "--name-only", "--diff-filter=d", "-z", start, end)
-    return sorted(name for name in listed_names.split("\0") if name)
+    """
+    Returns:
+        Every path the range adds, changes or deletes; a rename counts as the
+        deletion of its source and the addition of its target, so neither
+        side escapes the reviewed-path gate.
+    """
+    return names(git(root, "diff", "--name-only", "--no-renames", "-z", start, end))
 
 
-def documentation(name: str) -> bool:
+def deleted(root: Path, start: str, end: str) -> list[str]:
+    return names(git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", start, end))
+
+
+def manifest(name: str) -> bool:
     path = Path(name)
     lowered = path.name.lower()
-    return (
-        path.suffix.lower() in DOCS
-        and lowered not in INSTRUCTIONS
-        and not lowered.startswith(BUILD_INPUTS)
-        and not AGENT_DIRS & {part.lower() for part in path.parts[:-1]}
-    )
+    folders = [part.lower() for part in path.parts[:-1]]
+    if lowered.startswith(BUILD_INPUTS):
+        return True
+    in_folder = any(part.startswith(BUILD_INPUTS) for part in folders)
+    return path.suffix.lower() in {".txt", ".in"} and (in_folder or any(word in lowered for word in MANIFEST_WORDS))
+
+
+def included(root: Path, refs: tuple[str, ...]) -> frozenset:
+    """
+    Args:
+        root: The target's work tree.
+        refs: The commits whose manifests are read.
+
+    Returns:
+        Every path a dependency manifest of those commits pulls in with -r,
+        -c, --requirement or --constraint, resolved against the manifest's
+        folder.
+    """
+    found = set()
+    for ref in refs:
+        for name in git(root, "ls-tree", "-r", "--name-only", "-z", ref).split("\0"):
+            if name and manifest(name):
+                text = git(root, "show", f"{ref}:{name}")
+                found |= pulled(name, text)
+    return frozenset(found)
+
+
+def pulled(name: str, text: str) -> set:
+    folder = posixpath.dirname(name)
+    return {posixpath.normpath(posixpath.join(folder, target)) for target in INCLUDE.findall(text)}
+
+
+def documentation(name: str, inputs: frozenset) -> bool:
+    """
+    Args:
+        name: A path the range touches.
+        inputs: The paths dependency manifests pull in.
+
+    Returns:
+        True for a documentation file. Never for a build input (a file whose
+        name starts with requirements, constraints or CMakeLists, a .txt or
+        .in file whose name holds requirements or constraints or that lies
+        under a folder named so, or a file a manifest pulls in), an agent
+        instruction (SKILL*, AGENT*, CLAUDE*, GEMINI*, copilot-instructions*
+        or *.instructions.md) or anything under an agent folder (skills,
+        agents, .claude, .agents, .codex, .gemini, .cursor).
+    """
+    path = Path(name)
+    lowered = path.name.lower()
+    folders = {part.lower() for part in path.parts[:-1]}
+    build_input = manifest(name) or name in inputs
+    instruction = lowered.startswith(INSTRUCTIONS) or lowered.endswith(".instructions.md")
+    return path.suffix.lower() in DOCS and not build_input and not instruction and not AGENT_DIRS & folders
 
 
 def docs_only(root: Path, plan: dict) -> bool:
@@ -146,5 +254,5 @@ def docs_only(root: Path, plan: dict) -> bool:
     if plan["seeds"]:
         return False
     start, end = plan["range"].split("..")
-    names = git(root, "diff", "--name-only", "--no-renames", "-z", start, end).split("\0")
-    return all(documentation(name) for name in names if name)
+    inputs = included(root, (start, end))
+    return all(documentation(name, inputs) for name in changed(root, start, end))
