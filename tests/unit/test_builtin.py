@@ -181,6 +181,23 @@ def test_dockerfile_run_bodies_are_the_heredoc_bodies_or_the_instruction():
     assert run_bodies(text) == [(2, " apt-get update \\\n  && apt-get install -y curl"), (4, "a\nb")]
 
 
+@pytest.mark.parametrize("opener", ["RUN cat <<<word", "RUN echo '<<word'"])
+def test_a_dockerfile_run_without_a_closed_heredoc_keeps_the_later_instructions(opener):
+    text = f"FROM debian:12\n{opener}\nRUN a \\\n  b\n"
+    assert run_bodies(text)[1:] == [(3, " a \\\n  b")]
+
+
+def test_a_comment_line_inside_a_continued_dockerfile_run_is_dropped():
+    text = "FROM debian:12\nRUN a \\\n  # note\n  && b \\\n  && c\nRUN d\n"
+    assert run_bodies(text) == [(2, " a \\\n  && b \\\n  && c"), (6, " d")]
+    assert builtin.logical_lines(run_bodies(text)[0][1]) == 1
+
+
+def test_an_anchor_first_reached_under_another_key_is_reported_under_its_script_key():
+    text = "x-cmd: &cmd \"bash -c 'a'\"\nservices:\n  app:\n    command: *cmd\n    shell: *cmd\n"
+    assert [labels for labels, _, _ in builtin.script_nodes(text.encode())] == [("services", "app", "command")]
+
+
 def test_python_and_javascript_argument_lists_carrying_sh_c_are_one_finding_each():
     assert multi_line(python_bodies(PYTHON.encode())) == [(3, "sh")]
     assert multi_line(javascript_bodies(JAVASCRIPT)) == [(3, "sh")]

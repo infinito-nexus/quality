@@ -113,7 +113,8 @@ def walk_scripts(node, labels: tuple, seen: set, found: list) -> None:
             walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
     for name, value in mapping_items(node):
         key = script_key(name)
-        if key is not None and id(value) not in seen and isinstance(value, (yaml.ScalarNode, yaml.SequenceNode)):
+        script = key is not None and isinstance(value, (yaml.ScalarNode, yaml.SequenceNode))
+        if script and all(value is not entry[2] for entry in found):
             found.append(((*labels, name), key, value))
         walk_scripts(value, (*labels, name), seen, found)
 
