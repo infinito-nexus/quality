@@ -96,6 +96,28 @@ javascript:
   forbidden: []
 ```
 
+## Pins
+
+The pin source of the `version.*` rules ([requirement 017](docs/requirements/rules/017-generic-checks-from-core.md), decision 3) finds pins by itself: each `FROM` of a Dockerfile or Containerfile, `services.*.image` of a compose file (`compose.yml`, `docker-compose.*.yaml` and their templates), and `jobs.*.container` and the job and step `uses:` of a workflow. A value built from a variable or a Jinja tag pins nothing. A repository whose pins live elsewhere declares them in `.quality/pins.yml`: `sources` lists entries of `files` (globs in `.gitignore` syntax) and the keys of one mapping that hold the image, `image`, and its version, `version`, at least one of the two; `waiver`, optional, is the regex of the repository's own marker that keeps a pin as it is, matched on the pin's line or the nearest non-blank line above it. A malformed file stops the check with exit 2, naming the key:
+
+```yaml
+sources:
+  - files: [roles/*/meta/services.yml]
+    image: image
+    version: version
+waiver: 'nocheck:\s*docker-version'
+```
+
+The `dockerfile` kind holds `Dockerfile`, `Containerfile`, `<name>.Dockerfile`, `Dockerfile.<variant>` such as `Dockerfile.ci` or `Containerfile.base`, and their `.j2` templates (decision 8). hadolint reads plain files only; quality's own Dockerfile enforcers read a template with every Jinja tag blanked, so its lines and columns stay those of the template.
+
+## Conventions
+
+The `convention.*` rules check house style and run in every repository (decision 6). `.quality/conventions.yml` turns them off: `enabled: false` silences all of them, `disabled` lists single rule ids, each of which must name a catalogue `convention.*` rule. Each side of a `--base` check reads its own file, and a malformed one stops the check with exit 2:
+
+```yaml
+disabled: [convention.make-target-order]
+```
+
 ## Waivers
 
 A comment on the finding's line waives it: `nocheck: <rule> -- <reason>` in any comment syntax, where a group such as `coding` names all its rules. A `.nocheck` file waives rules for its folder and every folder below it, one `# nocheck: <rule> -- <reason>` per line; a line naming nothing in the catalogue is left to the project's own lints, and a catalogue line without a reason stops the check with exit 2. Hard and changed_only rules are waived only in `.qualityignore.yml`, whose `--base` entries come from the base side, so a change cannot waive its own finding there: a `.nocheck` line naming a group waives only its other rules, and one naming nothing else exits 2. `--all` stops on a `.nocheck` or `.qualityignore.yml` entry that waives nothing.

@@ -1,0 +1,339 @@
+import re
+from dataclasses import dataclass
+from functools import partial
+
+import yaml
+
+from quality import QualityError
+from quality.declared import pinfile
+
+DOCKERFILE = "dockerfile"
+COMPOSE = "compose"
+CONTAINER = "workflow-container"
+USES = "workflow-uses"
+DECLARED = "declared"
+DOCKERFILE_KIND = "dockerfile"
+WORKFLOW_KIND = "workflow"
+SCRATCH = "scratch"
+TEMPLATED = re.compile(r"[${}]")
+LOCAL = "./"
+DOCKER_SCHEME = "docker://"
+NULL_TAG = "tag:yaml.org,2002:null"
+FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)(?:[ \t]+AS[ \t]+(?P<stage>\S+))?", re.IGNORECASE)
+COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
+WORKFLOW_KEYS = {
+    ("jobs", None, "container"): CONTAINER,
+    ("jobs", None, "container", "image"): CONTAINER,
+    ("jobs", None, "uses"): USES,
+    ("jobs", None, "steps", None, "uses"): USES,
+}
+COMPOSE_KEYS = {("services", None, "image"): COMPOSE}
+
+
+@dataclass(frozen=True)
+class Pin:
+    """
+    Args:
+        path: File holding the pin, relative to the repository root.
+        line: Line of the pinned value.
+        origin: dockerfile, compose, workflow-container, workflow-uses, or
+            declared for a key .quality/pins.yml names.
+        name: The image or action, or None for a declared version alone.
+        version: Its tag or ref, or None when the reference names none.
+        digest: The digest after an image's `@`, or None.
+        waived: True when the waiver marker of .quality/pins.yml sits on the
+            pin's line or on the nearest non-blank line above it.
+    """
+
+    path: str
+    line: int
+    origin: str
+    name: str | None
+    version: str | None
+    digest: str | None
+    waived: bool
+
+
+@dataclass(frozen=True)
+class Scanned:
+    """
+    Args:
+        path: File relative to the repository root.
+        original: Its decoded text.
+        masked: The text its parsers read, Jinja masked in a template.
+        lines: The original text split at LF.
+        waiver: The declared waiver marker, or None.
+    """
+
+    path: str
+    original: str
+    masked: str
+    lines: list
+    waiver: re.Pattern | None
+
+    def literal(self, start: int, end: int) -> bool:
+        """
+        Args:
+            start: Offset of a value in the text.
+            end: Offset just past it.
+
+        Returns:
+            True when masking touched neither the value nor a character
+            next to it, so no Jinja tag builds any part of it.
+        """
+        low = max(start - 1, 0)
+        return self.original[low : end + 1] == self.masked[low : end + 1]
+
+    def waived(self, row: int) -> bool:
+        if self.waiver is None:
+            return False
+        above = next((text for text in reversed(self.lines[: row - 1]) if text.strip()), "")
+        return bool(self.waiver.search(self.lines[row - 1]) or self.waiver.search(above))
+
+    def pin(self, row: int, origin: str, parts: tuple) -> Pin:
+        return Pin(self.path, row, origin, *parts, self.waived(row))
+
+
+def image_parts(reference: str) -> tuple:
+    """
+    Args:
+        reference: An image reference such as `registry.example:443/app:1.2@sha256:...`.
+
+    Returns:
+        (name, tag or None, digest or None).
+    """
+    name, _, digest = reference.partition("@")
+    colon = name.rfind(":")
+    if colon > name.rfind("/"):
+        return name[:colon], name[colon + 1 :] or None, digest or None
+    return name, None, digest or None
+
+
+def uses_parts(value: str) -> tuple | None:
+    """
+    Args:
+        value: A workflow `uses:` value.
+
+    Returns:
+        (action, ref or None, None), the image_parts of a `docker://`
+        reference, or None for a local `./` path, which pins nothing.
+    """
+    if value.startswith(LOCAL):
+        return None
+    if value.startswith(DOCKER_SCHEME):
+        return image_parts(value.removeprefix(DOCKER_SCHEME))
+    name, _, ref = value.partition("@")
+    return name, ref or None, None
+
+
+def dockerfile_pins(scanned: Scanned) -> list:
+    """
+    Args:
+        scanned: A Dockerfile or Containerfile, a template's Jinja masked.
+
+    Returns:
+        One pin per FROM whose image is literal: no build argument, no
+        earlier stage, not scratch, and no Jinja tag inside or next to it.
+    """
+    stages = {SCRATCH}
+    found = []
+    offset = 0
+    for row, line in enumerate(scanned.masked.split("\n"), start=1):
+        match = FROM.match(line)
+        if match is not None and usable(scanned, match, offset, stages):
+            found.append(scanned.pin(row, DOCKERFILE, image_parts(match["ref"])))
+        if match is not None and match["stage"]:
+            stages.add(match["stage"].lower())
+        offset += len(line) + 1
+    return found
+
+
+def usable(scanned: Scanned, match: re.Match, offset: int, stages: set) -> bool:
+    reference = match["ref"]
+    start = offset + match.start("ref")
+    return plain(reference) and reference.lower() not in stages and scanned.literal(start, start + len(reference))
+
+
+def children(node) -> list:
+    if isinstance(node, yaml.MappingNode):
+        return [(key.value, value) for key, value in node.value if isinstance(key, yaml.ScalarNode)]
+    if isinstance(node, yaml.SequenceNode):
+        return list(enumerate(node.value))
+    return []
+
+
+def walked(node, keys: tuple, seen: set) -> list:
+    """
+    Args:
+        node: A composed YAML node.
+        keys: Mapping keys and sequence indexes leading to it.
+        seen: Ids of the nodes already visited; an alias is walked once.
+
+    Returns:
+        (keys, node) for the node and every node below it.
+    """
+    if id(node) in seen:
+        return []
+    seen.add(id(node))
+    found = [(keys, node)]
+    for key, child in children(node):
+        found += walked(child, (*keys, key), seen)
+    return found
+
+
+def yaml_nodes(scanned: Scanned) -> list:
+    """
+    Args:
+        scanned: A YAML file, a template's Jinja masked.
+
+    Returns:
+        walked() of every document; nothing for text no YAML parser reads,
+        which the syntax rules report.
+
+    Raises:
+        QualityError: The file nests too deep to parse.
+    """
+    seen = set()
+    try:
+        documents = list(yaml.compose_all(scanned.masked, Loader=yaml.SafeLoader))
+        return [found for document in documents for found in walked(document, (), seen)]
+    except yaml.YAMLError:
+        return []
+    except RecursionError:
+        raise QualityError(f"{scanned.path} nests too deep to parse") from None
+
+
+def matches(keys: tuple, pattern: tuple) -> bool:
+    return len(keys) == len(pattern) and all(want is None or want == have for want, have in zip(pattern, keys, strict=True))
+
+
+def scalar_value(scanned: Scanned, node) -> str | None:
+    """
+    Args:
+        scanned: The file the node is from.
+        node: A composed YAML node.
+
+    Returns:
+        The node's text as written, `3.10` staying `3.10`, or None for a
+        node that is no scalar, null, empty, a variable or built by Jinja,
+        as Ansible files hold it without a template suffix.
+    """
+    if not isinstance(node, yaml.ScalarNode) or node.tag == NULL_TAG:
+        return None
+    value = node.value.strip()
+    return value if plain(value) and scanned.literal(node.start_mark.index, node.end_mark.index) else None
+
+
+def plain(value: str) -> bool:
+    return bool(value) and TEMPLATED.search(value) is None
+
+
+def keyed_pins(patterns: dict, scanned: Scanned) -> list:
+    """
+    Args:
+        patterns: Key paths, None matching any key or index, to the origin
+            of the pin their scalar holds.
+        scanned: A YAML file.
+
+    Returns:
+        One pin per literal value under such a key path.
+    """
+    found = []
+    for keys, node in yaml_nodes(scanned):
+        origin = next((origin for pattern, origin in patterns.items() if matches(keys, pattern)), None)
+        value = None if origin is None else scalar_value(scanned, node)
+        parts = None if value is None else (uses_parts(value) if origin == USES else image_parts(value))
+        if parts is not None:
+            found.append(scanned.pin(node.start_mark.line + 1, origin, parts))
+    return found
+
+
+def declared_pins(source: pinfile.Source, scanned: Scanned) -> list:
+    return [
+        pin
+        for _keys, node in yaml_nodes(scanned)
+        if isinstance(node, yaml.MappingNode) and (pin := declared_pin(source, scanned, dict(children(node)))) is not None
+    ]
+
+
+def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin | None:
+    """
+    Args:
+        source: A source of .quality/pins.yml.
+        scanned: A file it names.
+        values: Key to value node of one mapping of that file.
+
+    Returns:
+        The pin of the mapping's image and version values, on the version's
+        line, or None when it holds neither key or one of them holds no
+        literal. A version key wins over a tag in the image value.
+    """
+    present = [key for key in (source.image, source.version) if key in values]
+    literal = {key: scalar_value(scanned, values[key]) for key in present}
+    if not present or None in literal.values():
+        return None
+    image = literal.get(source.image)
+    version = literal.get(source.version)
+    name, tag, digest = (None, None, None) if image is None else image_parts(image)
+    anchor = values[source.version if source.version in values else source.image]
+    return scanned.pin(anchor.start_mark.line + 1, DECLARED, (name, tag if version is None else version, digest))
+
+
+def finders(snapshot, path: str, sources: tuple) -> list:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: One of its paths.
+        sources: The sources .quality/pins.yml declares.
+
+    Returns:
+        The pin finders the file needs, given its Scanned: none for a link
+        or an unread file.
+    """
+    if path not in snapshot.files or path in snapshot.links:
+        return []
+    kinds = snapshot.kinds_of(path)
+    found = [dockerfile_pins] if DOCKERFILE_KIND in kinds else []
+    if WORKFLOW_KIND in kinds:
+        found.append(partial(keyed_pins, WORKFLOW_KEYS))
+    if COMPOSE_NAME.fullmatch(snapshot.kind_map.layers(path)[-1].name):
+        found.append(partial(keyed_pins, COMPOSE_KEYS))
+    return found + [partial(declared_pins, source) for source in sources if source.files.match_file(path)]
+
+
+def scanned_file(snapshot, path: str, waiver: re.Pattern | None) -> Scanned | None:
+    data = snapshot.text(path)
+    if data is None:
+        return None
+    original = data.decode("utf-8", "replace")
+    return Scanned(path, original, snapshot.kind_map.parser_text(path, original), original.split("\n"), waiver)
+
+
+def discover(snapshot, paths: list) -> list:
+    """
+    Args:
+        snapshot: Snapshot holding the files and, on its side, the
+            optional .quality/pins.yml.
+        paths: Files to look for pins in.
+
+    Returns:
+        Every pin, by path and line: built in, each Dockerfile FROM, compose
+        `services.*.image`, workflow `jobs.*.container` and job or step
+        `uses:`; with .quality/pins.yml also each mapping holding a key a
+        source declares, in the files it names, and every pin marked waived
+        where its marker sits.
+
+    Raises:
+        QualityError: .quality/pins.yml is malformed, or a YAML file nests
+            too deep to parse.
+    """
+    declared = pinfile.read(snapshot)
+    waiver = None if declared is None else declared.waiver
+    sources = () if declared is None else declared.sources
+    found = []
+    for path in paths:
+        wanted = finders(snapshot, path, sources)
+        scanned = scanned_file(snapshot, path, waiver) if wanted else None
+        if scanned is not None:
+            found += [pin for find in wanted for pin in find(scanned)]
+    return sorted(found, key=lambda pin: (pin.path, pin.line))
