@@ -1,0 +1,133 @@
+import base64
+
+from quality.bots.catalogue import NOT_ON_GITHUB
+from quality.bots.online import (
+    NO_PULL,
+    NO_STATE,
+    Connection,
+    connect,
+    online_outcome,
+    remote_of,
+)
+from quality.report import Outcome, exit_code
+from tests.unit.bots.support import (
+    REPO,
+    RULES,
+    SLUG,
+    add_scorecard_run,
+    catalogue,
+    drop_app_runs,
+    fake_github,
+    recorded,
+    repository_with,
+    settings_off,
+    variant,
+)
+
+PULLS = f"GET {REPO}/pulls?state=all&sort=created&direction=desc&per_page=1"
+SETTINGS = (
+    "vulnerability-alerts",
+    "dependabot-security-updates",
+    "secret-scanning",
+    "push-protection",
+    "private-vulnerability-reporting",
+)
+
+
+def empty_outcome() -> Outcome:
+    return Outcome([], [], [], [], [], [], [], None, None)
+
+
+def checked(responses: dict) -> tuple:
+    github, transport = fake_github(responses)
+    connection = Connection(github, remote_of(github, SLUG), catalogue())
+    return online_outcome(empty_outcome(), connection, str(RULES), None, True), transport
+
+
+def findings(outcome) -> list:
+    return sorted((hit.rule.id, hit.path) for hit in outcome.findings)
+
+
+def test_without_token_every_online_rule_is_not_covered():
+    assert connect({"GITHUB_REPOSITORY": SLUG}, None, str(RULES)) is None
+    outcome = online_outcome(empty_outcome(), None, str(RULES), None, True)
+    assert outcome.findings == []
+    assert outcome.notes == [
+        "not_covered: repo.bots.missing-evidence: no GITHUB_TOKEN or GH_TOKEN in the environment",
+        "not_covered: repo.bots.setting-off: no GITHUB_TOKEN or GH_TOKEN in the environment",
+    ]
+    assert exit_code(outcome) == 0
+
+
+def test_without_github_remote_every_online_rule_is_not_covered_even_with_a_connection():
+    github, transport = fake_github(recorded())
+    connection = Connection(github, remote_of(github, SLUG), catalogue())
+    asked = len(transport.calls)
+    outcome = online_outcome(empty_outcome(), connection, str(RULES), None, False)
+    assert outcome.findings == []
+    assert outcome.notes == [
+        f"not_covered: repo.bots.missing-evidence: {NOT_ON_GITHUB}",
+        f"not_covered: repo.bots.setting-off: {NOT_ON_GITHUB}",
+    ]
+    assert len(transport.calls) == asked
+
+
+def test_recorded_quality_repository_misses_only_the_scorecard_run():
+    outcome, transport = checked(recorded())
+    assert findings(outcome) == [("repo.bots.missing-evidence", f"github.com/{SLUG}/pull/32/scorecard")]
+    assert outcome.notes == []
+    assert transport.writes() == []
+    assert exit_code(outcome) == 1
+
+
+def test_every_required_check_run_present_is_clean():
+    assert checked(add_scorecard_run(recorded()))[0].findings == []
+
+
+def test_missing_app_check_run_is_reported():
+    responses = drop_app_runs(add_scorecard_run(recorded()), "coderabbitai")
+    assert findings(checked(responses)[0]) == [("repo.bots.missing-evidence", f"github.com/{SLUG}/pull/32/coderabbit")]
+
+
+def test_every_security_setting_that_is_off_is_reported():
+    outcome = checked(add_scorecard_run(settings_off()))[0]
+    where = f"github.com/{SLUG}/settings"
+    assert findings(outcome) == sorted(("repo.bots.setting-off", f"{where}/{name}") for name in SETTINGS)
+
+
+def test_settings_without_admin_view_are_not_covered():
+    responses = variant({f"GET {REPO}": repository_with(security_and_analysis=None)})
+    outcome = checked(add_scorecard_run(responses))[0]
+    assert outcome.findings == []
+    assert outcome.notes == [
+        f"not_covered: repo.bots.setting-off: secret-scanning: {NO_STATE}",
+        f"not_covered: repo.bots.setting-off: push-protection: {NO_STATE}",
+    ]
+
+
+def test_private_repository_checks_only_the_bots_and_settings_it_needs():
+    responses = variant({f"GET {REPO}": repository_with(private=True, visibility="private", security_and_analysis=None)})
+    outcome, transport = checked(responses)
+    assert outcome.findings == []
+    assert outcome.notes == []
+    requested = [path for _method, path, _body in transport.calls]
+    assert PULLS.removeprefix("GET ") not in requested
+    assert f"{REPO}/private-vulnerability-reporting" not in requested
+
+
+def test_repository_without_pull_request_leaves_evidence_not_covered():
+    outcome = checked(variant({PULLS: {"status": 200, "body": []}}))[0]
+    assert outcome.findings == []
+    assert outcome.notes == [
+        f"not_covered: repo.bots.missing-evidence: {name}: {NO_PULL}" for name in ("coderabbit", "codeql", "scorecard")
+    ]
+
+
+def test_scanning_opt_out_on_the_default_branch_is_not_covered():
+    scanning = b"tools:\n  scorecard: {enabled: false, reason: the org runs Scorecard centrally}\n"
+    contents = {"status": 200, "body": {"sha": "0" * 40, "content": base64.b64encode(scanning).decode("ascii")}}
+    outcome = checked(variant({f"GET {REPO}/contents/.quality/scanning.yml?ref=main": contents}))[0]
+    assert outcome.findings == []
+    assert outcome.notes == [
+        "not_covered: repo.bots.missing-evidence: scorecard: disabled in .quality/scanning.yml: the org runs Scorecard centrally"
+    ]

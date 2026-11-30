@@ -247,6 +247,17 @@ class Repo:
     def is_shallow(self) -> bool:
         return self._output("rev-parse", "--is-shallow-repository").strip() == b"true"
 
+    def remote_urls(self) -> list:
+        """
+        Returns:
+            The URL of every remote as the repository's own config names it.
+        """
+        result = self._capture("config", "-z", "--get-regexp", r"^remote\..*\.url$")
+        if result.code not in (0, 1):
+            raise QualityError(f"git config failed with exit {result.code}")
+        records = [record.split(b"\n", 1) for record in result.stdout.split(b"\0")]
+        return [os.fsdecode(record[1]) for record in records if len(record) == 2]
+
     def index_entries(self) -> list:
         return parse_index_listing(self._output("ls-files", "--stage", "-z"))
 

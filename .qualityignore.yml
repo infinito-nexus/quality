@@ -40,6 +40,12 @@
   paths: ["tests/unit/deep/test_scancode.py"]
   reason: the scancode adapter tests put the MIT licence and copyright line the adapter must read into fixture files; the test file itself holds no foreign code
 - rule: clean.folder-items
+  paths: ["rules"]
+  reason: ruledata.load reads every top-level rules/*.yml of the packaged rule data, and requirement 014 names rules/bots.yml as the bot catalogue beside the four reserved files, so the catalogue cannot move into a subfolder
+- rule: clean.folder-items
+  paths: ["tests/unit"]
+  reason: tests/unit mirrors the src/quality subpackages (deep/ for the deep tier, bots/ for quality.bots of requirement 014) beside its flat module tests; moving those into subfolders changes every test id and is a refactor of its own
+- rule: clean.folder-items
   paths: ["service/web/quality_web/locale"]
   reason: gettext reads every language from its own <code>/LC_MESSAGES directory under one locale root, so the 182 catalogs core extracts cannot be split across folders
 - rule: legal.foreign-origin

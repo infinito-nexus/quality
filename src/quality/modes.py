@@ -15,6 +15,7 @@ from quality.adapters.builtin import (
     prefix_groups,
     tree_children,
 )
+from quality.bots.offline import bot_hits
 from quality.environment import open_repository, tool_environment, validated_path
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
@@ -62,6 +63,7 @@ class Options:
     cwd: str
     threads: int | None
     selected: list | None
+    visibility: str | None = None
 
 
 def tier_of(rule) -> str:
@@ -78,13 +80,15 @@ class Session:
     bundle: db.Bundle | None
     notes: list
     lazy: bool
+    visibility: str | None = None
 
     def collect(self, snapshot: Snapshot, paths: list, predicate, base_side: bool) -> list:
         """
         Args:
             snapshot: Snapshot holding the files.
             paths: Files to check.
-            predicate: Selects the rules of this run among those of the mode's tiers.
+            predicate: Selects the rules of this run among those of the mode's tiers,
+                or None for all of them.
             base_side: True for a parent of the differential gate: a failing tool
                 leaves that side without its findings, and skipped files are not named.
 
@@ -95,7 +99,7 @@ class Session:
         hits, skipped, failures = self.collector.collect(
             snapshot,
             paths,
-            lambda rule: tier_of(rule) in self.tiers and predicate(rule),
+            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)),
             base_side,
         )
         if base_side:
@@ -195,10 +199,6 @@ class Plan:
     added: Callable
 
 
-def every_rule(_rule) -> bool:
-    return True
-
-
 def needs_database(data: RuleData, tiers: tuple) -> bool:
     return any(
         data.tools.get(tool, {}).get("database")
@@ -246,7 +246,7 @@ def open_session(options: Options, scratch: Path) -> Session:
         options.verbose,
         resources,
     )
-    return Session(data, repo, Collector(data, runtime), scratch, tiers, bundle, [], options.mode in LAZY_MODES)
+    return Session(data, repo, Collector(data, runtime), scratch, tiers, bundle, [], options.mode in LAZY_MODES, options.visibility)
 
 
 def update_database(option: str | None, rules: str | None, repositories: list | None = None) -> tuple:
@@ -286,7 +286,7 @@ def parent_baseline(session: Session, plan: Plan, parent: str, index: int):
     }
     wanted |= {change.old_path for change in plan.changes if change.old_path}
     paths = sorted(path for path in wanted if path in snapshot.files)
-    hits = baseline_hits(session, snapshot, paths, plan) + session.structure(snapshot, plan_folders(plan))
+    hits = baseline_hits(session, snapshot, paths, plan) + session.structure(snapshot, plan_folders(plan)) + bot_hits(session, snapshot, False)
     return baseline_of(hits, {old: new for new, old in renames_back.items()})
 
 
@@ -303,7 +303,7 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
         nochecks judged under the same ignore entries as the head side's.
         Every rule runs, hard ones included.
     """
-    hits = session.collect(snapshot, paths, every_rule, True)
+    hits = session.collect(snapshot, paths, None, True)
     unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries))[1]
     return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
 
@@ -343,9 +343,9 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     notes = notes + control_notes(plan.head, plan.changes)
     oversize = [path for path in plan.head.unchecked if path in changed]
     paths = touched_paths(plan)
-    hits = session.collect(plan.head, paths, every_rule, False)
+    hits = session.collect(plan.head, paths, None, False)
     hits += session.oversized(plan.head, oversize) + session.binary_code(plan.head)
-    hits += session.structure(plan.head, plan_folders(plan))
+    hits += session.structure(plan.head, plan_folders(plan)) + bot_hits(session, plan.head, True)
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
     kept, unused, ignored, nocheck = suppressed(session.data, plan.head, paths, hits, (plan.soft_entries, plan.hard_entries))
     kept += unused
@@ -399,9 +399,9 @@ def check_all(session: Session, _options: Options) -> Outcome:
     if not head.files and not head.unchecked:
         raise QualityError("--all found zero files in the index")
     refuse_control_names(head.unread)
-    hits = session.collect(head, head.paths(), every_rule, False)
+    hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
-    hits += session.structure(head, None)
+    hits += session.structure(head, None) + bot_hits(session, head, True)
     entries = parse_ignore(head.ignore_data(), session.data)
     soft = entries + folder_entries(head.nocheck_data(), session.data)
     kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries))

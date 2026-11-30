@@ -10,7 +10,8 @@ from quality import QualityError
 from quality.kinds import CODE_KIND, KindMap
 from quality.suppress import COMMENTS_FILE, comment_patterns, nocheck_names
 
-RESERVED_FILES = ("tools.yml", "limits.yml", "kinds.yml", COMMENTS_FILE)
+BOTS_FILE = "bots.yml"
+RESERVED_FILES = ("tools.yml", "limits.yml", "kinds.yml", COMMENTS_FILE, BOTS_FILE)
 ANY_KIND = "any"
 BUILTIN = "builtin"
 SIZE_GUARD = "size-guard"
@@ -19,7 +20,8 @@ FOLDER_ITEMS = "folder-items"
 PREFIX_GROUPS = "prefix-groups"
 UNUSED_NOCHECK = "unused-nocheck"
 IMAGE_SCAN = "image-scan"
-RUNNER_CHECKS = (SIZE_GUARD, BINARY_GUARD, FOLDER_ITEMS, PREFIX_GROUPS, UNUSED_NOCHECK, IMAGE_SCAN)
+BOT_CHECKS = ("bots-missing-config", "bots-config-drift", "bots-missing-evidence", "bots-setting-off")
+RUNNER_CHECKS = (SIZE_GUARD, BINARY_GUARD, FOLDER_ITEMS, PREFIX_GROUPS, UNUSED_NOCHECK, IMAGE_SCAN, *BOT_CHECKS)
 RULE_DIR = "rule_dir"
 PLACEHOLDERS = "placeholders"
 COMMENTS = "comments"

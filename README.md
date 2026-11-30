@@ -111,6 +111,43 @@ pragmas_allowed: ['noqa:\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*']
 
 `clean.em-dash` refuses an added em dash in every text kind ([requirement 008](docs/requirements/rules/008-no-em-dash.md)); translation catalogues (`.po`) have no kind and stay out.
 
+## Repository bots
+
+`rules/bots.yml` is the bot catalogue of [requirement 014](docs/requirements/repo/014-repository-bot-baseline.md): each bot's kind, whether it is free for public repositories with the source and the date that was checked, the evidence quality looks for, and where it is required. A bot that is not free for public repositories is never required on them; the catalogue refuses such an entry. Public repositories need every required bot; private ones need Dependabot and CODEOWNERS and get the other bots only by opt-in.
+
+| Bot | Kind | Free for public (checked) | Required for | Evidence |
+| --- | --- | --- | --- | --- |
+| CodeRabbit | app | yes, [pricing](https://www.coderabbit.ai/pricing) (2026-11-28) | public | check run of `coderabbitai`, `.coderabbit.yaml` |
+| Dependabot | native | yes, [docs](https://docs.github.com/en/code-security/dependabot/dependabot-security-updates/about-dependabot-security-updates) (2026-11-28) | public and private | `.github/dependabot.yml`, alerts and security updates on |
+| CODEOWNERS | file | yes, [docs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) (2026-11-28) | public and private | `.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS` with a `*` owner |
+| CodeQL | native | yes, [docs](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql) (2026-11-28) | public | check run `CodeQL` of `github-advanced-security` |
+| OpenSSF Scorecard | file | yes, [scorecard-action](https://github.com/ossf/scorecard-action) (2026-11-28) | public | check run `Scorecard analysis` of `github-actions` |
+| Greptile | app | no, [pricing](https://www.greptile.com/pricing) (2026-11-28) | opt-in | check run of `greptile-apps` |
+| Strix | app | no, [repository](https://github.com/usestrix/strix) (2026-11-28) | opt-in | check run of `strix-security` |
+| Vercel | app | no, [pricing](https://vercel.com/pricing) (2026-11-28) | opt-in | check run of `vercel` |
+
+The bots apply only to a repository hosted on GitHub: without a remote on `github.com` (https, ssh or `git@github.com:` form) every `repo.bots.*` rule is `not_covered` and reports nothing.
+
+- **Offline** (`quality check` in every mode): `repo.bots.missing-config` reports a missing bot file and a CODEOWNERS without a default owner, `repo.bots.config-drift` a `.coderabbit.yaml` or `.github/dependabot.yml` whose YAML differs from `quality export <coderabbit|dependabot>`. Both go through the differential gate, so a change is blamed only for what it adds. CodeRabbit's file depends on the visibility, so without `--github` it is reported as `not_covered`.
+- **Export**: `quality export <coderabbit|dependabot>` prints the file, `--write` writes it at its path. The Dependabot file holds security updates only, grouped per ecosystem, weekly, for every ecosystem with a manifest, and grouped weekly version updates for `docker`, `docker-compose` and `github-actions`.
+- **Online**: `quality check --github [--repo OWNER/NAME]` reads `GITHUB_TOKEN` or `GH_TOKEN` and the repository from `--repo` or `GITHUB_REPOSITORY`. It reads the visibility, then `repo.bots.missing-evidence` reports a required bot without a check run on the newest pull request and `repo.bots.setting-off` each of Dependabot alerts, Dependabot security updates, secret scanning, push protection and private vulnerability reporting that is off. Without a token every online rule is `not_covered`, never a guess. The token needs read access; the two secret scanning states need admin rights and are `not_covered` without them.
+
+`.quality/scanning.yml` is the one opt-out file, shared with requirement 013. Every entry needs a reason; an entry without one stops the check with exit 2. A tool switched off is reported as `not_covered`, not as a finding; `enabled: true` opts a private repository into an optional bot:
+
+```yaml
+tools:
+  coderabbit: {enabled: false, reason: the code must not leave for third parties}
+  greptile: {enabled: true, reason: accepted into the open-source programme}
+paths:
+  exclude: [vendor/]
+```
+
+`quality bots apply --repo OWNER/NAME` plans by default (`--dry-run`): it prints each API call, the config pull request and the operator steps, and writes nothing. `--apply` runs only those calls: it switches on the settings above and opens one pull request on `chore/quality-bot-baseline` with the exported files the default branch lacks or drifts from. It exits 1 while calls or operator steps remain. Run it as an operator row outside the sandbox, with a token that may administer the repository. What no API call can do comes out as an operator step:
+
+- **App installation**: `install CodeRabbit: https://github.com/apps/coderabbitai/installations/new`; each install URL is the one `GET /apps/<slug>` returns, and an unknown slug stops the plan.
+- **CodeQL and Scorecard**: the setup page of the bot, the repository's code security settings or the Scorecard workflow setup.
+- **CODEOWNERS**: add the file with a default owner line; quality never generates it.
+
 ## Text presence tests
 
 `test.text-presence` flags a test that reduces a source file to the presence of text, which core's `docs/contributing/actions/testing/regression.md` forbids: parse, render or run the file and assert on the result instead. It flags a test function (Python `test*`, a JavaScript or TypeScript `test` or `it` callback, PHP `test*` or `#[Test]`, Rust `#[test]`, Go `Test*(t *testing.T)`, Java `@Test`, Ruby `test_*` or an `it` block, a shunit2 `test*()` shell function) that reads a file, asserts at least once that the read text contains something, asserts nothing but containment, and neither parses, renders, writes nor runs anything. A test whose containment checks are all negative, such as a policy scan, stays clean, as does one on runtime output or on a fixture it writes itself. For Python the check is a builtin that follows the read text through assignments, slices, splits, regex extracts, comprehensions and line filters, through module constants, class attributes and `setUp`/`setUpClass`, and through helpers of the same file or of other modules of the repository it imports; a lint scan that collects the files missing a text and asserts the list empty counts as a positive check, one that collects the files holding a text as a negative one, also where it first narrows the scan to the files holding a scope text. What production code returns stays clean unless its name says it reads, and a lexer or address parse counts as running code, as does a test helper named for evaluating a condition or an order, such as `holds` or `*_precedes_*`. A YAML, JSON or TOML parse counts only where the condition that produces a finding uses the structure itself, a key, a type, a count bound or a leaf's equality with a value; a containment, regex, `startswith` or `endswith` on a string leaf of the parsed data is text presence, also where parsed structure merely selects or exempts files. A text read from one file and looked for in another is a cross-reference, and text the test plants into a read file, by `+`, `replace`, `re.sub`, a literal line beside it or a `copy.deepcopy` of parsed data, makes its check a different one, as does a comparison with a module of the code under test. The finding sits on the test's first line, so its nocheck goes there: `def test_x():  # nocheck: test.text-presence -- <reason>`.
