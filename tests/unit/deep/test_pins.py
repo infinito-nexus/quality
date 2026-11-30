@@ -94,6 +94,21 @@ def test_heredoc_bodies_hold_no_instructions(tmp_path):
     ]
 
 
+def test_a_continued_from_is_one_instruction(tmp_path):
+    text = (
+        "FROM \\\n"
+        "  alpine:3.20 AS build\n"
+        "FROM build\n"
+        "FROM --platform=linux/amd64 \\\n"
+        "# the base\n"
+        "  debian:13\n"
+    )
+    assert pins_of(tmp_path, {"Dockerfile": text}) == [
+        Pin("Dockerfile", 1, "dockerfile", "alpine", "3.20", None, False),
+        Pin("Dockerfile", 4, "dockerfile", "debian", "13", None, False),
+    ]
+
+
 def test_a_masked_image_keeps_its_stage_alias(tmp_path):
     assert pins_of(tmp_path, {"Containerfile.base.j2": "FROM {{ base }} AS build\nFROM build\n"}) == []
 
@@ -103,6 +118,20 @@ def test_an_aliased_image_is_found_under_its_service(tmp_path):
     assert pins_of(tmp_path, {"compose.yml": text}) == [
         Pin("compose.yml", 1, "compose", "nginx", "1.27", None, False),
     ]
+
+
+def test_an_aliased_service_is_walked_under_services(tmp_path):
+    text = "x-service: &app\n  image: nginx:1.27\nservices:\n  app: *app\n  web: *app\n"
+    assert pins_of(tmp_path, {"compose.yml": text}) == [
+        Pin("compose.yml", 2, "compose", "nginx", "1.27", None, False),
+    ]
+
+
+def test_alias_cycles_and_bombs_stay_bounded(tmp_path):
+    levels = ["l0: &l0 [" + ", ".join(["x"] * 10) + "]"]
+    levels += [f"l{n}: &l{n} [" + ", ".join([f"*l{n - 1}"] * 10) + "]" for n in range(1, 9)]
+    bomb = "\n".join(levels) + "\nservices:\n  app: *l8\n  loop: &loop\n    self: *loop\n"
+    assert pins_of(tmp_path, {"compose.yml": bomb}) == []
 
 
 def test_compose_pins_skip_variables(tmp_path):

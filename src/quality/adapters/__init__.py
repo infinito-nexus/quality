@@ -240,8 +240,7 @@ class Collector:
             snapshot: Snapshot holding the files.
             paths: Files to check; a tool marked whole_snapshot in tools.yml gets
                 every file of the snapshot.
-            predicate: Selects the rules of this run; the convention rules
-                the snapshot's .quality/conventions.yml turns off never run.
+            predicate: Selects the rules of this run, less the conventions turned off.
             tolerant: True records a failing tool instead of aborting.
 
         Returns:

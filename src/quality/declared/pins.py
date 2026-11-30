@@ -23,6 +23,7 @@ FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECAS
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
 HEREDOC = re.compile(r"(?<!\S)\d*<<-?(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
 COMMENT = re.compile(r"^\s*#")
+CONTINUED = re.compile(r"\\\s*$")
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
 WORKFLOW_KEYS = {
     ("jobs", None, "container"): CONTAINER,
@@ -141,23 +142,65 @@ def dockerfile_pins(scanned: Scanned) -> list:
     """
     stages = {SCRATCH}
     found = []
-    offset = 0
-    bodies = []
-    for row, line in enumerate(scanned.masked.split("\n"), start=1):
-        if bodies:
-            bodies = bodies[1:] if line.strip() == bodies[0] else bodies
-        else:
-            found += from_pins(scanned, (row, line, offset), stages)
-            bodies = [] if COMMENT.match(line) else [match["word"] for match in HEREDOC.finditer(line)]
-        offset += len(line) + 1
+    for located in instructions(scanned.masked):
+        found += from_pins(scanned, located, stages)
     return found
+
+
+def instructions(masked: str) -> list:
+    """
+    Args:
+        masked: Text of a Dockerfile.
+
+    Returns:
+        (row of its first line, text, offset of its first character) per
+        instruction. Lines a trailing backslash continues form one text in
+        which that backslash, the line break and comment lines inside the
+        instruction are blanked, so every character keeps its offset.
+        Comment lines outside an instruction and heredoc bodies are left out.
+    """
+    found = []
+    bodies = []
+    pending = None
+    offset = 0
+    for row, line in enumerate(masked.split("\n"), start=1):
+        bodies, pending, done = next_line(bodies, pending, (row, line, offset))
+        found += done
+        offset += len(line) + 1
+    return found + ([] if pending is None else [pending])
+
+
+def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
+    """
+    Args:
+        bodies: Delimiters of the heredocs still open, the next one first.
+        pending: (row, text, offset) of an instruction a backslash continues,
+            or None.
+        located: (row, line, offset of the line in the text).
+
+    Returns:
+        (bodies, pending, finished instructions) after the line.
+    """
+    row, line, offset = located
+    if bodies:
+        return (bodies[1:] if line.strip() == bodies[0] else bodies), pending, []
+    if COMMENT.match(line):
+        blanked = None if pending is None else (pending[0], pending[1] + " " * (len(line) + 1), pending[2])
+        return bodies, blanked, []
+    first, text, start = (row, "", offset) if pending is None else pending
+    tail = CONTINUED.search(line)
+    if tail is not None:
+        return bodies, (first, text + line[: tail.start()] + " " * (len(tail.group()) + 1), start), []
+    text += line
+    return [match["word"] for match in HEREDOC.finditer(text)], None, [(first, text, start)]
 
 
 def from_pins(scanned: Scanned, located: tuple, stages: set) -> list:
     """
     Args:
         scanned: The Dockerfile.
-        located: (row, masked line, offset of the line in the text).
+        located: (row, masked instruction, offset of the instruction in the
+            text), as instructions() returns it.
         stages: Stage names seen so far; a FROM's `AS` alias joins them.
 
     Returns:
@@ -188,31 +231,52 @@ def children(node) -> list:
     return []
 
 
-def walked(node, keys: tuple, seen: set) -> list:
+def context(keys: tuple, patterns: tuple) -> frozenset:
+    """
+    Args:
+        keys: Mapping keys and sequence indexes leading to a node.
+        patterns: Key paths, None matching any key or index.
+
+    Returns:
+        The prefixes of the patterns the keys can still lead into; empty
+        where no pattern applies.
+    """
+    return frozenset(
+        pattern[: len(keys)]
+        for pattern in patterns
+        if len(keys) <= len(pattern) and all(want is None or want == have for want, have in zip(pattern, keys, strict=False))
+    )
+
+
+def walked(node, keys: tuple, patterns: tuple, seen: set) -> list:
     """
     Args:
         node: A composed YAML node.
         keys: Mapping keys and sequence indexes leading to it.
-        seen: Ids of the collections already walked; an aliased collection
-            is walked once, an aliased scalar under each key that names it.
+        patterns: Key paths the caller matches; an aliased node is walked
+            again under each pattern prefix it is reached by.
+        seen: (id, context) pairs already walked. The contexts are finite,
+            so an alias cycle or alias bomb is walked a bounded number of
+            times.
 
     Returns:
         (keys, node) for the node and every node below it.
     """
-    if id(node) in seen:
+    visit = (id(node), context(keys, patterns))
+    if visit in seen:
         return []
-    if not isinstance(node, yaml.ScalarNode):
-        seen.add(id(node))
+    seen.add(visit)
     found = [(keys, node)]
     for key, child in children(node):
-        found += walked(child, (*keys, key), seen)
+        found += walked(child, (*keys, key), patterns, seen)
     return found
 
 
-def yaml_nodes(scanned: Scanned) -> list:
+def yaml_nodes(scanned: Scanned, patterns: tuple) -> list:
     """
     Args:
         scanned: A YAML file, a template's Jinja masked.
+        patterns: Key paths the caller matches, as walked() takes them.
 
     Returns:
         walked() of every document; nothing for text no YAML parser reads,
@@ -224,7 +288,7 @@ def yaml_nodes(scanned: Scanned) -> list:
     seen = set()
     try:
         documents = list(yaml.compose_all(scanned.masked, Loader=yaml.SafeLoader))
-        return [found for document in documents for found in walked(document, (), seen)]
+        return [found for document in documents for found in walked(document, (), patterns, seen)]
     except yaml.YAMLError:
         return []
     except RecursionError:
@@ -267,7 +331,7 @@ def keyed_pins(patterns: dict, scanned: Scanned) -> list:
         One pin per literal value under such a key path.
     """
     found = []
-    for keys, node in yaml_nodes(scanned):
+    for keys, node in yaml_nodes(scanned, tuple(patterns)):
         origin = next((origin for pattern, origin in patterns.items() if matches(keys, pattern)), None)
         value = None if origin is None else scalar_value(scanned, node)
         parts = None if value is None else (uses_parts(value) if origin == USES else image_parts(value))
@@ -279,7 +343,7 @@ def keyed_pins(patterns: dict, scanned: Scanned) -> list:
 def declared_pins(source: pinfile.Source, scanned: Scanned) -> list:
     return [
         pin
-        for _keys, node in yaml_nodes(scanned)
+        for _keys, node in yaml_nodes(scanned, ())
         if isinstance(node, yaml.MappingNode) and (pin := declared_pin(source, scanned, dict(children(node)))) is not None
     ]
 
