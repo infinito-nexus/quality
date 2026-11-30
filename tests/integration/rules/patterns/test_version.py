@@ -127,6 +127,8 @@ def test_pip_versions_read_exact_pins_only():
         ("mcr.microsoft.com/playwright:v1.64.1.2", []),
         ("mcr.microsoft.com/playwright:latest", []),
         ("mcr.microsoft.com/playwright:v1.65.1-beta.1-jammy", ["1.65.1-beta.1"]),
+        ("mcr.microsoft.com/playwright:v1.65.1-preview.1-jammy", ["1.65.1-preview.1"]),
+        ("mcr.microsoft.com/playwright:v1.65.1-custom.1-noble", ["1.65.1-custom.1"]),
     ],
 )
 def test_copy_versions_read_image_tags(line, expected):
@@ -148,6 +150,9 @@ def test_copy_versions_read_image_tags(line, expected):
         ("version 1.2.3 and 1.2.3.4", []),
         ("base=img:v${version}", []),
         (f"NODE_VERSION={NODE}-rc.1", [("node_version", f"{NODE}-rc.1")]),
+        (f"NODE_VERSION={NODE}-snapshot", [("node_version", f"{NODE}-snapshot")]),
+        (f"FROM node:{NODE}-alpine3.19", [("node", NODE)]),
+        (f"FROM node:{NODE}-bookworm-slim", [("node", NODE)]),
     ],
 )
 def test_named_versions(line, expected):

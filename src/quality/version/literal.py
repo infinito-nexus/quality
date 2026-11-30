@@ -1,6 +1,31 @@
 import re
 
-VERSION = r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc|pre|preview|dev|next|canary)(?:[.-]?\d+)*)?"
+PLATFORMS = (
+    "alpine",
+    "slim",
+    "bookworm",
+    "bullseye",
+    "buster",
+    "trixie",
+    "jammy",
+    "noble",
+    "focal",
+    "bionic",
+    "ubuntu",
+    "debian",
+    "windowsservercore",
+    "nanoserver",
+    "linux",
+    "darwin",
+    "windows",
+    "amd64",
+    "arm64",
+    "x86",
+    "musl",
+    "gnu",
+)
+IDENTIFIER = rf"(?!(?:{'|'.join(PLATFORMS)})(?![a-z]))[0-9A-Za-z]+"
+VERSION = rf"\d+\.\d+\.\d+(?:-{IDENTIFIER}(?:[.-]{IDENTIFIER})*)?"
 NAMED_VERSION = re.compile(
     r"(?<![\w./-])(?P<name>[A-Za-z][\w.-]*(?:/[\w.-]+)*)"
     r"[\"']?\s*(?::=|\?=|\+=|==|[:=@])\s*[\"']?v?"
