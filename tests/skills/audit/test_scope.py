@@ -94,6 +94,8 @@ def test_a_file_a_manifest_pulls_in_is_no_documentation(scope):
         ("--requirement=../shared.txt\nflask==3\n", {"shared.txt"}),
         ("-c pins.txt\n--constraint lock.txt\n", {"deps/pins.txt", "deps/lock.txt"}),
         ("flask==3\n# -r not.txt\n", set()),
+        ("-rbase.txt\n", {"deps/base.txt"}),
+        ("-r \\\n    base.txt\n", {"deps/base.txt"}),
     ],
 )
 def test_manifest_includes_resolve_against_the_manifest_folder(scope, tmp_path, text, pulled):
@@ -103,6 +105,31 @@ def test_manifest_includes_resolve_against_the_manifest_folder(scope, tmp_path, 
     scope.git(repo, "init", "-q", "-b", "main")
     committed(scope, repo, "deps")
     assert scope.included(repo, ("HEAD",)) == frozenset(pulled)
+
+
+def test_nested_includes_and_linked_manifests_are_followed(scope, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "ci").mkdir(parents=True)
+    (repo / "deps").mkdir()
+    (repo / "requirements.txt").write_text("-r ci/common.txt\n", encoding="utf-8")
+    (repo / "ci" / "common.txt").write_text("-r base.txt\n", encoding="utf-8")
+    (repo / "deps" / "real.txt").write_text("-c pins.txt\n", encoding="utf-8")
+    (repo / "constraints.txt").symlink_to("deps/real.txt")
+    scope.git(repo, "init", "-q", "-b", "main")
+    committed(scope, repo, "nested")
+    assert scope.included(repo, ("HEAD",)) == {"ci/common.txt", "ci/base.txt", "deps/real.txt", "deps/pins.txt"}
+
+
+def test_a_submodule_bump_is_changed_even_when_gitmodules_ignores_it(scope, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "dep").mkdir(parents=True)
+    (repo / ".gitmodules").write_text('[submodule "dep"]\n\tpath = dep\n\turl = ../dep\n\tignore = all\n', encoding="utf-8")
+    scope.git(repo, "init", "-q", "-b", "main")
+    scope.git(repo, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},dep")
+    committed(scope, repo, "base")
+    scope.git(repo, "update-index", "--cacheinfo", f"160000,{'2' * 40},dep")
+    committed(scope, repo, "bump")
+    assert scope.changed(repo, "HEAD~1", "HEAD") == ["dep"]
 
 
 def committed(scope, repo: Path, message: str) -> None:

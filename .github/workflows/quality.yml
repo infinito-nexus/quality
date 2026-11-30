@@ -9,7 +9,7 @@ on:
         type: string
         default: ""
       base-ref:
-        description: Ref the differential gate compares against; empty means the pull request base, else the commit before the push
+        description: Ref the differential gate compares against; empty means the pull request base, else the commit before the push, else for the first push of a branch its merge base with the default branch
         required: false
         type: string
         default: ""
@@ -55,9 +55,11 @@ jobs:
           BASE_INPUT: ${{ inputs.base-ref }}
           PR_BASE: ${{ github.base_ref }}
           PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           base="${BASE_INPUT:-${PR_BASE:+origin/$PR_BASE}}"  # nocheck: clean.default-value -- precedence of the three event sources, an empty result fails below
           base="${base:-$PUSH_BEFORE}"  # nocheck: clean.default-value -- precedence of the three event sources, an empty result fails below
+          if [[ "$base" =~ ^0+$ && -n "$DEFAULT_BRANCH" ]]; then base="$(git merge-base "origin/${DEFAULT_BRANCH}" HEAD)" || exit 2; fi
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then echo "::error::no base for the differential gate: pass inputs.base-ref" >&2; exit 2; fi
           test "$(git rev-parse --is-shallow-repository)" = false
           sha="$(git rev-parse --verify "${base}^{commit}")"

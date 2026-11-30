@@ -10,7 +10,9 @@ RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 BUILD_INPUTS = ("requirements", "constraints", "cmakelists")
 MANIFEST_WORDS = ("requirements", "constraints")
-INCLUDE = re.compile(r"^\s*(?:-r|-c|--requirement|--constraint)(?:=|\s+)(\S+)", re.MULTILINE)
+INCLUDE = re.compile(r"^\s*(?:-[rc]\s*|--(?:requirement|constraint)(?:=|\s+))(\S+)", re.MULTILINE)
+CONTINUED = re.compile(r"\\\r?\n")
+LINK_MODE = "120000"
 INSTRUCTIONS = ("skill", "agent", "claude", "gemini", "copilot-instructions")
 AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".gemini", ".cursor"})
 SHARED_WRITE = 0o022
@@ -175,11 +177,11 @@ def changed(root: Path, start: str, end: str) -> list[str]:
         deletion of its source and the addition of its target, so neither
         side escapes the reviewed-path gate.
     """
-    return names(git(root, "diff", "--name-only", "--no-renames", "-z", start, end))
+    return names(git(root, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", start, end))
 
 
 def deleted(root: Path, start: str, end: str) -> list[str]:
-    return names(git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", start, end))
+    return names(git(root, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "--diff-filter=D", "-z", start, end))
 
 
 def manifest(name: str) -> bool:
@@ -200,21 +202,42 @@ def included(root: Path, refs: tuple[str, ...]) -> frozenset:
 
     Returns:
         Every path a dependency manifest of those commits pulls in with -r,
-        -c, --requirement or --constraint, resolved against the manifest's
-        folder.
+        -c, --requirement or --constraint, attached or continued with a
+        backslash, resolved against the including file's folder and followed
+        through every included file and symbolic link.
     """
     found = set()
     for ref in refs:
-        for name in git(root, "ls-tree", "-r", "--name-only", "-z", ref).split("\0"):
-            if name and manifest(name):
-                text = git(root, "show", f"{ref}:{name}")
-                found |= pulled(name, text)
+        tree = entries(root, ref)
+        todo = sorted(name for name in tree if manifest(name))
+        seen = set()
+        while todo:
+            name = todo.pop()
+            if name in seen or name not in tree:
+                continue
+            seen.add(name)
+            text = git(root, "show", f"{ref}:{name}")
+            targets = {joined(name, text.strip())} if tree[name] == LINK_MODE else pulled(name, text)
+            found |= targets
+            todo += sorted(targets)
     return frozenset(found)
 
 
+def entries(root: Path, ref: str) -> dict:
+    listing = {}
+    for row in git(root, "ls-tree", "-r", "-z", ref).split("\0"):
+        if row:
+            meta, _, name = row.partition("\t")
+            listing[name] = meta.split()[0]
+    return listing
+
+
+def joined(name: str, target: str) -> str:
+    return posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+
+
 def pulled(name: str, text: str) -> set:
-    folder = posixpath.dirname(name)
-    return {posixpath.normpath(posixpath.join(folder, target)) for target in INCLUDE.findall(text)}
+    return {joined(name, target) for target in INCLUDE.findall(CONTINUED.sub(" ", text))}
 
 
 def documentation(name: str, inputs: frozenset) -> bool:

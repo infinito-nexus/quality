@@ -9,6 +9,10 @@ rule:
   has:
     field: key
     pattern: $KEY
+    not:
+      has:
+        kind: escape_sequence
+        stopBy: end
   follows:
     any:
       - kind: block_mapping_pair

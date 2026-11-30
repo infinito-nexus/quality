@@ -8,6 +8,7 @@ import pytest
 from quality import QualityError, db, modes
 from quality.environment import tool_environment
 from quality.legal import index
+from quality.process import Completed
 from quality.ruledata import load
 from tests.unit.deep.support import RULES
 
@@ -246,6 +247,33 @@ def test_fetch_trivy_loads_the_vulnerability_and_the_java_database(tmp_path):
     assert calls[0][calls[0].index("--db-repository") + 1] == settings["db_repository"]
     assert calls[1][calls[1].index("--java-db-repository") + 1] == settings["java_db_repository"]
     assert not (work / "home").exists()
+
+
+def test_failed_fetch_names_the_tail_of_trivy_stderr_without_credentials(tmp_path, monkeypatch):
+    shims, work = tmp_path / "shims", tmp_path / "work"
+    shims.mkdir()
+    work.mkdir()
+    (shims / "trivy").write_text("#!/bin/sh\n", encoding="utf-8")
+    (shims / "trivy").chmod(0o755)
+    noise = [f"INFO\tline {number:02d}" for number in range(30)]
+    fatal = [
+        "FATAL\tFatal error\trun error: failed to download artifact from ghcr.io/aquasecurity/trivy-java-db:1:",
+        "\t* GET https://ghcr.io/token?scope=repository&service=ghcr.io: DENIED: requested access is denied",
+        "\tAuthorization: Bearer ghp_faketoken123, proxy auth Basic dXNlcjpwYXNz",
+        "\tvia https://robot:hunter2@proxy.example:3128/?access_token=tok456&password=pw789",
+    ]
+    stderr = "\n".join([*noise, *fatal]).encode()
+    monkeypatch.setattr(db, "run", lambda *_args: Completed(1, b"", stderr))
+    data = load(RULES)
+    with pytest.raises(QualityError) as raised:
+        db.fetch_trivy(work, data, str(shims), {})
+    message = str(raised.value)
+    assert message.startswith(f"trivy could not fetch {data.tool('trivy')['db_repository']} (exit 1): ")
+    assert "DENIED: requested access is denied" in message
+    assert "INFO line 14" in message
+    assert "INFO line 13" not in message
+    for secret in ("ghp_faketoken123", "dXNlcjpwYXNz", "robot", "hunter2", "tok456", "pw789"):
+        assert secret not in message
 
 
 def test_default_cache_is_created_private(tmp_path):

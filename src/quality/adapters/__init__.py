@@ -174,9 +174,13 @@ def reads_by_name(binding, path: str) -> bool:
         path: Path relative to the repository root.
 
     Returns:
-        True only when the enforcer's `files` patterns match the path.
+        True only when the enforcer's `files` patterns match the path and
+        the enforcer does not set `size_guard: false`.
     """
-    return "files" in binding.settings and selector(binding)(path, frozenset())
+    settings = binding.settings
+    guarded = settings.get("size_guard") is not False
+    named = "files" in settings
+    return guarded and named and selector(binding)(path, frozenset())
 
 
 def bind_files(data: RuleData, bindings: list, kinds: dict, predicate) -> list:
