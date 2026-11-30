@@ -8,6 +8,7 @@ import yaml
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "quality.yml"
 ZERO = "0" * 40
 IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false"]
+ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def base_script() -> str:
@@ -16,7 +17,7 @@ def base_script() -> str:
 
 
 def git(repo: Path, *args: str) -> str:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | ISOLATED
     return subprocess.run(["git", *IDENTITY, *args], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
 
 
@@ -35,7 +36,7 @@ def repo(tmp_path):
 def resolve(repo: Path, tmp_path: Path, **inputs: str) -> tuple:
     output = tmp_path / "output"
     output.write_text("", encoding="utf-8")
-    env = {key: os.environ[key] for key in ("PATH", "HOME")}
+    env = {key: os.environ[key] for key in ("PATH", "HOME")} | ISOLATED
     env.update({"GITHUB_OUTPUT": str(output), "BASE_INPUT": "", "PR_BASE": "", "PUSH_BEFORE": "", "DEFAULT_BRANCH": ""})
     env.update(inputs)
     result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", base_script()], cwd=repo, env=env, capture_output=True, text=True)
