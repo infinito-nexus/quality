@@ -74,6 +74,13 @@ def test_mask_jinja_blanks_every_tag_and_keeps_offsets():
     assert masked.count("\n") == TEMPLATE.count("\n")
 
 
+def test_mask_jinja_reads_closing_delimiters_inside_strings_as_text():
+    tags = ['{% set x = "%}" %}', "{{ '}}' }}", '{{ "a\\"}}" }}']
+    rests = ["FROM a\n", "b\n", "c\n"]
+    masked = mask_jinja("".join(tag + rest for tag, rest in zip(tags, rests, strict=True)))
+    assert masked == "".join(" " * len(tag) + rest for tag, rest in zip(tags, rests, strict=True))
+
+
 def test_mask_jinja_leaves_plain_text_and_unclosed_tags():
     text = "FROM python:3.12-slim\nRUN echo ${HOME} {{ open\n"
     assert mask_jinja(text) == text

@@ -5,7 +5,8 @@ from pathlib import PurePosixPath
 VERSION_SUFFIX = re.compile(r"[0-9.]+$")
 CODE_KIND = "code"
 JINJA_KIND = "jinja"
-JINJA_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.DOTALL)
+JINJA_CODE = r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\"'])*?"
+JINJA_TAG = re.compile(r"\{\{" + JINJA_CODE + r"\}\}|\{%" + JINJA_CODE + r"%\}|\{#.*?#\}", re.DOTALL)
 LINE_CONTENT = re.compile(r"[^\r\n]")
 
 
@@ -21,7 +22,9 @@ def mask_jinja(text: str) -> str:
     Returns:
         The text with every expression, statement and comment tag blanked to
         spaces and its line breaks kept, so each character left keeps its
-        offset, line and column. An unclosed tag stays as it is.
+        offset, line and column. A quoted string in an expression or
+        statement tag may hold its closing delimiter. An unclosed tag, or
+        one with an unclosed string, stays as it is.
     """
     return JINJA_TAG.sub(lambda tag: LINE_CONTENT.sub(" ", tag.group()), text)
 

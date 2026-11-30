@@ -22,6 +22,8 @@ NULL_TAG = "tag:yaml.org,2002:null"
 FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECASE)
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
 HEREDOC = re.compile(r"(?<!\S)\d*<<-?(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
+HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:RUN|COPY|ADD)(?:\s|$)", re.IGNORECASE)
+MERGE_TAG = "tag:yaml.org,2002:merge"
 COMMENT = re.compile(r"^\s*#")
 CONTINUED = re.compile(r"\\\s*$")
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
@@ -192,7 +194,21 @@ def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
     if tail is not None:
         return bodies, (first, text + line[: tail.start()] + " " * (len(tail.group()) + 1), start), []
     text += line
-    return [match["word"] for match in HEREDOC.finditer(text)], None, [(first, text, start)]
+    return heredocs(text), None, [(first, text, start)]
+
+
+def heredocs(text: str) -> list:
+    """
+    Args:
+        text: One whole instruction.
+
+    Returns:
+        The delimiters of the heredocs it opens, in order. Only RUN, COPY
+        and ADD take heredocs; `<<EOF` in any other instruction is text.
+    """
+    if HEREDOC_INSTRUCTION.match(text) is None:
+        return []
+    return [match["word"] for match in HEREDOC.finditer(text)]
 
 
 def from_pins(scanned: Scanned, located: tuple, stages: set) -> list:
@@ -225,10 +241,40 @@ def usable(scanned: Scanned, match: re.Match, offset: int, stages: set) -> bool:
 
 def children(node) -> list:
     if isinstance(node, yaml.MappingNode):
-        return [(key.value, value) for key, value in node.value if isinstance(key, yaml.ScalarNode)]
+        return list(entries(node, set()).items())
     if isinstance(node, yaml.SequenceNode):
         return list(enumerate(node.value))
     return []
+
+
+def entries(node: yaml.MappingNode, merged: set) -> dict:
+    """
+    Args:
+        node: A composed YAML mapping node.
+        merged: Ids of the mappings already expanded into the result. A
+            merge cycle, or a mapping merged twice, adds nothing again,
+            since its keys are already there.
+
+    Returns:
+        Key to value node of the mapping's effective entries by YAML merge
+        precedence: its own keys win over merged ones, and of the mappings
+        a `<<` key names, singly or as a sequence, the earlier one wins.
+    """
+    merged.add(id(node))
+    own = {key.value: value for key, value in node.value if isinstance(key, yaml.ScalarNode) and key.tag != MERGE_TAG}
+    inherited = {}
+    for source in merge_sources(node):
+        if id(source) not in merged:
+            inherited = entries(source, merged) | inherited
+    return inherited | own
+
+
+def merge_sources(node: yaml.MappingNode) -> list:
+    found = []
+    for key, value in node.value:
+        if isinstance(key, yaml.ScalarNode) and key.tag == MERGE_TAG:
+            found += value.value if isinstance(value, yaml.SequenceNode) else [value]
+    return [source for source in found if isinstance(source, yaml.MappingNode)]
 
 
 def context(keys: tuple, patterns: tuple) -> frozenset:
@@ -260,7 +306,8 @@ def walked(node, keys: tuple, patterns: tuple, seen: set) -> list:
             times.
 
     Returns:
-        (keys, node) for the node and every node below it.
+        (keys, node) for the node and every node below it, a mapping's
+        entries resolved through its merge keys as entries() does.
     """
     visit = (id(node), context(keys, patterns))
     if visit in seen:

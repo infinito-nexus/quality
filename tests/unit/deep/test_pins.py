@@ -94,6 +94,14 @@ def test_heredoc_bodies_hold_no_instructions(tmp_path):
     ]
 
 
+def test_only_run_copy_and_add_open_heredocs(tmp_path):
+    text = 'FROM alpine:3.20\nLABEL description=" <<EOF "\nFROM debian:13\n'
+    assert pins_of(tmp_path, {"Dockerfile": text}) == [
+        Pin("Dockerfile", 1, "dockerfile", "alpine", "3.20", None, False),
+        Pin("Dockerfile", 3, "dockerfile", "debian", "13", None, False),
+    ]
+
+
 def test_a_continued_from_is_one_instruction(tmp_path):
     text = (
         "FROM \\\n"
@@ -124,6 +132,30 @@ def test_an_aliased_service_is_walked_under_services(tmp_path):
     text = "x-service: &app\n  image: nginx:1.27\nservices:\n  app: *app\n  web: *app\n"
     assert pins_of(tmp_path, {"compose.yml": text}) == [
         Pin("compose.yml", 2, "compose", "nginx", "1.27", None, False),
+    ]
+
+
+def test_merge_keys_give_a_service_its_inherited_image(tmp_path):
+    text = (
+        "x-base: &base\n"
+        "  image: nginx:1.27\n"
+        "x-other: &other\n"
+        "  image: redis:7\n"
+        "services:\n"
+        "  app:\n"
+        "    <<: *base\n"
+        "  multi:\n"
+        "    <<: [*other, *base]\n"
+        "  own:\n"
+        "    <<: *base\n"
+        "    image: nginx:1.28\n"
+        "  loop: &loop\n"
+        "    <<: *loop\n"
+    )
+    assert pins_of(tmp_path, {"compose.yml": text}) == [
+        Pin("compose.yml", 2, "compose", "nginx", "1.27", None, False),
+        Pin("compose.yml", 4, "compose", "redis", "7", None, False),
+        Pin("compose.yml", 12, "compose", "nginx", "1.28", None, False),
     ]
 
 
