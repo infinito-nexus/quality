@@ -3,10 +3,27 @@ from collections import Counter
 import pytest
 
 from quality.adapters import builtin
+from quality.embedded.program import javascript_bodies, python_bodies
+from quality.embedded.recipes import make_recipes, run_bodies
+from quality.embedded.shell import embedded_bodies
 from quality.legal.index import license_of
 from quality.legal.spdx import allowed
 
 PERMISSIVE = {"MIT", "ISC", "Apache-2.0"}
+WORKFLOW_HEAD = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - name: s\n        run: |\n"
+SHELL_HEREDOC = "#!/bin/bash\nset -e\npython3 - <<'EOF'\nimport sys\nprint(sys.argv)\nEOF\necho done\n"
+NESTED = "#!/bin/bash\nbash -c \"\nset -e\nsh -c '\n  a\n  b'\n\"\n"
+ANSIBLE = (
+    "- name: wrapped\n  ansible.builtin.shell: |\n    bash -lc '\n      a\n      b'\n"
+    "- name: plain\n  ansible.builtin.shell: |\n    echo a\n    echo b\n"
+)
+ANSIBLE_ARGV = '- name: argv\n  ansible.builtin.command:\n    argv: [sh, -c, "a\\nb"]\n'
+COMPOSE_ARGV = 'services:\n  app:\n    image: busybox:1.37\n    entrypoint: ["sh", "-c", "a\\nb"]\n'
+MAKEFILE = 'run:\n\tpython3 -c "import sys; \\\n\tprint(sys.argv)"\nshort:\n\tpython3 -c "import sys"\n'
+DOCKERFILE = "FROM python:3.12\nRUN <<EOF\npython3 - <<PY\nprint(1)\nprint(2)\nPY\nEOF\n"
+PYTHON = 'import subprocess\n\nsubprocess.run(["sh", "-c", "a\\nb"])\nsubprocess.run(["sh", "-c", "a"])\n'
+JAVASCRIPT = 'import { execa } from "execa";\n\nawait execa("sh", ["-c", "a\\nb"]);\nawait execa("sh", ["-c", "a"]);\n'
+INTERPRETER_CALLS = ["sh -c", "bash -lc", "dash -c", "zsh -c", "python3 -c", "node -e", "php -r", "perl -e", "ruby -e"]
 JOB = "    runs-on: ubuntu-latest\n    steps:\n      - &step\n        name: s\n        run: echo 1\n"
 REFERENCES = 200
 
@@ -114,3 +131,97 @@ def test_license_of_prefers_the_release_then_the_shared_licence():
     assert license_of(packages, "npm", "c", "") is None
     assert license_of(packages, "PyPI", "a", "1.0.0") is None
     assert license_of(None, "npm", "a", "1.0.0") is None
+
+
+def multi_line(found: list) -> list:
+    return [(line, name) for line, name, count in found if count > 1]
+
+
+def workflow_run(body: list) -> bytes:
+    script = "".join(f"          {line}\n" for line in ["bash -lc '", *body, "'"])
+    return (WORKFLOW_HEAD + script).encode()
+
+
+@pytest.mark.parametrize(("body", "expected"), [(["a", "b"], [(8, "bash")]), (["a"], [])])
+def test_a_workflow_run_holding_bash_lc_is_one_finding_from_two_lines(body, expected):
+    assert multi_line(builtin.yaml_bodies(workflow_run(body))) == expected
+
+
+def test_a_python_heredoc_in_a_shell_script_names_python3():
+    assert multi_line(embedded_bodies(SHELL_HEREDOC, 1, 1)) == [(3, "python3")]
+
+
+def test_a_shell_body_nested_in_a_shell_body_is_one_finding_per_level():
+    assert multi_line(embedded_bodies(NESTED, 1, 1)) == [(2, "bash"), (4, "sh")]
+
+
+def test_an_ansible_shell_task_is_scanned_and_one_without_an_interpreter_is_clean():
+    assert multi_line(builtin.yaml_bodies(ANSIBLE.encode())) == [(3, "bash")]
+
+
+@pytest.mark.parametrize(("text", "line"), [(ANSIBLE_ARGV, 3), (COMPOSE_ARGV, 4)])
+def test_an_argv_list_carrying_sh_c_is_a_finding(text, line):
+    assert multi_line(builtin.yaml_bodies(text.encode())) == [(line, "sh")]
+
+
+def test_a_makefile_recipe_continuing_python3_c_is_one_finding():
+    assert multi_line(embedded_bodies(make_recipes(MAKEFILE), 1, 1)) == [(2, "python3")]
+
+
+def test_make_recipes_keep_only_recipe_lines_and_name_make_variables():
+    assert make_recipes("x = 1\nall:\n\t$(PYTHON) -c 'a' $$HOME\n") == "\n\n\tpython -c 'a' $HOME\n"
+
+
+def test_a_dockerfile_run_heredoc_holding_a_python_heredoc_is_one_finding():
+    assert multi_line(embedded_bodies(DOCKERFILE, 1, 1)) == [(3, "python3")]
+
+
+def test_dockerfile_run_bodies_are_the_heredoc_bodies_or_the_instruction():
+    text = "FROM debian:12\nRUN apt-get update \\\n  && apt-get install -y curl\nRUN <<EOF\na\nb\nEOF\nCMD [\"x\"]\n"
+    assert run_bodies(text) == [(2, " apt-get update \\\n  && apt-get install -y curl"), (4, "a\nb")]
+
+
+def test_python_and_javascript_argument_lists_carrying_sh_c_are_one_finding_each():
+    assert multi_line(python_bodies(PYTHON.encode())) == [(3, "sh")]
+    assert multi_line(javascript_bodies(JAVASCRIPT)) == [(3, "sh")]
+
+
+def test_a_python_shell_string_is_scanned_one_level_down():
+    source = "import os\n\nos.system(\"bash -c '\\na\\nb'\")\n"
+    assert multi_line(python_bodies(source.encode())) == [(3, "bash")]
+
+
+@pytest.mark.parametrize("call", INTERPRETER_CALLS)
+def test_every_interpreter_flags_a_body_from_two_lines(call):
+    name = call.split()[0]
+    assert multi_line(embedded_bodies(f"{call} '\na\nb'\n", 1, 1)) == [(1, name)]
+    assert multi_line(embedded_bodies(f"{call} '\na'\n", 1, 1)) == []
+
+
+@pytest.mark.parametrize(
+    ("script", "name"),
+    [
+        ("python3 - <<'EOF'\na\nb\nEOF\n", "python3"),
+        ("bash <<EOF\na\nb\nEOF\n", "bash"),
+        ("php <<-EOF\n\ta\n\tb\n\tEOF\n", "php"),
+        ('bash <<< "a\nb"\n', "bash"),
+        ("bash -euo pipefail -c '\na\nb'\n", "bash"),
+        ("docker exec app sh -c '\na\nb'\n", "sh"),
+    ],
+)
+def test_fed_and_wrapped_interpreters_are_found(script, name):
+    assert multi_line(embedded_bodies(script, 1, 1)) == [(1, name)]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "echo bash -c '\na\nb'\n",
+        "cat <<EOF > notes.txt\na\nb\nEOF\n",
+        "x=$(( 1 << 2 ))\nbash -c 'a'\n",
+        "# bash -c '\na\nb'\n",
+        "bash script.sh '\na\nb'\n",
+    ],
+)
+def test_text_no_interpreter_runs_is_clean(script):
+    assert multi_line(embedded_bodies(script, 1, 1)) == []

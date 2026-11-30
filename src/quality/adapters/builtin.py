@@ -6,13 +6,21 @@ import yaml
 
 from quality import QualityError
 from quality.adapters.textpresence import text_presence
+from quality.embedded.program import javascript_bodies, python_bodies
+from quality.embedded.recipes import make_recipes, run_bodies
+from quality.embedded.shell import argv_findings, embedded_bodies
 from quality.gate import code_hit, metric_hit
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.ruledata import YAML_LOADER, require
+from quality.suppress import nocheck_rule, rule_matches
 
 ROOT_FOLDER = "."
 SEPARATOR = re.compile(r"[_-]")
 CONTINUATION = "\\"
+SCRIPT_KEYS = frozenset({"run", "shell", "command", "script", "raw", "win_shell", "cmd", "entrypoint"})
+ARGV_KEY = "argv"
+MODULE_PREFIX = re.compile(r"(?:ansible\.(?:builtin|legacy|windows)|community\.\w+)\.")
+LITERAL_STYLE = "|"
 
 
 def file_lines(item, snapshot) -> list:
@@ -36,21 +44,169 @@ def file_lines(item, snapshot) -> list:
 def inline_scripts(item, snapshot) -> list:
     """
     Args:
-        item: Bound rule with its workflow files.
+        item: Bound rule with its workflow, YAML and Dockerfile files.
         snapshot: Snapshot holding the files.
 
     Returns:
-        One metric finding per `run:` block over the limit of logical lines,
-        keyed by job and step id, name or position.
+        One metric finding per script block over the limit of logical lines:
+        a workflow `run:` block keyed by job and step id, name or position,
+        a YAML scalar under a script key such as Ansible's `shell:` or
+        compose's `command:` keyed by its path, a Dockerfile RUN body keyed
+        by its position.
     """
     rule = item.binding.rule
     hits = []
     for path in item.files:
-        for entity, row, script in workflow_scripts(snapshot.data(path)):
+        for entity, row, script in script_blocks(snapshot.data(path), snapshot.kinds_of(path)):
             value = logical_lines(script)
             if value > rule.metric["limit"]:
                 hits.append(metric_hit(rule, path, row, value, entity))
     return hits
+
+
+def script_blocks(data: bytes, kinds: frozenset) -> list:
+    if "workflow" in kinds:
+        return workflow_scripts(data)
+    if "yaml" in kinds:
+        return yaml_scripts(data)
+    if "dockerfile" in kinds:
+        runs = run_bodies(data.decode("utf-8", "replace"))
+        return [(f"RUN {number}", row, script) for number, (row, script) in enumerate(runs, start=1)]
+    return []
+
+
+def yaml_scripts(data: bytes) -> list:
+    return [
+        ("/".join(labels), node.start_mark.line + 1, node.value)
+        for labels, key, node in script_nodes(data)
+        if key in SCRIPT_KEYS and isinstance(node, yaml.ScalarNode)
+    ]
+
+
+def script_nodes(data: bytes) -> list:
+    """
+    Args:
+        data: YAML file content.
+
+    Returns:
+        (labels, key, node) per scalar or sequence under a script key or
+        `argv`, an Ansible module prefix such as `ansible.builtin.` dropped
+        from the key; labels name the mapping keys above it and each list
+        item by its `name` or position. Each node is visited once.
+    """
+    try:
+        roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
+    except yaml.YAMLError:
+        return []
+    found = []
+    seen = set()
+    for index, root in enumerate(roots):
+        walk_scripts(root, (str(index),) if index else (), seen, found)
+    return found
+
+
+def walk_scripts(node, labels: tuple, seen: set, found: list) -> None:
+    if not first_visit(seen, node):
+        return
+    if isinstance(node, yaml.SequenceNode):
+        for index, item in enumerate(node.value):
+            walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
+    for name, value in mapping_items(node):
+        key = script_key(name)
+        if key is not None and id(value) not in seen and isinstance(value, (yaml.ScalarNode, yaml.SequenceNode)):
+            found.append(((*labels, name), key, value))
+        walk_scripts(value, (*labels, name), seen, found)
+
+
+def script_key(name: str) -> str | None:
+    """
+    Args:
+        name: A mapping key.
+
+    Returns:
+        The script key or `argv` it names, an Ansible module prefix dropped,
+        or None.
+    """
+    prefix = MODULE_PREFIX.match(name)
+    key = name[prefix.end() :] if prefix else name
+    return key if key in SCRIPT_KEYS or key == ARGV_KEY else None
+
+
+def embedded_code(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule with its files.
+        snapshot: Snapshot holding the files.
+
+    Returns:
+        One metric finding per body handed to an interpreter as text with
+        more lines than the limit, nested bodies one each, named by the
+        interpreter; see waived_row() for its line.
+    """
+    rule = item.binding.rule
+    hits = []
+    for path in item.files:
+        found = [entry for entry in file_bodies(snapshot, path) if entry[2] > rule.metric["limit"]]
+        taken = {row for row, _, _ in found}
+        hits += [
+            metric_hit(rule, path, waived_row(snapshot, path, row, rule.id, taken), value, name)
+            for row, name, value in found
+        ]
+    return hits
+
+
+def file_bodies(snapshot, path: str) -> list:
+    kinds = snapshot.kinds_of(path)
+    data = snapshot.data(path)
+    text = data.decode("utf-8", "replace")
+    if kinds & {"workflow", "yaml"}:
+        return yaml_bodies(data)
+    if kinds & {"shell", "dockerfile"}:
+        return embedded_bodies(text, 1, 1)
+    if "make" in kinds:
+        return embedded_bodies(make_recipes(text), 1, 1)
+    if "python" in kinds:
+        return python_bodies(data)
+    return javascript_bodies(text) if kinds & {"javascript", "typescript", "tsx"} else []
+
+
+def yaml_bodies(data: bytes) -> list:
+    found = []
+    for _, key, node in script_nodes(data):
+        if isinstance(node, yaml.SequenceNode):
+            found += argv_findings([scalar(item) for item in node.value], node.start_mark.line + 1)
+        elif key != ARGV_KEY:
+            literal = node.style == LITERAL_STYLE
+            found += embedded_bodies(node.value, node.start_mark.line + (2 if literal else 1), int(literal))
+    return found
+
+
+def waived_row(snapshot, path: str, row: int, rule_id: str, taken: set) -> int:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: The file.
+        row: Line of the interpreter call.
+        rule_id: The rule reporting it.
+        taken: Lines of every finding of the rule in the file.
+
+    Returns:
+        The line above the call where a nocheck naming the rule stands alone
+        there, no finding of the rule sits on it and none waives the call's
+        own line, since no comment can follow the opening quote of a body;
+        else the call's line.
+    """
+    above = row - 1
+    if above < 1 or above in taken or names_rule(snapshot.comment(path, row), rule_id):
+        return row
+    comment = snapshot.comment(path, above)
+    alone = comment is not None and snapshot.lines(path)[above - 1].strip() == comment.strip()
+    return above if alone and names_rule(comment, rule_id) else row
+
+
+def names_rule(comment: str | None, rule_id: str) -> bool:
+    name = None if comment is None else nocheck_rule(comment)
+    return name is not None and rule_matches(rule_id, name)
 
 
 def workflow_scripts(data: bytes) -> list:
@@ -307,6 +463,7 @@ def syntax(parser):
 BUILTINS = {
     "file-lines": file_lines,
     "inline-script": inline_scripts,
+    "embedded-code": embedded_code,
     "uncounted-line-break": uncounted_line_breaks,
     "json-syntax": syntax(json_error),
     "yaml-syntax": syntax(yaml_error),

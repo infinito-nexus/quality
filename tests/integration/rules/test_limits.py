@@ -166,6 +166,56 @@ def test_inline_script_aliases_counted_once(target):
     ]
 
 
+def indented(lines: list, indent: str) -> str:
+    return "".join(f"{indent}{line}\n" for line in lines)
+
+
+SCRIPT_FILES = {
+    "tasks/main.yml": ("- name: long\n  ansible.builtin.shell: |\n", "    ", "", 2),
+    "compose.yml": ("services:\n  app:\n    image: busybox:1.37\n    command: |\n", "      ", "", 4),
+    "Dockerfile": ("FROM busybox:1.37\nRUN <<EOF\n", "", "EOF\n", 2),
+}
+INLINE = "clean.inline-script"
+EMBEDDED = "clean.embedded-code"
+
+
+def rule_findings(result, rule: str) -> list:
+    return [(item["path"], item["line"], item["value"]) for item in report(result)["findings"] if item["rule"] == rule]
+
+
+@pytest.mark.parametrize("path", sorted(SCRIPT_FILES))
+def test_inline_script_limit_beyond_workflows(target, path):
+    head, indent, tail, line = SCRIPT_FILES[path]
+    target.write("seed.py", "x = 1\n")
+    target.commit()
+    target.write(path, head + indented(ELEVEN, indent) + tail)
+    target.stage()
+    assert rule_findings(target.check("--staged", "--json"), INLINE) == []
+    target.write(path, head + indented(TWELVE, indent) + tail)
+    target.stage()
+    assert rule_findings(target.check("--staged", "--json"), INLINE) == [(path, line, 12)]
+
+
+def test_embedded_code_in_a_workflow_run(target):
+    target.write("seed.py", "x = 1\n")
+    target.commit()
+    target.write(".github/workflows/w.yml", workflow(("one", ["bash -lc '", "  a'"]), ("two", ["bash -lc '", "  a", "  b'"])))
+    target.stage()
+    assert rule_findings(target.check("--staged", "--json"), EMBEDDED) == [(".github/workflows/w.yml", 12, 2)]
+
+
+def test_embedded_code_nocheck_above_the_call_waives_that_call_only(target):
+    target.write("seed.py", "x = 1\n")
+    target.commit()
+    script = "#!/bin/bash\n# nocheck: clean.embedded-code -- vendored installer\nbash -c '\n  a\n  b'\nsh -c '\n  c\n  d'\n"
+    target.write("run.sh", script)
+    target.stage()
+    document = report(target.check("--staged", "--json"))
+    assert [(item["line"], item["value"]) for item in document["findings"] if item["rule"] == EMBEDDED] == [(6, 2)]
+    assert document["nocheck"] == [{"path": "run.sh", "line": 2, "rule": EMBEDDED}]
+    assert [item for item in document["findings"] if item["rule"] == "clean.unused-nocheck"] == []
+
+
 def function_of_length(name: str, nloc: int) -> str:
     body = "".join(f"    total += {index}\n" for index in range(nloc - 3))
     return f"def {name}():\n    total = 0\n{body}    return total\n"
