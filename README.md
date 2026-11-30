@@ -115,7 +115,7 @@ The `dockerfile` kind holds `Dockerfile`, `Containerfile`, `<name>.Dockerfile`, 
 The `convention.*` rules check house style and run in every repository (decision 6). `.quality/conventions.yml` turns them off: `enabled: false` silences all of them, `disabled` lists single rule ids, each of which must name a catalogue `convention.*` rule. Each side of a `--base` check reads its own file, and a malformed one stops the check with exit 2:
 
 ```yaml
-disabled: [convention.make-target-order]
+enabled: false
 ```
 
 ## Waivers

@@ -49,7 +49,7 @@ def silenced(declared: dict | None, rule_ids: list) -> frozenset:
         return frozenset()
     known_keys(declared, KEYS, PATH)
     enabled = declared.get(ENABLED)
-    if enabled is not None and type(enabled) is not bool:
+    if ENABLED in declared and type(enabled) is not bool:
         raise QualityError(f"{PATH}: {ENABLED} must be true or false")
     conventions = frozenset(rule_id for rule_id in rule_ids if rule_id.startswith(PREFIX))
     off = listed(declared.get(OFF), conventions)

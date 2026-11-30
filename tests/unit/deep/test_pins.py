@@ -77,6 +77,34 @@ def test_a_dockerfile_template_is_masked_before_it_is_read(tmp_path):
     ]
 
 
+def test_heredoc_bodies_hold_no_instructions(tmp_path):
+    text = (
+        "FROM alpine:3.20\n"
+        "COPY <<EOF /example.Dockerfile\n"
+        "FROM phantom:1\n"
+        "EOF\n"
+        "RUN cat <<-'END' >/x && echo $((1<<2))\n"
+        "\tFROM ghost:2\n"
+        "\tEND\n"
+        "FROM debian:13\n"
+    )
+    assert pins_of(tmp_path, {"Dockerfile": text}) == [
+        Pin("Dockerfile", 1, "dockerfile", "alpine", "3.20", None, False),
+        Pin("Dockerfile", 8, "dockerfile", "debian", "13", None, False),
+    ]
+
+
+def test_a_masked_image_keeps_its_stage_alias(tmp_path):
+    assert pins_of(tmp_path, {"Containerfile.base.j2": "FROM {{ base }} AS build\nFROM build\n"}) == []
+
+
+def test_an_aliased_image_is_found_under_its_service(tmp_path):
+    text = "x-image: &img nginx:1.27\nservices:\n  app:\n    image: *img\n  web:\n    image: *img\n"
+    assert pins_of(tmp_path, {"compose.yml": text}) == [
+        Pin("compose.yml", 1, "compose", "nginx", "1.27", None, False),
+    ]
+
+
 def test_compose_pins_skip_variables(tmp_path):
     assert pins_of(tmp_path, {"docker-compose.prod.yml": COMPOSE}) == [
         Pin("docker-compose.prod.yml", 3, "compose", "nginx", "1.27", None, False),

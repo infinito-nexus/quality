@@ -132,6 +132,8 @@ def test_the_switch_keeps_the_run_selection(tmp_path):
     [
         "- enabled\n",
         "enabled: 'false'\n",
+        "enabled:\n",
+        "enabled: null\n",
         "skip: []\n",
         f"disabled: {KEY_ORDER}\n",
         f"disabled: [{PHONY}]\n",

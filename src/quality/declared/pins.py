@@ -19,7 +19,10 @@ TEMPLATED = re.compile(r"[${}]")
 LOCAL = "./"
 DOCKER_SCHEME = "docker://"
 NULL_TAG = "tag:yaml.org,2002:null"
-FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)(?:[ \t]+AS[ \t]+(?P<stage>\S+))?", re.IGNORECASE)
+FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECASE)
+STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
+HEREDOC = re.compile(r"(?<!\S)\d*<<-?(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
+COMMENT = re.compile(r"^\s*#")
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
 WORKFLOW_KEYS = {
     ("jobs", None, "container"): CONTAINER,
@@ -134,17 +137,40 @@ def dockerfile_pins(scanned: Scanned) -> list:
     Returns:
         One pin per FROM whose image is literal: no build argument, no
         earlier stage, not scratch, and no Jinja tag inside or next to it.
+        Heredoc bodies are file content, never instructions.
     """
     stages = {SCRATCH}
     found = []
     offset = 0
+    bodies = []
     for row, line in enumerate(scanned.masked.split("\n"), start=1):
-        match = FROM.match(line)
-        if match is not None and usable(scanned, match, offset, stages):
-            found.append(scanned.pin(row, DOCKERFILE, image_parts(match["ref"])))
-        if match is not None and match["stage"]:
-            stages.add(match["stage"].lower())
+        if bodies:
+            bodies = bodies[1:] if line.strip() == bodies[0] else bodies
+        else:
+            found += from_pins(scanned, (row, line, offset), stages)
+            bodies = [] if COMMENT.match(line) else [match["word"] for match in HEREDOC.finditer(line)]
         offset += len(line) + 1
+    return found
+
+
+def from_pins(scanned: Scanned, located: tuple, stages: set) -> list:
+    """
+    Args:
+        scanned: The Dockerfile.
+        located: (row, masked line, offset of the line in the text).
+        stages: Stage names seen so far; a FROM's `AS` alias joins them.
+
+    Returns:
+        The pin of the line's FROM image, or nothing. A FROM whose image
+        masking blanked still names its stage.
+    """
+    row, line, offset = located
+    match = FROM.match(line)
+    stage = None if match is None else STAGE.search(line)
+    image = match is not None and (stage is None or stage.start() >= match.end("ref"))
+    found = [scanned.pin(row, DOCKERFILE, image_parts(match["ref"]))] if image and usable(scanned, match, offset, stages) else []
+    if stage is not None:
+        stages.add(stage["stage"].lower())
     return found
 
 
@@ -167,14 +193,16 @@ def walked(node, keys: tuple, seen: set) -> list:
     Args:
         node: A composed YAML node.
         keys: Mapping keys and sequence indexes leading to it.
-        seen: Ids of the nodes already visited; an alias is walked once.
+        seen: Ids of the collections already walked; an aliased collection
+            is walked once, an aliased scalar under each key that names it.
 
     Returns:
         (keys, node) for the node and every node below it.
     """
     if id(node) in seen:
         return []
-    seen.add(id(node))
+    if not isinstance(node, yaml.ScalarNode):
+        seen.add(id(node))
     found = [(keys, node)]
     for key, child in children(node):
         found += walked(child, (*keys, key), seen)
@@ -336,4 +364,4 @@ def discover(snapshot, paths: list) -> list:
         scanned = scanned_file(snapshot, path, waiver) if wanted else None
         if scanned is not None:
             found += [pin for find in wanted for pin in find(scanned)]
-    return sorted(found, key=lambda pin: (pin.path, pin.line))
+    return sorted(dict.fromkeys(found), key=lambda pin: (pin.path, pin.line))
