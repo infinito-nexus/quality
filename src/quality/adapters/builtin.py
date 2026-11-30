@@ -7,7 +7,7 @@ import yaml
 from quality import QualityError
 from quality.adapters.textpresence import text_presence
 from quality.embedded.program import javascript_bodies, python_bodies
-from quality.embedded.recipes import make_recipes, run_bodies
+from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
 from quality.gate import code_hit, metric_hit
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
@@ -163,7 +163,9 @@ def file_bodies(snapshot, path: str) -> list:
     text = data.decode("utf-8", "replace")
     if kinds & {"workflow", "yaml"}:
         return yaml_bodies(data)
-    if kinds & {"shell", "dockerfile"}:
+    if "dockerfile" in kinds:
+        return dockerfile_bodies(text)
+    if "shell" in kinds:
         return embedded_bodies(text, 1, 1)
     if "make" in kinds:
         return embedded_bodies(make_recipes(text), 1, 1)

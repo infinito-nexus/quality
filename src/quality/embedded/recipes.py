@@ -1,9 +1,13 @@
+import json
 import re
+
+from quality.embedded.shell import argv_findings, embedded_bodies
 
 RECIPE = "\t"
 CONTINUATION = "\\"
 MAKE_VARIABLE = re.compile(r"(?<!\$)\$[({]([A-Za-z_]\w*)[)}]")
-RUN = re.compile(r"[ \t]*RUN\b", re.I)
+INLINE_RECIPE = re.compile(r"[^\t#:;=][^#:;=]*::?(?![:=])[^#;=]*;")
+RUN = re.compile(r"\A[ \t]*RUN\b", re.IGNORECASE)
 HEREDOC = re.compile(r"""(?<!<)<<(?!<)-?[ \t]*(["']?)([A-Za-z_][\w.-]*)\1""")
 COMMENT = "#"
 
@@ -22,14 +26,30 @@ def make_recipes(text: str) -> str:
     kept = []
     continued = False
     for line in text.split("\n"):
-        inside = continued or line.startswith(RECIPE)
-        continued = inside and line.rstrip().endswith(CONTINUATION)
-        kept.append(MAKE_VARIABLE.sub(lambda found: found[1].lower(), line).replace("$$", "$") if inside else "")
+        recipe = recipe_part(line, continued)
+        continued = recipe is not None and recipe.rstrip().endswith(CONTINUATION)
+        kept.append("" if recipe is None else MAKE_VARIABLE.sub(lambda found: found[1].lower(), recipe).replace("$$", "$"))
     return "\n".join(kept)
 
 
-def comment_line(line: str) -> bool:
-    return line.lstrip().startswith(COMMENT)
+def recipe_part(line: str, continued: bool) -> str | None:
+    """
+    Args:
+        line: A line of a Makefile.
+        continued: Whether the line before continues a recipe line.
+
+    Returns:
+        The recipe the line holds: all of a tab-prefixed or continued line,
+        the text after `;` on a rule's target line, else None.
+    """
+    if continued or line.startswith(RECIPE):
+        return line
+    inline = INLINE_RECIPE.match(line)
+    return line[inline.end() :] if inline else None
+
+
+def dropped_line(line: str) -> bool:
+    return not line.strip() or line.lstrip().startswith(COMMENT)
 
 
 def instruction_end(lines: list, start: int) -> int:
@@ -39,14 +59,14 @@ def instruction_end(lines: list, start: int) -> int:
         start: Index of a line opening an instruction.
 
     Returns:
-        Index of its last line, comment lines inside its continuation passed
-        over as Docker drops them.
+        Index of its last line, comment and empty lines inside its
+        continuation passed over as Docker drops them.
     """
     end = start
     last = start
     while end + 1 < len(lines) and lines[last].rstrip().endswith(CONTINUATION):
         end += 1
-        last = last if comment_line(lines[end]) else end
+        last = last if dropped_line(lines[end]) else end
     return end
 
 
@@ -63,11 +83,11 @@ def run_script(lines: list, start: int) -> tuple:
     Returns:
         The script the instruction runs, its heredoc bodies where it opens
         any and each closes, else its own text after RUN with its
-        continuation lines but without comment lines, and the index of the
-        line after it.
+        continuation lines but without comment or empty lines, and the index
+        of the line after it.
     """
     end = instruction_end(lines, start)
-    kept = [line for line in lines[start : end + 1] if not comment_line(line)]
+    kept = [line for line in lines[start : end + 1] if not dropped_line(line)]
     instruction = RUN.sub("", "\n".join(kept), count=1)
     delimiters = [found[1] for found in HEREDOC.findall(instruction)]
     bodies = []
@@ -87,16 +107,51 @@ def run_bodies(text: str) -> list:
         text: Content of a Dockerfile.
 
     Returns:
-        (line, script) per RUN instruction, see run_script().
+        (line, script) per RUN instruction, see run_script(); the heredoc
+        bodies of other instructions are passed over as data.
     """
     lines = text.split("\n")
     found = []
     index = 0
     while index < len(lines):
-        if RUN.match(lines[index]):
-            script, after = run_script(lines, index)
-            found.append((index + 1, script))
-            index = after
-        else:
+        if dropped_line(lines[index]):
             index += 1
+            continue
+        script, after = run_script(lines, index)
+        if RUN.match(lines[index]):
+            found.append((index + 1, script))
+        index = after
+    return found
+
+
+def exec_form(script: str) -> list | None:
+    """
+    Args:
+        script: A RUN script, see run_script().
+
+    Returns:
+        The words of an exec-form instruction as Docker decodes its JSON
+        array, else None.
+    """
+    try:
+        argv = json.loads(script.replace(CONTINUATION + "\n", ""))
+    except ValueError:
+        return None
+    return argv if isinstance(argv, list) and all(isinstance(word, str) for word in argv) else None
+
+
+def dockerfile_bodies(text: str) -> list:
+    """
+    Args:
+        text: Content of a Dockerfile.
+
+    Returns:
+        The bodies its text hands to an interpreter, see embedded_bodies(),
+        and those of each exec-form RUN instruction's decoded words, see
+        argv_findings().
+    """
+    found = embedded_bodies(text, 1, 1)
+    for row, script in run_bodies(text):
+        argv = exec_form(script)
+        found += [] if argv is None else argv_findings(argv, row)
     return found

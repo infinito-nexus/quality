@@ -193,6 +193,26 @@ def test_a_comment_line_inside_a_continued_dockerfile_run_is_dropped():
     assert builtin.logical_lines(run_bodies(text)[0][1]) == 1
 
 
+def test_an_empty_line_inside_a_continued_dockerfile_run_keeps_its_heredoc():
+    text = "FROM debian:12\nRUN cat \\\n\n  <<EOF\na\nb\nEOF\n"
+    assert run_bodies(text) == [(2, "a\nb")]
+
+
+def test_a_run_inside_a_copy_heredoc_is_data_and_a_later_run_is_found():
+    text = "FROM debian:12\nCOPY <<'DATA' /example.txt\nRUN <<SCRIPT\na\nSCRIPT\nDATA\nRUN b\n"
+    assert run_bodies(text) == [(7, " b")]
+
+
+def test_an_exec_form_dockerfile_run_is_decoded_into_its_words():
+    text = 'FROM debian:12\nRUN ["sh", "-c", "echo a\\necho b"]\nRUN ["sh", "-c", "echo a"]\n'
+    assert multi_line(builtin.dockerfile_bodies(text)) == [(2, "sh")]
+
+
+def test_a_makefile_recipe_after_the_target_line_semicolon_is_kept():
+    text = "x := a; b\nrun: ; python3 -c 'print(1); \\\n\tprint(2)'\n"
+    assert multi_line(embedded_bodies(make_recipes(text), 1, 1)) == [(2, "python3")]
+
+
 def test_an_anchor_first_reached_under_another_key_is_reported_under_its_script_key():
     text = "x-cmd: &cmd \"bash -c 'a'\"\nservices:\n  app:\n    command: *cmd\n    shell: *cmd\n"
     assert [labels for labels, _, _ in builtin.script_nodes(text.encode())] == [("services", "app", "command")]
