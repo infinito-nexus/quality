@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -45,6 +46,12 @@ NETWORK_VARIABLES = (
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "NIX_SSL_CERT_FILE",
+)
+ERROR_TAIL_LINES = 20
+CREDENTIAL_PATTERNS = (
+    (re.compile(r"(?i)\b(bearer|basic)\s+[^\s,;\"']+"), r"\1 ***"),
+    (re.compile(r"(?i)([\w-]*(?:token|password|passwd|secret|api[_-]?key)[\w-]*\s*[=:]\s*)[^\s&,;\"']+"), r"\1***"),
+    (re.compile(r"://[^/\s@]+@"), "://***@"),
 )
 
 
@@ -316,8 +323,26 @@ def fetch_trivy(work: Path, data: RuleData, path_value: str, environ: dict) -> N
         ]
         result = run(argv, str(work), network_env(path_value, home, environ), timeout)
         if result.code != 0:
-            raise QualityError(f"trivy could not fetch {repository} (exit {result.code})")
+            said = masked_tail(result.stderr)
+            reason = f": {said}" if said else ""
+            raise QualityError(f"trivy could not fetch {repository} (exit {result.code}){reason}")
     shutil.rmtree(home)
+
+
+def masked_tail(stream: bytes) -> str:
+    """
+    Args:
+        stream: A tool's captured error output.
+
+    Returns:
+        Its last ERROR_TAIL_LINES non-blank lines, whitespace collapsed and
+        joined by " | ", with every credential-like value replaced by ***.
+    """
+    lines = [" ".join(line.split()) for line in stream.decode("utf-8", "replace").splitlines() if line.strip()]
+    text = " | ".join(lines[-ERROR_TAIL_LINES:])
+    for pattern, replacement in CREDENTIAL_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def download(url: str, destination: Path, timeout: int) -> None:
