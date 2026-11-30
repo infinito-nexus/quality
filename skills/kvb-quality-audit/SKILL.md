@@ -12,7 +12,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 
 ## Steps
 
-1. **MEDUSA first.** With `<start>` the newest `vX.Y.Z` tag on the
+1. **MEDUSA first.** With `<start>` the newest plain `vX.Y.Z` tag (no
+   prerelease, nightly or four-part tag) on the
    first-parent line of HEAD (the `range` start of the plan that step 2
    prints) or the start of the range you were given:
    `security.py --repo <root> --base <start> --json` of `kvb-quality-security`,
@@ -23,12 +24,15 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    audit.py prepare --repo <root> --out <dir> --budget <n> --medusa <report> [--range <a>..<b>] [--profile quick|standard|deep]
    ```
 
-   `<dir>` lies in `/tmp` or a git-ignored directory of the target, never
-   `~/security-audit-skill`. It is created private. An existing one must be
-   yours and writable by no one else, and every directory above it must
-   belong to root or you and be sticky or writable by no one else. In a
-   sandbox whose user namespace maps no root, root's directories show up
-   as the overflow uid, which then counts as root.
+   `<dir>` lies under your home or in a git-ignored directory of the target,
+   never `~/security-audit-skill`. It is created private and written only
+   through a descriptor of the checked directory. An existing one must be
+   yours, writable by no one else and no symbolic link, and every directory
+   above it must belong to root or you and be sticky or writable by no one
+   else. In a sandbox whose user namespace maps no root, every other user's
+   directories show up as the overflow uid; such a directory counts only
+   when nobody but its owner can write it, so a sticky `/tmp` is refused
+   there.
    `<report>` lies outside `<dir>`, and a range that changes no file is
    refused.
 
@@ -38,9 +42,13 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      budget, once its `run-<tree>` still supports its verdict and counts;
    - a `skipped: docs-only` attestation: a range without seeds whose added,
      changed, deleted and renamed paths are all documentation. Build inputs
-     (`requirements*`, `constraints*`, `CMakeLists*`), agent instructions
-     (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and anything under
-     `skills/`, `.claude/`, `.agents/`, `.codex/` or `.gemini/` never count.
+     (`requirements*`, `constraints*`, `CMakeLists*`, `.txt` and `.in` files
+     whose name holds requirements or constraints or that lie under folders
+     named so, and every file a manifest pulls in with `-r` or `-c`), agent
+     instructions (`SKILL*`, `AGENT*`, `CLAUDE*`,
+     `GEMINI*`, `copilot-instructions*`, `*.instructions.md`) and anything
+     under `skills/`, `agents/`, `.claude/`, `.agents/`, `.codex/`,
+     `.gemini/` or `.cursor/` never count.
 
    Otherwise it printed the plan `<dir>/plan-<tree>.json`, the agents' copy;
    attest never reads it back.
@@ -48,8 +56,16 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    audit mode on the plan:
    - scope: a diff between the two refs of `range`, the plan's `files` plus
      the trust-boundary neighbours reconnaissance names, nothing else;
+     `files` holds deleted paths and both sides of a rename, and each path
+     in `deleted` is read at the range start (`git show <start>:<path>`)
+     and still has to appear in `reviewed_paths`;
    - profile and `budget`: the plan's; the budget caps every agent
      invocation of every phase;
+   - `quick` adds one coverage wave (wave 2) after its final critic: hunters
+     only for changed files no wave-1 unit reviewed, so the reviewed-path
+     gate of step 4 can pass; no other second wave;
+   - prior `deferred` units of an earlier run on the same files are wave-1
+     work, never deferred again unread;
    - output: `<dir>/run-<tree>`, so `findings.json` and
      `coverage-ledger.json` land there;
    - seeds: every entry of the plan's `seeds` enters candidate validation,
@@ -69,6 +85,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    repository and reads `<dir>/run-<tree>`. It validates both files with the
    upstream validators (needs `node`) and refuses:
    - a ledger whose `reviewed_paths` miss a changed file;
+   - for `quick`, reviewed paths in a wave past 2, or a wave-2 unit that
+     read a file a wave-1 unit had reviewed;
    - a seed, or a `result_fingerprints` entry of a unit or of an archived
      attempt, without a findings record;
    - a unit still `planned` or `in_progress`;

@@ -10,7 +10,7 @@ As the maintainer who releases through kvb-release-cut, I want the release audit
 2. **Coverage wave** (pick "Allow coverage wave"): the quick profile keeps one hunt wave plus one extra wave limited to files no reviewer owned; the reviewed-path gate stays strict. Rejected: pre-assigning every file (more planning tokens), relaxing the gate on quick (unowned files would pass).
 3. **Docs-only means docs**: dependency manifests (`requirements*.txt`, `constraints*.txt`, any lockfile) and agent-instruction files (`AGENTS.md`, `AGENT.md`, `CLAUDE*.md`, `.github/copilot-instructions.md`, `.cursor/**`, `docs/agents/**`) never count as documentation, since they change what gets installed or what agents do.
 4. **Release tags are plain**: the default range starts only at a tag matching `^v[0-9]+\.[0-9]+\.[0-9]+$`; prerelease, nightly and four-part tags are skipped. Rejected: name-order changes (validation showed they only widen the range).
-5. **Trusted output anchors**: the overflow uid 65534 is never a trusted owner; an `--out` ancestor must belong to the effective uid or a mapped root. Rejected: trusting 65534 in user namespaces (every foreign directory turns trusted).
+5. **Trusted output anchors** (revised by the operator 2026-11-29): in a user namespace that maps no root, an `--out` ancestor owned by the overflow uid counts only when nobody but its owner can write it, sticky bit or not; every other ancestor must belong to the effective uid or root and be sticky or writable by no one else. Rejected: never trusting the overflow uid (in the agent sandbox `/` and `/home` show up as 65534, so every `--out` would fail); trusting it like root (a sticky shared directory of another user turns trusted).
 6. **No path reuse after resolve**: the audit writes below `--out` through a directory file descriptor opened with `O_NOFOLLOW`, never through the resolved path again.
 7. **No deferred units**: the E2E run gives each of run 3's six deferred units a verdict (reviewed, finding, or `not_covered` with its reason): audit-skill dependencies, attestation-to-tree binding, attestation naming by tree alone, rejection-to-waiver tracing, deleted paths outside the reviewed-path gate, `packed()` of `quality image` without byte cap or timeout.
 
@@ -48,7 +48,7 @@ flowchart TD
 
 ### Output path
 
-- [ ] An `--out` ancestor owned by uid 65534 exits 2 naming the directory.
+- [ ] In a namespace without root, an `--out` under a sticky shared directory owned by the overflow uid exits 2 naming the directory, while one under directories its owner alone can write is accepted.
 - [ ] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory.
 
 ### Waves
