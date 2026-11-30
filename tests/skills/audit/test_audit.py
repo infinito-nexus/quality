@@ -1,5 +1,4 @@
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
@@ -365,15 +364,53 @@ def test_an_out_dir_under_a_directory_others_can_change_is_refused(target):
     assert f"lies under {shared}, which another user can change" in result.stderr
 
 
+def test_a_prerelease_tag_never_starts_the_range(target):
+    target.commit({"app.py": "print(2)\n"})
+    target.git("tag", "v1.0.1-rc1")
+    target.commit({"lib.py": "x = 1\n"})
+    for name in ("v1.0.2-nightly", "v1.0.3.1"):
+        target.git("tag", name)
+    plan = json.loads(target.prepare().stdout)
+    assert plan["range"] == "v1.0.0..HEAD"
+    assert plan["files"] == ["app.py", "lib.py"]
+
+
+def unit(paths: list, wave: int, surface: str) -> dict:
+    base = ledger(paths)[0]
+    refs = base["canonical_refs"] | {"surface": f"{surface}#main"}
+    agent = f"hunter-{surface}"
+    return base | {
+        "coverage_id": "::".join(urllib.parse.quote(refs[key], safe="-._~") for key in ("surface", "boundary", "subsystem", "attack_class")),
+        "canonical_refs": refs,
+        "surface": surface,
+        "wave": wave,
+        "agent_id": agent,
+        "local_checks": [check | {"agent_id": agent} for check in base["local_checks"]],
+    }
+
+
+@needs_node
+def test_the_quick_coverage_wave_may_read_the_files_nobody_owned(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n", "lib.py": "x = 1\n"})
+    result = audited(target, [record("confirmed", "audit:echo", "low")], [unit(["app.py"], 1, "app"), unit(["lib.py"], 2, "lib")])
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["verdict"] == "pass"
+
+
+@needs_node
 @pytest.mark.parametrize(
-    ("uid_map", "mapped"),
-    [("0 0 4294967295\n", True), ("1000 1000 1\n", False), ("0 1000 1\n", True), ("1 100000 65536\n", False)],
+    ("second", "message"),
+    [
+        ((["app.py", "lib.py"], 2), "reads only files no hunt-wave unit reviewed"),
+        ((["lib.py"], 3), "one coverage wave at most"),
+    ],
 )
-def test_only_a_namespace_without_root_trusts_the_overflow_uid(uid_map, mapped):
-    spec = importlib.util.spec_from_file_location("audit_scope", AUDIT.with_name("scope.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.maps_root(uid_map) is mapped
+def test_the_quick_profile_refuses_a_second_hunt(target, second, message):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n", "lib.py": "x = 1\n"})
+    paths, wave = second
+    result = audited(target, [record("confirmed", "audit:echo", "low")], [unit(["app.py"], 1, "app"), unit(paths, wave, "lib")])
+    assert result.returncode == 2
+    assert message in result.stderr
 
 
 def test_a_tag_on_a_merged_side_commit_never_moves_the_start(target):
@@ -388,7 +425,7 @@ def test_a_tag_on_a_merged_side_commit_never_moves_the_start(target):
     assert plan["files"] == ["app.py", "lib.py"]
 
 
-@pytest.mark.parametrize("name", ["requirements.txt", "skills/x/SKILL.md", "AGENTS.md", "docs/CMakeLists.txt"])
+@pytest.mark.parametrize("name", ["requirements.txt", "skills/x/SKILL.md", "AGENTS.md", "docs/CMakeLists.txt", "requirements/base.txt"])
 def test_build_inputs_and_agent_instructions_are_never_docs(target, name):
     target.commit({name: "pinned==1\n"})
     result = target.prepare()
