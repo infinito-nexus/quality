@@ -24,6 +24,7 @@ STRUCTURAL = {
     "a.c": ("int main(void) { char b[8]; gets(b); return 0; }\n", [1]),
     "a.cpp": ("int main() { char b[8]; gets(b); return 0; }\n", [1]),
     "a.yml": ("a: 1\nb: 2\na: 3\n", [3]),
+    "b.yml": ('"q": 1\n"q": 2\n', [2]),
     "a.json": ('{"a": 1,\n "a": 2}\n', [2]),
     "a.html": ('<a href="javascript:x()" onclick="y()">t</a>\n', [1, 1]),
     "a.css": ("a { }\n", [1]),
@@ -43,6 +44,7 @@ def test_structural_rule_per_language(target, name):
 def test_structural_rule_passes_clean_code(target):
     target.write("a.py", "try:\n    x = 1\nexcept ValueError:\n    x = 2\nassert x, 'm'\nassert x, (x, 'm')\n")
     target.write("a.yml", "a: 1\nb:\n  a: 2\n")
+    target.write("b.yml", '"a \\"x\\" b": 1\n"c \\"y\\" d": 2\n')
     target.write("a.js", "try { f(); } catch (e) { g(e); }\n")
     target.write("a.html", '<a href="/x">t</a>\n')
     target.commit()
