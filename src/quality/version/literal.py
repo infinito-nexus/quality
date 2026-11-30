@@ -1,9 +1,10 @@
 import re
 
+VERSION = r"\d+\.\d+\.\d+(?:-(?:alpha|beta|rc|pre|preview|dev|next|canary)(?:[.-]?\d+)*)?"
 NAMED_VERSION = re.compile(
     r"(?<![\w./-])(?P<name>[A-Za-z][\w.-]*(?:/[\w.-]+)*)"
     r"[\"']?\s*(?::=|\?=|\+=|==|[:=@])\s*[\"']?v?"
-    r"(?P<version>\d+\.\d+\.\d+)(?![.\d])"
+    rf"(?P<version>{VERSION})(?![.\d])"
 )
 NAME_SEPARATOR = re.compile(r"-")
 ACTION_STEP = re.compile(r"^\s*(?:-\s*)?uses\s*:")

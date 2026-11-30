@@ -5,6 +5,7 @@
   enforcer:
     any:
       builtin: spot-drift
+      size_guard: false
       files: &spot-files
         - Makefile
         - makefile
@@ -46,6 +47,7 @@
   enforcer:
     any:
       builtin: spot-literal
+      size_guard: false
       files: *spot-files
       sources: *spot-sources
       pairs: *spot-pairs
@@ -56,6 +58,7 @@
   enforcer:
     any:
       builtin: duplicate-literal
+      size_guard: false
       files:
         - Makefile
         - makefile

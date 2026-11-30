@@ -6,8 +6,8 @@ from quality import QualityError
 from quality.gate import package_name
 from quality.legal.dependencies import PYPI, read_dependencies
 from quality.ruledata import gitignore_spec, require
+from quality.version.literal import VERSION
 
-VERSION = r"\d+\.\d+\.\d+"
 EXACT_VERSION = re.compile(VERSION)
 PLACEHOLDER = "<version>"
 NODE_MODULES = "node_modules/"
@@ -52,7 +52,8 @@ def copy_pattern(text: str, where: str) -> re.Pattern:
 
     Returns:
         A pattern matching the text literally, `<version>` as an exact
-        `major.minor.patch` that no further digit or dot extends.
+        `major.minor.patch`, with a semver prerelease such as `-beta.1`,
+        that no further digit or dot extends.
 
     Raises:
         QualityError: The text holds `<version>` other than once.
