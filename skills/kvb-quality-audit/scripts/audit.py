@@ -40,6 +40,7 @@ from pathlib import Path
 from scope import (
     Usage,
     changed,
+    deleted,
     docs_only,
     git,
     output_dir,
@@ -143,6 +144,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "budget": args.budget,
         "out": str(folder),
         "files": files,
+        "deleted": deleted(root, start, end),
         "seeds": seeds(report, files),
         "skill": str(UPSTREAM / "SKILL.md"),
     }

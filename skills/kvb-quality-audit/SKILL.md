@@ -42,8 +42,10 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      budget, once its `run-<tree>` still supports its verdict and counts;
    - a `skipped: docs-only` attestation: a range without seeds whose added,
      changed, deleted and renamed paths are all documentation. Build inputs
-     (`requirements*`, `constraints*`, `CMakeLists*`, and `.txt` files under
-     folders named so), agent instructions (`SKILL*`, `AGENT*`, `CLAUDE*`,
+     (`requirements*`, `constraints*`, `CMakeLists*`, `.txt` and `.in` files
+     whose name holds requirements or constraints or that lie under folders
+     named so, and every file a manifest pulls in with `-r` or `-c`), agent
+     instructions (`SKILL*`, `AGENT*`, `CLAUDE*`,
      `GEMINI*`, `copilot-instructions*`, `*.instructions.md`) and anything
      under `skills/`, `agents/`, `.claude/`, `.agents/`, `.codex/`,
      `.gemini/` or `.cursor/` never count.
@@ -54,6 +56,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    audit mode on the plan:
    - scope: a diff between the two refs of `range`, the plan's `files` plus
      the trust-boundary neighbours reconnaissance names, nothing else;
+     `files` holds deleted paths and both sides of a rename, and each path
+     in `deleted` is read at the range start (`git show <start>:<path>`)
+     and still has to appear in `reviewed_paths`;
    - profile and `budget`: the plan's; the budget caps every agent
      invocation of every phase;
    - `quick` adds one coverage wave (wave 2) after its final critic: hunters
