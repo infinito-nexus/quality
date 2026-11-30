@@ -16,7 +16,8 @@ def base_script() -> str:
 
 
 def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *IDENTITY, *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.run(["git", *IDENTITY, *args], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
 
 
 @pytest.fixture
