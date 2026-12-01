@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.5.0] - 2026-12-01
+
+Added:
+
+- Bots: *repo.bots.missing-config* flags a missing bot file or default owner
+- Bots: *repo.bots.config-drift* flags a bot file that differs from its export
+- Bots: *quality export coderabbit* or *dependabot* prints or writes the file
+- Bots: *quality check --github* reads check runs and security settings
+- Bots: *repo.bots.missing-evidence* flags a required bot without a check run
+- Bots: *repo.bots.setting-off* flags a GitHub security setting left off
+- Bots: *quality bots apply --repo* switches those settings on
+- Bots: *.quality/scanning.yml* opts a tool out, each entry with a reason
+- Rules: *clean.embedded-code* flags code handed to an interpreter as text
+
+Changed:
+
+- Rules: *clean.inline-script* also measures YAML and Dockerfile scripts
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): bot baseline, embedded code
+
 ## [1.4.0] - 2026-11-30
 
 Added:
