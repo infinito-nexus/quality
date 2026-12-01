@@ -3,6 +3,8 @@ import re
 import pytest
 
 from quality import QualityError
+from quality.declared.conventions import switched
+from quality.ruledata import build_rule
 from quality.suppress import (
     NOTHING,
     declaration,
@@ -11,6 +13,16 @@ from quality.suppress import (
     python_comments,
     rule_matches,
     with_declaration,
+)
+from tests.unit.deep.support import snapshot_of
+
+CONVENTIONS = ".quality/conventions.yml"
+TARGET_ORDER = "convention.make-target-order"
+KEY_ORDER = "convention.env-key-order"
+PHONY = "coding.make-phony"
+FIXTURE_RULES = tuple(
+    build_rule({"id": rule_id, "severity": "low", "summary": "s", "enforcer": {"make": {"tool": "rg", "pattern": "x"}}}, "fixture.yml", {})
+    for rule_id in (TARGET_ORDER, KEY_ORDER, PHONY)
 )
 
 
@@ -90,3 +102,45 @@ def test_rule_matches_id_and_group_only():
     assert rule_matches("coding.x", "coding")
     assert not rule_matches("coding.x", "cod")
     assert not rule_matches("coding.x", "coding.y")
+
+
+def running(root, switch: str | None, predicate) -> list:
+    files = {"Makefile": "all:\n"} if switch is None else {"Makefile": "all:\n", CONVENTIONS: switch}
+    keep = switched(snapshot_of(root, files), FIXTURE_RULES, predicate)
+    return [rule.id for rule in FIXTURE_RULES if keep(rule)]
+
+
+@pytest.mark.parametrize("switch", [None, "", "enabled: true\n", "disabled: []\n"])
+def test_convention_rules_run_unless_switched_off(tmp_path, switch):
+    assert running(tmp_path, switch, lambda _rule: True) == [TARGET_ORDER, KEY_ORDER, PHONY]
+
+
+def test_enabled_false_silences_every_convention_rule(tmp_path):
+    assert running(tmp_path, "enabled: false\ndisabled: [convention.env-key-order]\n", lambda _rule: True) == [PHONY]
+
+
+def test_off_silences_only_the_named_convention_rule(tmp_path):
+    assert running(tmp_path, f"disabled: [{KEY_ORDER}]\n", lambda _rule: True) == [TARGET_ORDER, PHONY]
+
+
+def test_the_switch_keeps_the_run_selection(tmp_path):
+    assert running(tmp_path, f"disabled: [{KEY_ORDER}]\n", lambda rule: rule.id != PHONY) == [TARGET_ORDER]
+
+
+@pytest.mark.parametrize(
+    "switch",
+    [
+        "- enabled\n",
+        "enabled: 'false'\n",
+        "enabled:\n",
+        "enabled: null\n",
+        "skip: []\n",
+        f"disabled: {KEY_ORDER}\n",
+        f"disabled: [{PHONY}]\n",
+        "disabled: [convention.unknown]\n",
+        "disabled: [\n",
+    ],
+)
+def test_a_malformed_switch_is_refused(tmp_path, switch):
+    with pytest.raises(QualityError, match=r"^\.quality/conventions\.yml"):
+        running(tmp_path, switch, lambda _rule: True)

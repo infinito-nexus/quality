@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.4.0] - 2026-11-30
+
+Added:
+
+- Rules: *version.spot-drift* flags a copy that differs from its source pin
+- Rules: *version.spot-literal* flags a copy kept as a literal
+- Rules: *version.duplicate-literal* hints at one version in several files
+- Rules: *rules/spot.yml* lists the source and copy pairs
+
+Fixed:
+
+- Rules: *duplicate-key* no longer flags distinct YAML keys with escapes
+- Rules: version rules keep every semver prerelease, end at a platform suffix
+- Database: a failed *quality db update* names the masked Trivy error
+- CI: the first push of a branch compares against its merge base
+- Audit: the release scope follows nested includes and ignored submodules
+- Audit: deleted paths and included manifests count in the release scope
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): version rules, audit, CI
+
 ## [1.3.0] - 2026-11-28
 
 Added:

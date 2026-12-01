@@ -1,8 +1,6 @@
 import re
 
-import yaml
-
-from quality import QualityError
+from quality import QualityError, declared
 from quality.ruledata import require
 
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
@@ -190,16 +188,10 @@ def config(snapshot, name: str) -> dict:
         QualityError: The file is a link or over the size limit, is no valid
             YAML, or sets another key or type.
     """
-    if name in snapshot.irregular or name in snapshot.unchecked:
-        raise QualityError(f"{name} must be a regular file under the size limit")
-    if name not in snapshot.files:
+    document = declared.document(snapshot, name)
+    if document is None:
         return {}
-    try:
-        document = yaml.safe_load(snapshot.data(name))
-    except yaml.YAMLError:
-        raise QualityError(f"{name} is not valid YAML") from None
-    document = {} if document is None else document
-    if not isinstance(document, dict) or not all(valid_setting(key, value) for key, value in document.items()):
+    if not all(valid_setting(key, value) for key, value in document.items()):
         raise QualityError(f"{name} may only set {', '.join(CONFIG_LISTS)} (lists of strings) and reuse (true or false)")
     return document
 

@@ -4,10 +4,29 @@ from pathlib import PurePosixPath
 
 VERSION_SUFFIX = re.compile(r"[0-9.]+$")
 CODE_KIND = "code"
+JINJA_KIND = "jinja"
+JINJA_CODE = r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\"'])*?"
+JINJA_TAG = re.compile(r"\{\{" + JINJA_CODE + r"\}\}|\{%" + JINJA_CODE + r"%\}|\{#.*?#\}", re.DOTALL)
+LINE_CONTENT = re.compile(r"[^\r\n]")
 
 
 def interpreter_name(word: str) -> str:
     return VERSION_SUFFIX.sub("", PurePosixPath(word.removeprefix("-S")).name)
+
+
+def mask_jinja(text: str) -> str:
+    """
+    Args:
+        text: Source of a Jinja template.
+
+    Returns:
+        The text with every expression, statement and comment tag blanked to
+        spaces and its line breaks kept, so each character left keeps its
+        offset, line and column. A quoted string in an expression or
+        statement tag may hold its closing delimiter. An unclosed tag, or
+        one with an unclosed string, stays as it is.
+    """
+    return JINJA_TAG.sub(lambda tag: LINE_CONTENT.sub(" ", tag.group()), text)
 
 
 @dataclass(frozen=True, eq=False)
@@ -79,6 +98,20 @@ class KindMap:
 
     def is_template(self, path: PurePosixPath) -> bool:
         return self.suffix_kind(path.suffix) in self.templates
+
+    def parser_text(self, path: str, text: str) -> str:
+        """
+        Args:
+            path: Path relative to the repository root.
+            text: The file's decoded text.
+
+        Returns:
+            The text a builtin enforcer parses by the file's inner kind: a
+            Jinja template's through mask_jinja, any other file's unchanged.
+            External parsers such as hadolint never get a template; see
+            parsed_kinds.
+        """
+        return mask_jinja(text) if self.suffix_kind(PurePosixPath(path).suffix) == JINJA_KIND else text
 
     def parsed_kinds(self, path: str, kinds: frozenset) -> frozenset:
         """

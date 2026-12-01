@@ -1,0 +1,124 @@
+import re
+from dataclasses import dataclass
+
+from quality import QualityError
+from quality.declared import document, known_keys
+from quality.ruledata import gitignore_spec
+
+PATH = ".quality/pins.yml"
+SOURCES = "sources"
+WAIVER = "waiver"
+FILES = "files"
+IMAGE = "image"
+VERSION = "version"
+TOP_KEYS = (SOURCES, WAIVER)
+SOURCE_KEYS = (FILES, IMAGE, VERSION)
+
+
+@dataclass(frozen=True)
+class Source:
+    """
+    Args:
+        files: Gitignore-style spec of the files the source names.
+        image: Key whose value names an image, or None.
+        version: Key whose value holds the version, or None.
+    """
+
+    files: object
+    image: str | None
+    version: str | None
+
+
+@dataclass(frozen=True)
+class PinFile:
+    """
+    Args:
+        sources: The declared Source entries.
+        waiver: Compiled marker that keeps a pin as it is, or None.
+    """
+
+    sources: tuple
+    waiver: re.Pattern | None
+
+
+def fail(where: str, problem: str) -> QualityError:
+    return QualityError(f"{PATH}: {where} {problem}")
+
+
+def key_name(raw: dict, key: str, where: str) -> str | None:
+    value = raw.get(key)
+    if value is not None and (not isinstance(value, str) or not value):
+        raise fail(f"{where}.{key}", "must be a key name")
+    return value
+
+
+def source(raw, where: str) -> Source:
+    """
+    Args:
+        raw: One entry of `sources` as read.
+        where: Its place in the file, for the error.
+
+    Returns:
+        The entry.
+
+    Raises:
+        QualityError: It is no mapping, holds another key, lacks `files` or
+            names neither `image` nor `version`.
+    """
+    if not isinstance(raw, dict):
+        raise fail(where, f"must be a mapping of {', '.join(SOURCE_KEYS)}")
+    known_keys(raw, SOURCE_KEYS, f"{PATH}: {where}")
+    files = raw.get(FILES)
+    if not isinstance(files, list) or not files or not all(isinstance(item, str) and item for item in files):
+        raise fail(f"{where}.{FILES}", "must be a non-empty list of globs")
+    image = key_name(raw, IMAGE, where)
+    version = key_name(raw, VERSION, where)
+    if image is None and version is None:
+        raise fail(where, f"names neither {IMAGE} nor {VERSION}")
+    return Source(gitignore_spec(files), image, version)
+
+
+def waiver(value) -> re.Pattern | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise fail(WAIVER, "must be a regex string")
+    try:
+        return re.compile(value)
+    except re.error as error:
+        reason = f"does not compile: {error}"
+        raise fail(WAIVER, reason) from None
+
+
+def parse(declared: dict) -> PinFile:
+    """
+    Args:
+        declared: Content of .quality/pins.yml.
+
+    Returns:
+        Its sources and waiver marker.
+
+    Raises:
+        QualityError: A key is missing, unknown or malformed; the error
+            names it.
+    """
+    known_keys(declared, TOP_KEYS, PATH)
+    if SOURCES not in declared:
+        raise fail("top level", f"is missing key {SOURCES!r}")
+    raw = declared[SOURCES]
+    if not isinstance(raw, list) or not raw:
+        raise fail(SOURCES, "must be a non-empty list")
+    entries = tuple(source(entry, f"{SOURCES}[{index}]") for index, entry in enumerate(raw))
+    return PinFile(entries, waiver(declared.get(WAIVER)))
+
+
+def read(snapshot) -> PinFile | None:
+    """
+    Args:
+        snapshot: Snapshot of one side.
+
+    Returns:
+        The parsed .quality/pins.yml, or None when the side holds none.
+    """
+    declared = document(snapshot, PATH)
+    return None if declared is None else parse(declared)

@@ -218,6 +218,7 @@ def test_coverage_lists_only_rules_that_run(target):
     kinds = coverage(target.path)["kinds"]
     assert kinds["shell"]["rules"] == [
         "clean.em-dash",
+        "clean.embedded-code",
         "clean.file-lines",
         "clean.private-use-char",
         "clean.todo-without-link",

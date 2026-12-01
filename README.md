@@ -96,6 +96,28 @@ javascript:
   forbidden: []
 ```
 
+## Pins
+
+Pin discovery and `.quality/pins.yml` are the input of the `version.*` rules that sub-wave 1a of [requirement 017](docs/requirements/rules/017-generic-checks-from-core.md) adds (decision 3); no rule reads them yet, so `quality check` neither reads the file nor fails on it today. Discovery finds pins by itself: each `FROM` of a Dockerfile or Containerfile, `services.*.image` of a compose file (`compose.yml`, `docker-compose.*.yaml` and their templates), and `jobs.*.container` and the job and step `uses:` of a workflow. A value built from a variable or a Jinja tag pins nothing. A repository whose pins live elsewhere declares them in `.quality/pins.yml`: `sources` lists entries of `files` (globs in `.gitignore` syntax) and the keys of one mapping that hold the image, `image`, and its version, `version`, at least one of the two; `waiver`, optional, is the regex of the repository's own marker that keeps a pin as it is, matched on the pin's line or the nearest non-blank line above it. Discovery refuses a malformed file with an error naming the key:
+
+```yaml
+sources:
+  - files: [roles/*/meta/services.yml]
+    image: image
+    version: version
+waiver: 'nocheck:\s*docker-version'
+```
+
+The `dockerfile` kind holds `Dockerfile`, `Containerfile`, `<name>.Dockerfile`, `Dockerfile.<variant>` such as `Dockerfile.ci` or `Containerfile.base`, and their `.j2` templates (decision 8). hadolint reads plain files only; quality's own Dockerfile enforcers read a template with every Jinja tag blanked, so its lines and columns stay those of the template.
+
+## Conventions
+
+The `convention.*` rules check house style and run in every repository (decision 6). `.quality/conventions.yml` turns them off: `enabled: false` silences all of them, `disabled` lists single rule ids, each of which must name a catalogue `convention.*` rule. Each side of a `--base` check reads its own file, and a malformed one stops the check with exit 2:
+
+```yaml
+enabled: false
+```
+
 ## Waivers
 
 A comment on the finding's line waives it: `nocheck: <rule> -- <reason>` in any comment syntax, where a group such as `coding` names all its rules. A `.nocheck` file waives rules for its folder and every folder below it, one `# nocheck: <rule> -- <reason>` per line; a line naming nothing in the catalogue is left to the project's own lints, and a catalogue line without a reason stops the check with exit 2. Hard and changed_only rules are waived only in `.qualityignore.yml`, whose `--base` entries come from the base side, so a change cannot waive its own finding there: a `.nocheck` line naming a group waives only its other rules, and one naming nothing else exits 2. `--all` stops on a `.nocheck` or `.qualityignore.yml` entry that waives nothing.
@@ -110,6 +132,8 @@ pragmas_allowed: ['noqa:\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*']
 ```
 
 `clean.em-dash` refuses an added em dash in every text kind ([requirement 008](docs/requirements/rules/008-no-em-dash.md)); translation catalogues (`.po`) have no kind and stay out.
+
+`clean.embedded-code` flags a body of two or more non-blank lines handed to an interpreter as text ([requirement 018](docs/requirements/rules/018-embedded-code.md)): the code argument of `sh`, `bash`, `dash` or `zsh` with a flag holding `c` such as `-c` or `-lc`, of `python -c`, `node -e`, `php -r`, `perl -e` or `ruby -e`, and a heredoc or here-string fed to one of them. It reads workflow `run:` blocks, the YAML script keys (Ansible `shell:`, `command:`, `script:`, `raw:`, `cmd:` and `argv` lists in their `ansible.builtin.*` and `community.*` forms, compose `command:` and `entrypoint:`), shell scripts, Makefile recipes, Dockerfiles, Python `subprocess`, `os` and `asyncio` calls and JavaScript `execa` and `child_process` calls. The body of a shell, and a heredoc fed to no interpreter such as `RUN <<EOF`, is read once more, so each nesting level is a finding of its own. No comment can follow the opening quote of a body, so its nocheck may also stand alone on the line above the call. `clean.inline-script` measures the same YAML script keys and every Dockerfile RUN body against its limit of 11 logical lines.
 
 ## Repository bots
 
