@@ -102,6 +102,32 @@ def test_only_run_copy_and_add_open_heredocs(tmp_path):
     ]
 
 
+def test_only_an_exact_delimiter_closes_a_heredoc(tmp_path):
+    text = (
+        "FROM alpine:3.20\n"
+        "COPY <<EOF /payload\n"
+        "  EOF\n"
+        "FROM phantom:1\n"
+        "EOF\n"
+        "RUN <<-END\n"
+        "\t\tFROM phantom:2\n"
+        "\tEND\r\n"
+        "FROM debian:13\n"
+    )
+    assert pins_of(tmp_path, {"Dockerfile": text}) == [
+        Pin("Dockerfile", 1, "dockerfile", "alpine", "3.20", None, False),
+        Pin("Dockerfile", 9, "dockerfile", "debian", "13", None, False),
+    ]
+
+
+def test_onbuild_heredocs_hold_no_instructions(tmp_path):
+    text = "FROM alpine:3.20\nONBUILD COPY <<EOF /payload\nFROM phantom:1\nEOF\nFROM debian:13\n"
+    assert pins_of(tmp_path, {"Dockerfile": text}) == [
+        Pin("Dockerfile", 1, "dockerfile", "alpine", "3.20", None, False),
+        Pin("Dockerfile", 5, "dockerfile", "debian", "13", None, False),
+    ]
+
+
 def test_a_continued_from_is_one_instruction(tmp_path):
     text = (
         "FROM \\\n"

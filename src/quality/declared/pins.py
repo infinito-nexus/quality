@@ -21,8 +21,8 @@ DOCKER_SCHEME = "docker://"
 NULL_TAG = "tag:yaml.org,2002:null"
 FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECASE)
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
-HEREDOC = re.compile(r"(?<!\S)\d*<<-?(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
-HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:RUN|COPY|ADD)(?:\s|$)", re.IGNORECASE)
+HEREDOC = re.compile(r"(?<!\S)\d*<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
+HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:ONBUILD\s+)?(?:RUN|COPY|ADD)(?:\s|$)", re.IGNORECASE)
 MERGE_TAG = "tag:yaml.org,2002:merge"
 COMMENT = re.compile(r"^\s*#")
 CONTINUED = re.compile(r"\\\s*$")
@@ -175,7 +175,8 @@ def instructions(masked: str) -> list:
 def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
     """
     Args:
-        bodies: Delimiters of the heredocs still open, the next one first.
+        bodies: (delimiter, tab-stripping) of the heredocs still open, the
+            next one first.
         pending: (row, text, offset) of an instruction a backslash continues,
             or None.
         located: (row, line, offset of the line in the text).
@@ -185,7 +186,7 @@ def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
     """
     row, line, offset = located
     if bodies:
-        return (bodies[1:] if line.strip() == bodies[0] else bodies), pending, []
+        return (bodies[1:] if closes(line, *bodies[0]) else bodies), pending, []
     if COMMENT.match(line):
         blanked = None if pending is None else (pending[0], pending[1] + " " * (len(line) + 1), pending[2])
         return bodies, blanked, []
@@ -203,12 +204,29 @@ def heredocs(text: str) -> list:
         text: One whole instruction.
 
     Returns:
-        The delimiters of the heredocs it opens, in order. Only RUN, COPY
-        and ADD take heredocs; `<<EOF` in any other instruction is text.
+        (delimiter, tab-stripping) of the heredocs it opens, in order,
+        tab-stripping true for `<<-`. Only RUN, COPY and ADD take heredocs,
+        also under ONBUILD; `<<EOF` in any other instruction is text.
     """
     if HEREDOC_INSTRUCTION.match(text) is None:
         return []
-    return [match["word"] for match in HEREDOC.finditer(text)]
+    return [(match["word"], match["dash"] == "-") for match in HEREDOC.finditer(text)]
+
+
+def closes(line: str, delimiter: str, strip_tabs: bool) -> bool:
+    """
+    Args:
+        line: A line inside a heredoc body.
+        delimiter: The heredoc's delimiter.
+        strip_tabs: Whether the heredoc opened with `<<-`.
+
+    Returns:
+        Whether the line ends the body: the delimiter exactly, after leading
+        tabs only for `<<-` and a CRLF line end's carriage return; an
+        indented delimiter is body text.
+    """
+    text = line.removesuffix("\r")
+    return (text.lstrip("\t") if strip_tabs else text) == delimiter
 
 
 def from_pins(scanned: Scanned, located: tuple, stages: set) -> list:
