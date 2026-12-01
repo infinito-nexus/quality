@@ -63,3 +63,16 @@ def test_a_merged_key_may_still_be_overridden():
     data = b"tools:\n  greptile: &base {enabled: true, reason: inherited}\n  coderabbit:\n    <<: *base\n    enabled: false\n"
     explicit = b"tools:\n  greptile: {enabled: true, reason: inherited}\n  coderabbit: {enabled: false, reason: inherited}\n"
     assert parse(data) == parse(explicit)
+
+
+def test_a_merged_mapping_that_overrides_its_own_merge_is_no_duplicate():
+    data = (
+        b"tools:\n"
+        b"  greptile: &base\n"
+        b"    <<: {enabled: true, reason: inherited}\n"
+        b"    enabled: false\n"
+        b"  coderabbit:\n"
+        b"    <<: *base\n"
+    )
+    explicit = b"tools:\n  greptile: {enabled: false, reason: inherited}\n  coderabbit: {enabled: false, reason: inherited}\n"
+    assert parse(data) == parse(explicit)

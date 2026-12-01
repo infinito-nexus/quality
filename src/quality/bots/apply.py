@@ -8,6 +8,7 @@ from quality.bots.export import render
 from quality.bots.github import TOKEN_VARIABLES, checked_slug, client
 from quality.bots.offline import offline_results
 from quality.bots.online import (
+    NOT_FOUND,
     branch_head,
     evidence_results,
     remote_file,
@@ -119,8 +120,11 @@ def pull_calls(github, remote, catalogue, files: list) -> tuple:
         return [], []
     spec = catalogue.pull_request
     branch = require(spec, "branch", PR_WHERE)
-    if github.get(f"/repos/{remote.slug}/git/ref/heads/{quote(branch, safe='/')}").ok():
+    existing = github.get(f"/repos/{remote.slug}/git/ref/heads/{quote(branch, safe='/')}")
+    if existing.ok():
         return [], [f"branch {branch} exists; merge or delete its pull request, then rerun"]
+    if existing.status != NOT_FOUND:
+        raise QualityError(f"GitHub answered {existing.status} for branch {branch}")
     base = branch_head(github, remote.slug, remote.branch)
     calls = [Call("POST", f"/repos/{remote.slug}/git/refs", {"ref": f"refs/heads/{branch}", "sha": base}, f"create {branch}")]
     for path, text, sha in files:

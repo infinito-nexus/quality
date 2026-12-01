@@ -144,6 +144,14 @@ def test_unresolvable_install_slug_stops_the_plan():
         build_plan(github, SLUG, catalogue())
 
 
+@pytest.mark.parametrize("status", [403, 429, 502])
+def test_failed_branch_lookup_stops_the_plan_instead_of_creating_the_branch(status: int):
+    responses = variant({BRANCH: {"status": status, "body": {"message": "no"}}})
+    github = fake_github(responses)[0]
+    with pytest.raises(QualityError, match=f"GitHub answered {status} for branch chore/quality-bot-baseline"):
+        build_plan(github, SLUG, catalogue())
+
+
 def test_set_up_repository_plans_nothing(monkeypatch, capsys):
     code, lines, transport = run(monkeypatch, capsys, set_up(), False)
     assert code == 0

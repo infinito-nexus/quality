@@ -9,6 +9,14 @@ MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
 class UniqueKeyLoader(YAML_LOADER):
+    def __init__(self, stream):
+        """
+        Args:
+            stream: YAML text or bytes.
+        """
+        super().__init__(stream)
+        self.checked = set()
+
     def construct_mapping(self, node, deep=False):
         """
         Args:
@@ -23,29 +31,32 @@ class UniqueKeyLoader(YAML_LOADER):
                 a mapping a merge key `<<` names, are equal; a merged key may
                 still be overridden.
         """
-        self.check_unique(node, set())
+        self.check_unique(node)
         return super().construct_mapping(node, deep=deep)
 
-    def check_unique(self, node, seen: set) -> None:
+    def check_unique(self, node) -> None:
         """
         Args:
-            node: A YAML mapping node, before PyYAML flattens its merge keys
-                into it; the merged mappings themselves never reach
-                construct_mapping, so they are checked here.
-            seen: Ids of the mapping nodes already checked.
+            node: A YAML mapping node. Each node is checked once, before
+                PyYAML flattens its merge keys into it in place: a flattened
+                node holds inherited and overriding pairs side by side, which
+                must not count as duplicates when another mapping merges it.
+                Merged mappings never reach construct_mapping on their own,
+                so they are checked here.
 
         Raises:
             yaml.constructor.ConstructorError: See construct_mapping().
         """
-        seen.add(id(node))
+        if id(node) in self.checked:
+            return
+        self.checked.add(id(node))
         keys = [self.construct_object(key, deep=True) for key, _value in node.value if key.tag != MERGE_TAG]
         counts = Counter(key for key in keys if isinstance(key, Hashable))
         repeated = [key for key, count in counts.items() if count > 1]
         if repeated:
             raise yaml.constructor.ConstructorError(None, None, f"found duplicate key {repeated[0]!r}", node.start_mark)
         for source in merge_sources(node):
-            if id(source) not in seen:
-                self.check_unique(source, seen)
+            self.check_unique(source)
 
 
 def merge_sources(node) -> list:
