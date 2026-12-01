@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from backfill import LINE, MARK, PARAGRAPH
+from backfill import LABEL, LINE, MARK, PARAGRAPH
 
 FIELD = "\x00"
 RECORD = "\x1e"
@@ -34,6 +34,19 @@ def names(*groups: dict) -> dict[str, str]:
         The key of each current and former label.
     """
     return {name: key for group in groups for key, item in group.items() for name in (item["label"], *item["former"])}
+
+
+def well_formed(item: dict) -> bool:
+    """Args:
+        item: one metric or extra of labels.json.
+
+    Returns:
+        Whether its emoji and meaning are strings and its label and every former
+        label one word LABEL matches, the only labels LINE parses back.
+    """
+    words = [item["label"], *item["former"]] if isinstance(item["former"], list) else [None]
+    texts = isinstance(item["emoji"], str) and isinstance(item["meaning"], str)
+    return texts and all(isinstance(name, str) and LABEL.fullmatch(name) is not None for name in words)
 
 
 def last_block(message: str, keys: dict[str, str]) -> dict | None:

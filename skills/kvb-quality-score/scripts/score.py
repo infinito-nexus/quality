@@ -75,7 +75,7 @@ from journal import (
     load_labels,
     origin,
 )
-from prtable import COLUMNS, LOG_FORMAT, commits, names, per_commit, table
+from prtable import COLUMNS, LOG_FORMAT, commits, names, per_commit, table, well_formed
 
 DASH = "-"
 NEW = "new"
@@ -213,14 +213,13 @@ def labels() -> tuple[dict, dict]:
     """
     Returns:
         (metrics, extras) of labels.json; ValueError when its metrics are not
-        exactly METRICS, it lacks one of EXTRAS or an entry has no string emoji,
-        label and meaning.
+        exactly METRICS, it lacks one of EXTRAS or an entry fails well_formed().
     """
     found = load_labels(LABELS)
     metrics, extras = found["metrics"], found["extras"]
     named = [*metrics.values(), *(extras[key] for key in EXTRAS)]
-    if set(metrics) != set(METRICS) or not all(isinstance(item[field], str) for item in named for field in ("emoji", "label", "meaning")):
-        raise ValueError(f"needs a string emoji, label and meaning for {', '.join(METRICS)} and {', '.join(EXTRAS)}")
+    if set(metrics) != set(METRICS) or not all(well_formed(item) for item in named):
+        raise ValueError(f"needs a string emoji and meaning, a one-word label and a list of one-word former labels for {', '.join(METRICS)} and {', '.join(EXTRAS)}")
     return metrics, extras
 
 

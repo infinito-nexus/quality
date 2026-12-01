@@ -96,6 +96,9 @@ class TestScoreLabels(LabelCase):
             json.dumps({**labels, "metrics": {**labels["metrics"], "fix": {"emoji": 1, "label": "Fix", "former": []}}}),
             json.dumps({**labels, "extras": {key: value for key, value in labels["extras"].items() if key != "architecture"}}),
             json.dumps({**labels, "extras": {**labels["extras"], "gate": {"emoji": "🚦", "label": "Gate", "former": []}}}),
+            json.dumps({**labels, "metrics": {**labels["metrics"], "fix": {**labels["metrics"]["fix"], "former": None}}}),
+            json.dumps({**labels, "metrics": {**labels["metrics"], "fix": {**labels["metrics"]["fix"], "former": ["Fix rate"]}}}),
+            json.dumps({**labels, "metrics": {**labels["metrics"], "fix": {**labels["metrics"]["fix"], "label": "Fix confidence"}}}),
         ]
         script = self.copy_skill("{}")
         cases = [(index, text, layout, critical, code) for index, text in enumerate(broken) for layout in LAYOUTS for critical, code in (("0", 2), ("1", 4))]
