@@ -40,6 +40,19 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--db", metavar="DIR")
     check.add_argument("--threads", metavar="N", type=thread_count)
     check.add_argument("--rule", metavar="ID", action="append")
+    check.add_argument("--github", action="store_true")
+    check.add_argument("--repo", metavar="OWNER/NAME")
+    export = commands.add_parser("export", allow_abbrev=False)
+    export.add_argument("tool", metavar="NAME")
+    export.add_argument("--write", action="store_true")
+    export.add_argument("--rules", metavar="DIR")
+    bots = commands.add_parser("bots", allow_abbrev=False)
+    apply = bots.add_subparsers(dest="action", required=True).add_parser("apply", allow_abbrev=False)
+    apply.add_argument("--repo", metavar="OWNER/NAME", required=True)
+    writes = apply.add_mutually_exclusive_group()
+    writes.add_argument("--dry-run", action="store_true")
+    writes.add_argument("--apply", action="store_true", dest="write")
+    apply.add_argument("--rules", metavar="DIR")
     database = commands.add_parser("db", allow_abbrev=False)
     actions = database.add_subparsers(dest="action", required=True)
     update = actions.add_parser("update", allow_abbrev=False)
@@ -75,18 +88,49 @@ def execute(args: argparse.Namespace) -> int:
         from quality.doctor import doctor
 
         return doctor(args.rules, args.db)
-    from quality.modes import Options, check, update_database
-    from quality.report import exit_code, render_json, render_text
-
+    if args.command in ("export", "bots"):
+        return execute_bots(args)
     if args.command == "db":
+        from quality.modes import update_database
+
         bundle, skipped = update_database(args.db, args.rules, args.licenses)
         for line in skipped:
             print(f"quality: unchecked: {printable(line)}", file=sys.stderr)
         print(printable(bundle.note()))
         return 0
+    return execute_check(args)
+
+
+def execute_bots(args: argparse.Namespace) -> int:
+    if args.command == "export":
+        from quality.bots.export import execute_export
+
+        return execute_export(args.tool, args.write, args.rules, os.getcwd())
+    from quality.bots.apply import execute_apply
+
+    return execute_apply(args.repo, args.write, args.rules, os.environ)
+
+
+def execute_check(args: argparse.Namespace) -> int:
+    from quality.modes import Options, check
+    from quality.report import exit_code, render_json, render_text
+
+    cwd = os.getcwd()
+    connection = None
+    on_github = False
+    if args.github:
+        from quality.bots.online import checked_hosted, connect
+
+        on_github = checked_hosted(cwd, args.rules, os.environ)
+        connection = connect(os.environ, args.repo, args.rules) if on_github else None
+    visibility = None if connection is None else connection.remote.visibility
     mode = selected_mode(args)
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, os.getcwd(), args.threads, args.rule)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility)
     outcome = check(options)
+    if args.github:
+        from quality.bots.online import online_outcome
+
+        outcome = online_outcome(outcome, connection, args.rules, args.rule, on_github)
     print(render_json(outcome) if args.as_json else render_text(outcome))
     return exit_code(outcome)
 

@@ -241,3 +241,19 @@
       tool: semgrep
     manifest: *trivy_manifest
     lockfile: *osv_lockfile
+- id: repo.bots.missing-config
+  severity: medium
+  summary: Repository lacks the file of a required bot of rules/bots.yml, or its CODEOWNERS names no default owner
+  enforcer: bots-missing-config
+- id: repo.bots.config-drift
+  severity: low
+  summary: Bot configuration differs from `quality export <bot>`; regenerate it
+  enforcer: bots-config-drift
+- id: repo.bots.missing-evidence
+  severity: medium
+  summary: Required bot of rules/bots.yml left no check run on the newest pull request or, for Scorecard, the default branch
+  enforcer: bots-missing-evidence
+- id: repo.bots.setting-off
+  severity: high
+  summary: Required GitHub security setting is off; `quality bots apply` switches it on
+  enforcer: bots-setting-off

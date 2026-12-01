@@ -15,7 +15,7 @@ from quality.adapters.base import thread_environment
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 RULES = ROOT / "rules"
-RESERVED = ("tools.yml", "limits.yml", "kinds.yml", "comments.yml")
+RESERVED = ("tools.yml", "limits.yml", "kinds.yml", "comments.yml", "bots.yml")
 TEST_CACHE = Path(tempfile.gettempdir()) / "quality-test-cache"
 TEST_DB = TEST_CACHE / "quality" / "db"
 NO_BUNDLE_CACHE = Path(tempfile.gettempdir()) / "quality-test-no-bundle"

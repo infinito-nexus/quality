@@ -1,0 +1,88 @@
+{
+  "GET /repos/infinito-nexus/quality": {
+    "status": 200,
+    "body": {
+      "full_name": "infinito-nexus/quality",
+      "private": false,
+      "visibility": "public",
+      "default_branch": "main",
+      "security_and_analysis": {
+        "dependabot_security_updates": {"status": "enabled"},
+        "secret_scanning": {"status": "enabled"},
+        "secret_scanning_ai_detection": {"status": "disabled"},
+        "secret_scanning_non_provider_patterns": {"status": "enabled"},
+        "secret_scanning_push_protection": {"status": "enabled"},
+        "secret_scanning_validity_checks": {"status": "enabled"}
+      }
+    }
+  },
+  "GET /repos/infinito-nexus/quality/contents/.quality/scanning.yml?ref=main": {
+    "status": 404,
+    "body": {"message": "Not Found", "status": "404"}
+  },
+  "GET /repos/infinito-nexus/quality/pulls?state=all&sort=created&direction=desc&per_page=1": {
+    "status": 200,
+    "body": [
+      {"number": 32, "state": "open", "head": {"ref": "chore/bot-baseline", "sha": "93157e479d74f76dea57c714b34c02afe57de8ca"}}
+    ]
+  },
+  "GET /repos/infinito-nexus/quality/commits/93157e479d74f76dea57c714b34c02afe57de8ca/check-runs?per_page=100": {
+    "status": 200,
+    "body": {
+      "total_count": 7,
+      "check_runs": [
+        {"name": "CodeQL", "status": "completed", "conclusion": "neutral", "app": {"slug": "github-advanced-security"}},
+        {"name": "CodeRabbit", "status": "completed", "conclusion": "success", "app": {"slug": "coderabbitai"}},
+        {"name": "test", "status": "queued", "conclusion": null, "app": {"slug": "github-actions"}},
+        {"name": "Analyze (javascript-typescript)", "status": "queued", "conclusion": null, "app": {"slug": "github-actions"}},
+        {"name": "Analyze (python)", "status": "queued", "conclusion": null, "app": {"slug": "github-actions"}},
+        {"name": "Analyze (actions)", "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}},
+        {"name": ".github/dependabot.yml", "status": "completed", "conclusion": "success", "app": {"slug": "dependabot"}}
+      ]
+    }
+  },
+  "GET /repos/infinito-nexus/quality/vulnerability-alerts": {
+    "status": 204,
+    "body": null
+  },
+  "GET /repos/infinito-nexus/quality/automated-security-fixes": {
+    "status": 200,
+    "body": {"enabled": true, "paused": false}
+  },
+  "GET /repos/infinito-nexus/quality/private-vulnerability-reporting": {
+    "status": 200,
+    "body": {"enabled": true}
+  },
+  "GET /apps/coderabbitai": {
+    "status": 200,
+    "body": {"slug": "coderabbitai", "name": "coderabbitai", "html_url": "https://github.com/apps/coderabbitai"}
+  },
+  "GET /repos/infinito-nexus/quality/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {"path": ".github", "type": "tree"},
+        {"path": ".github/dependabot.yml", "type": "blob"},
+        {"path": ".github/workflows/quality.yml", "type": "blob"},
+        {"path": "pyproject.toml", "type": "blob"},
+        {"path": "service/compose.yml", "type": "blob"},
+        {"path": "service/web/Dockerfile", "type": "blob"},
+        {"path": "service/web/requirements.txt", "type": "blob"},
+        {"path": "tests/service/requirements.txt", "type": "blob"}
+      ]
+    }
+  },
+  "GET /repos/infinito-nexus/quality/contents/.github/dependabot.yml?ref=main": {
+    "status": 200,
+    "body": {"sha": "3f0c5e6a1b2d4c7e8f9a0b1c2d3e4f5a6b7c8d9e", "encoding": "base64", "content": "dmVyc2lvbjogMgp1cGRhdGVzOiBbXQo="}
+  },
+  "GET /repos/infinito-nexus/quality/git/ref/heads/chore/quality-bot-baseline": {
+    "status": 404,
+    "body": {"message": "Not Found", "status": "404"}
+  },
+  "GET /repos/infinito-nexus/quality/git/ref/heads/main": {
+    "status": 200,
+    "body": {"ref": "refs/heads/main", "object": {"sha": "db454c39fa9044f53ef18f0353af3b031044fd17", "type": "commit"}}
+  }
+}

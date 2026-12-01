@@ -61,7 +61,7 @@ flowchart TD
 ### Online rules
 
 - [ ] `quality check --github` reads the repository visibility; without a token it reports every online rule as `not_covered`.
-- [ ] `repo.bots.missing-evidence` reports a required app with no check run on the newest pull request, tested against recorded API responses.
+- [ ] `repo.bots.missing-evidence` reports a required app with no check run on the newest pull request's head, tested against recorded API responses. Scorecard's workflow runs on push to the default branch, on schedule and on `branch_protection_rule`, never on a pull request, so its `Scorecard analysis` check run is looked up on the default branch's head (`commit: default-branch` in `rules/bots.yml`); the PR review bots and CodeQL stay on the pull request head.
 - [ ] `repo.bots.setting-off` reports vulnerability alerts, Dependabot security updates, secret scanning, push protection or private vulnerability reporting that are off.
 
 ### Apply
@@ -77,4 +77,4 @@ flowchart TD
 
 - Unit: catalogue schema, the free-for-public guard, the opt-out schema, export drift, the visibility branches.
 - Integration: recorded GitHub API responses for evidence, settings and an apply dry-run.
-- E2E: on the public quality repository, `quality check --github` shows every required bot active, `quality bots apply --dry-run` plans nothing after setup, and the operator checkpoint shows screenshots of a test pull request with the CodeRabbit, CodeQL and Scorecard checks.
+- E2E: on the public quality repository, `quality check --github` shows every required bot active, `quality bots apply --dry-run` plans nothing after setup, and the operator checkpoint shows screenshots of a test pull request with the CodeRabbit and CodeQL checks and of the default branch's head commit with the Scorecard check.
