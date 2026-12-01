@@ -2,10 +2,12 @@ from pathlib import Path
 
 import pytest
 
+from quality.kinds import mask_jinja
 from quality.ruledata import load
 
 KINDS = load(Path(__file__).resolve().parents[2] / "rules").kinds
 BASH = b"#!/bin/bash\n"
+TEMPLATE = "{# base #}\nFROM {{ image }}\n{% if dev %}RUN true{% endif %}\nFROM {{\n  tag }}\n"
 
 
 @pytest.mark.parametrize(
@@ -24,6 +26,9 @@ BASH = b"#!/bin/bash\n"
         ("a.j2.j2", BASH, {"jinja", "shell"}),
         ("Dockerfile", b"FROM scratch\n", {"dockerfile"}),
         ("Dockerfile.j2", b"", {"dockerfile", "jinja"}),
+        ("Dockerfile.ci", b"", {"dockerfile"}),
+        ("Containerfile.base", b"", {"dockerfile"}),
+        ("Containerfile.base.j2", b"", {"dockerfile", "jinja"}),
         ("nginx.conf", b"", {"conf", "nginx"}),
         (".env", b"", {"env"}),
         (".github/workflows/ci.yml", b"", {"workflow", "yaml"}),
@@ -60,3 +65,30 @@ def test_first_line_read_only_without_inner_extension(path, needs):
 )
 def test_code_name_follows_the_inner_type(path, code):
     assert KINDS.code_name(path) is code
+
+
+def test_mask_jinja_blanks_every_tag_and_keeps_offsets():
+    masked = mask_jinja(TEMPLATE)
+    assert masked == f"{' ' * 10}\nFROM {' ' * 11}\n{' ' * 12}RUN true{' ' * 11}\nFROM   \n{' ' * 8}\n"
+    assert len(masked) == len(TEMPLATE)
+    assert masked.count("\n") == TEMPLATE.count("\n")
+
+
+def test_mask_jinja_reads_closing_delimiters_inside_strings_as_text():
+    tags = ['{% set x = "%}" %}', "{{ '}}' }}", '{{ "a\\"}}" }}']
+    rests = ["FROM a\n", "b\n", "c\n"]
+    masked = mask_jinja("".join(tag + rest for tag, rest in zip(tags, rests, strict=True)))
+    assert masked == "".join(" " * len(tag) + rest for tag, rest in zip(tags, rests, strict=True))
+
+
+def test_mask_jinja_leaves_plain_text_and_unclosed_tags():
+    text = "FROM python:3.12-slim\nRUN echo ${HOME} {{ open\n"
+    assert mask_jinja(text) == text
+
+
+@pytest.mark.parametrize(
+    ("path", "masked"),
+    [("Dockerfile.j2", True), ("Containerfile.base.jinja2", True), ("Dockerfile.ci", False), ("Dockerfile", False)],
+)
+def test_parser_text_masks_only_jinja_templates(path, masked):
+    assert KINDS.parser_text(path, TEMPLATE) == (mask_jinja(TEMPLATE) if masked else TEMPLATE)

@@ -26,6 +26,7 @@ from quality.adapters import (
 from quality.adapters.base import Bound, Skipped, all_files, gap_rule
 from quality.adapters.builtin import run_builtin
 from quality.architecture import depcruise, importlinter
+from quality.declared.conventions import switched
 from quality.gate import code_hit
 from quality.process import run
 from quality.ruledata import BUILTIN, RuleData, gitignore_spec, require
@@ -239,7 +240,7 @@ class Collector:
             snapshot: Snapshot holding the files.
             paths: Files to check; a tool marked whole_snapshot in tools.yml gets
                 every file of the snapshot.
-            predicate: Selects the rules of this run.
+            predicate: Selects the rules of this run, less the conventions turned off.
             tolerant: True records a failing tool instead of aborting.
 
         Returns:
@@ -249,7 +250,7 @@ class Collector:
         """
         found = []
         failures = []
-        tools = self.bound_tools(snapshot, paths, predicate)
+        tools = self.bound_tools(snapshot, paths, switched(snapshot, self.data.rules, predicate))
         snapshot.export(self.opened(tools, snapshot))
         for (_tool, bound), (hits, error) in zip(tools, self.run_all(tools, snapshot), strict=True):
             if error is not None:

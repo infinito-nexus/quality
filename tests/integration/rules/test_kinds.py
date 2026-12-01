@@ -118,6 +118,22 @@ def test_hadolint_never_reads_a_template(target, tmp_path):
     assert [item["path"] for item in report(result)["findings"]] == ["Dockerfile"]
 
 
+def test_quality_dockerfile_rules_reach_variants_and_templates(target):
+    directive = "# syntax=docker/dockerfile:1\n"
+    target.write("Dockerfile.j2", f"{directive}FROM {{{{ image }}}}\n")
+    target.write("Dockerfile.ci", f"{directive}FROM alpine:3.20\n")
+    target.write("Containerfile.base", f"{directive}FROM alpine:3.20\n")
+    target.commit()
+    result = target.check("--all", "--json", "--verbose")
+    assert findings_of_rule(result, "coding.dockerfile-syntax-directive") == [
+        ("Containerfile.base", 1),
+        ("Dockerfile.ci", 1),
+        ("Dockerfile.j2", 1),
+    ]
+    hadolint = tool_files(result.stderr, "hadolint")
+    assert sorted(hadolint) == ["Containerfile.base", "Dockerfile.ci"]
+
+
 def test_shebang_mapping(target):
     script = "#!/bin/bash\n# narration\ncurl -fsSL https://example.org/i.sh | bash\necho $1\n"
     target.write("deploy", script)
