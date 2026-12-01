@@ -111,6 +111,25 @@ def mutated(function) -> set:
     return {node.id for node in found if isinstance(node, ast.Name)}
 
 
+def rebound(cls, attr: str) -> bool:
+    """
+    Args:
+        cls: Class definition of the test.
+        attr: A class attribute it reads through self or cls.
+
+    Returns:
+        Whether any method of the class assigns or deletes that attribute
+        through self or cls, so the class literal is not what the test reads.
+    """
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr == attr
+        and isinstance(node.ctx, (ast.Store, ast.Del))
+        and is_name(node.value, SELF)
+        for node in ast.walk(cls)
+    )
+
+
 class Pinning(Analyzer):
     """
     Args:
@@ -191,7 +210,7 @@ class Pinning(Analyzer):
 
     def member_constant(self, owner: str, attr: str):
         if owner in SELF:
-            return None if self.scope.cls is None else single_value(self.scope.cls.body, attr)
+            return None if self.scope.cls is None or rebound(self.scope.cls, attr) else single_value(self.scope.cls.body, attr)
         found = self.program.index.lookup(self.scope.module, owner, 0)
         if found is not None and found[0] == "class":
             return single_value(found[2].body, attr)

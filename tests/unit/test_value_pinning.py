@@ -7,7 +7,7 @@ PATH = "tests/test_config.py"
 HEAD = (
     "import json\nimport subprocess\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\n\n"
     "from app.caps import row_cap\nfrom app.expected import CAPS as EXPECTED\n"
-    "from app.plan import Planner, build_payload, command, first_cap, jsonLoader, output, parse_caps, read_caps\n\n"
+    "from app.plan import Planner, build_payload, command, first_cap, jsonLoader, JSONLoader, output, parse_caps, read_caps\n\n"
     "ROOT = Path(__file__).resolve().parents[1]\nROLES = ['web-app-a']\n\n\n"
 )
 PLAN = (
@@ -18,6 +18,7 @@ PLAN = (
     "def output(name):\n    return '/var/cache/' + name\n\n\n"
     "def parse_caps(text):\n    return json.loads(text)\n\n\n"
     "def jsonLoader(text):\n    return json.loads(text)\n\n\n"
+    "def JSONLoader(text):\n    return json.loads(text)\n\n\n"
     "def build_payload(caps):\n    return {'a': caps['a']}\n\n\n"
     "class Planner:\n    def __init__(self, caps):\n        self.caps = caps\n\n"
     "    def first(self, role):\n        return self.caps[role][0]\n"
@@ -163,6 +164,28 @@ CASES = {
             "        with tempfile.TemporaryDirectory() as tmp:\n"
             "            (Path(tmp) / 'caps.json').write_text('{\"a\": 3}')\n"
             "            self.assertEqual(json.loads((Path(tmp) / 'caps.json').read_text())['a'], self.EXPECTED)\n"
+        ),
+    ),
+    "an acronym before a loader word still makes a parser": (
+        "def test_the_role_caps_three():\n    assert JSONLoader((ROOT / 'caps.json').read_text())['a'] == 3\n",
+        "def test_the_role_caps_three():\n    assert build_payload(json.loads((ROOT / 'caps.json').read_text()))['a'] == 3\n",
+    ),
+    "a class constant the instance rebinds holds computed data": (
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    EXPECTED = 3\n\n"
+            "    def test_the_role_caps_three(self):\n"
+            "        caps = json.loads((ROOT / 'caps.json').read_text())\n"
+            "        self.OTHER = caps['b']\n"
+            "        self.assertEqual(caps['a'], self.EXPECTED)\n"
+        ),
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    EXPECTED = 3\n\n"
+            "    def test_the_role_caps_three(self):\n"
+            "        caps = json.loads((ROOT / 'caps.json').read_text())\n"
+            "        self.EXPECTED = caps['b']\n"
+            "        self.assertEqual(caps['a'], self.EXPECTED)\n"
         ),
     ),
     "a constant imported under another name": (
