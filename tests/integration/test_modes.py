@@ -252,6 +252,7 @@ def test_rule_runs_only_the_named_rules(target, flags):
     assert sorted(rule_ids(both)) == sorted([F401, PRESENCE])
 
 
+# nocheck: test.value-pinning -- RULES only configures the CLI run; the asserted findings come from the synthetic test_role.py
 def test_rule_of_the_fast_tier_checks_a_base_without_the_database(target):
     target.write("a.py", "x = 1\n")
     target.commit()

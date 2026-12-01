@@ -2,18 +2,22 @@ import ast
 
 from quality.adapters.pycalls import Calls
 from quality.adapters.pylabels import (
+    CARRIED,
     CROSS,
     EMPTY,
     KEYED,
     NAMED,
     ORDERED,
+    ORIGINS,
     OTHER,
+    OWN_FILE,
     PATH,
     PATH_ATTRS,
     PATHS,
     PLANTED,
     PRESENT,
     PUNCTUATION,
+    REAL_ONLY,
     SELF,
     SEQUENCE_NODES,
     SET_OPERATORS,
@@ -25,6 +29,7 @@ from quality.adapters.pylabels import (
     TEXT,
     WAIVER,
     bound,
+    climbed,
     contained,
     empty_literal,
     flip,
@@ -76,7 +81,7 @@ class Expressions(Calls):
 
     def expr_Name(self, node):
         if node.id == "__file__":
-            return PATHS
+            return PATHS | ({OWN_FILE} if self.scope.module.test else REAL_ONLY)
         found = self.env.get(node.id)
         if found is None:
             found = self.program.global_taint(self.scope.module, node.id)
@@ -92,7 +97,7 @@ class Expressions(Calls):
                 return member
         base = self.taint(node.value)
         if node.attr in PATH_ATTRS and base & {PATH, TEMP}:
-            return PATHS | (base & TEMP_ONLY)
+            return PATHS | climbed(base & CARRIED, node.attr)
         return base
 
     def expr_BinOp(self, node):
@@ -282,7 +287,7 @@ class Expressions(Calls):
             self.iterate(generator.target, generator.iter)
             for condition in generator.ifs:
                 found = self.taint(condition)
-                labels |= found - TAGS
+                labels |= found - TAGS - ORIGINS
                 tags = found & TAGS or tags
         found = self.union(elements)
         self.env = saved

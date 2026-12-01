@@ -6,13 +6,14 @@ import yaml
 
 from quality import QualityError
 from quality.adapters.textpresence import text_presence
+from quality.adapters.valuepinning import value_pinning
 from quality.embedded.program import javascript_bodies, python_bodies
 from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
 from quality.gate import code_hit, metric_hit
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.ruledata import YAML_LOADER, require
-from quality.suppress import nocheck_rule, rule_matches
+from quality.suppress import waived_row
 from quality.version.checks import BUILTINS as VERSION_BUILTINS
 
 ROOT_FOLDER = "."
@@ -183,34 +184,6 @@ def yaml_bodies(data: bytes) -> list:
             literal = node.style == LITERAL_STYLE
             found += embedded_bodies(node.value, node.start_mark.line + (2 if literal else 1), int(literal))
     return found
-
-
-def waived_row(snapshot, path: str, row: int, rule_id: str, taken: set) -> int:
-    """
-    Args:
-        snapshot: Snapshot holding the file.
-        path: The file.
-        row: Line of the interpreter call.
-        rule_id: The rule reporting it.
-        taken: Lines of every finding of the rule in the file.
-
-    Returns:
-        The line above the call where a nocheck naming the rule stands alone
-        there, no finding of the rule sits on it and none waives the call's
-        own line, since no comment can follow the opening quote of a body;
-        else the call's line.
-    """
-    above = row - 1
-    if above < 1 or above in taken or names_rule(snapshot.comment(path, row), rule_id):
-        return row
-    comment = snapshot.comment(path, above)
-    alone = comment is not None and snapshot.lines(path)[above - 1].strip() == comment.strip()
-    return above if alone and names_rule(comment, rule_id) else row
-
-
-def names_rule(comment: str | None, rule_id: str) -> bool:
-    name = None if comment is None else nocheck_rule(comment)
-    return name is not None and rule_matches(rule_id, name)
 
 
 def workflow_scripts(data: bytes) -> list:
@@ -474,6 +447,7 @@ BUILTINS = {
     "yaml-syntax": syntax(yaml_error),
     "utf-8": syntax(utf8_error),
     "text-presence": text_presence,
+    "value-pinning": value_pinning,
 }
 
 

@@ -1,8 +1,15 @@
 import ast
+import sys
 
 from quality.adapters.pylabels import (
     ARCHIVES,
+    BUILTIN_NAMES,
+    CARRIED,
+    CODE_MODULES,
+    DATA,
+    DATA_ONLY,
     EMPTY,
+    ENUMERATORS,
     HANDLE,
     KEEPS_NAMED,
     KEYED,
@@ -10,24 +17,42 @@ from quality.adapters.pylabels import (
     OTHER,
     PARSE_NAME,
     PATH,
+    PATH_MAKERS,
     PATHS,
     PLANTED,
     PUNCTUATION,
+    REAL,
+    REAL_ONLY,
     RUN_MODULES,
     RUN_NAME,
+    SHAPER_NAME,
     STRUCT,
     TAGS,
     TEMP,
     TEMP_ONLY,
+    WRITTEN_ONLY,
     call_name,
+    consumed,
     contained,
     is_name,
     os_path,
     planting,
+    read_data,
     texts,
     under,
     write_mode,
 )
+
+
+def written(node) -> frozenset:
+    """
+    Returns:
+        WRITTEN where a path or a file is opened from a string literal, as
+        `Path('roles')` or `open('setup.cfg')`.
+    """
+    first = node.args[0] if node.args else None
+    literal = isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value
+    return WRITTEN_ONLY if literal and call_name(node.func) in PATH_MAKERS else EMPTY
 
 
 class Calls:
@@ -36,9 +61,41 @@ class Calls:
 
     def passthrough(self, node) -> frozenset:
         receiver = self.taint(node.func.value) if isinstance(node.func, ast.Attribute) else EMPTY
-        found = receiver | self.arguments(node)
+        arguments = self.arguments(node)
+        read = consumed(call_name(node.func), arguments)
+        found = ((receiver | self.handed(node, receiver, arguments)) - (REAL_ONLY if read else EMPTY)) | read
         stringified = {STRUCT} if is_name(node.func, ("str",)) else set()
         return (found if call_name(node.func) in KEEPS_NAMED else found - {NAMED, KEYED}) - {PUNCTUATION} - stringified
+
+    def handed(self, node, receiver, arguments) -> frozenset:
+        """
+        Args:
+            node: A call the program does not resolve.
+            receiver: Taint of the object a method is called on.
+            arguments: Taint of the arguments.
+
+        Returns:
+            The arguments' taint as the call's value takes it: with DATA where
+            production code calls, or a builtin, a method of the data itself,
+            of a literal or of a standard module shapes it; for a parser or
+            loader only that of the first argument, which it parses; else
+            without it, as a test calls code under test, whose result on
+            data the test hands it proves that code.
+        """
+        if not self.scope.module.test or self.shaping(node.func, receiver):
+            return arguments
+        if SHAPER_NAME.search(call_name(node.func)) and node.args:
+            return (arguments - DATA_ONLY) | (self.taint(node.args[0]) & DATA_ONLY)
+        return arguments - DATA_ONLY
+
+    def shaping(self, func, receiver) -> bool:
+        if isinstance(func, ast.Name):
+            return func.id in BUILTIN_NAMES
+        return isinstance(func, ast.Attribute) and (DATA in receiver or isinstance(func.value, ast.Constant) or self.standard(func.value))
+
+    def standard(self, node) -> bool:
+        imported = self.scope.module.imports.get(node.id) if isinstance(node, ast.Name) else None
+        return imported is not None and imported[0].split(".")[0] in sys.stdlib_module_names
 
     def receiver(self, node) -> frozenset:
         if isinstance(node.func, ast.Attribute):
@@ -52,15 +109,28 @@ class Calls:
         if found is not None:
             return found
         if os_path(node.func):
-            return PATHS | (self.arguments(node) & TEMP_ONLY)
+            return PATHS | (self.arguments(node) & CARRIED)
         parsed = self.parsed(node) if PARSE_NAME.search(name) else None
         if parsed is not None:
             return parsed
         if RUN_NAME.search(name) or under(node.func, RUN_MODULES):
-            self.arguments(node)
-            self.acts = True
-            return OTHER
+            return self.ran(node, name)
         return self.passthrough(node)
+
+    def ran(self, node, name: str) -> frozenset:
+        """
+        Returns:
+            OTHER, unless the call loads a module or starts a process, whose
+            path names the program rather than its input, with DATA where it
+            takes a path of the repository or data handed() lets through.
+        """
+        arguments = self.arguments(node)
+        self.acts = True
+        if under(node.func, CODE_MODULES):
+            return OTHER
+        receiver = self.taint(node.func.value) if isinstance(node.func, ast.Attribute) else EMPTY
+        handed = self.handed(node, receiver, arguments) | (receiver if self.shaping(node.func, receiver) else EMPTY)
+        return OTHER | (handed & DATA_ONLY) | consumed(name, arguments)
 
     def parsed(self, node) -> frozenset | None:
         """
@@ -73,8 +143,8 @@ class Calls:
         if TEMP in source:
             return None
         if HANDLE in source:
-            return self.text_label(node) | {STRUCT}
-        return (source - TAGS - {NAMED, PUNCTUATION}) | {STRUCT} if texts(source) else None
+            return self.text_label(node) | {STRUCT} | (source & DATA_ONLY)
+        return (source - TAGS - {NAMED, PUNCTUATION, REAL}) | {STRUCT} if texts(source) else None
 
     def iterate(self, target, source) -> None:
         """
@@ -110,10 +180,10 @@ class Calls:
     def call_read_text(self, node):
         source = self.receiver(node) | self.arguments(node)
         if TEMP in source:
-            return TEMP_ONLY
+            return TEMP_ONLY | read_data(source)
         if isinstance(node.func, ast.Attribute) and not source & {PATH, HANDLE}:
             return source - TAGS
-        return self.text_label(node)
+        return self.text_label(node) | read_data(source)
 
     call_read_bytes = call_read_text
     call_getsource = call_read_text
@@ -122,8 +192,8 @@ class Calls:
     def call_read(self, node):
         source = self.receiver(node)
         if TEMP in source:
-            return TEMP_ONLY
-        return self.text_label(node) if HANDLE in source else None
+            return TEMP_ONLY | (source & DATA_ONLY)
+        return self.text_label(node) | (source & DATA_ONLY) if HANDLE in source else None
 
     call_readlines = call_read
     call_readline = call_read
@@ -133,11 +203,14 @@ class Calls:
             self.acts = True
             return EMPTY
         if under(node.func, ARCHIVES):
-            return PATHS | (self.arguments(node) & TEMP_ONLY)
-        return frozenset({HANDLE}) | ((self.receiver(node) | self.arguments(node)) & TEMP_ONLY)
+            return PATHS | (self.arguments(node) & CARRIED)
+        source = self.receiver(node) | self.arguments(node) | written(node)
+        return frozenset({HANDLE}) | (source & TEMP_ONLY) | read_data(source)
 
     def call_Path(self, node):
-        return PATHS | ((self.receiver(node) | self.arguments(node)) & TEMP_ONLY)
+        source = self.receiver(node) | self.arguments(node) | written(node)
+        listed = read_data(source) if call_name(node.func) in ENUMERATORS else EMPTY
+        return PATHS | (source & CARRIED) | listed
 
     call_PurePath = call_Path
     call_PosixPath = call_Path

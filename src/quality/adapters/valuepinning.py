@@ -1,0 +1,195 @@
+import ast
+from collections import Counter
+
+from quality.adapters.pychecks import Analyzer
+from quality.adapters.pylabels import DATA, ORIGINS, SELF, TEMP_ONLY, is_name
+from quality.adapters.pymodules import Module, assigned_names
+from quality.adapters.pyprogram import parameters
+from quality.adapters.textpresence import Tests, judged
+
+WRITERS = frozenset({"write_text", "write_bytes"})
+COLLECTIONS = (ast.List, ast.Tuple, ast.Set)
+BUILDERS = ("sorted", "set", "frozenset", "tuple", "list")
+EQUALITIES = (ast.Eq, ast.Is)
+
+
+def blank(value) -> bool:
+    return value is None or isinstance(value, bool) or value in (0, "", b"")
+
+
+def elements(node) -> list | None:
+    """
+    Returns:
+        The items of a collection literal, or of one a sequence builtin such
+        as sorted takes; None for anything else.
+    """
+    if isinstance(node, COLLECTIONS):
+        return node.elts
+    if isinstance(node, ast.Dict):
+        return None if None in node.keys else [*node.keys, *node.values]
+    if isinstance(node, ast.Call) and is_name(node.func, BUILDERS) and len(node.args) == 1 and not node.keywords:
+        return elements(node.args[0])
+    return None
+
+
+def literal(node, known) -> bool:
+    """
+    Args:
+        node: An expression.
+        known: Tells whether a name or attribute in it is a constant.
+
+    Returns:
+        True where it is built of literals and such constants alone.
+    """
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return known(node)
+    if isinstance(node, ast.UnaryOp):
+        return isinstance(node.operand, ast.Constant)
+    items = elements(node)
+    return isinstance(node, ast.Constant) or (items is not None and all(literal(item, known) for item in items))
+
+
+def pure(node) -> bool:
+    return literal(node, lambda _: False)
+
+
+def filled(node) -> bool:
+    """
+    Returns:
+        True where a literal states a value: no empty collection, None,
+        bool, zero or empty string, which an invariant such as "no
+        offenders" compares with.
+    """
+    if isinstance(node, ast.Constant):
+        return not blank(node.value)
+    if isinstance(node, ast.UnaryOp):
+        return filled(node.operand)
+    return bool(elements(node))
+
+
+def single_value(statements: list, name: str):
+    """
+    Returns:
+        The value of the one assignment of the name among the statements
+        where it is a literal; None where there is none, more, or another.
+    """
+    values = [
+        node.value
+        for node in statements
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and assigned_names(node) == {name}
+    ]
+    return values[0] if len(values) == 1 and pure(values[0]) else None
+
+
+def local_literals(function) -> dict:
+    """
+    Returns:
+        Each name the test binds, its parameters included, to the literal
+        it holds, or None where it is bound otherwise or more than once.
+    """
+    stores = Counter(node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
+    assignments = [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign))]
+    found = dict.fromkeys(parameters(function))
+    found.update({name: single_value(assignments, name) if count == 1 else None for name, count in stores.items()})
+    return found
+
+
+class Pinning(Analyzer):
+    """
+    Args:
+        program: Resolves calls, module constants and class attributes.
+        setting: Scope, name taints and attribute taints of the test body.
+        literals: What local_literals() returns for the test.
+    """
+
+    def __init__(self, program, setting: tuple, literals: dict):
+        super().__init__(program, *setting)
+        self.literals = literals
+        self.pinning = False
+        self.every = 0
+
+    def stmt_Assert(self, node):
+        test = node.test
+        if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], EQUALITIES):
+            self.pinning |= self.pinned(test.left, test.comparators[0])
+        super().stmt_Assert(node)
+
+    def form_equal(self, args):
+        self.pinning |= self.pinned(args[0], args[1])
+        return super().form_equal(args)
+
+    def statement_call(self, call) -> None:
+        func = call.func
+        if isinstance(func, ast.Attribute) and func.attr in WRITERS and isinstance(func.value, ast.Name):
+            self.env[func.value.id] = (self.taint(func.value) - ORIGINS) | TEMP_ONLY
+        super().statement_call(call)
+
+    def stmt_For(self, node):
+        every = DATA in self.taint(node.iter)
+        self.every += every
+        super().stmt_For(node)
+        self.every -= every
+
+    stmt_AsyncFor = stmt_For
+
+    def pinned(self, left, right) -> bool:
+        """
+        Args:
+            left: One side of an equality assertion.
+            right: The other side.
+
+        Returns:
+            Whether one side holds data read from the repository and the other
+            a constant; False inside a loop over such data, where the assertion
+            states a rule for every entry.
+        """
+        if self.every:
+            return False
+        return any(self.constant(written) and DATA in self.taint(read) for read, written in ((left, right), (right, left)))
+
+    def constant(self, node) -> bool:
+        value = self.resolved(node) if isinstance(node, (ast.Name, ast.Attribute)) else node
+        return value is not None and literal(value, self.known) and filled(value)
+
+    def known(self, node) -> bool:
+        return self.resolved(node) is not None
+
+    def resolved(self, node):
+        """
+        Returns:
+            The literal a name or attribute holds: a local of the test, a
+            constant of its module or one it imports, or a class attribute;
+            None for anything else.
+        """
+        if isinstance(node, ast.Name):
+            return self.literals[node.id] if node.id in self.literals else self.module_constant(self.scope.module, node.id)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id not in self.literals:
+            return self.member_constant(node.value.id, node.attr)
+        return None
+
+    def module_constant(self, module: Module, name: str):
+        found = self.program.index.lookup(module, name, 0)
+        return single_value(found[1].assignments, name) if found is not None and found[0] == "constant" else None
+
+    def member_constant(self, owner: str, attr: str):
+        if owner in SELF:
+            return None if self.scope.cls is None else single_value(self.scope.cls.body, attr)
+        found = self.program.index.lookup(self.scope.module, owner, 0)
+        if found is not None and found[0] == "class":
+            return single_value(found[2].body, attr)
+        return self.module_constant(found[1], attr) if found is not None and found[0] == "module" else None
+
+
+class Pins(Tests):
+    def hit(self, module: Module, cls, function) -> bool:
+        """
+        Returns:
+            True where the test asserts that data read from a repository
+            path equals a literal, a constant or a collection of them.
+        """
+        analyzer = Pinning(self, self.setting(module, cls, function), local_literals(function))
+        analyzer.block(function.body)
+        return analyzer.pinning
+
+
+value_pinning = judged(Pins)
