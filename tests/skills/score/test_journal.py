@@ -164,6 +164,7 @@ class TestScoreJournal(JournalCase):
         self.assertEqual(stat.S_IMODE((self.council / JOURNAL_NAME).stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.council.stat().st_mode), 0o700)
 
+    # nocheck: test.value-pinning -- security policy guard: only score.py and backfill.py import the journal
     def test_no_gate_reads_the_journal(self):
         found = {
             str(path.relative_to(ROOT))

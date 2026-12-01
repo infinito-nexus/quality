@@ -6,6 +6,7 @@ from quality.adapters.pylabels import PATH, TEMP, TEMP_NAME, call_name
 from quality.adapters.pymodules import TEST_FILE, Index, Module
 from quality.adapters.pyprogram import Program, Scope, parameters
 from quality.gate import code_hit
+from quality.suppress import waived_row
 
 PATCHES = ("patch", "mock")
 
@@ -74,9 +75,7 @@ class Tests(Program):
             path: A test file of the snapshot.
 
         Returns:
-            The def line of each test whose assertions are all presence
-            checks on read text, one of them positive, and which runs,
-            writes or patches nothing.
+            The def line of each test that hit() judges a finding.
         """
         module = self.index.module(path)
         if module is None:
@@ -84,34 +83,59 @@ class Tests(Program):
         found = []
         for cls, function in tests(module):
             try:
-                hit = self.presence_only(module, cls, function)
+                hit = self.hit(module, cls, function)
             except RecursionError:
                 hit = False
             found += [function.lineno] if hit else []
         return found
 
-    def presence_only(self, module: Module, cls, function) -> bool:
-        if patched(function):
-            return False
+    def setting(self, module: Module, cls, function) -> tuple:
+        """
+        Returns:
+            The scope, the name taints and the class attribute taints a
+            test's body is analysed with.
+        """
         env = dict(self.module_env(module))
         env.update(self.parameter_taints(module, function))
         attrs = self.class_attrs(module, cls) if cls is not None else {}
-        analyzer = Analyzer(self, Scope(module, cls, 0), env, attrs)
+        return Scope(module, cls, 0), env, attrs
+
+    def hit(self, module: Module, cls, function) -> bool:
+        """
+        Returns:
+            True where the test's assertions are all presence checks on read
+            text, one of them positive, and it runs, writes or patches
+            nothing.
+        """
+        if patched(function):
+            return False
+        analyzer = Analyzer(self, *self.setting(module, cls, function))
         analyzer.block(function.body)
         verdicts = {classify(check) for check in analyzer.checks}
         return not analyzer.acts and POSITIVE in verdicts and DIFFERENT not in verdicts
 
 
-def text_presence(item, snapshot) -> list:
+def judged(kind):
     """
     Args:
-        item: Bound rule with its Python files.
-        snapshot: Snapshot holding them and the modules they import.
+        kind: Tests or a subclass whose hit() judges one test.
 
     Returns:
-        One finding on the def line of each test that only checks that read
-        text holds something.
+        A builtin giving one finding on the def line of each test of the
+        rule's Python test files that kind judges a hit, or on the line
+        above where a nocheck naming the rule stands alone there.
     """
-    program = Tests(Index(snapshot))
-    rule = item.binding.rule
-    return [code_hit(rule, path, line, "", snapshot) for path in item.files if TEST_FILE.search(path) for line in program.flagged(path)]
+
+    def check(item, snapshot) -> list:
+        program = kind(Index(snapshot))
+        rule = item.binding.rule
+        hits = []
+        for path in filter(TEST_FILE.search, item.files):
+            lines = program.flagged(path)
+            hits += [code_hit(rule, path, waived_row(snapshot, path, line, rule.id, set(lines)), "", snapshot) for line in lines]
+        return hits
+
+    return check
+
+
+text_presence = judged(Tests)

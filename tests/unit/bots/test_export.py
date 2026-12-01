@@ -5,8 +5,9 @@ import pytest
 import yaml
 
 from quality import QualityError
+from quality.bots.catalogue import load_catalogue
 from quality.bots.export import drifted, execute_export, render
-from tests.unit.bots.support import RULES, catalogue
+from tests.unit.bots.support import RULES, catalogue, synthetic_rules
 
 QUALITY_PATHS = [
     ".github/workflows/quality.yml",
@@ -18,77 +19,30 @@ QUALITY_PATHS = [
     "tests/service/requirements.txt",
     "src/quality/cli.py",
 ]
-DEPENDABOT_REFERENCE = """version: 2
-
-updates:
-  - package-ecosystem: "pip"
-    directories:
-      - "/"
-      - "/service/web"
-      - "/tests/service"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 0
-    groups:
-      pip-security:
-        applies-to: security-updates
-        patterns: ["*"]
-
-  - package-ecosystem: "github-actions"
-    directories:
-      - "/"
-    schedule:
-      interval: "weekly"
-    groups:
-      github-actions:
-        applies-to: version-updates
-        patterns: ["*"]
-
-  - package-ecosystem: "docker"
-    directories:
-      - "**/*"
-    schedule:
-      interval: "weekly"
-    groups:
-      docker:
-        applies-to: version-updates
-        patterns: ["*"]
-
-  - package-ecosystem: "docker-compose"
-    directories:
-      - "**/*"
-    exclude-paths:
-      - "*.j2"
-      - "**/*.j2"
-    schedule:
-      interval: "weekly"
-    groups:
-      docker-compose:
-        applies-to: version-updates
-        patterns: ["*"]
-"""
-CODERABBIT_REFERENCE = "---\ninheritance: true\nreviews:\n  auto_review:\n    drafts: true\n"
+ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_dependabot_export_reproduces_the_reference_of_the_quality_repository():
+def test_dependabot_export_reproduces_the_committed_file_of_the_quality_repository():
     path, text = render(catalogue(), "dependabot", QUALITY_PATHS)
-    assert path == ".github/dependabot.yml"
-    assert text == DEPENDABOT_REFERENCE
+    assert text == (ROOT / path).read_text(encoding="utf-8")
 
 
-def test_coderabbit_export_reproduces_the_reference():
-    assert render(catalogue(), "coderabbit", []) == (".coderabbit.yaml", CODERABBIT_REFERENCE)
+def test_coderabbit_export_reproduces_the_committed_file():
+    path, text = render(catalogue(), "coderabbit", [])
+    assert text == (ROOT / path).read_text(encoding="utf-8")
 
 
-def test_dependabot_export_keeps_only_ecosystems_with_a_manifest():
-    text = render(catalogue(), "dependabot", ["web/package.json", "go.mod"])[1]
+def test_dependabot_export_keeps_only_ecosystems_with_a_manifest(tmp_path):
+    loaded = load_catalogue(synthetic_rules(tmp_path))
+    text = render(loaded, "update-config", ["web/package.json", "go.mod"])[1]
     document = yaml.safe_load(text)
     assert [(entry["package-ecosystem"], entry["directories"]) for entry in document["updates"]] == [
         ("npm", ["/web"]),
         ("gomod", ["/"]),
     ]
     assert all(entry["open-pull-requests-limit"] == 0 for entry in document["updates"])
-    assert yaml.safe_load(render(catalogue(), "dependabot", ["README.md"])[1]) == {"version": 2, "updates": []}
+    assert all(entry["schedule"]["interval"] == "daily" for entry in document["updates"])
+    assert yaml.safe_load(render(loaded, "update-config", ["README.md"])[1]) == {"version": 2, "updates": []}
 
 
 def test_drift_compares_parsed_yaml():
@@ -129,7 +83,7 @@ def test_export_write_refuses_symlinks_and_rewrites_regular_files(monkeypatch, t
     (root / ".coderabbit.yaml").write_text("old\n", encoding="utf-8")
     assert export_into(monkeypatch, root, "coderabbit") == 0
     assert export_into(monkeypatch, root, "dependabot") == 0
-    assert (root / ".coderabbit.yaml").read_text(encoding="utf-8") == CODERABBIT_REFERENCE
+    assert (root / ".coderabbit.yaml").read_text(encoding="utf-8") == render(catalogue(), "coderabbit", [])[1]
     assert (root / ".github" / "dependabot.yml").read_text(encoding="utf-8").startswith("version: 2\n")
 
 

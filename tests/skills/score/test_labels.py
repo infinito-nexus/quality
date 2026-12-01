@@ -71,9 +71,6 @@ class TestScoreLabels(LabelCase):
             if FORMER.search(line)
         ]
         self.assertEqual(found, [])
-        labels = json.loads(LABELS.read_text(encoding="utf-8"))["metrics"]
-        self.assertEqual({key: metric["former"] for key, metric in labels.items() if metric["former"]}, {"tokens": ["Cost", "Efficiency"], "velocity": ["Time", "Speed"]})
-        self.assertEqual((labels["tokens"]["emoji"], labels["velocity"]["emoji"]), ("💸", "⏱️"))
 
     def test_a_label_changed_in_a_temporary_label_file_shows_in_every_layout(self):
         labels = json.loads(LABELS.read_text(encoding="utf-8"))

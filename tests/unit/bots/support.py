@@ -1,10 +1,12 @@
 import copy
 import json
 import secrets
+import shutil
 from pathlib import Path
 
 from quality.bots.catalogue import load_catalogue
 from quality.bots.github import GitHub
+from quality.ruledata import BOTS_FILE
 
 RECORDED = Path(__file__).with_name("recorded.json")
 RULES = Path(__file__).resolve().parents[3] / "rules"
@@ -31,8 +33,160 @@ WRITES = {
 }
 
 
+SYNTHETIC_BOTS = """api:
+  url: https://api.github.com
+  timeout: 30
+  max_bytes: 8388608
+bots:
+  - name: reviewer
+    title: Review Helper
+    kind: app
+    free_for_public: true
+    source: https://example.org/reviewer
+    checked: 2026-01-01
+    required_for: public
+    private: opt-in
+    install: coderabbitai
+    export: review-config
+    evidence:
+      check_run: {app: coderabbitai}
+      file: [.coderabbit.yaml]
+  - name: paid-reviewer
+    title: Paid Reviewer
+    kind: app
+    free_for_public: false
+    source: https://example.org/paid-reviewer
+    checked: 2026-01-01
+    required_for: opt-in
+    private: opt-in
+    install: paid-reviewer-app
+    evidence:
+      check_run: {app: paid-reviewer-app}
+  - name: updater
+    title: Update Helper
+    kind: native
+    free_for_public: true
+    source: https://example.org/updater
+    checked: 2026-01-01
+    required_for: public
+    private: required
+    export: update-config
+    evidence:
+      file: [.github/dependabot.yml]
+      setting: [alerts, fixes]
+  - name: owners
+    title: Owners File
+    kind: file
+    free_for_public: true
+    source: https://example.org/owners
+    checked: 2026-01-01
+    required_for: public
+    private: required
+    evidence:
+      file: [.github/CODEOWNERS, CODEOWNERS]
+      default_owner: true
+  - name: analyzer
+    title: Code Analyzer
+    kind: native
+    free_for_public: true
+    source: https://example.org/analyzer
+    checked: 2026-01-01
+    required_for: public
+    private: opt-in
+    setup: https://example.org/analyzer/{repo}
+    evidence:
+      check_run: {app: github-advanced-security, name: CodeQL}
+  - name: rater
+    title: Repository Rater
+    kind: file
+    free_for_public: true
+    source: https://example.org/rater
+    checked: 2026-01-01
+    required_for: public
+    private: opt-in
+    setup: https://example.org/rater/{repo}
+    evidence:
+      check_run: {app: github-actions, name: Scorecard analysis, commit: default-branch}
+settings:
+  - name: alerts
+    title: Alert Switch
+    required_for: public
+    private: required
+    read: {path: /vulnerability-alerts, status: 204}
+    enable: {method: PUT, path: /vulnerability-alerts}
+  - name: fixes
+    title: Fix Switch
+    required_for: public
+    private: required
+    read: {path: /automated-security-fixes, field: [enabled], value: true}
+    enable: {method: PUT, path: /automated-security-fixes}
+  - name: scanning
+    title: Scan Switch
+    required_for: public
+    private: opt-in
+    read: {path: "", field: [security_and_analysis, secret_scanning, status], value: enabled}
+    enable: {method: PATCH, path: "", body: {security_and_analysis: {secret_scanning: {status: enabled}}}}
+  - name: push-guard
+    title: Push Guard
+    required_for: public
+    private: opt-in
+    read: {path: "", field: [security_and_analysis, secret_scanning_push_protection, status], value: enabled}
+    enable: {method: PATCH, path: "", body: {security_and_analysis: {secret_scanning_push_protection: {status: enabled}}}}
+  - name: private-reports
+    title: Report Switch
+    required_for: public
+    private: opt-in
+    read: {path: /private-vulnerability-reporting, field: [enabled], value: true}
+    enable: {method: PUT, path: /private-vulnerability-reporting}
+pull_request:
+  branch: chore/quality-bot-baseline
+  title: "chore: synthetic baseline"
+  message: "chore: write {path}"
+  body: Synthetic baseline.
+exports:
+  review-config:
+    path: .coderabbit.yaml
+    document:
+      review:
+        enabled: true
+  update-config:
+    path: .github/dependabot.yml
+    interval: daily
+    ecosystems:
+      - name: pip
+        updates: security
+        manifests: ["requirements*.txt", pyproject.toml]
+      - name: npm
+        updates: security
+        manifests: [package.json]
+      - name: gomod
+        updates: security
+        manifests: [go.mod]
+      - name: github-actions
+        updates: version
+        manifests: [".github/workflows/*.yml"]
+        directories: ["/"]
+"""
+
+
 def catalogue():
     return load_catalogue(RULES.resolve())
+
+
+def synthetic_rules(directory: Path) -> Path:
+    """
+    Args:
+        directory: Empty temporary directory.
+
+    Returns:
+        A copy of the rule data whose bots.yml is SYNTHETIC_BOTS: made-up bots
+        and settings against the GitHub endpoints and apps the recorded
+        responses hold.
+    """
+    rules = directory / "rules"
+    shutil.copytree(RULES, rules)
+    (rules / BOTS_FILE).write_text(SYNTHETIC_BOTS, encoding="utf-8")
+    return rules.resolve()
 
 
 def recorded() -> dict:

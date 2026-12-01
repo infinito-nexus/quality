@@ -37,6 +37,7 @@ def services() -> dict:
     return yaml.safe_load(rendered)["services"]
 
 
+# nocheck: test.value-pinning -- security policy guard: scan container hardening
 def test_scan_anchor_holds_nothing():
     assert services()["scan"] == {
         "deploy": "included",

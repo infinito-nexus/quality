@@ -12,3 +12,8 @@
     go: {tool: ast-grep, language: go}
     ruby: {tool: ast-grep, language: ruby}
     php: {tool: ast-grep, language: php}
+- id: test.value-pinning
+  severity: medium
+  summary: "Test asserts that configuration read from the repository equals values written into it; assert logic or an invariant instead"
+  enforcer:
+    python: {builtin: value-pinning}

@@ -79,21 +79,17 @@ def test_dockerfile_kind_leaves_out_other_kinds_and_templates():
 
 def test_kinds_match_names_case_insensitively():
     kinds = load(ROOT / "rules").kinds
-    assert kinds.kinds_of(".GITHUB/WORKFLOWS/CI.YML", b"") == {"workflow", "yaml"}
-    assert kinds.kinds_of("Dockerfile.PY", b"") == {"python"}
-    assert kinds.kinds_of("install.SH", b"") == {"shell"}
-    assert [kinds.code_name(name) for name in ("install.SH", "deploy.zsh", "a.CS", "a.md")] == [
-        True,
-        True,
-        True,
-        False,
-    ]
+    for name in (".github/workflows/ci.yml", "dockerfile.py", "install.sh", "deploy.zsh", "a.cs", "a.md"):
+        assert kinds.kinds_of(name, b"")
+        assert kinds.kinds_of(name.upper(), b"") == kinds.kinds_of(name, b"")
+        assert kinds.code_name(name.upper()) == kinds.code_name(name)
 
 
 def test_code_names_cover_dockerfiles_and_spare_known_binaries():
     kinds = load(ROOT / "rules").kinds
-    names = ("Dockerfile.prod", "app.Dockerfile", "bin/tool", ".DS_Store", "sub/THUMBS.DB")
-    assert [kinds.code_name(name) for name in names] == [True, True, True, False, False]
+    assert kinds.binary_names
+    assert all(kinds.code_name(name) for name in ("Dockerfile.prod", "app.Dockerfile", "bin/tool"))
+    assert not any(kinds.code_name(f"sub/{name.upper()}") for name in kinds.binary_names)
 
 
 def test_custom_glob_applies_to_a_known_extension(tmp_path):

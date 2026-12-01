@@ -12,6 +12,7 @@ from quality.adapters.pylabels import (
     MARKED,
     MUTATORS,
     ORDERED,
+    ORIGINS,
     OTHER,
     PATH,
     PLAIN_CONTEXTS,
@@ -163,7 +164,7 @@ class Analyzer(Expressions):
         """
         labels, direct, skipped, lacking = set(), EMPTY, [], False
         for condition, enclosing in self.conds:
-            labels |= condition - TAGS - {CODE, MARKED, SHAPED, ORDERED}
+            labels |= condition - TAGS - ORIGINS - {CODE, MARKED, SHAPED, ORDERED}
             tags = condition & TAGS
             lacking = still_lacking(lacking, condition, tags)
             made = producing(condition) if enclosing else EMPTY

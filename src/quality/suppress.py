@@ -360,3 +360,31 @@ def suppressor(hit, snapshot) -> str | None:
     comment = snapshot.comment(hit.path, hit.line)
     name = nocheck_rule(comment) if comment is not None else None
     return name if name is not None and rule_matches(hit.rule.id, name) else None
+
+
+def waived_row(snapshot, path: str, row: int, rule_id: str, taken: set) -> int:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: The file.
+        row: Line of the finding: an interpreter call, whose body no comment
+            can follow, or a test's def line.
+        rule_id: The rule reporting it.
+        taken: Lines of every finding of the rule in the file.
+
+    Returns:
+        The line above where a nocheck naming the rule stands alone there,
+        no finding of the rule sits on it and none waives the finding's own
+        line; else the finding's line.
+    """
+    above = row - 1
+    if above < 1 or above in taken or names_rule(snapshot.comment(path, row), rule_id):
+        return row
+    comment = snapshot.comment(path, above)
+    alone = comment is not None and snapshot.lines(path)[above - 1].strip() == comment.strip()
+    return above if alone and names_rule(comment, rule_id) else row
+
+
+def names_rule(comment: str | None, rule_id: str) -> bool:
+    name = None if comment is None else nocheck_rule(comment)
+    return name is not None and rule_matches(rule_id, name)

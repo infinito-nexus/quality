@@ -229,6 +229,7 @@ def test_privacy_pages_name_the_legal_basis_of_each_processing(tmp_path):
             assert BASIS.findall(item) == [basis], (language, start)
 
 
+# nocheck: test.value-pinning -- licence policy guard: published privacy log claims
 def test_privacy_log_claims_match_the_code(tmp_path):
     directives = (ROLE / "templates" / "nginx" / "server.conf.j2").read_text(encoding="utf-8").splitlines()
     assert {line.strip() for line in directives if "log" in line.strip().split(" ")[0]} == LOG_DIRECTIVES

@@ -5,8 +5,11 @@ from dataclasses import dataclass
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import (
     ARG,
+    CARRIED,
     CODE,
     CROSS,
+    DATA,
+    DATA_ONLY,
     EMPTY,
     EVALUATOR_NAME,
     HANDLE,
@@ -17,21 +20,25 @@ from quality.adapters.pylabels import (
     PARSE_NAME,
     PATH,
     READER_NAME,
+    REAL,
+    REAL_ONLY,
     RUN,
     RUN_NAME,
     SELF,
     SHAPED,
+    SHAPER_NAME,
     STRUCT,
     TAGS,
     TEMP,
     TEXT,
     call_name,
+    consumed,
     texts,
 )
 from quality.adapters.pymodules import Index, Module
 
 DEPTH = 5
-ABSTRACT = frozenset({PATH, TEMP, HANDLE, RUN, STRUCT})
+ABSTRACT = frozenset({PATH, TEMP, HANDLE, RUN, STRUCT}) | CARRIED
 ARG_TEXT = f"{TEXT}~"
 SETUPS = ("setUp", "setUpClass", "setup_method", "setup_class", "asyncSetUp", "__init__")
 PROPERTIES = ("property", "cached_property")
@@ -92,12 +99,14 @@ def substitute(taint, actual: dict, site: str) -> frozenset:
         site: Label for what the callee read itself.
 
     Returns:
-        The taint at the call site.
+        The taint at the call site; DATA of an argument only where the
+        callee, analysed with it in its signature, keeps it, since code
+        under test inside the callee drops it.
     """
     found = set()
     for label in taint:
         if label.startswith(ARG):
-            found |= actual.get(label[len(ARG) :], frozenset())
+            found |= actual.get(label[len(ARG) :], frozenset()) - DATA_ONLY
         elif label != ARG_TEXT:
             found.add(site if label.startswith(TEXT) else label)
     return frozenset(found)
@@ -125,8 +134,8 @@ def loaded(found, label: str) -> frozenset | None:
         loads neither.
     """
     if texts(found):
-        return (found - TAGS - {CROSS}) | {STRUCT}
-    return (found - TAGS - {CROSS, CODE}) | {STRUCT, label} if found & {PATH, CODE} else None
+        return (found - TAGS - {CROSS, REAL}) | {STRUCT}
+    return (found - TAGS - {CROSS, CODE, REAL}) | {STRUCT, label} if found & {PATH, CODE} else None
 
 
 def returned(found, summary: Summary, name: str, label: str) -> frozenset:
@@ -155,6 +164,69 @@ def returned(found, summary: Summary, name: str, label: str) -> frozenset:
     if texts(found) and not READER_NAME.search(name):
         return (found - texts(found) - TAGS - {CROSS}) | {CODE} | named
     return (found - TAGS - {CROSS}) | (summary.plain if texts(found) else EMPTY) | named
+
+
+def built(analyzer, call, module: Module, statement: bool) -> frozenset:
+    """
+    Args:
+        analyzer: Analyzer of the calling body.
+        call: The call building an object of a class of the snapshot.
+        module: Module of that class.
+        statement: True where the object is discarded.
+
+    Returns:
+        The arguments' taint for a class of a test module; else OTHER, with
+        DATA where production code builds an object of production code from
+        data read from the repository, which the object then holds, its
+        arguments tainted without the acts and checks the class was never
+        judged by; an object a test builds is code under test.
+    """
+    analyzer.acts = analyzer.acts or statement
+    if module.test:
+        return analyzer.arguments(call)
+    if analyzer.scope.module.test:
+        return OTHER
+    acts, checks = analyzer.acts, list(analyzer.checks)
+    found = analyzer.arguments(call) & DATA_ONLY
+    analyzer.acts, analyzer.checks = acts, checks
+    return OTHER | found
+
+
+def parsed_parameter(function, is_method: bool) -> str | None:
+    """
+    Returns:
+        The first parameter of a parser or loader, which it parses, or None
+        for other code.
+    """
+    names = [name for name in parameters(function) if not (is_method and name in SELF)]
+    return names[0] if names and SHAPER_NAME.search(function.name) else None
+
+
+def signature(actual: dict, crossing: bool, parsed: str | None) -> tuple:
+    """
+    Args:
+        actual: Parameter name to the taint of its argument.
+        crossing: True where a test calls code under test.
+        parsed: The parameter a parser parses, or None.
+
+    Returns:
+        The summary key of the arguments, without DATA where crossing but
+        for the parsed one, so the callee holds data only where it reads or
+        parses it.
+    """
+    return tuple(sorted((name, abstract(taint) - (DATA_ONLY if crossing and name != parsed else EMPTY)) for name, taint in actual.items()))
+
+
+def tested(found, name: str, actual: dict, parsed: str | None) -> frozenset:
+    """
+    Returns:
+        What code under test returns to a test: DATA only where it parsed
+        data read from the repository, or read it and an argument is a path
+        of the repository, without that path.
+    """
+    parses = parsed in actual and DATA in actual[parsed]
+    read = DATA in found and (parses or consumed(name, frozenset().union(*actual.values())))
+    return found - (REAL_ONLY if read else DATA_ONLY)
 
 
 class Program:
@@ -314,21 +386,27 @@ class Program:
             statement: True where the call's value is discarded.
 
         Returns:
-            The taint of the call's value.
+            The taint of the call's value; that of code under test holds
+            DATA only where an argument is a path of the repository it
+            reads, as data it got from a test, a path it only passes on or
+            a file it reads on its own proves its logic, not the
+            repository.
         """
         if target[0] == "class":
-            analyzer.acts = analyzer.acts or statement
-            return analyzer.arguments(call) if target[1].test else OTHER
+            return built(analyzer, call, target[1], statement)
         scope, function, is_method = target
         actual = self.arguments(analyzer, call, function, is_method)
-        summary = self.summary(scope, function, tuple(sorted((name, abstract(taint)) for name, taint in actual.items())))
+        crossing = analyzer.scope.module.test and not scope.module.test
+        parsed = parsed_parameter(function, is_method) if crossing else None
+        summary = self.summary(scope, function, signature(actual, crossing, parsed))
         first = ast.unparse(call.args[0]) if call.args else ""
         label = f"{TEXT}{scope.module.path}:{function.name}({first})"
         analyzer.cut = analyzer.cut or summary.cut
         if summary.test:
             analyzer.checks += [substitute(check, actual, label) for check in summary.checks]
         analyzer.acts = analyzer.acts or acted(summary, statement)
-        return returned(substitute(summary.ret, actual, label), summary, function.name, label)
+        found = returned(substitute(summary.ret, actual, label), summary, function.name, label)
+        return tested(found, function.name, actual, parsed) if crossing else found
 
     def arguments(self, analyzer, call, function, is_method: bool) -> dict:
         names = parameters(function)

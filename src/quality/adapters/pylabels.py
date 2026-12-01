@@ -1,4 +1,5 @@
 import ast
+import builtins
 import re
 
 EMPTY = frozenset()
@@ -17,6 +18,11 @@ STRUCT = "S"
 KEYED = "K"
 SHAPED = "Z"
 ORDERED = "O"
+REAL = "R"
+DATA = "D"
+OWN_FILE = "F"
+OWN_FOLDER = "E"
+WRITTEN = "Y"
 PRESENT = "+"
 ABSENT = "-"
 TEXT = "T@"
@@ -25,6 +31,12 @@ TAGS = frozenset({PRESENT, ABSENT})
 OTHER = frozenset({RUN})
 TEMP_ONLY = frozenset({TEMP})
 PATHS = frozenset({PATH})
+REAL_ONLY = frozenset({REAL})
+DATA_ONLY = frozenset({DATA})
+ORIGINS = frozenset({REAL, DATA})
+OWN = frozenset({OWN_FILE, OWN_FOLDER})
+WRITTEN_ONLY = frozenset({WRITTEN})
+CARRIED = frozenset({TEMP, REAL, DATA, WRITTEN}) | OWN
 SELF = ("self", "cls")
 TEMP_NAME = re.compile(r"^_?(?:tmp|temp)(?![le])|^td$", re.IGNORECASE)
 WRITE_MODE = re.compile(r"[wax+]")
@@ -68,6 +80,58 @@ EMPTY_CALLS = ("set", "list", "dict", "tuple", "frozenset")
 SEQUENCE_CALLS = frozenset({"len", "sorted", "set", "frozenset", "list", "tuple", "enumerate", "reversed", "min", "max"})
 SEQUENCE_NODES = (ast.List, ast.ListComp, ast.Set, ast.SetComp, ast.Tuple)
 KEEPS_NAMED = ("compile", "escape", "frozenset", "set", "tuple", "list", "join", "format", "lower", "upper", "strip")
+CODE_MODULES = ("importlib", "runpy", "subprocess", "os", "asyncio", "pty")
+PATH_KEEPING = SEQUENCE_CALLS | {"str", "fspath", "repr", "join", "format", "print"}
+BUILTIN_NAMES = frozenset(dir(builtins))
+SHAPER_NAME = re.compile(r"(?:^|_)(?:pars|load|read|decode|render|template|from_string)|(?:Pars|Load|Read|Decode|Render|Template)")
+PATH_MAKERS = frozenset({"Path", "PurePath", "PosixPath", "PurePosixPath", "open"})
+ENUMERATORS = frozenset({"glob", "iglob", "rglob", "iterdir", "walk", "listdir", "scandir"})
+
+
+def read_data(source) -> frozenset:
+    """
+    Args:
+        source: Taint of what a call reads.
+
+    Returns:
+        DATA where it is a path of the repository, data read from one, or a
+        path written as a literal that is no temporary one; a path code
+        under test returned or a test's own folder holds no such data.
+    """
+    real = source & ORIGINS or (WRITTEN in source and TEMP not in source)
+    return DATA_ONLY if real else EMPTY
+
+
+def climbed(carried, attr: str) -> frozenset:
+    """
+    Args:
+        carried: Origin labels of a path.
+        attr: Path attribute taken of it.
+
+    Returns:
+        The labels of the attribute's value: a test file's parent is its own
+        folder, which holds its fixtures; a parent above that, or one
+        taken through `parents`, is the repository.
+    """
+    above = (attr == "parent" and OWN_FOLDER in carried) or (attr == "parents" and carried & OWN)
+    if above:
+        return (carried - OWN) | REAL_ONLY
+    if attr == "parent" and OWN_FILE in carried:
+        return (carried - OWN) | {OWN_FOLDER}
+    return carried
+
+
+def consumed(name: str, arguments) -> frozenset:
+    """
+    Args:
+        name: Name of a call.
+        arguments: Taint of its arguments, its receiver aside.
+
+    Returns:
+        DATA where it hands a repository path anchored at the module file to
+        code that is no mere path or sequence operation, which then reads it.
+    """
+    return DATA_ONLY if REAL in arguments and name not in PATH_KEEPING else EMPTY
 
 
 def texts(taint) -> frozenset:

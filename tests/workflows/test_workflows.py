@@ -75,6 +75,7 @@ def test_quality_checks_out_full_history():
     assert all(step.get("with", {}).get("fetch-depth") == 0 for step in checkouts)
 
 
+# nocheck: test.value-pinning -- security policy guard: tool built from the resolved own ref, no pip installs
 def test_quality_builds_the_tool_from_its_own_flake():
     job = load("quality.yml")["jobs"]["check"]
     install = job["steps"][step_index(job, lambda step: FLAKE_BUILD in step.get("run", ""))]
@@ -85,6 +86,7 @@ def test_quality_builds_the_tool_from_its_own_flake():
     assert not any(PIP.search(script_of(each)) for each in every_job)
 
 
+# nocheck: test.value-pinning -- security policy guard: database cache keyed by the resolved ref, never by caller input
 def test_quality_keys_the_database_cache_by_the_resolved_ref():
     caches = [step["with"] for step in load("quality.yml")["jobs"]["check"]["steps"] if step.get("uses", "").startswith("actions/cache/")]
     keys = [settings[key] for settings in caches for key in ("key", "restore-keys") if key in settings]
@@ -92,6 +94,7 @@ def test_quality_keys_the_database_cache_by_the_resolved_ref():
     assert all("${{ steps.quality.outputs.ref }}" in key and "inputs.quality-ref" not in key for key in keys)
 
 
+# nocheck: test.value-pinning -- security policy guard: reusable workflow inputs and no job permissions
 def test_tool_runs_the_named_package_of_its_own_flake():
     workflow = load("tool.yml")
     inputs = triggers(workflow)["workflow_call"]["inputs"]
@@ -118,6 +121,7 @@ def test_quality_fetches_the_database_before_an_offline_scan():
     assert "continue-on-error" not in job["steps"][scan]
 
 
+# nocheck: test.value-pinning -- security policy guard: gate scans the whole pushed range
 def test_quality_gates_and_scans_the_whole_range():
     job = load("quality.yml")["jobs"]["check"]
     base = job["steps"][step_index(job, lambda step: step.get("id") == "base")]
@@ -138,6 +142,7 @@ def test_every_action_is_pinned_to_a_commit_with_its_version(name: str):
 
 
 @pytest.mark.parametrize("name", FILES)
+# nocheck: test.value-pinning -- security policy guard: read-only workflow token
 def test_top_level_permissions_are_read_only(name: str):
     assert load(name)["permissions"] == {"contents": "read"}
 
@@ -166,6 +171,7 @@ def test_publish_uses_trusted_publishing_behind_an_environment():
     assert not any("password" in step.get("with", {}) for step in publish["steps"])
 
 
+# nocheck: test.value-pinning -- security policy guard: tag signature verified before release
 def test_tag_signature_is_verified_before_anything_ships():
     workflow = load("release.yml")
     assert triggers(workflow) == {"push": {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}}
@@ -178,6 +184,7 @@ def test_tag_signature_is_verified_before_anything_ships():
     assert "||" not in script_of(verify)
 
 
+# nocheck: test.value-pinning -- security policy guard: gated own-commit image build and release arches
 def test_image_is_gated_and_built_from_the_flake_for_both_architectures():
     jobs = load("release.yml")["jobs"]
     image = jobs["image"]
@@ -195,6 +202,7 @@ def test_pull_requests_and_main_run_the_suite():
     assert all(SUITE in script_of(job) and "permissions" not in job for job in workflow["jobs"].values())
 
 
+# nocheck: test.value-pinning -- security policy guard: new pins tested before their pull request
 def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     workflow = load("update.yml")
     assert {"schedule", "workflow_dispatch"} <= triggers(workflow).keys()
@@ -212,6 +220,7 @@ def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     assert list(workflow["jobs"]) == ["flake-lock", "pull-request"]
 
 
+# nocheck: test.value-pinning -- security policy guard: write token isolated from tools
 def test_the_update_pull_request_job_runs_no_tool_its_token_could_leak_to():
     job = load("update.yml")["jobs"]["pull-request"]
     assert job["needs"] == "flake-lock"
@@ -225,10 +234,12 @@ def test_the_update_pull_request_job_runs_no_tool_its_token_could_leak_to():
     assert job["steps"][-1]["with"]["add-paths"] == "flake.lock,flake.nix,.github/ort/image"
 
 
+# nocheck: test.value-pinning -- licence policy guard: ORT licence scan scope
 def test_ort_runs_only_on_pushes_to_the_default_branch():
     assert triggers(load("ort.yml")) == {"push": {"branches": ["main"]}}
 
 
+# nocheck: test.value-pinning -- licence policy guard: digest-pinned ORT image and report
 def test_ort_runs_a_digest_pinned_image_and_uploads_its_report():
     job = load("ort.yml")["jobs"]["dependency-tree"]
     assert "permissions" not in job
