@@ -90,12 +90,26 @@ def newest_pull(github, slug: str) -> dict | None:
     return pulls[0] if pulls else None
 
 
+def branch_head(github, slug: str, branch: str) -> str:
+    """
+    Args:
+        github: The GitHub client.
+        slug: OWNER/NAME.
+        branch: A branch name.
+
+    Returns:
+        The sha of the branch's head commit.
+    """
+    head = github.json(f"/repos/{slug}/git/ref/heads/{quote(branch, safe='/')}")
+    return require(require(head, "object", "ref"), "sha", "ref object")
+
+
 def check_runs(github, slug: str, ref: str) -> list:
     """
     Args:
         github: The GitHub client.
         slug: OWNER/NAME.
-        ref: A commit sha or a branch, which stands for its head commit.
+        ref: A commit sha, so every page reads the same commit.
 
     Returns:
         Every check run of the commit, read page by page until a page
@@ -146,7 +160,7 @@ def evidence_results(github, remote: Remote, catalogue) -> tuple:
     on_branch = [entry for entry in checked if entry["evidence"]["check_run"].get("commit") == DEFAULT_BRANCH]
     missing, unread = pull_evidence(github, remote, [entry for entry in checked if entry not in on_branch])
     if on_branch:
-        runs = check_runs(github, remote.slug, remote.branch)
+        runs = check_runs(github, remote.slug, branch_head(github, remote.slug, remote.branch))
         where = f"github.com/{remote.slug}/tree/{remote.branch}"
         missing += [(entry, where) for entry in on_branch if not has_run(runs, entry["evidence"]["check_run"])]
     return missing, uncovered + unread

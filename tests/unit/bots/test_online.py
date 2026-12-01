@@ -96,6 +96,17 @@ def test_scorecard_run_is_read_on_the_default_branch_head_not_the_pull_request()
     assert findings(checked(on_pull)[0]) == [("repo.bots.missing-evidence", f"github.com/{SLUG}/tree/main/scorecard")]
 
 
+def test_every_default_branch_page_reads_the_head_resolved_once():
+    responses = recorded()
+    filler = [{"name": f"job {index}", "app": {"slug": "github-actions"}} for index in range(100)]
+    responses[BRANCH_RUNS]["body"] = {"total_count": 101, "check_runs": filler}
+    responses[f"{BRANCH_RUNS}&page=2"] = {"status": 200, "body": {"total_count": 101, "check_runs": [dict(SCORECARD_RUN)]}}
+    outcome, transport = checked(responses)
+    assert outcome.findings == []
+    pages = [path for _method, path, _body in transport.calls if "/check-runs" in path and "/commits/9315" not in path]
+    assert pages == [BRANCH_RUNS.removeprefix("GET "), f"{BRANCH_RUNS}&page=2".removeprefix("GET ")]
+
+
 def test_check_runs_on_a_later_page_count_as_evidence():
     responses = drop_app_runs(add_scorecard_run(recorded()), "coderabbitai")
     filler = [{"name": f"job {index}", "app": {"slug": "github-actions"}} for index in range(100)]

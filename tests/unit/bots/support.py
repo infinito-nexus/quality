@@ -14,7 +14,7 @@ REPO = f"/repos/{SLUG}"
 STAND_IN = secrets.token_hex(16)
 PULL_URL = f"https://github.com/{SLUG}/pull/34"
 CHECK_RUNS = f"GET {REPO}/commits/93157e479d74f76dea57c714b34c02afe57de8ca/check-runs?per_page=100"
-BRANCH_RUNS = f"GET {REPO}/commits/main/check-runs?per_page=100"
+BRANCH_RUNS = f"GET {REPO}/commits/db454c39fa9044f53ef18f0353af3b031044fd17/check-runs?per_page=100"
 CODEQL_RUN = {"name": "CodeQL", "status": "completed", "conclusion": "success", "app": {"slug": "github-advanced-security"}}
 NOT_FOUND = {"status": 404, "body": {"message": "Not Found"}}
 OFF = {"status": "disabled"}

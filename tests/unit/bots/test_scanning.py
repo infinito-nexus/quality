@@ -50,8 +50,16 @@ def test_malformed_entry_is_refused(data: bytes, message: str):
         b"tools:\n  greptile: {enabled: true, reason: opted in}\ntools:\n  coderabbit: {enabled: false, reason: why}\n",
         b"tools:\n  coderabbit: {enabled: false, reason: why}\n  coderabbit: {enabled: true, reason: why}\n",
         b"tools:\n  coderabbit: {enabled: false, reason: why, reason: other}\n",
+        b"tools:\n  coderabbit:\n    <<: {enabled: true, enabled: false, reason: why}\n",
+        b"tools:\n  coderabbit:\n    <<: [{reason: why}, {enabled: true, enabled: false}]\n",
     ],
 )
 def test_repeated_key_at_any_level_is_refused(data: bytes):
     with pytest.raises(QualityError, match="not valid YAML"):
         parse(data)
+
+
+def test_a_merged_key_may_still_be_overridden():
+    data = b"tools:\n  greptile: &base {enabled: true, reason: inherited}\n  coderabbit:\n    <<: *base\n    enabled: false\n"
+    explicit = b"tools:\n  greptile: {enabled: true, reason: inherited}\n  coderabbit: {enabled: false, reason: inherited}\n"
+    assert parse(data) == parse(explicit)
