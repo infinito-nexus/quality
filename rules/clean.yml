@@ -38,8 +38,26 @@
   metric:
     limit: 11
   enforcer:
-    workflow:
+    workflow: &inline-script
       builtin: inline-script
+    yaml: *inline-script
+    dockerfile: *inline-script
+- id: clean.embedded-code
+  severity: medium
+  summary: Program handed to an interpreter as text; move it into a file of its own
+  metric:
+    limit: 1
+  enforcer:
+    workflow: &embedded-code
+      builtin: embedded-code
+    yaml: *embedded-code
+    shell: *embedded-code
+    make: *embedded-code
+    dockerfile: *embedded-code
+    python: *embedded-code
+    javascript: *embedded-code
+    typescript: *embedded-code
+    tsx: *embedded-code
 - id: clean.complexity
   severity: medium
   summary: Function exceeds the cyclomatic complexity limit
