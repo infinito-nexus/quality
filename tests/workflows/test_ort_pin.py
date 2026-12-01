@@ -45,6 +45,7 @@ def registry(digest: str):
     return fetch, seen
 
 
+# nocheck: test.value-pinning -- security policy guard: digest pin of the ORT image
 def test_the_committed_pin_is_well_formed():
     assert pin.parsed((ROOT / ".github" / "ort" / "image").read_text(encoding="utf-8")).group("host", "name") == (
         "ghcr.io",

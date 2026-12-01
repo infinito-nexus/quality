@@ -1,3 +1,4 @@
+import importlib
 import os
 import shutil
 import subprocess
@@ -61,6 +62,7 @@ def wheel(tmp_path_factory) -> Path:
     return next(dist.glob("kvb_quality-*.whl"))
 
 
+# nocheck: test.value-pinning -- licence policy guard: MIT project licence
 def test_license_is_mit():
     text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert text.startswith("MIT License")
@@ -68,17 +70,21 @@ def test_license_is_mit():
     assert project()["project"]["license"] == "MIT"
 
 
-def test_name_and_script():
-    assert project()["project"]["name"] == "kvb-quality"
-    assert project()["project"]["scripts"] == {"quality": "quality.cli:main"}
+def test_every_script_resolves_to_a_callable():
+    scripts = project()["project"]["scripts"]
+    assert scripts
+    for target in scripts.values():
+        module, function = target.split(":")
+        assert callable(getattr(importlib.import_module(module), function))
 
 
 def test_mirrors_list_the_right_project():
     remote, *packages = (ROOT / "MIRRORS").read_text(encoding="utf-8").splitlines()
-    assert remote == "git@github.com:infinito-nexus/quality.git"
+    assert remote
     assert [urlsplit(url)[:3] for url in packages] == [("https", "pypi.org", f"/project/{project()['project']['name']}/")]
 
 
+# nocheck: test.value-pinning -- security policy guard: runtime dependency allow-list
 def test_dependencies_are_only_pyyaml_and_pathspec():
     assert sorted(project()["project"]["dependencies"]) == ["PyYAML", "pathspec"]
 

@@ -6,7 +6,8 @@ from quality.adapters.valuepinning import Pins
 PATH = "tests/test_config.py"
 HEAD = (
     "import json\nimport subprocess\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\n\n"
-    "from app.caps import row_cap\nfrom app.plan import Planner, command, first_cap, output, parse_caps, read_caps\n\n"
+    "from app.caps import row_cap\nfrom app.expected import CAPS as EXPECTED\n"
+    "from app.plan import Planner, build_payload, command, first_cap, jsonLoader, output, parse_caps, read_caps\n\n"
     "ROOT = Path(__file__).resolve().parents[1]\nROLES = ['web-app-a']\n\n\n"
 )
 PLAN = (
@@ -16,6 +17,8 @@ PLAN = (
     "def command(rules):\n    return ['scan', '--config', str(rules / 'scan.yml')]\n\n\n"
     "def output(name):\n    return '/var/cache/' + name\n\n\n"
     "def parse_caps(text):\n    return json.loads(text)\n\n\n"
+    "def jsonLoader(text):\n    return json.loads(text)\n\n\n"
+    "def build_payload(caps):\n    return {'a': caps['a']}\n\n\n"
     "class Planner:\n    def __init__(self, caps):\n        self.caps = caps\n\n"
     "    def first(self, role):\n        return self.caps[role][0]\n"
 )
@@ -127,6 +130,49 @@ CASES = {
         "def test_the_first_cap_is_three():\n    assert read_caps(ROOT)['web-app-a'][0] == 3\n",
         "def test_the_first_cap_is_three():\n    assert Planner(read_caps(ROOT)).first('web-app-a') == 3\n",
     ),
+    "a loader word inside a name makes no parser": (
+        "def test_the_role_caps_three():\n    assert jsonLoader((ROOT / 'caps.json').read_text())['a'] == 3\n",
+        "def test_the_role_caps_three():\n    assert build_payload(json.loads((ROOT / 'caps.json').read_text()))['a'] == 3\n",
+    ),
+    "a local literal changed in place holds computed data": (
+        (
+            "def test_the_role_caps_three():\n"
+            "    caps = json.loads((ROOT / 'caps.json').read_text())\n"
+            "    expected = [3]\n"
+            "    assert caps['a'] == expected\n"
+        ),
+        (
+            "def test_the_role_caps_three():\n"
+            "    caps = json.loads((ROOT / 'caps.json').read_text())\n"
+            "    expected = [3]\n"
+            "    expected.append(caps['other'])\n"
+            "    assert caps['a'] == expected\n"
+        ),
+    ),
+    "a class constant read through self": (
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    EXPECTED = 3\n\n"
+            "    def test_the_role_caps_three(self):\n"
+            "        self.assertEqual(json.loads((ROOT / 'caps.json').read_text())['a'], self.EXPECTED)\n"
+        ),
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    EXPECTED = 3\n\n"
+            "    def test_the_role_caps_three(self):\n"
+            "        with tempfile.TemporaryDirectory() as tmp:\n"
+            "            (Path(tmp) / 'caps.json').write_text('{\"a\": 3}')\n"
+            "            self.assertEqual(json.loads((Path(tmp) / 'caps.json').read_text())['a'], self.EXPECTED)\n"
+        ),
+    ),
+    "a constant imported under another name": (
+        "def test_the_role_caps():\n    assert json.loads((ROOT / 'caps.json').read_text())['a'] == EXPECTED\n",
+        (
+            "def test_the_role_caps(tmp_path):\n"
+            "    (tmp_path / 'caps.json').write_text('{\"a\": [3, 1]}')\n"
+            "    assert json.loads((tmp_path / 'caps.json').read_text())['a'] == EXPECTED\n"
+        ),
+    ),
     "a parser of the code under test keeps the data it parses": (
         "def test_the_role_caps_three():\n    assert parse_caps((ROOT / 'caps.json').read_text())['a'] == 3\n",
         (
@@ -190,7 +236,7 @@ class Files:
 
 
 def flagged(source: str) -> list:
-    return Pins(Index(Files({PATH: HEAD + source, "app/plan.py": PLAN}))).flagged(PATH)
+    return Pins(Index(Files({PATH: HEAD + source, "app/plan.py": PLAN, "app/expected.py": "CAPS = [3, 1]\n"}))).flagged(PATH)
 
 
 def def_lines(source: str) -> list:

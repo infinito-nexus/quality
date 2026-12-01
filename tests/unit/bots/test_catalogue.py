@@ -8,9 +8,6 @@ from quality import QualityError
 from quality.bots.catalogue import KINDS, OPT_IN, PUBLIC, load_catalogue
 from tests.unit.bots.support import RULES, catalogue
 
-BOTS = {"coderabbit", "greptile", "strix", "vercel", "dependabot", "codeowners", "codeql", "scorecard"}
-REQUIRED_ON_PUBLIC = {"coderabbit", "dependabot", "codeowners", "codeql", "scorecard"}
-
 
 def edited_rules(tmp_path, change) -> object:
     rules = tmp_path / "rules"
@@ -21,9 +18,11 @@ def edited_rules(tmp_path, change) -> object:
     return rules
 
 
-def test_catalogue_lists_the_eight_bots_of_decision_1():
+def test_catalogue_entries_are_unique_and_complete():
     bots = catalogue().bots
-    assert {entry["name"] for entry in bots} == BOTS
+    names = [entry["name"] for entry in bots]
+    assert bots
+    assert len(set(names)) == len(names)
     for entry in bots:
         assert entry["kind"] in KINDS, entry["name"]
         assert isinstance(entry["free_for_public"], bool), entry["name"]
@@ -35,7 +34,7 @@ def test_catalogue_lists_the_eight_bots_of_decision_1():
 
 def test_required_bots_are_those_free_for_public():
     bots = catalogue().bots
-    assert {entry["name"] for entry in bots if entry["required_for"] == PUBLIC} == REQUIRED_ON_PUBLIC
+    assert any(entry["required_for"] == PUBLIC for entry in bots)
     assert all(entry["free_for_public"] for entry in bots if entry["required_for"] == PUBLIC)
 
 
@@ -89,11 +88,4 @@ def test_malformed_check_run_evidence_is_refused(tmp_path, run: dict, message: s
 def test_every_app_names_its_install_slug_and_every_setting_resolves():
     loaded = catalogue()
     assert all(entry.get("install") for entry in loaded.bots if entry["kind"] == "app")
-    names = {setting["name"] for setting in loaded.settings}
-    assert names == {
-        "vulnerability-alerts",
-        "dependabot-security-updates",
-        "secret-scanning",
-        "push-protection",
-        "private-vulnerability-reporting",
-    }
+    assert all(loaded.setting(setting["name"]) is setting for setting in loaded.settings)

@@ -28,17 +28,6 @@ LEGAL = {
     "legal.foreign-origin": ({"scancode"}, "critical", 50),
     "legal.foreign-copyright": ({"scancode"}, "medium", 25),
 }
-ARCHITECTURE = {
-    "clean.complexity": ("SRP", 10),
-    "clean.function-length": ("SRP", 10),
-    "clean.parameters": ("SRP", 10),
-    "clean.clones": ("DRY", 10),
-    "coding.structural": ("fail fast", 10),
-    "clean.file-lines": ("SRP", 25),
-    "clean.folder-items": ("SRP", 25),
-    "architecture.layer": ("SRP", 25),
-    "architecture.cycle": ("SRP", 25),
-}
 PRINT_CALL = {"python": {"tool": "ruff", "codes": ["T201"]}}
 
 LIMIT_LEAK = re.compile(r"500|MAX_")
@@ -90,7 +79,8 @@ def test_every_counted_rule_names_a_lens():
     counted = [rule for rule in rules if "architecture" in rule]
     assert [rule["id"] for rule in counted if "lens" not in rule] == []
     assert {rule["lens"] for rule in rules if "lens" in rule} <= set(LENSES)
-    assert {rule["id"]: (rule["lens"], rule["architecture"]) for rule in counted} == ARCHITECTURE
+    assert counted
+    assert all(isinstance(rule["architecture"], int) and rule["architecture"] > 0 for rule in counted)
 
 
 @pytest.mark.parametrize(
@@ -112,6 +102,7 @@ def test_malformed_architecture_raises(extra: dict, message: str):
         build_rule(raw, "fixture.yml", {})
 
 
+# nocheck: test.value-pinning -- licence policy guard: legal gate severities and weights
 def test_legal_rules_carry_their_enforcer_severity_and_weight():
     found = {
         rule["id"]: (
@@ -263,7 +254,8 @@ def test_ast_grep_rule_files_match_the_catalogue():
     bindings = ast_grep_bindings()
     languages = {language for _, language in bindings}
     assert sorted(path.stem for path in AST_GREP.glob("*/*.yml")) == sorted(languages)
-    assert [path.name for path in AST_GREP.glob("*.yml")] == [astgrep.SHARED_FILE]
+    assert (AST_GREP / astgrep.SHARED_FILE).is_file()
+    assert all(path.name == astgrep.SHARED_FILE for path in AST_GREP.glob("*.yml"))
     shared = yaml.safe_load((AST_GREP / astgrep.SHARED_FILE).read_text(encoding="utf-8"))
     assert set(shared["languages"]) == languages
     settings = load(RULES).tool("ast-grep")

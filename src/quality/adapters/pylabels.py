@@ -83,7 +83,7 @@ KEEPS_NAMED = ("compile", "escape", "frozenset", "set", "tuple", "list", "join",
 CODE_MODULES = ("importlib", "runpy", "subprocess", "os", "asyncio", "pty")
 PATH_KEEPING = SEQUENCE_CALLS | {"str", "fspath", "repr", "join", "format", "print"}
 BUILTIN_NAMES = frozenset(dir(builtins))
-SHAPER_NAME = re.compile(r"(?i)pars|load|read|decode|render|template|from_string")
+SHAPER_NAME = re.compile(r"(?:^|_)(?:pars|load|read|decode|render|template|from_string)|(?:^|[a-z0-9_])(?:Pars|Load|Read|Decode|Render|Template)")
 PATH_MAKERS = frozenset({"Path", "PurePath", "PosixPath", "PurePosixPath", "open"})
 ENUMERATORS = frozenset({"glob", "iglob", "rglob", "iterdir", "walk", "listdir", "scandir"})
 

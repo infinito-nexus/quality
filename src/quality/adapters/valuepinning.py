@@ -2,7 +2,7 @@ import ast
 from collections import Counter
 
 from quality.adapters.pychecks import Analyzer
-from quality.adapters.pylabels import DATA, ORIGINS, SELF, TEMP_ONLY, is_name
+from quality.adapters.pylabels import DATA, MUTATORS, ORIGINS, SELF, TEMP_ONLY, is_name
 from quality.adapters.pymodules import Module, assigned_names
 from quality.adapters.pyprogram import parameters
 from quality.adapters.textpresence import Tests, judged
@@ -85,13 +85,30 @@ def local_literals(function) -> dict:
     """
     Returns:
         Each name the test binds, its parameters included, to the literal
-        it holds, or None where it is bound otherwise or more than once.
+        it holds, or None where it is bound otherwise, more than once, or
+        changed in place afterwards.
     """
     stores = Counter(node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
     assignments = [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign))]
     found = dict.fromkeys(parameters(function))
     found.update({name: single_value(assignments, name) if count == 1 else None for name, count in stores.items()})
+    found.update(dict.fromkeys(mutated(function)))
     return found
+
+
+def mutated(function) -> set:
+    """
+    Returns:
+        The names a mutator method such as append, an item store or an item
+        delete changes in place.
+    """
+    found = set()
+    for node in ast.walk(function):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in MUTATORS:
+            found.add(node.func.value)
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            found.add(node.value)
+    return {node.id for node in found if isinstance(node, ast.Name)}
 
 
 class Pinning(Analyzer):
@@ -163,13 +180,14 @@ class Pinning(Analyzer):
         """
         if isinstance(node, ast.Name):
             return self.literals[node.id] if node.id in self.literals else self.module_constant(self.scope.module, node.id)
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id not in self.literals:
-            return self.member_constant(node.value.id, node.attr)
+        owner = node.value.id if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) else None
+        if owner is not None and (owner in SELF or owner not in self.literals):
+            return self.member_constant(owner, node.attr)
         return None
 
     def module_constant(self, module: Module, name: str):
         found = self.program.index.lookup(module, name, 0)
-        return single_value(found[1].assignments, name) if found is not None and found[0] == "constant" else None
+        return single_value(found[1].assignments, found[2]) if found is not None and found[0] == "constant" else None
 
     def member_constant(self, owner: str, attr: str):
         if owner in SELF:

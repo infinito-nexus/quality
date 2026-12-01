@@ -1,6 +1,6 @@
 import base64
 
-from quality.bots.catalogue import NOT_ON_GITHUB
+from quality.bots.catalogue import NOT_ON_GITHUB, load_catalogue
 from quality.bots.online import (
     NO_PULL,
     NO_STATE,
@@ -24,6 +24,7 @@ from tests.unit.bots.support import (
     recorded,
     repository_with,
     settings_off,
+    synthetic_rules,
     variant,
 )
 
@@ -42,18 +43,23 @@ def empty_outcome() -> Outcome:
 
 
 def checked(responses: dict) -> tuple:
+    return checked_with(responses, RULES)
+
+
+def checked_with(responses: dict, rules) -> tuple:
     github, transport = fake_github(responses)
-    connection = Connection(github, remote_of(github, SLUG), catalogue())
-    return online_outcome(empty_outcome(), connection, str(RULES), None, True), transport
+    connection = Connection(github, remote_of(github, SLUG), load_catalogue(rules.resolve()))
+    return online_outcome(empty_outcome(), connection, str(rules), None, True), transport
 
 
 def findings(outcome) -> list:
     return sorted((hit.rule.id, hit.path) for hit in outcome.findings)
 
 
-def test_without_token_every_online_rule_is_not_covered():
-    assert connect({"GITHUB_REPOSITORY": SLUG}, None, str(RULES)) is None
-    outcome = online_outcome(empty_outcome(), None, str(RULES), None, True)
+def test_without_token_every_online_rule_is_not_covered(tmp_path):
+    rules = str(synthetic_rules(tmp_path))
+    assert connect({"GITHUB_REPOSITORY": SLUG}, None, rules) is None
+    outcome = online_outcome(empty_outcome(), None, rules, None, True)
     assert outcome.findings == []
     assert outcome.notes == [
         "not_covered: repo.bots.missing-evidence: no GITHUB_TOKEN or GH_TOKEN in the environment",
@@ -157,11 +163,11 @@ def test_repository_without_pull_request_leaves_evidence_not_covered():
     assert outcome.notes == [f"not_covered: repo.bots.missing-evidence: {name}: {NO_PULL}" for name in ("coderabbit", "codeql")]
 
 
-def test_scanning_opt_out_on_the_default_branch_is_not_covered():
-    scanning = b"tools:\n  scorecard: {enabled: false, reason: the org runs Scorecard centrally}\n"
+def test_scanning_opt_out_on_the_default_branch_is_not_covered(tmp_path):
+    scanning = b"tools:\n  rater: {enabled: false, reason: the org rates centrally}\n"
     contents = {"status": 200, "body": {"sha": "0" * 40, "content": base64.b64encode(scanning).decode("ascii")}}
-    outcome = checked(variant({f"GET {REPO}/contents/.quality/scanning.yml?ref=main": contents}))[0]
+    outcome = checked_with(variant({f"GET {REPO}/contents/.quality/scanning.yml?ref=main": contents}), synthetic_rules(tmp_path))[0]
     assert outcome.findings == []
     assert outcome.notes == [
-        "not_covered: repo.bots.missing-evidence: scorecard: disabled in .quality/scanning.yml: the org runs Scorecard centrally"
+        "not_covered: repo.bots.missing-evidence: rater: disabled in .quality/scanning.yml: the org rates centrally"
     ]

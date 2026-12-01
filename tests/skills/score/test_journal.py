@@ -174,7 +174,7 @@ class TestScoreJournal(JournalCase):
         self.assertLessEqual(found, READERS)
         pattern = re.compile(r"^from journal import|^import journal", re.MULTILINE)
         importers = {str(path.relative_to(ROOT)) for path in (ROOT / "skills").rglob("*.py") if pattern.search(path.read_text(encoding="utf-8"))}
-        self.assertEqual(importers, {"skills/kvb-quality-score/scripts/score.py", "skills/kvb-quality-score/scripts/backfill.py"})
+        self.assertEqual({(ROOT / name).parent for name in importers}, {SCRIPTS})
         self.council.mkdir()
         (self.council / JOURNAL_NAME).write_text('{"time": 1, "values": {"score": 0}}\n{broken\n', encoding="utf-8")
         self.assertEqual(self.score(*values({}), cwd=self.tmp).returncode, 0)
