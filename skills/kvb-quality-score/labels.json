@@ -1,16 +1,16 @@
 {
   "metrics": {
-    "fix": {"emoji": "🎯", "label": "Fix", "former": []},
-    "break": {"emoji": "💥", "label": "Break", "former": []},
-    "tokens": {"emoji": "💸", "label": "Tokens", "former": ["Cost", "Efficiency"]},
-    "velocity": {"emoji": "⏱️", "label": "Velocity", "former": ["Time", "Speed"]},
-    "security": {"emoji": "🛡️", "label": "Security", "former": []},
-    "score": {"emoji": "🏆", "label": "Score", "former": []}
+    "fix": {"emoji": "🎯", "label": "Fix", "former": [], "meaning": "Probability the change does what it claims"},
+    "break": {"emoji": "💥", "label": "Break", "former": [], "meaning": "Probability it breaks something it did not mean to touch"},
+    "tokens": {"emoji": "💸", "label": "Tokens", "former": ["Cost", "Efficiency"], "meaning": "Token cost after over before in percent; over 100 costs more"},
+    "velocity": {"emoji": "⏱️", "label": "Velocity", "former": ["Time", "Speed"], "meaning": "Run time after over before in percent; over 100 is slower"},
+    "security": {"emoji": "🛡️", "label": "Security", "former": [], "meaning": "Security scan result; below 100 means open findings"},
+    "score": {"emoji": "🏆", "label": "Score", "former": [], "meaning": "Fix times the share left by break, tokens, velocity, security, legal and architecture"}
   },
   "extras": {
-    "value": {"emoji": "💰", "label": "Value", "former": []},
-    "gate": {"emoji": "🚦", "label": "Gate", "former": []},
-    "legal": {"emoji": "⚖️", "label": "Legal", "former": [], "before": "score"},
-    "architecture": {"emoji": "🏛️", "label": "Architecture", "former": [], "before": "score"}
+    "value": {"emoji": "💰", "label": "Value", "former": [], "meaning": "Cost to value quotient of a skill change"},
+    "gate": {"emoji": "🚦", "label": "Gate", "former": [], "meaning": "Verdict: commit, ask the operator, or do not commit"},
+    "legal": {"emoji": "⚖️", "label": "Legal", "former": [], "before": "score", "meaning": "Licences, attribution and data protection; below 100 means findings"},
+    "architecture": {"emoji": "🏛️", "label": "Architecture", "former": [], "before": "score", "meaning": "Layer and cycle contracts; below 100 means violations"}
   }
 }
