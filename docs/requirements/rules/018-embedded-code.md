@@ -11,7 +11,7 @@ As a maintainer of any repository that quality checks, I want a finding wherever
 3. **Interpreters**: a body counts as embedded code when it is the text argument of `sh`/`bash`/`dash`/`zsh` with `-c` or `-lc`, `python`/`python3` with `-c`, `node` with `-e`, `php` with `-r`, `perl`/`ruby` with `-e`, or a heredoc or here-string fed to one of them (`python3 - <<'EOF'`, `bash <<EOF`). Nesting counts on its own: shell inside shell inside a workflow is one finding per level.
 4. **Kinds** (pick, all four): workflows (`run:` blocks and the strings in them); Ansible tasks (`shell:`, `command:`, `script:`, `ansible.builtin.*` and `community.*` forms, `argv` lists carrying `sh -c`); shell scripts, Makefile recipes and Dockerfile `RUN` (heredoc form included); Python `subprocess`/`os.system` and JavaScript `execa`/`child_process` argument lists carrying `sh -c` bodies. An Ansible task file is a YAML file whose list items carry a module key; no new kind is added.
 5. **Extension of `clean.inline-script`**: the same builtin also measures Ansible `shell:`/`command:` blocks, compose `command:`/`entrypoint:` scalars and Dockerfile `RUN` bodies; core's `test_inline_script_block_size` is the parity reference (requirement 017).
-6. **Waivers**: `# nocheck: embedded-code <reason>` on the line above, as for every rule (requirement 007); no rule-specific allowlist.
+6. **Waivers**: `# nocheck: clean.embedded-code -- <reason>` on the line above, as for every rule (requirement 007); no rule-specific allowlist.
 7. **Core and pkgmgr follow**: core's `test_no_inline_multiline_php_in_sh` moves into `clean.embedded-code` (requirement 017, sub-wave 1c); package-manager's own lint (PKGMGR moved the test-virgin bodies into `scripts/test/virgin/*.sh`) is deleted once quality reports the same.
 
 ## Approach
@@ -52,7 +52,7 @@ flowchart TD
 - [ ] A Makefile recipe line `python3 -c "` continued over two lines yields one finding.
 - [ ] A Dockerfile `RUN <<EOF` heredoc whose body starts `python3 - <<PY` with two lines yields one finding.
 - [ ] A Python `subprocess.run(["sh", "-c", "a\nb"])` and a JavaScript `execa("sh", ["-c", "a\nb"])` each yield one finding.
-- [ ] `# nocheck: embedded-code <reason>` above the call silences exactly that finding.
+- [ ] `# nocheck: clean.embedded-code -- <reason>` above the call silences exactly that finding.
 
 ### inline-script beyond workflows
 
