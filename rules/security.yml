@@ -251,7 +251,7 @@
   enforcer: bots-config-drift
 - id: repo.bots.missing-evidence
   severity: medium
-  summary: Required bot of rules/bots.yml left no check run on the newest pull request
+  summary: Required bot of rules/bots.yml left no check run on the newest pull request or, for Scorecard, the default branch
   enforcer: bots-missing-evidence
 - id: repo.bots.setting-off
   severity: high

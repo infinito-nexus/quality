@@ -70,6 +70,22 @@ def test_bot_without_check_date_is_refused(tmp_path):
         load_catalogue(rules.resolve())
 
 
+@pytest.mark.parametrize(
+    ("run", "message"),
+    [
+        ({"app": "github-actions", "commit": "pull-request"}, "commit must be default-branch"),
+        ({"app": "github-actions", "branch": "main"}, "names an app and may set name, commit"),
+        ({"name": "Scorecard analysis"}, "names an app and may set name, commit"),
+    ],
+)
+def test_malformed_check_run_evidence_is_refused(tmp_path, run: dict, message: str):
+    def set_run(document: dict) -> None:
+        document["bots"][-1]["evidence"]["check_run"] = run
+
+    with pytest.raises(QualityError, match=message):
+        load_catalogue(edited_rules(tmp_path, set_run).resolve())
+
+
 def test_every_app_names_its_install_slug_and_every_setting_resolves():
     loaded = catalogue()
     assert all(entry.get("install") for entry in loaded.bots if entry["kind"] == "app")

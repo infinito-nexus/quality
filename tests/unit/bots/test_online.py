@@ -11,8 +11,11 @@ from quality.bots.online import (
 )
 from quality.report import Outcome, exit_code
 from tests.unit.bots.support import (
+    BRANCH_RUNS,
+    CHECK_RUNS,
     REPO,
     RULES,
+    SCORECARD_RUN,
     SLUG,
     add_scorecard_run,
     catalogue,
@@ -74,7 +77,7 @@ def test_without_github_remote_every_online_rule_is_not_covered_even_with_a_conn
 
 def test_recorded_quality_repository_misses_only_the_scorecard_run():
     outcome, transport = checked(recorded())
-    assert findings(outcome) == [("repo.bots.missing-evidence", f"github.com/{SLUG}/pull/32/scorecard")]
+    assert findings(outcome) == [("repo.bots.missing-evidence", f"github.com/{SLUG}/tree/main/scorecard")]
     assert outcome.notes == []
     assert transport.writes() == []
     assert exit_code(outcome) == 1
@@ -82,6 +85,28 @@ def test_recorded_quality_repository_misses_only_the_scorecard_run():
 
 def test_every_required_check_run_present_is_clean():
     assert checked(add_scorecard_run(recorded()))[0].findings == []
+
+
+def test_scorecard_run_is_read_on_the_default_branch_head_not_the_pull_request():
+    outcome, transport = checked(add_scorecard_run(recorded()))
+    assert outcome.findings == []
+    assert BRANCH_RUNS.removeprefix("GET ") in [path for _method, path, _body in transport.calls]
+    on_pull = recorded()
+    on_pull[CHECK_RUNS]["body"]["check_runs"].append(dict(SCORECARD_RUN))
+    assert findings(checked(on_pull)[0]) == [("repo.bots.missing-evidence", f"github.com/{SLUG}/tree/main/scorecard")]
+
+
+def test_check_runs_on_a_later_page_count_as_evidence():
+    responses = drop_app_runs(add_scorecard_run(recorded()), "coderabbitai")
+    filler = [{"name": f"job {index}", "app": {"slug": "github-actions"}} for index in range(100)]
+    rest = responses[CHECK_RUNS]["body"]["check_runs"]
+    responses[CHECK_RUNS]["body"] = {"total_count": 100 + len(rest) + 1, "check_runs": filler}
+    coderabbit = {"name": "CodeRabbit", "app": {"slug": "coderabbitai"}}
+    responses[f"{CHECK_RUNS}&page=2"] = {"status": 200, "body": {"total_count": 0, "check_runs": [*rest, coderabbit]}}
+    outcome, transport = checked(responses)
+    assert outcome.findings == []
+    pages = [path for _method, path, _body in transport.calls if "/check-runs" in path]
+    assert pages == [CHECK_RUNS.removeprefix("GET "), f"{CHECK_RUNS}&page=2".removeprefix("GET "), BRANCH_RUNS.removeprefix("GET ")]
 
 
 def test_missing_app_check_run_is_reported():
@@ -116,11 +141,9 @@ def test_private_repository_checks_only_the_bots_and_settings_it_needs():
 
 
 def test_repository_without_pull_request_leaves_evidence_not_covered():
-    outcome = checked(variant({PULLS: {"status": 200, "body": []}}))[0]
+    outcome = checked(add_scorecard_run(variant({PULLS: {"status": 200, "body": []}})))[0]
     assert outcome.findings == []
-    assert outcome.notes == [
-        f"not_covered: repo.bots.missing-evidence: {name}: {NO_PULL}" for name in ("coderabbit", "codeql", "scorecard")
-    ]
+    assert outcome.notes == [f"not_covered: repo.bots.missing-evidence: {name}: {NO_PULL}" for name in ("coderabbit", "codeql")]
 
 
 def test_scanning_opt_out_on_the_default_branch_is_not_covered():

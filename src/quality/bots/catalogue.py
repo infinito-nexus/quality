@@ -13,6 +13,8 @@ REQUIRED = "required"
 REQUIRED_FOR = (PUBLIC, OPT_IN)
 PRIVATE = (REQUIRED, OPT_IN)
 EVIDENCE_KEYS = ("check_run", "file", "default_owner", "setting")
+CHECK_RUN_KEYS = ("app", "name", "commit")
+DEFAULT_BRANCH = "default-branch"
 BOT_KEYS = ("name", "title", "kind", "free_for_public", "source", "checked", "required_for", "private", "evidence")
 SETTING_KEYS = ("name", "title", "required_for", "private", "read", "enable")
 SECTIONS = ("api", "bots", "settings", "pull_request", "exports")
@@ -105,9 +107,29 @@ def check_bot(entry: dict) -> dict:
     evidence = entry["evidence"]
     if not isinstance(evidence, dict) or not evidence or set(evidence) - set(EVIDENCE_KEYS):
         raise QualityError(f"{where}: evidence names one or more of {', '.join(EVIDENCE_KEYS)}")
+    check_check_run(evidence.get("check_run"), where)
     if entry["kind"] == "app":
         require(entry, "install", where)
     return entry
+
+
+def check_check_run(run, where: str) -> None:
+    """
+    Args:
+        run: The bot's `check_run` evidence, or None without one.
+        where: The bot entry, for the error.
+
+    Raises:
+        QualityError: It names no app, sets another key, or a `commit`
+            other than default-branch; without `commit` the check run is
+            looked up on the newest pull request's head.
+    """
+    if run is None:
+        return
+    if not isinstance(run, dict) or "app" not in run or set(run) - set(CHECK_RUN_KEYS):
+        raise QualityError(f"{where}: evidence.check_run names an app and may set {', '.join(CHECK_RUN_KEYS[1:])}")
+    if run.get("commit") not in (None, DEFAULT_BRANCH):
+        raise QualityError(f"{where}: evidence.check_run commit must be {DEFAULT_BRANCH}")
 
 
 def entry_name(entry, label: str) -> str:

@@ -22,6 +22,7 @@ from tests.unit.bots.support import (
 )
 
 TREE = f"GET {REPO}/git/trees/main?recursive=1"
+BRANCH = f"GET {REPO}/git/ref/heads/chore/quality-bot-baseline"
 SETTING_WRITES = {
     ("PUT", f"{REPO}/vulnerability-alerts"),
     ("PUT", f"{REPO}/automated-security-fixes"),
@@ -156,6 +157,27 @@ def test_existing_pull_request_branch_plans_no_second_pull_request(monkeypatch, 
     lines = run(monkeypatch, capsys, responses, False)[1]
     assert not [line for line in lines if line.startswith("plan:")]
     assert "unchecked: branch chore/quality-bot-baseline exists; merge or delete its pull request, then rerun" in lines
+
+
+def test_config_repair_blocked_by_the_existing_branch_is_still_pending(monkeypatch, capsys):
+    responses = set_up()
+    responses[f"GET {REPO}/contents/.coderabbit.yaml?ref=main"] = contents_of("inheritance: false\n")
+    responses[BRANCH] = {"status": 200, "body": {"ref": "refs/heads/chore/quality-bot-baseline", "object": {"sha": "2" * 40}}}
+    code, lines, transport = run(monkeypatch, capsys, responses, False)
+    assert code == 1
+    assert transport.writes() == []
+    assert "blocked: .coderabbit.yaml" in lines
+    assert run(monkeypatch, capsys, responses, True)[0] == 1
+
+
+def test_evidence_without_a_pull_request_stays_unchecked_in_the_plan(monkeypatch, capsys):
+    responses = set_up()
+    responses[f"GET {REPO}/pulls?state=all&sort=created&direction=desc&per_page=1"] = {"status": 200, "body": []}
+    lines = run(monkeypatch, capsys, responses, False)[1]
+    assert [line for line in lines if line.startswith(("unchecked:", "operator:"))] == [
+        "unchecked: coderabbit: the repository has no pull request yet",
+        "unchecked: codeql: the repository has no pull request yet",
+    ]
 
 
 def test_unplanned_write_is_refused_before_it_leaves():

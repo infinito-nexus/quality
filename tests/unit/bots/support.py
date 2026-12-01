@@ -14,6 +14,8 @@ REPO = f"/repos/{SLUG}"
 STAND_IN = secrets.token_hex(16)
 PULL_URL = f"https://github.com/{SLUG}/pull/34"
 CHECK_RUNS = f"GET {REPO}/commits/93157e479d74f76dea57c714b34c02afe57de8ca/check-runs?per_page=100"
+BRANCH_RUNS = f"GET {REPO}/commits/main/check-runs?per_page=100"
+CODEQL_RUN = {"name": "CodeQL", "status": "completed", "conclusion": "success", "app": {"slug": "github-advanced-security"}}
 NOT_FOUND = {"status": 404, "body": {"message": "Not Found"}}
 OFF = {"status": "disabled"}
 SCORECARD_RUN = {"name": "Scorecard analysis", "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}
@@ -34,7 +36,14 @@ def catalogue():
 
 
 def recorded() -> dict:
-    return json.loads(RECORDED.read_text(encoding="utf-8"))
+    """
+    Returns:
+        The recorded responses plus the default branch's check runs, which
+        hold CodeQL but no Scorecard run.
+    """
+    responses = json.loads(RECORDED.read_text(encoding="utf-8"))
+    responses[BRANCH_RUNS] = {"status": 200, "body": {"total_count": 1, "check_runs": [dict(CODEQL_RUN)]}}
+    return responses
 
 
 def variant(changes: dict) -> dict:
@@ -69,7 +78,7 @@ def settings_off() -> dict:
 
 
 def add_scorecard_run(responses: dict) -> dict:
-    responses[CHECK_RUNS]["body"]["check_runs"].append(dict(SCORECARD_RUN))
+    responses[BRANCH_RUNS]["body"]["check_runs"].append(dict(SCORECARD_RUN))
     return responses
 
 

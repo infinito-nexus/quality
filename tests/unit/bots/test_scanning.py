@@ -42,3 +42,16 @@ def test_disabled_tool_carries_its_reason_and_enabled_tool_opts_in():
 def test_malformed_entry_is_refused(data: bytes, message: str):
     with pytest.raises(QualityError, match=message):
         parse(data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"tools:\n  greptile: {enabled: true, reason: opted in}\ntools:\n  coderabbit: {enabled: false, reason: why}\n",
+        b"tools:\n  coderabbit: {enabled: false, reason: why}\n  coderabbit: {enabled: true, reason: why}\n",
+        b"tools:\n  coderabbit: {enabled: false, reason: why, reason: other}\n",
+    ],
+)
+def test_repeated_key_at_any_level_is_refused(data: bytes):
+    with pytest.raises(QualityError, match="not valid YAML"):
+        parse(data)

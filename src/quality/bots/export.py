@@ -1,18 +1,24 @@
+import contextlib
 import json
 import os
 import posixpath
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import yaml
 
 from quality import QualityError, printable
 from quality.bots.catalogue import load_catalogue
 from quality.ruledata import gitignore_spec, load, locate, require
+from quality.uniqueyaml import load_unique
 
 SECURITY = "security"
 VERSION = "version"
 UPDATES = (SECURITY, VERSION)
 ROOT_DIRECTORY = "/"
+PARENT = ".."
+FILE_MODE = 0o666
+FOLDER_MODE = 0o777
+WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
 
 
 def render(catalogue, name: str, paths) -> tuple:
@@ -114,10 +120,11 @@ def drifted(text: str, data: bytes) -> bool:
 
     Returns:
         True when the two parse to different YAML; formatting and comments
-        alone are no drift, and a file that does not parse drifts.
+        alone are no drift, and a file that does not parse or repeats a key
+        drifts.
     """
     try:
-        return yaml.safe_load(data) != yaml.safe_load(text)
+        return load_unique(data) != load_unique(text)
     except yaml.YAMLError:
         return True
 
@@ -141,8 +148,57 @@ def execute_export(name: str, write: bool, rules: str | None, cwd: str) -> int:
     if not write:
         print(text, end="")
         return 0
-    target = Path(repo.root) / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    write_in_tree(repo.root, path, text)
     print(printable(f"quality: wrote {path}"))
     return 0
+
+
+def write_in_tree(root: str, path: str, text: str) -> None:
+    """
+    Args:
+        root: The repository root.
+        path: Relative path of the file below the root.
+        text: The file's new content.
+
+    Raises:
+        QualityError: The path leaves the root, or a folder or the file
+            on it is a symlink or no folder, so the write could land outside
+            the repository.
+    """
+    parts = PurePosixPath(path).parts
+    if not parts or PurePosixPath(path).is_absolute() or PARENT in parts:
+        raise QualityError(f"quality export writes only below the repository root, not {path}")
+    *folders, name = parts
+    try:
+        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        for folder in folders:
+            directory = entered(directory, folder)
+        try:
+            descriptor = os.open(name, WRITE_FLAGS, FILE_MODE, dir_fd=directory)
+        finally:
+            os.close(directory)
+    except OSError as error:
+        message = f"quality export refuses to write {path}: a symlink or non-folder on its path ({error.strerror})"
+        raise QualityError(message) from None
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def entered(directory: int, folder: str) -> int:
+    """
+    Args:
+        directory: Open descriptor of a folder; closed on return.
+        folder: Name of a child folder, created when absent.
+
+    Returns:
+        An open descriptor of the child folder.
+
+    Raises:
+        OSError: The child is a symlink or no folder.
+    """
+    try:
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(folder, FOLDER_MODE, dir_fd=directory)
+        return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+    finally:
+        os.close(directory)

@@ -93,7 +93,7 @@ bots:
     private: opt-in
     setup: https://github.com/ossf/scorecard-action#workflow-setup
     evidence:
-      check_run: {app: github-actions, name: Scorecard analysis}
+      check_run: {app: github-actions, name: Scorecard analysis, commit: default-branch}
 settings:
   - name: vulnerability-alerts
     title: Dependabot alerts

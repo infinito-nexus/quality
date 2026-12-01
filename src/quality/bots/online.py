@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from quality import QualityError
 from quality.bots.catalogue import (
+    DEFAULT_BRANCH,
     MISSING_EVIDENCE,
     NOT_ON_GITHUB,
     ON,
@@ -25,6 +26,7 @@ from quality.scanning import SCANNING_FILE, Scanning, parse
 NO_PULL = "the repository has no pull request yet"
 NO_STATE = "GitHub reported no state; the token needs admin rights on the repository"
 NOT_FOUND = 404
+PAGE_SIZE = 100
 
 
 @dataclass(frozen=True)
@@ -88,9 +90,27 @@ def newest_pull(github, slug: str) -> dict | None:
     return pulls[0] if pulls else None
 
 
-def check_runs(github, slug: str, sha: str) -> list:
-    document = github.json(f"/repos/{slug}/commits/{sha}/check-runs?per_page=100")
-    return require(document, "check_runs", f"check runs of {sha}")
+def check_runs(github, slug: str, ref: str) -> list:
+    """
+    Args:
+        github: The GitHub client.
+        slug: OWNER/NAME.
+        ref: A commit sha or a branch, which stands for its head commit.
+
+    Returns:
+        Every check run of the commit, read page by page until a page
+        comes back short.
+    """
+    path = f"/repos/{slug}/commits/{quote(ref, safe='')}/check-runs?per_page={PAGE_SIZE}"
+    runs = []
+    page = 1
+    while True:
+        document = github.json(path if page == 1 else f"{path}&page={page}")
+        batch = require(document, "check_runs", f"check runs of {ref}")
+        runs += batch
+        if len(batch) < PAGE_SIZE:
+            return runs
+        page += 1
 
 
 def has_run(runs: list, wanted: dict) -> bool:
@@ -117,9 +137,26 @@ def evidence_results(github, remote: Remote, catalogue) -> tuple:
         catalogue: The bot Catalogue.
 
     Returns:
-        (missing, uncovered): (bot entry, pull request path) per required
-        bot without a check run on the newest pull request, and
-        (bot, reason) per bot left unchecked.
+        (missing, uncovered): (bot entry, pull request or branch path) per
+        required bot without a check run on the newest pull request's head,
+        or on the default branch's head for a bot whose `check_run` says
+        `commit: default-branch`, and (bot, reason) per bot left unchecked.
+    """
+    checked, uncovered = evidence_bots(remote, catalogue)
+    on_branch = [entry for entry in checked if entry["evidence"]["check_run"].get("commit") == DEFAULT_BRANCH]
+    missing, unread = pull_evidence(github, remote, [entry for entry in checked if entry not in on_branch])
+    if on_branch:
+        runs = check_runs(github, remote.slug, remote.branch)
+        where = f"github.com/{remote.slug}/tree/{remote.branch}"
+        missing += [(entry, where) for entry in on_branch if not has_run(runs, entry["evidence"]["check_run"])]
+    return missing, uncovered + unread
+
+
+def evidence_bots(remote: Remote, catalogue) -> tuple:
+    """
+    Returns:
+        (checked, uncovered): the bot entries with check-run evidence the
+        repository needs, and (bot, reason) per such bot left unchecked.
     """
     checked = []
     uncovered = []
@@ -130,14 +167,24 @@ def evidence_results(github, remote: Remote, catalogue) -> tuple:
                 uncovered.append((entry["name"], reason))
             elif state == ON:
                 checked.append(entry)
+    return checked, uncovered
+
+
+def pull_evidence(github, remote: Remote, checked: list) -> tuple:
+    """
+    Returns:
+        (missing, uncovered): (bot entry, pull request path) per bot of
+        `checked` without a check run on the newest pull request's head,
+        and (bot, NO_PULL) per bot when the repository has no pull request.
+    """
     if not checked:
-        return [], uncovered
+        return [], []
     pull = newest_pull(github, remote.slug)
     if pull is None:
-        return [], uncovered + [(entry["name"], NO_PULL) for entry in checked]
+        return [], [(entry["name"], NO_PULL) for entry in checked]
     runs = check_runs(github, remote.slug, pull["head"]["sha"])
     where = f"github.com/{remote.slug}/pull/{pull['number']}"
-    return [(entry, where) for entry in checked if not has_run(runs, entry["evidence"]["check_run"])], uncovered
+    return [(entry, where) for entry in checked if not has_run(runs, entry["evidence"]["check_run"])], []
 
 
 def setting_state(github, remote: Remote, setting: dict) -> bool | None:

@@ -85,13 +85,15 @@ def has_default_owner(data: bytes) -> bool:
         data: Content of a CODEOWNERS file.
 
     Returns:
-        True when a rule for `*` names at least one owner.
+        True when the last rule for `*` names at least one owner; GitHub
+        applies the last matching rule, so a later bare `*` unsets the owner.
     """
+    owned = False
     for line in data.decode("utf-8", "replace").splitlines():
         fields = line.split("#", 1)[0].split()
-        if len(fields) > 1 and fields[0] == DEFAULT_OWNER:
-            return True
-    return False
+        if fields and fields[0] == DEFAULT_OWNER:
+            owned = len(fields) > 1
+    return owned
 
 
 def off_github(data) -> list:

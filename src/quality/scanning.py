@@ -4,6 +4,7 @@ import yaml
 
 from quality import QualityError
 from quality.ruledata import gitignore_spec
+from quality.uniqueyaml import load_unique
 
 SCANNING_FILE = ".quality/scanning.yml"
 KNOWN_KEYS = ("tools", "paths")
@@ -65,13 +66,14 @@ def parse(data: bytes | None) -> Scanning:
         The opt-outs and opt-ins it declares; EMPTY without the file.
 
     Raises:
-        QualityError: The file is no valid YAML, sets a key outside the
-            schema, or an entry lacks `enabled` or a non-empty `reason`.
+        QualityError: The file is no valid YAML, repeats a key at any
+            level, sets a key outside the schema, or an entry lacks
+            `enabled` or a non-empty `reason`.
     """
     if data is None:
         return EMPTY
     try:
-        document = yaml.safe_load(data)
+        document = load_unique(data)
     except yaml.YAMLError:
         message = f"{SCANNING_FILE} is not valid YAML"
         raise QualityError(message) from None

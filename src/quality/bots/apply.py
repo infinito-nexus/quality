@@ -42,13 +42,17 @@ class Plan:
             the calls of the one config pull request.
         files: Paths the pull request writes.
         steps: Operator steps no API call can do, such as app installations.
-        notes: States quality could not read.
+        notes: States quality could not read, such as bot evidence without
+            a pull request or a bot switched off in .quality/scanning.yml.
+        blocked: Config files that need writing but wait for an existing
+            baseline branch to be merged or deleted.
     """
 
     calls: tuple
     files: tuple
     steps: tuple
     notes: tuple
+    blocked: tuple
 
 
 def setting_calls(remote, off: list) -> list:
@@ -75,9 +79,10 @@ def config_files(github, remote, catalogue) -> tuple:
         catalogue: The bot Catalogue.
 
     Returns:
-        (files, steps): (path, text, blob sha or None) per export the
-        default branch lacks or drifts from, and one operator step per other
-        missing or ownerless bot file, such as CODEOWNERS.
+        (files, steps, uncovered): (path, text, blob sha or None) per export
+        the default branch lacks or drifts from, one operator step per other
+        missing or ownerless bot file, such as CODEOWNERS, and (bot, reason)
+        per bot file check left unchecked.
     """
     paths = tree_paths(github, remote)
     contents = {}
@@ -87,7 +92,8 @@ def config_files(github, remote, catalogue) -> tuple:
             contents[path] = remote_file(github, remote.slug, path, remote.branch)
         return contents[path][0]
 
-    records = offline_results(catalogue, read, paths, remote.scanning, remote.visibility)[0]
+    records, unchecked = offline_results(catalogue, read, paths, remote.scanning, remote.visibility)
+    uncovered = [(bot, reason) for _check, bot, reason in unchecked]
     bots = {entry["name"]: entry for entry in catalogue.bots}
     files = []
     steps = []
@@ -99,7 +105,7 @@ def config_files(github, remote, catalogue) -> tuple:
         path, text = render(catalogue, entry["export"], paths)
         sha = contents[path][1] if record.check == CONFIG_DRIFT and path in contents else None
         files.append((path, text, sha))
-    return files, steps
+    return files, steps, uncovered
 
 
 def pull_calls(github, remote, catalogue, files: list) -> tuple:
@@ -172,19 +178,23 @@ def build_plan(github, slug: str, catalogue) -> Plan:
     """
     remote = remote_of(github, slug)
     off, unread = settings_results(github, remote, catalogue)
-    files, file_steps = config_files(github, remote, catalogue)
+    files, config_steps, config_gaps = config_files(github, remote, catalogue)
     pulls, pull_notes = pull_calls(github, remote, catalogue, files)
-    missing = evidence_results(github, remote, catalogue)[0]
-    steps = file_steps + app_steps(github, remote, missing)
-    notes = [f"{name}: {reason}" for name, reason in unread] + pull_notes
-    paths = tuple(path for path, _text, _sha in files) if pulls else ()
-    return Plan(tuple(setting_calls(remote, off) + pulls), paths, tuple(steps), tuple(notes))
+    missing, evidence_gaps = evidence_results(github, remote, catalogue)
+    steps = config_steps + app_steps(github, remote, missing)
+    unchecked = [f"{name}: {reason}" for name, reason in unread + config_gaps + evidence_gaps]
+    notes = tuple(dict.fromkeys(unchecked)) + tuple(pull_notes)
+    paths = tuple(path for path, _text, _sha in files)
+    blocked = () if pulls else paths
+    return Plan(tuple(setting_calls(remote, off) + pulls), paths if pulls else (), tuple(steps), notes, blocked)
 
 
 def plan_lines(plan: Plan, label: str) -> list:
     lines = [f"{label}: {call.method} {call.path} ({call.purpose})" for call in plan.calls]
     if plan.files:
         lines.append(f"pull request: {', '.join(plan.files)}")
+    if plan.blocked:
+        lines.append(f"blocked: {', '.join(plan.blocked)}")
     lines += [f"operator: {step}" for step in plan.steps]
     return lines + [f"unchecked: {note}" for note in plan.notes]
 
@@ -216,8 +226,8 @@ def execute_apply(repo: str, write: bool, rules: str | None, environ: dict) -> i
         environ: The caller's environment with the token.
 
     Returns:
-        0 when nothing is left to do, 1 when calls are planned or operator
-        steps remain.
+        0 when nothing is left to do, 1 when calls are planned, operator
+        steps remain or config files wait on an existing baseline branch.
     """
     catalogue = load_catalogue(locate(rules).resolve())
     github = client(catalogue.api, environ)
@@ -227,8 +237,21 @@ def execute_apply(repo: str, write: bool, rules: str | None, environ: dict) -> i
     if not write:
         lines = plan_lines(plan, "plan") + ["quality: dry run, nothing written; --apply makes the planned calls"]
         print("\n".join(printable(line) for line in lines))
-        return 1 if plan.calls or plan.steps else 0
+        return remaining(plan, plan.calls)
     opened = run_plan(github, plan)
     lines = plan_lines(plan, "applied") + [f"opened: {url}" for url in opened]
     print("\n".join(printable(line) for line in lines))
-    return 1 if plan.steps else 0
+    return remaining(plan, ())
+
+
+def remaining(plan: Plan, calls: tuple) -> int:
+    """
+    Args:
+        plan: The plan.
+        calls: The calls still to make: all of them on a dry run, none
+            once applied.
+
+    Returns:
+        1 while calls, operator steps or blocked config files remain, else 0.
+    """
+    return 1 if calls or plan.steps or plan.blocked else 0

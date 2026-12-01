@@ -79,3 +79,9 @@ def test_default_owner_needs_an_owner_after_the_star():
     assert has_default_owner(b"*   @a  # everyone\n")
     assert not has_default_owner(b"*\n")
     assert not has_default_owner(b"# * @a\n")
+
+
+def test_last_default_owner_rule_wins_like_on_github():
+    assert not has_default_owner(b"* @infinito-nexus/maintainers\n*\n")
+    assert has_default_owner(b"*\n* @infinito-nexus/maintainers\n")
+    assert has_default_owner(b"* @infinito-nexus/maintainers\n/docs/ @writers\n")
