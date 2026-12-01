@@ -28,6 +28,8 @@ Args:
         remote and sha, so the hub counts the commit once.
     --value <n:n|?>: a `💰 Value:` line after security, the cost:value quotient of
         the skill-token count, `?` when unknown. It changes neither score nor gate.
+    --pr-table: the block as a markdown table with each value's meaning, see ../tables.md.
+    --commits <base>..<head>: with --pr-table, a per-commit table of that range, see ../tables.md.
 
 Output:
     Labels and emojis: from ../labels.json.
@@ -42,7 +44,7 @@ Output:
 
 Exit codes:
     0 gate passed, 1 fix under 90 or break over 5, 2 usage error, a malformed
-    labels.json or a --commit-table repository git cannot read, one stderr line
+    labels.json, a --commit-table repository or --commits range git cannot read, one stderr line
     and nothing on stdout (4 still wins with a critical finding or a legal
     blocker), 3 tokens or velocity over 100 or new, or security, legal or
     architecture under 100: ask the operator before the commit, 4 a critical
@@ -73,6 +75,7 @@ from journal import (
     load_labels,
     origin,
 )
+from prtable import COLUMNS, LOG_FORMAT, commits, names, per_commit, table
 
 DASH = "-"
 NEW = "new"
@@ -210,14 +213,14 @@ def labels() -> tuple[dict, dict]:
     """
     Returns:
         (metrics, extras) of labels.json; ValueError when its metrics are not
-        exactly METRICS, it lacks one of EXTRAS or an entry has no string emoji
-        and label.
+        exactly METRICS, it lacks one of EXTRAS or an entry has no string emoji,
+        label and meaning.
     """
     found = load_labels(LABELS)
     metrics, extras = found["metrics"], found["extras"]
     named = [*metrics.values(), *(extras[key] for key in EXTRAS)]
-    if set(metrics) != set(METRICS) or not all(isinstance(item["emoji"], str) and isinstance(item["label"], str) for item in named):
-        raise ValueError(f"needs a string emoji and label for {', '.join(METRICS)} and {', '.join(EXTRAS)}")
+    if set(metrics) != set(METRICS) or not all(isinstance(item[field], str) for item in named for field in ("emoji", "label", "meaning")):
+        raise ValueError(f"needs a string emoji, label and meaning for {', '.join(METRICS)} and {', '.join(EXTRAS)}")
     return metrics, extras
 
 
@@ -306,21 +309,59 @@ def order(scored: Scored) -> list[str]:
     return keys
 
 
-def block(scored: Scored) -> str:
+def rows(scored: Scored) -> tuple[list[tuple[dict, str]], list[str]]:
+    """Args:
+        scored: the scored change.
+
+    Returns:
+        (per value of the block its label entry and shown value, a note's
+        marker after it; one `<marker> <text>` line per note).
+    """
     notes = dict(scored.args.note)
-    lines, footer = [HEAD], []
+    found, footer = [], []
     for key in order(scored):
         item = scored.metrics.get(key) or scored.extras[key]
-        line = f"{label(item)}: {scored.measured[key]}"
+        value = scored.measured[key]
         if key in notes:
             mark = str(len(footer) + 1).translate(SUPERSCRIPT)
-            line = f"{line} {mark}"
+            value = f"{value} {mark}"
             footer.append(f"{mark} {notes[key]}")
-        lines.append(line)
+        found.append((item, value))
+    return found, footer
+
+
+def verdict_text(scored: Scored) -> str:
+    emoji, verdict, _ = scored.verdict
+    return f"{emoji} {verdict}"
+
+
+def block(scored: Scored) -> str:
+    found, footer = rows(scored)
+    lines = [HEAD, *(f"{label(item)}: {value}" for item, value in found)]
     if footer:
         lines.extend((RULE, *footer))
-    emoji, verdict, _ = scored.verdict
-    return "\n".join((*lines, "", f"{label(scored.extras['gate'])}: {emoji} {verdict}"))
+    return "\n".join((*lines, "", f"{label(scored.extras['gate'])}: {verdict_text(scored)}"))
+
+
+def pr_table(scored: Scored) -> int:
+    found, footer = rows(scored)
+    found.append((scored.extras["gate"], verdict_text(scored)))
+    parts = [table(["Metric", "Value", "Meaning"], [[label(item), value, item["meaning"]] for item, value in found])]
+    if footer:
+        parts.append("\n".join(footer))
+    code = scored.verdict[2]
+    if scored.args.commits:
+        try:
+            log = git(Path.cwd(), "log", "--reverse", LOG_FORMAT, scored.args.commits, "--")
+            listed = commits(log, names(scored.metrics, scored.extras))
+        except LookupError as error:
+            print(f"score: {error}", file=sys.stderr)
+            return 4 if code == 4 else 2
+        if len(listed) > 1:
+            heads = [label(scored.metrics.get(key) or scored.extras[key]) for key in COLUMNS]
+            parts.append(per_commit(listed, heads))
+    print("\n\n".join(parts), flush=True)
+    return code
 
 
 def displayed(args: argparse.Namespace, total: int) -> dict:
@@ -348,11 +389,15 @@ def parse() -> argparse.Namespace:
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--commit-table", metavar="REPO")
     layout.add_argument("--message-block", action="store_true")
+    layout.add_argument("--pr-table", action="store_true")
     parser.add_argument("--commit", metavar="SHA")
+    parser.add_argument("--commits", metavar="BASE..HEAD")
     parser.add_argument("--value", type=worth)
     args = parser.parse_args()
     if args.commit and not args.commit_table:
         parser.error("--commit needs --commit-table")
+    if args.commits and not args.pr_table:
+        parser.error("--commits needs --pr-table")
     keys = [key for key, _ in args.note]
     if len(set(keys)) != len(keys):
         parser.error("--note: at most one note per metric")
@@ -388,6 +433,8 @@ def main() -> int:
     scored = Scored(args, total, displayed(args, total), metrics, extras, gate(args, metrics, extras))
     if args.commit_table:
         return commit_table(scored)
+    if args.pr_table:
+        return pr_table(scored)
     text = block(scored)
     print(text, flush=True)
     if args.message_block:

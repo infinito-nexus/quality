@@ -32,7 +32,7 @@ LABEL_ERRORS = (OSError, ValueError, LookupError, TypeError, AttributeError)
 def load_labels(path: Path) -> dict:
     """Args:
         path: a labels.json with "metrics" and "extras", each key mapped to
-            {"emoji", "label", "former"}.
+            {"emoji", "label", "former", "meaning"}.
 
     Returns:
         The parsed file; metrics in block order.

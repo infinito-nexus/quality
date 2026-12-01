@@ -24,9 +24,9 @@ kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/score.py --fix <0-100> --break <0
 | 💰 | cost:value quotient, `--value` | 💰 line of the skill-token count |
 | 🏆 | score | this script |
 
-Emojis and labels come from `labels.json`, one entry per metric key with
-its former labels (Cost, Efficiency, Time, Speed); change a label there,
-nowhere else.
+Emojis, labels and the one-line meaning of the pull request table come from
+`labels.json`, one entry per metric key with its former labels (Cost,
+Efficiency, Time, Speed); change a label or meaning there, nowhere else.
 
 Tokens and velocity: after over base in percent, over 100 worse. `-` means not
 measured or not relevant (skills have no velocity) and counts as
@@ -42,8 +42,8 @@ capped to 0..100 and rounded.
 that needs a word gets one `--note <metric>=<text>` (one line, one per
 metric): a marker (¹, ², ...) follows the value, and the notes follow a
 `---` line. With nothing to explain there is no `---`. Read `tables.md`
-next to this file before using `--commit-table`, `--message-block` or
-`--value`.
+next to this file before using `--commit-table`, `--message-block`,
+`--pr-table` or `--value`.
 
 ## Gate
 
