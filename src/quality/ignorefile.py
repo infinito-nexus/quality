@@ -42,6 +42,8 @@ class IgnoreEntry:
         return rule_matches(rule_id, self.rule) and path in self.literal_paths()
 
     def waives(self, hit) -> bool:
+        if hit.rule.unwaivable:
+            return False
         if hit.rule.file_gap():
             return self.names(hit.rule.id, hit.path)
         return self.covers(hit.rule.id, hit.path)
@@ -166,11 +168,45 @@ def folder_entries(files: dict, data: RuleData) -> list:
     entries = []
     for folder, content in sorted(files.items()):
         source = posixpath.join(folder, NOCHECK_FILE)
-        for number, line in enumerate(content.decode("utf-8", "replace").splitlines(), start=1):
-            match = FOLDER_DIRECTIVE.match(line)
-            if match is not None and data.members(match["rule"]):
+        for number, match in folder_lines(content):
+            if data.members(match["rule"]):
                 entries.append(folder_entry(match["rule"], match["reason"], f"{source}:{number}", folder, data))
     return entries
+
+
+def folder_lines(content: bytes) -> list:
+    """
+    Args:
+        content: Content of a `.nocheck` file.
+
+    Returns:
+        (line number, match) per `# nocheck: <name>` line, any name.
+    """
+    lines = enumerate(content.decode("utf-8", "replace").splitlines(), start=1)
+    return [(number, match) for number, line in lines if (match := FOLDER_DIRECTIVE.match(line)) is not None]
+
+
+def entry_lines(content: bytes) -> list:
+    """
+    Args:
+        content: Content of a `.qualityignore.yml` file.
+
+    Returns:
+        (name, line number) per entry whose `rule` is a scalar, at the line
+        of that value; none for content that is not YAML.
+    """
+    try:
+        root = yaml.compose(content, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return []
+    items = root.value if isinstance(root, yaml.SequenceNode) else []
+    return [
+        (value.value, value.start_mark.line + 1)
+        for item in items
+        if isinstance(item, yaml.MappingNode)
+        for key, value in item.value
+        if isinstance(key, yaml.ScalarNode) and key.value == "rule" and isinstance(value, yaml.ScalarNode)
+    ]
 
 
 def folder_entry(rule: str, reason: str | None, where: str, folder: str, data: RuleData) -> IgnoreEntry:

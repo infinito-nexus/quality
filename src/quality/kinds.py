@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 VERSION_SUFFIX = re.compile(r"[0-9.]+$")
 CODE_KIND = "code"
 JINJA_KIND = "jinja"
+TEMPLATE_KIND = "template"
 JINJA_CODE = r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\"'])*?"
 JINJA_TAG = re.compile(r"\{\{" + JINJA_CODE + r"\}\}|\{%" + JINJA_CODE + r"%\}|\{#.*?#\}", re.DOTALL)
 LINE_CONTENT = re.compile(r"[^\r\n]")

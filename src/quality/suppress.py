@@ -342,13 +342,14 @@ def split_nocheck(hits: list, snapshot) -> tuple:
         snapshot: Snapshot the findings came from.
 
     Returns:
-        The remaining findings and the applied NocheckLine records. Hard rules
-        are never suppressed inline, and a finding without a line cannot be.
+        The remaining findings and the applied NocheckLine records. Hard and
+        unwaivable rules are never suppressed inline, not even by a group
+        name, and a finding without a line cannot be.
     """
     kept = []
     applied = {}
     for hit in hits:
-        name = None if hit.rule.hard or hit.line is None else suppressor(hit, snapshot)
+        name = None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot)
         if name is None:
             kept.append(hit)
         else:

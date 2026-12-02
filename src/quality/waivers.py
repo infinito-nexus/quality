@@ -1,6 +1,11 @@
+import posixpath
+
+from quality.fixturecopy import copy_note
 from quality.gate import code_hit
-from quality.ignorefile import split_ignored, waived_pairs
-from quality.ruledata import UNUSED_NOCHECK, RuleData
+from quality.ignorefile import entry_lines, folder_lines, split_ignored, waived_pairs
+from quality.repo import IGNORE_FILE, NOCHECK_FILE
+from quality.report import sorted_hits
+from quality.ruledata import FIXTURE_COPY, REFUSED_WAIVER, UNUSED_NOCHECK, RuleData
 from quality.suppress import idle, nocheck_rule, split_nocheck
 
 NOCHECK_BYTES = b"nocheck:"
@@ -17,12 +22,14 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
     Returns:
         One finding per nocheck that waived nothing on its line although
         a rule it names ran on the file, or although no rule it names can
-        fire there in any run; none when --rule leaves this check out.
+        fire there in any run; none when --rule leaves this check out. A
+        nocheck naming an unwaivable rule is left to refused_waivers().
     """
     rule = data.runner_rule(UNUSED_NOCHECK)
     if not data.runs(rule):
         return []
     used = {(item.path, item.line) for item in applied}
+    refused = data.unwaivable_ids()
     files = {path: snapshot.kinds_of(path) for path in paths if NOCHECK_BYTES in snapshot.data(path)}
     able = data.ids_per_path(data.every_binding(), files)
     return [
@@ -30,8 +37,78 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         for path in files
         for line, comment in snapshot.comments(path).items()
         if (path, line) not in used
+        and nocheck_rule(comment) not in refused
         and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()))
     ]
+
+
+def refused_waivers(data: RuleData, snapshot, paths: list) -> list:
+    """
+    Args:
+        data: Rule data of the run.
+        snapshot: Snapshot holding the files.
+        paths: Files of this run.
+
+    Returns:
+        One finding per inline nocheck, `.nocheck` line or ignore file entry
+        whose name equals the id of a rule the catalogue marks
+        `waivable: false`, at its own line, its message that name; a group
+        name is never refused. None when --rule leaves this check out.
+    """
+    rule = data.runner_rule(REFUSED_WAIVER)
+    refused = data.unwaivable_ids()
+    if not data.runs(rule) or not refused:
+        return []
+    return [
+        code_hit(rule, path, line, name, snapshot)
+        for path in paths
+        for name, line in named_waivers(snapshot, path)
+        if name in refused
+    ]
+
+
+def named_waivers(snapshot, path: str) -> list:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: One file of the run.
+
+    Returns:
+        (name, line) per waiver the file holds: its `.nocheck` lines, or
+        its inline nochecks plus, for the ignore file, its entries.
+    """
+    data = snapshot.data(path)
+    if posixpath.basename(path) == NOCHECK_FILE:
+        return [(match["rule"], number) for number, match in folder_lines(data)]
+    entries = entry_lines(data) if path == IGNORE_FILE else []
+    if NOCHECK_BYTES not in data:
+        return entries
+    return entries + [(nocheck_rule(comment), line) for line, comment in snapshot.comments(path).items()]
+
+
+def refusal_note(hit) -> str:
+    return f"{hit.rule.id}: {hit.path}:{hit.line} names {hit.message}, which takes no waiver"
+
+
+def finding_notes(hits: list) -> list:
+    """
+    Args:
+        hits: Findings the report lists.
+
+    Returns:
+        One note per fixture copy naming the copied static file and per
+        refused waiver naming the rule it names, in report order; repository
+        paths and rule ids only.
+    """
+    return [note for hit in sorted_hits(hits) if (note := finding_note(hit)) is not None]
+
+
+def finding_note(hit) -> str | None:
+    if hit.rule.enforcer == FIXTURE_COPY:
+        return copy_note(hit)
+    if hit.rule.enforcer == REFUSED_WAIVER:
+        return refusal_note(hit)
+    return None
 
 
 def suppressed(data: RuleData, snapshot, paths: list, hits: list, entries: tuple) -> tuple:
@@ -44,12 +121,13 @@ def suppressed(data: RuleData, snapshot, paths: list, hits: list, entries: tuple
         entries: The soft and the hard `.qualityignore.yml` entries.
 
     Returns:
-        The findings left, the unused nochecks, the applied ignore
-        entries, the applied nocheck lines, and per finding or unused
-        nocheck an ignore entry waived the finding and that entry.
+        The findings left, the unused nochecks and refused waivers, the
+        applied ignore entries, the applied nocheck lines, and per finding
+        or generated finding an ignore entry waived the finding and that
+        entry.
     """
     kept, ignored = split_ignored(hits, *entries)
     kept, nocheck = split_nocheck(kept, snapshot)
-    generated = unused_nochecks(data, snapshot, paths, nocheck)
+    generated = unused_nochecks(data, snapshot, paths, nocheck) + refused_waivers(data, snapshot, paths)
     unused, waived = split_ignored(generated, *entries)
     return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck, waived_pairs(hits + generated, *entries)

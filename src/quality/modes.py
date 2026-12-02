@@ -17,6 +17,7 @@ from quality.adapters.builtin import (
 )
 from quality.bots.offline import bot_hits
 from quality.environment import open_repository, tool_environment, validated_path
+from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
 from quality.ignorefile import audit_lines, folder_entries, refuse_stale, stale_names
@@ -50,7 +51,7 @@ from quality.snapshot import (
     materialize,
     refuse_control_names,
 )
-from quality.waivers import suppressed
+from quality.waivers import finding_notes, suppressed
 
 FAST = "fast"
 FAST_TIER = (FAST,)
@@ -172,21 +173,23 @@ class Session:
             for binding in bindings
         )
 
-    def structure(self, snapshot: Snapshot, folders: list | None) -> list:
+    def structure(self, snapshot: Snapshot, folders: list | None, changed: set | None) -> list:
         """
         Args:
             snapshot: Snapshot of a whole tree or index.
             folders: Folders to measure, or None for every folder.
+            changed: Paths a fixture copy pair needs one of, or None for every pair.
 
         Returns:
-            Folder size and prefix group findings of those folders, of the
-            checks --rule keeps.
+            Folder size, prefix group and fixture copy findings of those
+            folders and paths, of the checks --rule keeps.
         """
         children = tree_children(snapshot)
         chosen = sorted(children) if folders is None else folders
         found = folder_items(self.data.runner_rule(FOLDER_ITEMS), children, chosen) + prefix_groups(
             self.data.runner_rule(PREFIX_GROUPS), children, chosen
         )
+        found += fixture_copies(self.data, snapshot, changed)
         return [hit for hit in found if self.data.runs(hit.rule)]
 
     def pending_notes(self, tiers: tuple) -> list:
@@ -294,7 +297,7 @@ def parent_baseline(session: Session, plan: Plan, parent: str, index: int):
     }
     wanted |= {change.old_path for change in plan.changes if change.old_path}
     paths = sorted(path for path in wanted if path in snapshot.files)
-    hits = baseline_hits(session, snapshot, paths, plan) + session.structure(snapshot, plan_folders(plan)) + bot_hits(session, snapshot, False)
+    hits = baseline_hits(session, snapshot, paths, plan) + session.structure(snapshot, plan_folders(plan), wanted) + bot_hits(session, snapshot, False)
     return baseline_of(hits, {old: new for new, old in renames_back.items()})
 
 
@@ -342,7 +345,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     paths = touched_paths(plan)
     hits = session.collect(plan.head, paths, None, False)
     hits += session.oversized(plan.head, oversize) + session.binary_code(plan.head)
-    hits += session.structure(plan.head, plan_folders(plan)) + bot_hits(session, plan.head, True)
+    hits += session.structure(plan.head, plan_folders(plan), changed) + bot_hits(session, plan.head, True)
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
     kept, unused, ignored, nocheck, _waived = suppressed(session.data, plan.head, paths, hits, (plan.soft_entries, plan.hard_entries))
     kept += unused
@@ -400,7 +403,7 @@ def check_all(session: Session, _options: Options) -> Outcome:
     disabled = switch_off(session.collector, head)
     hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
-    hits += session.structure(head, None) + bot_hits(session, head, True)
+    hits += session.structure(head, None, None) + bot_hits(session, head, True)
     entries = parse_ignore(head.ignore_data(), session.data)
     soft = entries + folder_entries(head.nocheck_data(), session.data)
     kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries))
@@ -488,6 +491,6 @@ def check(options: Options) -> Outcome:
         session = open_session(options, scratch)
         session.repo.assert_no_conflict()
         outcome = HANDLERS[options.mode](session, options)
-        return replace(outcome, notes=[*outcome.notes, *session.notes])
+        return replace(outcome, notes=[*outcome.notes, *session.notes, *finding_notes(outcome.findings)])
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
