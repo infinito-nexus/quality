@@ -14,9 +14,9 @@ INFORMATION_URI = "https://github.com/infinito-nexus/quality"
 SOURCE_ROOT = "%SRCROOT%"
 LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "informational": "note"}
 FILE_LINE = 1
-MAX_RUNS = "sarif_max_runs"
-MAX_RESULTS = "sarif_max_results"
-MAX_GZIP_BYTES = "sarif_max_gzip_bytes"
+RUNS_KEY = "sarif_max_runs"
+RESULTS_KEY = "sarif_max_results"
+GZIP_BYTES_KEY = "sarif_max_gzip_bytes"
 AUDIT_TOOL = "kvb-quality-audit"
 AUDIT_PREFIX = "run-"
 AUDIT_PROPERTIES = ("verdict", "range", "tree")
@@ -166,6 +166,8 @@ def audit_run(folder: Path) -> dict:
     try:
         attestation = json.loads((folder.parent / f"attestation-{tree}.json").read_text(encoding="utf-8"))
         findings = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
+        if not isinstance(findings, list):
+            raise TypeError(findings)
         results = [audit_result(item) for item in findings if item["verdict"] in AUDIT_RULES]
         properties = {key: attestation[key] for key in AUDIT_PROPERTIES}
     except AUDIT_FAILURES as error:
@@ -190,15 +192,15 @@ def refuse_runs(runs: list, limits: dict) -> None:
         QualityError: The upload holds more runs than GitHub accepts, a run
             more results, or two runs share tool and category.
     """
-    most = require(limits, MAX_RUNS, "limits.yml")
+    most = require(limits, RUNS_KEY, "limits.yml")
     if len(runs) > most:
-        message = f"SARIF: {len(runs)} runs exceed GitHub's limit {MAX_RUNS} of {most} per file"
+        message = f"SARIF: {len(runs)} runs exceed GitHub's limit {RUNS_KEY} of {most} per file"
         raise QualityError(message)
-    results = require(limits, MAX_RESULTS, "limits.yml")
+    results = require(limits, RESULTS_KEY, "limits.yml")
     for run in runs:
         name = run["tool"]["driver"]["name"]
         if len(run["results"]) > results:
-            message = f"SARIF: run {name} holds {len(run['results'])} results, over GitHub's limit {MAX_RESULTS} of {results}"
+            message = f"SARIF: run {name} holds {len(run['results'])} results, over GitHub's limit {RESULTS_KEY} of {results}"
             raise QualityError(message)
     pairs = Counter((run["tool"]["driver"]["name"], run["automationDetails"]["id"]) for run in runs)
     repeated = sorted(pair for pair, count in pairs.items() if count > 1)
@@ -208,10 +210,10 @@ def refuse_runs(runs: list, limits: dict) -> None:
 
 
 def refuse_size(encoded: bytes, limits: dict) -> None:
-    most = require(limits, MAX_GZIP_BYTES, "limits.yml")
+    most = require(limits, GZIP_BYTES_KEY, "limits.yml")
     size = len(gzip.compress(encoded))
     if size > most:
-        message = f"SARIF: {size} bytes gzipped exceed GitHub's limit {MAX_GZIP_BYTES} of {most}"
+        message = f"SARIF: {size} bytes gzipped exceed GitHub's limit {GZIP_BYTES_KEY} of {most}"
         raise QualityError(message)
 
 
@@ -242,11 +244,21 @@ def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
         rules: The --rules value, or None for the packaged rule data.
 
     Raises:
-        QualityError: A GitHub limit is broken or the audit run is unreadable;
-            nothing is written then.
+        QualityError: A GitHub limit is broken, the audit run is unreadable
+            or attests another tree than the one --all scanned, or the file
+            cannot be written.
     """
     runs = tool_runs(outcome)
     if audit is not None:
-        runs.append(audit_run(Path(audit)))
+        run = audit_run(Path(audit))
+        if run["properties"]["tree"] != outcome.tree:
+            message = f"--audit {audit} attests another tree than the one --all scanned, which must be HEAD's tree with an index equal to it"
+            raise QualityError(message)
+        runs.append(run)
     limits = read_yaml(locate(rules) / "limits.yml")
-    Path(target).write_bytes(encoded_document(runs, limits))
+    encoded = encoded_document(runs, limits)
+    try:
+        Path(target).write_bytes(encoded)
+    except OSError as error:
+        message = f"--sarif {target} could not be written ({error.strerror})"
+        raise QualityError(message) from None

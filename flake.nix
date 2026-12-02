@@ -178,6 +178,7 @@
       };
       devShell = pkgs.mkShell {
         packages = [ (pkgs.python3.withPackages (ps: [ ps.build ps.jsonschema ps.pathspec ps.pytest ps.pytest-xdist ps.pyyaml ps.setuptools ps.wheel ])) ] ++ tools;
+        shellHook = "unset PYTHONPATH";
       };
     };
     bySystem = lib.genAttrs systems perSystem;

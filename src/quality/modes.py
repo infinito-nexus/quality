@@ -353,7 +353,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     findings, undecided = split_unchecked(findings)
     unchecked = unchecked_of(plan.head, changed)
     scores = (architecture_of(findings), legal_of(findings, undecided))
-    return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores)
+    return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores, None)
 
 
 def added_lines(session: Session, plan: Plan, hits: list) -> dict:
@@ -393,6 +393,7 @@ def plan_baseline(session: Session, plan: Plan):
 
 def check_all(session: Session, _options: Options) -> Outcome:
     head = session.snapshot(session.repo.index_entries(), "head")
+    tree = session.repo.index_tree()
     if not head.files and not head.unchecked:
         raise QualityError("--all found zero files in the index")
     refuse_control_names(head.unread)
@@ -409,7 +410,7 @@ def check_all(session: Session, _options: Options) -> Outcome:
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]
-    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tuple(sorted(session.collector.data.bindings())), tuple(waived))
+    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)), tuple(waived))
 
 
 def check_staged(session: Session, _options: Options) -> Outcome:
@@ -418,7 +419,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     changes = repo.staged_changes(first_parent)
     notes = session.pending_notes(FAST_TIER)
     if not changes:
-        return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []))
+        return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None)
     head = session.snapshot(repo.index_entries(), "head")
     merge_head = repo.merge_head()
     parents = [first_parent, merge_head] if merge_head else [first_parent]

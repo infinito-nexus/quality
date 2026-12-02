@@ -238,15 +238,14 @@ class Collector:
         """
         Args:
             snapshot: Snapshot holding the files.
-            paths: Files to check; a tool marked whole_snapshot in tools.yml gets
-                every file of the snapshot.
+            paths: Files to check; a whole_snapshot tool in tools.yml gets every file.
             predicate: Selects the rules of this run, less the conventions turned off.
             tolerant: True records a failing tool instead of aborting.
 
         Returns:
-            All findings unfiltered, each tagged with its tool, the files tools
-            skipped, and the failures. The snapshot's `ran` records, per file,
-            the ids of the rules whose tool ran on it without failing or skipping it.
+            All findings unfiltered and tagged with their tool, the skipped files and
+            the failures. The snapshot's `ran` records per file the rules whose tool ran
+            on it without failing or skipping it; its `tools`, the tools that ran without failing.
         """
         found = []
         failures = []
@@ -259,6 +258,7 @@ class Collector:
                 failures.append(str(error))
             else:
                 found += tagged(hits, tool)
+                snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
         hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
         return hits, [item for item in found if isinstance(item, Skipped)], failures

@@ -21,7 +21,7 @@ from quality.snapshot import safe_path
 
 
 def outcome(findings: list, incomplete: list) -> Outcome:
-    return Outcome(findings, [], [], [], [], incomplete, [], None, None)
+    return Outcome(findings, [], [], [], [], incomplete, [], None, None, None)
 
 
 def test_clean_exits_0():
@@ -176,7 +176,7 @@ def text_finding(rule_id: str, lens: str | None, line: int) -> SimpleNamespace:
 
 
 def scored(findings: list, architecture: int | None) -> list:
-    return render_text(Outcome(findings, [], [], [], [], [], [], architecture, None)).splitlines()
+    return render_text(Outcome(findings, [], [], [], [], [], [], architecture, None, None)).splitlines()
 
 
 def test_text_report_prints_the_architecture_score_and_each_lens_only_in_diff_modes():

@@ -39,7 +39,7 @@ SETTINGS = (
 
 
 def empty_outcome() -> Outcome:
-    return Outcome([], [], [], [], [], [], [], None, None)
+    return Outcome([], [], [], [], [], [], [], None, None, None)
 
 
 def checked(responses: dict) -> tuple:

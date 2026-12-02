@@ -66,8 +66,10 @@ class Legal:
 class Outcome:
     """
     Args:
-        ran: Tools with an active binding after the repository's opt-outs,
-            filled by --all only.
+        tree: Id of the tree --all scanned when the index matches HEAD,
+            None when it does not and in the other modes.
+        ran: Tools that ran on at least one file without failing, filled by
+            --all only.
         waived: Per finding a waiver entry took out, the finding and that
             entry, filled by --all only.
     """
@@ -81,6 +83,7 @@ class Outcome:
     unparsed: list
     architecture: int | None
     legal: Legal | None
+    tree: str | None
     ran: tuple = ()
     waived: tuple = ()
 

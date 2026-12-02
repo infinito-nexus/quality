@@ -2,15 +2,17 @@ import gzip
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from quality import QualityError
+from quality.adapters import Collector
 from quality.cli import main
 from quality.gate import Hit
 from quality.ignorefile import parse, waived_pairs
 from quality.report import Outcome
-from quality.ruledata import BUILTIN, load, locate
+from quality.ruledata import BUILTIN, UNUSED_NOCHECK, load, locate
 from quality.sarif import (
     AUDIT_TOOL,
     audit_run,
@@ -18,8 +20,11 @@ from quality.sarif import (
     document_of,
     encoded_document,
     level_of,
+    save,
     tool_runs,
 )
+from quality.snapshot import Snapshot
+from quality.waivers import suppressed
 from tests.scanning.support import assert_valid
 
 RULES = Path(__file__).resolve().parents[2] / "rules"
@@ -38,7 +43,13 @@ def hit(rule_id: str, path: str, line: int | None, tool: str) -> Hit:
 
 
 def outcome(findings: list, ran: tuple, waived: tuple) -> Outcome:
-    return Outcome(findings, [], [], [], [], [], [], None, None, ran, waived)
+    return Outcome(findings, [], [], [], [], [], [], None, None, None, ran, waived)
+
+
+def snapshot_of(root: Path, files: dict) -> Snapshot:
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
+    return Snapshot(root, dict.fromkeys(files), [], set(), DATA.kinds, set(), {}, None, {})
 
 
 def driver_names(runs: list) -> list:
@@ -94,6 +105,37 @@ def test_a_waived_finding_stays_visible_as_an_external_suppression():
     assert_valid(document_of(tool_runs(outcome([], ("ruff",), pairs))))
 
 
+def test_an_unused_nocheck_an_ignore_entry_waives_is_paired_with_that_entry(tmp_path):
+    snapshot = snapshot_of(tmp_path, {"a.py": f"x = 1  # nocheck: {SOFT} -- kept for the fixture\n"})
+    snapshot.ran["a.py"] = {SOFT}
+    unused = DATA.runner_rule(UNUSED_NOCHECK).id
+    entries = parse(f"- rule: {unused}\n  paths: [a.py]\n  reason: generated file\n".encode(), DATA)
+    pairs = suppressed(DATA, snapshot, ["a.py"], [], (entries, entries))[4]
+    assert [(hit.rule.id, hit.path, entry.reason) for hit, entry in pairs] == [(unused, "a.py", "generated file")]
+
+
+def everything(_rule) -> bool:
+    return True
+
+
+def test_only_the_tools_that_ran_on_a_file_without_failing_count_as_ran(tmp_path):
+    snapshot = snapshot_of(tmp_path, {"a.py": "x = 1\n"})
+    collector = Collector(DATA, SimpleNamespace(resources={"threads": 1}))
+    bound = {tool for tool, _bound in collector.bound_tools(snapshot, ["a.py"], everything)}
+    failing = min(bound - {BUILTIN})
+
+    def run_tool(tool: str, _bound: list, _snapshot) -> list:
+        if tool == failing:
+            raise QualityError(f"{tool} failed")
+        return []
+
+    collector.run_tool = run_tool
+    collector.collect(snapshot, ["a.py"], everything, True)
+    assert snapshot.tools == bound - {failing}
+    assert DATA.bindings().keys() - bound
+    assert driver_names(tool_runs(outcome([], tuple(sorted(snapshot.tools)), ()))) == sorted(snapshot.tools | {BUILTIN})
+
+
 def test_more_runs_than_github_accepts_name_the_limit():
     runs = tool_runs(outcome([], tuple(f"tool-{index}" for index in range(LIMITS["sarif_max_runs"])), ()))
     with pytest.raises(QualityError, match="sarif_max_runs"):
@@ -129,6 +171,19 @@ def test_sarif_refuses_the_differential_modes(mode: list, tmp_path, capsys):
     assert main(["check", *mode, "--sarif", str(tmp_path / "out.sarif")]) == 2
     assert "--sarif needs --all" in capsys.readouterr().err
     assert not (tmp_path / "out.sarif").exists()
+
+
+def test_sarif_refuses_a_rule_filter(tmp_path, capsys):
+    assert main(["check", "--all", "--rule", SOFT, "--sarif", str(tmp_path / "out.sarif")]) == 2
+    assert "--sarif refuses --rule" in capsys.readouterr().err
+    assert not (tmp_path / "out.sarif").exists()
+
+
+def test_an_unwritable_sarif_destination_is_a_quality_error(tmp_path):
+    target = tmp_path / "missing" / "out.sarif"
+    with pytest.raises(QualityError, match=r"out\.sarif could not be written \(.+\)"):
+        save(outcome([], ("ruff",), ()), str(target), None, str(RULES))
+    assert not target.exists()
 
 
 def test_audit_needs_sarif(tmp_path, capsys):
@@ -182,6 +237,32 @@ def test_an_audit_folder_without_an_attestation_is_refused(tmp_path):
     (tmp_path / f"attestation-{TREE}.json").unlink()
     with pytest.raises(QualityError, match="no attested audit run"):
         audit_run(folder)
+
+
+@pytest.mark.parametrize("document", [{}, {"findings": []}])
+def test_findings_that_are_no_json_array_are_refused(tmp_path, document):
+    folder = audit_folder(tmp_path, [])
+    (folder / "findings.json").write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(QualityError, match="no attested audit run"):
+        audit_run(folder)
+
+
+def test_an_empty_findings_array_is_an_audit_run_without_results(tmp_path):
+    assert audit_run(audit_folder(tmp_path, []))["results"] == []
+
+
+@pytest.mark.parametrize("tree", [None, f"0{TREE}"])
+def test_an_audit_of_another_tree_than_the_scan_is_refused_and_nothing_written(tmp_path, tree):
+    target = tmp_path / "out.sarif"
+    with pytest.raises(QualityError, match="attests another tree"):
+        save(replace(outcome([], ("ruff",), ()), tree=tree), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    assert not target.exists()
+
+
+def test_an_audit_of_the_scanned_tree_is_written_as_its_own_run(tmp_path):
+    target = tmp_path / "out.sarif"
+    save(replace(outcome([], ("ruff",), ()), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    assert driver_names(json.loads(target.read_text(encoding="utf-8"))["runs"])[-1] == AUDIT_TOOL
 
 
 def test_a_folder_not_named_after_a_run_is_refused(tmp_path):

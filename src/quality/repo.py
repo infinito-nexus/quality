@@ -261,6 +261,17 @@ class Repo:
     def index_entries(self) -> list:
         return parse_index_listing(self._output("ls-files", "--stage", "-z"))
 
+    def index_tree(self) -> str | None:
+        """
+        Returns:
+            The tree id of HEAD when the index matches it, else None; read
+            without writing a tree object or the index.
+        """
+        head = self.head()
+        if head is None or self._capture("diff-index", "--cached", "--quiet", head, "--").code != 0:
+            return None
+        return self._output("rev-parse", f"{head}^{{tree}}").decode("ascii").strip()
+
     def tree_entries(self, rev: str) -> list:
         return parse_tree_listing(self._output("ls-tree", "-r", "-z", "--full-tree", rev))
 

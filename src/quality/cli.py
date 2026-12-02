@@ -150,10 +150,14 @@ def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
 
     Raises:
         QualityError: --sarif comes without --all, whose full scan alone may
-            replace a tool's earlier upload, or --audit without --sarif.
+            replace a tool's earlier upload, or with --rule, or --audit
+            without --sarif.
     """
     if args.sarif is not None and mode != "all":
         message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
+        raise QualityError(message)
+    if args.sarif is not None and args.rule is not None:
+        message = "--sarif refuses --rule: an upload replaces the tool's earlier results, so a filtered one would close the alerts of every rule left out"
         raise QualityError(message)
     if args.audit is not None and args.sarif is None:
         raise QualityError("--audit needs --sarif")

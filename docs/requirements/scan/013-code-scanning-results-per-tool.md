@@ -77,5 +77,5 @@ flowchart TD
 ### Tests
 
 - Unit: run grouping, severity map, suppressions, each limit, diff-mode refusal, opt-out, audit conversion.
-- Integration: `quality check --all --sarif` on a fixture repository with every bundled tool validates against the schema; a tool missing from the environment is skipped with its reason.
+- Integration: `quality check --all --sarif` on a fixture repository with every bundled tool validates against the schema; a tool missing from the environment stops it with exit 2 and writes no SARIF file, so an upload never lacks the run of a tool that should have run.
 - E2E: a push to quality main uploads one run per tool; the Security tab lists each tool by name and the ruleset "Require code scanning results" offers them; the operator checkpoint shows both screenshots.
