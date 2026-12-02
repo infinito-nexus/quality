@@ -95,6 +95,7 @@ class Snapshot:
     comment_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
     ran: dict = field(default_factory=dict)
+    tools: set = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def paths(self) -> list:

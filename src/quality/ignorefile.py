@@ -197,13 +197,40 @@ def split_ignored(hits: list, soft_entries: list, hard_entries: list) -> tuple:
     kept = []
     applied = []
     for hit in hits:
-        entries = hard_entries if hit.rule.waived_from_base() else soft_entries
-        entry = next((item for item in entries if item.waives(hit)), None)
+        entry = waiver_of(hit, soft_entries, hard_entries)
         if entry is None:
             kept.append(hit)
         elif entry not in applied:
             applied.append(entry)
     return kept, applied
+
+
+def waiver_of(hit, soft_entries: list, hard_entries: list) -> IgnoreEntry | None:
+    """
+    Args:
+        hit: A finding.
+        soft_entries: Entries consulted for the other rules.
+        hard_entries: Entries consulted for hard and changed_only rules.
+
+    Returns:
+        The first entry that waives the finding, or None.
+    """
+    entries = hard_entries if hit.rule.waived_from_base() else soft_entries
+    return next((item for item in entries if item.waives(hit)), None)
+
+
+def waived_pairs(hits: list, soft_entries: list, hard_entries: list) -> list:
+    """
+    Args:
+        hits: Findings before any entry applied.
+        soft_entries: Entries consulted for the other rules.
+        hard_entries: Entries consulted for hard and changed_only rules.
+
+    Returns:
+        Per waived finding the finding and the entry that waives it.
+    """
+    pairs = [(hit, waiver_of(hit, soft_entries, hard_entries)) for hit in hits]
+    return [(hit, entry) for hit, entry in pairs if entry is not None]
 
 
 def refuse_stale(stale: list) -> None:

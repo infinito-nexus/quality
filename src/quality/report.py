@@ -33,6 +33,21 @@ def unchecked_of(snapshot, wanted: set | None) -> list:
     ]
 
 
+def unparsed_notes(kept: list) -> list:
+    return [f"parse incomplete: {path}" for path in sorted({hit.path for hit in kept if hit.rule.file_gap()})]
+
+
+def without_changed_only(hits: list) -> list:
+    """
+    Args:
+        hits: Findings of one side.
+
+    Returns:
+        The findings without those of rules marked changed_only.
+    """
+    return [hit for hit in hits if not hit.rule.changed_only]
+
+
 @dataclass(frozen=True)
 class Legal:
     """
@@ -49,6 +64,16 @@ class Legal:
 
 @dataclass(frozen=True, repr=False)
 class Outcome:
+    """
+    Args:
+        tree: Id of the tree --all scanned when the index matches HEAD,
+            None when it does not and in the other modes.
+        ran: Tools that ran on at least one file without failing, filled by
+            --all only.
+        waived: Per finding a waiver entry took out, the finding and that
+            entry, filled by --all only.
+    """
+
     findings: list
     ignored: list
     nocheck: list
@@ -58,6 +83,9 @@ class Outcome:
     unparsed: list
     architecture: int | None
     legal: Legal | None
+    tree: str | None
+    ran: tuple = ()
+    waived: tuple = ()
 
 
 def architecture_of(findings: list) -> int:

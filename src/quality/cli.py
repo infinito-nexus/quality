@@ -40,6 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--db", metavar="DIR")
     check.add_argument("--threads", metavar="N", type=thread_count)
     check.add_argument("--rule", metavar="ID", action="append")
+    check.add_argument("--sarif", metavar="FILE")
+    check.add_argument("--audit", metavar="DIR")
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
     export = commands.add_parser("export", allow_abbrev=False)
@@ -115,6 +117,8 @@ def execute_check(args: argparse.Namespace) -> int:
     from quality.modes import Options, check
     from quality.report import exit_code, render_json, render_text
 
+    mode = selected_mode(args)
+    refuse_sarif_options(args, mode)
     cwd = os.getcwd()
     connection = None
     on_github = False
@@ -124,15 +128,39 @@ def execute_check(args: argparse.Namespace) -> int:
         on_github = checked_hosted(cwd, args.rules, os.environ)
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
-    mode = selected_mode(args)
     options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility)
     outcome = check(options)
     if args.github:
         from quality.bots.online import online_outcome
 
         outcome = online_outcome(outcome, connection, args.rules, args.rule, on_github)
+    if args.sarif is not None:
+        from quality.sarif import save
+
+        save(outcome, args.sarif, args.audit, args.rules)
     print(render_json(outcome) if args.as_json else render_text(outcome))
     return exit_code(outcome)
+
+
+def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
+    """
+    Args:
+        args: The check command line.
+        mode: Its selected mode.
+
+    Raises:
+        QualityError: --sarif comes without --all, whose full scan alone may
+            replace a tool's earlier upload, or with --rule, or --audit
+            without --sarif.
+    """
+    if args.sarif is not None and mode != "all":
+        message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
+        raise QualityError(message)
+    if args.sarif is not None and args.rule is not None:
+        message = "--sarif refuses --rule: an upload replaces the tool's earlier results, so a filtered one would close the alerts of every rule left out"
+        raise QualityError(message)
+    if args.audit is not None and args.sarif is None:
+        raise QualityError("--audit needs --sarif")
 
 
 def execute_image(args: argparse.Namespace) -> int:

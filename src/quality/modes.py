@@ -23,8 +23,16 @@ from quality.ignorefile import audit_lines, folder_entries, refuse_stale, stale_
 from quality.ignorefile import parse as parse_ignore
 from quality.legal import index, registry
 from quality.legal.checks import split_unchecked, unchecked_notes
+from quality.optout import checked_entries, not_covered_notes, switch_off
 from quality.repo import Repo
-from quality.report import Outcome, architecture_of, legal_of, unchecked_of
+from quality.report import (
+    Outcome,
+    architecture_of,
+    legal_of,
+    unchecked_of,
+    unparsed_notes,
+    without_changed_only,
+)
 from quality.ruledata import (
     BINARY_GUARD,
     FOLDER_ITEMS,
@@ -308,17 +316,6 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
     return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
 
 
-def without_changed_only(hits: list) -> list:
-    """
-    Args:
-        hits: Findings of one side.
-
-    Returns:
-        The findings without those of rules marked changed_only.
-    """
-    return [hit for hit in hits if not hit.rule.changed_only]
-
-
 def plan_folders(plan: Plan) -> list:
     return changed_folders([path for change in plan.changes for path in (change.path, change.old_path) if path])
 
@@ -347,7 +344,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     hits += session.oversized(plan.head, oversize) + session.binary_code(plan.head)
     hits += session.structure(plan.head, plan_folders(plan)) + bot_hits(session, plan.head, True)
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
-    kept, unused, ignored, nocheck = suppressed(session.data, plan.head, paths, hits, (plan.soft_entries, plan.hard_entries))
+    kept, unused, ignored, nocheck, _waived = suppressed(session.data, plan.head, paths, hits, (plan.soft_entries, plan.hard_entries))
     kept += unused
     findings = [hit for hit in kept if ungated(hit)]
     soft = [hit for hit in kept if not ungated(hit)]
@@ -356,7 +353,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     findings, undecided = split_unchecked(findings)
     unchecked = unchecked_of(plan.head, changed)
     scores = (architecture_of(findings), legal_of(findings, undecided))
-    return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores)
+    return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores, None)
 
 
 def added_lines(session: Session, plan: Plan, hits: list) -> dict:
@@ -396,27 +393,24 @@ def plan_baseline(session: Session, plan: Plan):
 
 def check_all(session: Session, _options: Options) -> Outcome:
     head = session.snapshot(session.repo.index_entries(), "head")
+    tree = session.repo.index_tree()
     if not head.files and not head.unchecked:
         raise QualityError("--all found zero files in the index")
     refuse_control_names(head.unread)
+    disabled = switch_off(session.collector, head)
     hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
     hits += session.structure(head, None) + bot_hits(session, head, True)
     entries = parse_ignore(head.ignore_data(), session.data)
     soft = entries + folder_entries(head.nocheck_data(), session.data)
-    kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries))
-    ran = [entry for entry in soft if all(map(session.data.runs, session.data.members(entry.rule)))]
-    refuse_stale([entry for entry in ran if entry not in ignored])
+    kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries))
+    refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
-    notes = session.database_notes() + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
+    notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]
-    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None)
-
-
-def unparsed_notes(kept: list) -> list:
-    return [f"parse incomplete: {path}" for path in sorted({hit.path for hit in kept if hit.rule.file_gap()})]
+    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)), tuple(waived))
 
 
 def check_staged(session: Session, _options: Options) -> Outcome:
@@ -425,7 +419,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     changes = repo.staged_changes(first_parent)
     notes = session.pending_notes(FAST_TIER)
     if not changes:
-        return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []))
+        return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None)
     head = session.snapshot(repo.index_entries(), "head")
     merge_head = repo.merge_head()
     parents = [first_parent, merge_head] if merge_head else [first_parent]

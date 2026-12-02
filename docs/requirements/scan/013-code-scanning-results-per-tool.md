@@ -50,32 +50,32 @@ flowchart TD
 
 ### SARIF output
 
-- [ ] `quality check --all --sarif out.sarif` writes SARIF 2.1.0 that validates against the OASIS schema, with one run per enabled tool that ran.
-- [ ] Every run's `tool.driver.name` equals its `rules/tools.yml` key and `automationDetails.id` is `quality/<tool>/`; no two runs share tool and category.
-- [ ] Every result carries the quality rule id as `ruleId`, a level from its severity (critical and high: `error`, medium: `warning`, low: `note`) and a repository-relative path with line.
-- [ ] A finding waived in `.qualityignore` appears with `suppressions: [{kind: external, justification: <reason>}]`.
-- [ ] `--sarif` with `--staged` or `--base` exits 2.
-- [ ] Over 20 runs, over 25,000 results in a run or over 10 MB gzip exits 2 naming the limit.
+- [x] `quality check --all --sarif out.sarif` writes SARIF 2.1.0 that validates against the OASIS schema, with one run per enabled tool that ran.
+- [x] Every run's `tool.driver.name` equals its `rules/tools.yml` key and `automationDetails.id` is `quality/<tool>/`; no two runs share tool and category.
+- [x] Every result carries the quality rule id as `ruleId`, a level from its severity (critical and high: `error`, medium: `warning`, low: `note`) and a repository-relative path with line.
+- [x] A finding waived in `.qualityignore` appears with `suppressions: [{kind: external, justification: <reason>}]`.
+- [x] `--sarif` with `--staged` or `--base` exits 2.
+- [x] Over 20 runs, over 25,000 results in a run or over 10 MB gzip exits 2 naming the limit.
 
 ### Opt-out
 
-- [ ] A tool disabled in `.quality/scanning.yml` with a reason emits no run and prints as `not_covered`; an entry without a reason exits 2.
+- [x] A tool disabled in `.quality/scanning.yml` with a reason emits no run and prints as `not_covered`; an entry without a reason exits 2.
 
 ### Workflow
 
-- [ ] `quality.yml` uploads with `github/codeql-action/upload-sarif@<sha>` under `security-events: write` on default-branch pushes and pull requests.
+- [x] `quality.yml` uploads with `github/codeql-action/upload-sarif@<sha>` under `security-events: write` on default-branch pushes and pull requests.
 - [ ] Without code scanning the step prints a notice, keeps the SARIF as an artifact and the job ends green.
 
 ### Audit
 
-- [ ] An audit run directory converts to a SARIF run `kvb-quality-audit` whose `run.properties` hold the attestation verdict, range and tree.
+- [x] An audit run directory converts to a SARIF run `kvb-quality-audit` whose `run.properties` hold the attestation verdict, range and tree.
 
 ### Docs
 
-- [ ] README documents `--sarif`, the limits, the opt-out and the ruleset order of decision 8.
+- [x] README documents `--sarif`, the limits, the opt-out and the ruleset order of decision 8.
 
 ### Tests
 
 - Unit: run grouping, severity map, suppressions, each limit, diff-mode refusal, opt-out, audit conversion.
-- Integration: `quality check --all --sarif` on a fixture repository with every bundled tool validates against the schema; a tool missing from the environment is skipped with its reason.
+- Integration: `quality check --all --sarif` on a fixture repository with every bundled tool validates against the schema; a tool missing from the environment stops it with exit 2 and writes no SARIF file, so an upload never lacks the run of a tool that should have run.
 - E2E: a push to quality main uploads one run per tool; the Security tab lists each tool by name and the ruleset "Require code scanning results" offers them; the operator checkpoint shows both screenshots.

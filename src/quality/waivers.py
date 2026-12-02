@@ -1,5 +1,5 @@
 from quality.gate import code_hit
-from quality.ignorefile import split_ignored
+from quality.ignorefile import split_ignored, waived_pairs
 from quality.ruledata import UNUSED_NOCHECK, RuleData
 from quality.suppress import idle, nocheck_rule, split_nocheck
 
@@ -45,9 +45,11 @@ def suppressed(data: RuleData, snapshot, paths: list, hits: list, entries: tuple
 
     Returns:
         The findings left, the unused nochecks, the applied ignore
-        entries, and the applied nocheck lines.
+        entries, the applied nocheck lines, and per finding or unused
+        nocheck an ignore entry waived the finding and that entry.
     """
     kept, ignored = split_ignored(hits, *entries)
     kept, nocheck = split_nocheck(kept, snapshot)
-    unused, waived = split_ignored(unused_nochecks(data, snapshot, paths, nocheck), *entries)
-    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck
+    generated = unused_nochecks(data, snapshot, paths, nocheck)
+    unused, waived = split_ignored(generated, *entries)
+    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck, waived_pairs(hits + generated, *entries)

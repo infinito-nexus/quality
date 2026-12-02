@@ -23,7 +23,7 @@ from quality.adapters import (
     shellcheck,
     trivy,
 )
-from quality.adapters.base import Bound, Skipped, all_files, gap_rule
+from quality.adapters.base import Bound, Skipped, all_files, gap_rule, tagged
 from quality.adapters.builtin import run_builtin
 from quality.architecture import depcruise, importlinter
 from quality.declared.conventions import switched
@@ -238,27 +238,27 @@ class Collector:
         """
         Args:
             snapshot: Snapshot holding the files.
-            paths: Files to check; a tool marked whole_snapshot in tools.yml gets
-                every file of the snapshot.
+            paths: Files to check; a whole_snapshot tool in tools.yml gets every file.
             predicate: Selects the rules of this run, less the conventions turned off.
             tolerant: True records a failing tool instead of aborting.
 
         Returns:
-            All findings unfiltered, the files tools skipped, and the failures.
-            The snapshot's `ran` records, per file, the ids of the rules whose
-            tool ran on it without failing or skipping it.
+            All findings unfiltered and tagged with their tool, the skipped files and
+            the failures. The snapshot's `ran` records per file the rules whose tool ran
+            on it without failing or skipping it; its `tools`, the tools that ran without failing.
         """
         found = []
         failures = []
         tools = self.bound_tools(snapshot, paths, switched(snapshot, self.data.rules, predicate))
         snapshot.export(self.opened(tools, snapshot))
-        for (_tool, bound), (hits, error) in zip(tools, self.run_all(tools, snapshot), strict=True):
+        for (tool, bound), (hits, error) in zip(tools, self.run_all(tools, snapshot), strict=True):
             if error is not None:
                 if not tolerant:
                     raise error
                 failures.append(str(error))
             else:
-                found += hits
+                found += tagged(hits, tool)
+                snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
         hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
         return hits, [item for item in found if isinstance(item, Skipped)], failures

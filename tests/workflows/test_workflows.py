@@ -20,6 +20,10 @@ PIP = re.compile(r"\bpip3?\s+install\b|-m\s+pip\b")
 FLAKE_BUILD = 'nix build "github:infinito-nexus/quality/${QUALITY_REF}#default"'
 FLAKE_RUN = 'nix shell "github:infinito-nexus/quality/${QUALITY_REF}#${TOOL}" --command "$TOOL" "${args[@]}"'
 OWN_COMMIT = "${{ job.workflow_sha }}"
+SECURITY_EVENTS = "security-events"
+UPLOAD_SARIF = "github/codeql-action/upload-sarif@"
+SARIF_SCAN = 'check --all --db "$RUNNER_TEMP/quality-db" --sarif "$RUNNER_TEMP/quality.sarif"'
+SARIF_EVENTS = ("github.event_name == 'pull_request'", "github.ref_name == github.event.repository.default_branch")
 
 
 def load(name: str) -> dict:
@@ -58,6 +62,10 @@ def step_index(job: dict, predicate) -> int:
     matches = [index for index, step in enumerate(job["steps"]) if predicate(step)]
     assert len(matches) == 1, matches
     return matches[0]
+
+
+def uploads_sarif(step: dict) -> bool:
+    return step.get("uses", "").startswith(UPLOAD_SARIF)
 
 
 def test_quality_is_reusable_with_typed_inputs():
@@ -147,8 +155,39 @@ def test_top_level_permissions_are_read_only(name: str):
     assert load(name)["permissions"] == {"contents": "read"}
 
 
-def test_quality_jobs_add_no_permissions():
-    assert all("permissions" not in job for job in load("quality.yml")["jobs"].values())
+def test_quality_jobs_write_only_what_the_code_scanning_upload_needs():
+    for job in load("quality.yml")["jobs"].values():
+        writes = {scope for scope, level in job.get("permissions", {}).items() if level == "write"}
+        assert writes <= {SECURITY_EVENTS}
+        assert (SECURITY_EVENTS in writes) is any(map(uploads_sarif, job["steps"]))
+
+
+def test_quality_uploads_one_full_scan_on_default_branch_pushes_and_pull_requests():
+    job = load("quality.yml")["jobs"]["check"]
+    scan_at = step_index(job, lambda step: SARIF_SCAN in step.get("run", ""))
+    scan = job["steps"][scan_at]
+    assert all(event in scan["if"] for event in SARIF_EVENTS)
+    assert scan["run"].splitlines()[1].startswith("sudo unshare --net -- ")
+    assert scan["run"].rstrip().endswith('test "$status" -le 1')
+    upload_at = step_index(job, uploads_sarif)
+    upload = job["steps"][upload_at]
+    assert f"steps.{scan['id']}.outcome == 'success'" in upload["if"]
+    assert upload["with"]["sarif_file"].replace("${{ runner.temp }}", "$RUNNER_TEMP") in scan["run"]
+    gate = step_index(job, lambda step: " check --base " in step.get("run", ""))
+    assert scan_at < upload_at < gate
+
+
+def test_quality_keeps_the_sarif_and_stays_green_without_code_scanning():
+    job = load("quality.yml")["jobs"]["check"]
+    upload = job["steps"][step_index(job, uploads_sarif)]
+    assert upload["continue-on-error"] is True
+    fallback = [step for step in job["steps"] if f"steps.{upload['id']}.outcome == 'failure'" in step.get("if", "")]
+    notices = [step for step in fallback if step.get("run", "").startswith('echo "::notice::')]
+    kept = [step for step in fallback if step.get("uses", "").startswith("actions/upload-artifact@")]
+    assert notices and kept
+    assert len(notices) + len(kept) == len(fallback)
+    assert all(step["with"]["path"] == upload["with"]["sarif_file"] for step in kept)
+    assert not any(step.get("continue-on-error") for step in fallback)
 
 
 @pytest.mark.parametrize(

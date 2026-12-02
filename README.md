@@ -79,6 +79,23 @@ jobs:
       args: check src tests
 ```
 
+## Code scanning
+
+`quality check --all --sarif <file>` also writes the full scan as SARIF 2.1.0 with one run per tool ([requirement 013](docs/requirements/scan/013-code-scanning-results-per-tool.md)): each tool of `rules/tools.yml` that ran gets a run whose `tool.driver.name` is its key there and whose `automationDetails.id` is `quality/<tool>/`, and the checks the runner does itself go to the run `builtin`. A result carries the catalogue rule as `ruleId`, a level from its severity (critical and high `error`, medium `warning`, low `note`) and the repository-relative path with its line, the first line for a finding on a whole file or folder. A finding a `.qualityignore.yml` entry waives stays in the file with an `external` suppression whose justification is the entry's reason; a finding an inline `nocheck` waives is left out. `--audit <out>/run-<tree>` adds the `kvb-quality-audit` run of that audit: its confirmed and unvalidated findings, and the attestation's verdict, range and tree in `run.properties`, and exits 2 unless that tree is HEAD's and the index scanned equals it; `kvb-release-cut` keeps reading the attestation file, never the alerts.
+
+- **Full scan only**: `--sarif` with `--staged`, `--base` or `--rule` exits 2, because an upload replaces the earlier results of its tool and category, so a differential or filtered one would close every alert outside it.
+- **Limits**: more than `sarif_max_runs` (20) runs, more than `sarif_max_results` (25,000) results in one run, more than `sarif_max_gzip_bytes` (10 MB) gzipped, or two runs of one tool and category exit 2 naming the limit, and no file is written. The values sit in `rules/limits.yml`.
+- **Opt-out**: every repository gets every bundled tool. `.quality/scanning.yml` switches one off with a reason; it then runs on no file, emits no run and prints as `not_covered: <tool>: <reason>`, and an entry without a reason exits 2. Names outside `rules/tools.yml` are left to the other users of the file:
+
+```yaml
+tools:
+  semgrep: {enabled: false, reason: the repository holds no JavaScript}
+```
+
+`quality.yml` runs that scan on pull requests and on pushes to the default branch and uploads it with `github/codeql-action/upload-sarif` pinned by commit, so its job holds `security-events: write` and `actions: read`, which the upload needs in a private repository to read the workflow run; the calling workflow must grant both too. Where code scanning is not available, as on a private repository without GitHub Advanced Security, the step prints a notice, keeps the SARIF as the artifact `quality-sarif` and the job stays green.
+
+The ruleset "Require code scanning results" names a tool only after its upload ran green on the default branch of every repository that enables it; until then a pull request would wait for results that never come.
+
 ## Layer contracts
 
 A repository that holds `.quality/architecture.yml` gets the rules `architecture.layer` and `architecture.cycle` ([requirement 005](docs/requirements/score/005-architecture-score.md), decision 3); each new hit lowers the architecture score by 25. Python runs through `lint-imports` of import-linter, JavaScript through `depcruise` of dependency-cruiser, both bundled like every other tool. Each section is optional, every key inside it is required, and a malformed file stops the check with an error naming the key. `source` is the directory holding the code, `.` for the root, and for JavaScript also the scope of the cycle check; `layers` lists the highest layer first, and no layer may import one above it:

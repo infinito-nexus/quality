@@ -23,6 +23,7 @@ class Hit:
     absolute: bool
     ids: frozenset
     group: tuple
+    tool: str = ""
 
 
 def code_hit(rule: Rule, path: str, row: int | None, message: str, snapshot) -> Hit:

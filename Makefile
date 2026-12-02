@@ -20,7 +20,7 @@ install:
 	bash scripts/install.sh python
 
 test-unit:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/unit tests/workflows tests/skills --ignore=tests/skills/integration
+	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/unit tests/scanning tests/workflows tests/skills --ignore=tests/skills/integration
 
 # Param: TEST_WORKERS - pytest-xdist workers; with each tool's parallel work capped at TOOL_THREADS of tests/integration/support.py, the run stays near this many cores on a shared host
 test-integration:
