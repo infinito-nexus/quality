@@ -3,7 +3,7 @@ from pathlib import Path
 
 import jsonschema
 
-SCHEMA = Path(__file__).resolve().parent / "sarif-schema-2.1.0.json"
+SCHEMA = Path(__file__).resolve().parent / "oasis-sarif-2.1.0" / "schema.json"
 
 
 def assert_valid(document: dict) -> None:

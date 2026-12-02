@@ -1,6 +1,6 @@
 # SARIF 2.1.0 JSON Schema notice
 
-`sarif-schema-2.1.0.json` is an unmodified copy of the Static Analysis Results Interchange Format (SARIF) Version 2.1.0 JSON schema, Errata 01, published by OASIS at <https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json>. The tests validate quality's SARIF output against it.
+`schema.json` is an unmodified copy of the Static Analysis Results Interchange Format (SARIF) Version 2.1.0 JSON schema, Errata 01, published by OASIS at <https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json>. The tests validate quality's SARIF output against it.
 
 Copyright © OASIS Open 2023. All Rights Reserved.
 
