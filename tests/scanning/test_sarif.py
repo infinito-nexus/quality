@@ -259,6 +259,16 @@ def test_an_audit_of_another_tree_than_the_scan_is_refused_and_nothing_written(t
     assert not target.exists()
 
 
+def test_an_audit_attesting_no_tree_is_refused_when_the_scanned_tree_is_unknown(tmp_path):
+    target = tmp_path / "out.sarif"
+    folder = audit_folder(tmp_path, [])
+    attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
+    (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
+    with pytest.raises(QualityError, match="attests another tree"):
+        save(replace(outcome([], ("ruff",), ()), tree=None), str(target), str(folder), str(RULES))
+    assert not target.exists()
+
+
 def test_an_audit_of_the_scanned_tree_is_written_as_its_own_run(tmp_path):
     target = tmp_path / "out.sarif"
     save(replace(outcome([], ("ruff",), ()), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))

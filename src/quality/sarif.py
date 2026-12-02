@@ -251,7 +251,7 @@ def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
     runs = tool_runs(outcome)
     if audit is not None:
         run = audit_run(Path(audit))
-        if run["properties"]["tree"] != outcome.tree:
+        if outcome.tree is None or run["properties"]["tree"] != outcome.tree:
             message = f"--audit {audit} attests another tree than the one --all scanned, which must be HEAD's tree with an index equal to it"
             raise QualityError(message)
         runs.append(run)
