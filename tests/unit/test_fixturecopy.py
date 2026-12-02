@@ -133,6 +133,12 @@ def test_a_differential_run_reports_a_pair_only_when_one_side_changed(tmp_path, 
     assert copies(tmp_path, files, changed) == (found(JSON_FIXTURE, 3, STATIC) if reported else [])
 
 
+def test_a_differential_run_names_the_changed_static_file_of_an_unchanged_fixture(tmp_path):
+    other = "roles/web/files/entrypoint.sh"
+    files = {STATIC: SCRIPT, other: SCRIPT, RAW_FIXTURE: SCRIPT, "tests/fixtures/unrelated.txt": "x\n"}
+    assert copies(tmp_path, files, {other, "tests/fixtures/unrelated.txt"}) == found(RAW_FIXTURE, 1, other)
+
+
 @pytest.mark.parametrize(("fixture", "copied"), [(SCRIPT, True), (CHANGED, False)], ids=["copy", "changed byte"])
 def test_a_note_names_the_copied_static_file(tmp_path, fixture, copied):
     snapshot = snapshot_of(tmp_path, {STATIC: SCRIPT, JSON_FIXTURE: json_holding(fixture)})

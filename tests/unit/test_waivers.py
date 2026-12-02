@@ -98,6 +98,22 @@ def test_an_ignore_entry_of_an_unwaivable_rule_is_refused(tmp_path, name, rule_i
     assert outcome(tmp_path, files, [hit(rule_id, FIXTURE, 2)]) == expected
 
 
+MERGED = "- rule: {waivable}\n  reason: why\n- <<: {{rule: {name}}}\n  paths: [tests/]\n  reason: the runner reads this copy\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "rule_id", "expected"),
+    [
+        (UNWAIVABLE, UNWAIVABLE, [(REFUSED, ".qualityignore.yml", 3), (UNWAIVABLE, FIXTURE, 2)]),
+        (WAIVABLE, WAIVABLE, []),
+    ],
+    ids=["refused", "waivable control"],
+)
+def test_an_ignore_entry_naming_an_unwaivable_rule_through_a_merge_key_is_refused(tmp_path, name, rule_id, expected):
+    files = {".qualityignore.yml": MERGED.format(waivable=WAIVABLE, name=name), FIXTURE: "a: 1\nb: 2\n"}
+    assert outcome(tmp_path, files, [hit(rule_id, FIXTURE, 2)]) == expected
+
+
 @pytest.mark.parametrize(
     ("name", "rule_id", "expected"),
     [

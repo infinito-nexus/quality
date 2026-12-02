@@ -39,7 +39,7 @@ def fixture_copies(data: RuleData, snapshot, changed: set | None) -> list:
     if not digests:
         return []
     return [
-        code_hit(rule, path, line, digests[digest][0], snapshot)
+        code_hit(rule, path, line, copied_path(changed, path, digests[digest]), snapshot)
         for path in fixtures
         for line, digest in fixture_values(snapshot, path)
         if digest in digests and counted(changed, path, digests[digest])
@@ -94,6 +94,22 @@ def hashed_statics(fixtures: list, statics: list, changed: set | None) -> list:
 
 def counted(changed: set | None, fixture: str, copied: list) -> bool:
     return changed is None or fixture in changed or not changed.isdisjoint(copied)
+
+
+def copied_path(changed: set | None, fixture: str, copied: list) -> str:
+    """
+    Args:
+        changed: See fixture_copies().
+        fixture: A test-data file counted() accepted.
+        copied: Static files holding its value, in path order.
+
+    Returns:
+        The first of them, or the first changed one when only the static
+        side of the pair changed.
+    """
+    if changed is None or fixture in changed:
+        return copied[0]
+    return next(path for path in copied if path in changed)
 
 
 def trimmed(data: bytes) -> str | None:

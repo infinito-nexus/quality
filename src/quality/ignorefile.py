@@ -192,21 +192,39 @@ def entry_lines(content: bytes) -> list:
         content: Content of a `.qualityignore.yml` file.
 
     Returns:
-        (name, line number) per entry whose `rule` is a scalar, at the line
-        of that value; none for content that is not YAML.
+        (name, line number) per entry whose `rule` is a scalar, merge keys
+        resolved and the last `rule` winning as in parse(), at the line of
+        that value; none for content that is not YAML.
     """
+    rules = [rule_node(item) for item in merged_entries(content)]
+    return [(node.value, node.start_mark.line + 1) for node in rules if isinstance(node, yaml.ScalarNode)]
+
+
+def merged_entries(content: bytes) -> list:
+    """
+    Args:
+        content: Content of a `.qualityignore.yml` file.
+
+    Returns:
+        Each mapping entry of the top-level sequence, merge keys resolved;
+        none for content that is not YAML.
+    """
+    loader = yaml.SafeLoader(content)
     try:
-        root = yaml.compose(content, Loader=yaml.SafeLoader)
+        root = loader.get_single_node()
+        items = [item for item in root.value if isinstance(item, yaml.MappingNode)] if isinstance(root, yaml.SequenceNode) else []
+        for item in items:
+            loader.flatten_mapping(item)
+        return items
     except yaml.YAMLError:
         return []
-    items = root.value if isinstance(root, yaml.SequenceNode) else []
-    return [
-        (value.value, value.start_mark.line + 1)
-        for item in items
-        if isinstance(item, yaml.MappingNode)
-        for key, value in item.value
-        if isinstance(key, yaml.ScalarNode) and key.value == "rule" and isinstance(value, yaml.ScalarNode)
-    ]
+    finally:
+        loader.dispose()
+
+
+def rule_node(item: yaml.MappingNode) -> yaml.Node | None:
+    values = [value for key, value in item.value if isinstance(key, yaml.ScalarNode) and key.value == "rule"]
+    return values[-1] if values else None
 
 
 def folder_entry(rule: str, reason: str | None, where: str, folder: str, data: RuleData) -> IgnoreEntry:
