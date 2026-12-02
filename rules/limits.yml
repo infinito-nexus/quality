@@ -3,3 +3,6 @@ git_timeout: 120
 argv_max_bytes: 1000000
 db_max_age_days: 7
 image_export_timeout: 1800
+sarif_max_runs: 20
+sarif_max_results: 25000
+sarif_max_gzip_bytes: 10485760

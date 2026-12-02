@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from quality import QualityError
 from quality.ruledata import require
@@ -122,6 +122,18 @@ class Skipped:
 
     path: str
     reason: str
+
+
+def tagged(hits: list, tool: str) -> list:
+    """
+    Args:
+        hits: Findings and skipped files of one tool.
+        tool: Its tools.yml key.
+
+    Returns:
+        The findings tagged with the tool, the skipped files unchanged.
+    """
+    return [item if isinstance(item, Skipped) else replace(item, tool=tool) for item in hits]
 
 
 def relative(reported: str, root) -> str:

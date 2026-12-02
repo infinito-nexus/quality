@@ -1,0 +1,252 @@
+import gzip
+import json
+from collections import Counter
+from pathlib import Path
+from urllib.parse import quote
+
+from quality import QualityError, __version__
+from quality.report import sorted_hits
+from quality.ruledata import BUILTIN, locate, read_yaml, require
+
+VERSION = "2.1.0"
+SCHEMA = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
+INFORMATION_URI = "https://github.com/infinito-nexus/quality"
+SOURCE_ROOT = "%SRCROOT%"
+LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "informational": "note"}
+FILE_LINE = 1
+MAX_RUNS = "sarif_max_runs"
+MAX_RESULTS = "sarif_max_results"
+MAX_GZIP_BYTES = "sarif_max_gzip_bytes"
+AUDIT_TOOL = "kvb-quality-audit"
+AUDIT_PREFIX = "run-"
+AUDIT_PROPERTIES = ("verdict", "range", "tree")
+AUDIT_RULES = {
+    "confirmed": "A vulnerability the release audit confirmed",
+    "needs_validation": "A suspected vulnerability the release audit has not validated yet",
+}
+UNVALIDATED_LEVEL = "warning"
+SINK = "sink"
+AUDIT_FAILURES = (OSError, ValueError, LookupError, TypeError)
+
+
+def category(tool: str) -> str:
+    return f"quality/{tool}/"
+
+
+def level_of(severity: str) -> str:
+    """
+    Args:
+        severity: A catalogue or audit severity.
+
+    Returns:
+        Its SARIF level: critical and high `error`, medium `warning`, low and
+        informational `note`.
+
+    Raises:
+        QualityError: The severity has no level.
+    """
+    if severity not in LEVELS:
+        message = f"SARIF: severity {severity!r} maps to no SARIF level"
+        raise QualityError(message)
+    return LEVELS[severity]
+
+
+def location(path: str, line: int) -> dict:
+    artifact = {"uri": quote(path, safe="/"), "uriBaseId": SOURCE_ROOT}
+    return {"physicalLocation": {"artifactLocation": artifact, "region": {"startLine": line}}}
+
+
+def start_line(hit) -> int:
+    return FILE_LINE if hit.line is None else hit.line
+
+
+def message_of(hit) -> str:
+    return hit.rule.summary if hit.value is None else f"{hit.rule.summary} (value {hit.value})"
+
+
+def result_of(hit, entry) -> dict:
+    """
+    Args:
+        hit: A finding.
+        entry: The ignore entry that waives it, or None.
+
+    Returns:
+        The SARIF result: rule id, level, the rule's summary and the
+        finding's place; a waived finding carries an external suppression
+        whose justification is the entry's reason.
+    """
+    result = {
+        "ruleId": hit.rule.id,
+        "level": level_of(hit.rule.severity),
+        "message": {"text": message_of(hit)},
+        "locations": [location(hit.path, start_line(hit))],
+    }
+    if entry is not None:
+        result["suppressions"] = [{"kind": "external", "justification": entry.reason}]
+    return result
+
+
+def descriptor(rule_id: str, text: str) -> dict:
+    return {"id": rule_id, "shortDescription": {"text": text}}
+
+
+def run_of(tool: str, results: list, rules: list) -> dict:
+    driver = {"name": tool, "version": __version__, "informationUri": INFORMATION_URI, "rules": rules}
+    return {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+
+
+def run_name(hit) -> str:
+    return hit.tool if hit.tool else BUILTIN
+
+
+def tool_runs(outcome) -> list:
+    """
+    Args:
+        outcome: A finished --all check.
+
+    Returns:
+        One run per tool that ran and one for the runner's own checks, in
+        name order, each holding its findings and its waived findings but
+        those of changed_only rules, which --all does not report.
+    """
+    pairs = [(hit, None) for hit in sorted_hits(outcome.findings)]
+    waived = [pair for pair in outcome.waived if not pair[0].rule.changed_only]
+    pairs += sorted(waived, key=lambda pair: (pair[0].path, start_line(pair[0]), pair[0].rule.id))
+    grouped = {tool: [] for tool in (*outcome.ran, BUILTIN)}
+    for hit, entry in pairs:
+        grouped.setdefault(run_name(hit), []).append((hit, entry))
+    runs = []
+    for tool, items in sorted(grouped.items()):
+        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit, _entry in items}
+        runs.append(run_of(tool, [result_of(hit, entry) for hit, entry in items], [rules[key] for key in sorted(rules)]))
+    return runs
+
+
+def audit_place(item: dict) -> dict:
+    sinks = [place for place in item["trace"] if place["kind"] == SINK]
+    return sinks[0] if sinks else item["evidence"][0]
+
+
+def audit_level(item: dict) -> str:
+    if item["verdict"] == "confirmed":
+        return level_of(item["severity"]["overall_severity"])
+    return UNVALIDATED_LEVEL
+
+
+def audit_result(item: dict) -> dict:
+    place = audit_place(item)
+    return {
+        "ruleId": f"audit.{item['verdict']}",
+        "level": audit_level(item),
+        "message": {"text": item["title"]},
+        "locations": [location(place["file"], place["line"])],
+        "partialFingerprints": {"auditFingerprint": item["fingerprint"]},
+    }
+
+
+def audit_run(folder: Path) -> dict:
+    """
+    Args:
+        folder: A kvb-quality-audit run directory, `<out>/run-<tree>`, next
+            to its `attestation-<tree>.json`.
+
+    Returns:
+        The run `kvb-quality-audit`: one result per confirmed or unvalidated
+        finding, and the attestation's verdict, range and tree in
+        `properties`. Rejected findings refute a suspicion and stay out.
+
+    Raises:
+        QualityError: The directory is no audit run or a file in it does not
+            follow the audit's schema.
+    """
+    tree = folder.name.removeprefix(AUDIT_PREFIX)
+    if not folder.name.startswith(AUDIT_PREFIX) or not tree:
+        message = f"--audit {folder} names no {AUDIT_PREFIX}<tree> directory"
+        raise QualityError(message)
+    try:
+        attestation = json.loads((folder.parent / f"attestation-{tree}.json").read_text(encoding="utf-8"))
+        findings = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
+        results = [audit_result(item) for item in findings if item["verdict"] in AUDIT_RULES]
+        properties = {key: attestation[key] for key in AUDIT_PROPERTIES}
+    except AUDIT_FAILURES as error:
+        message = f"--audit {folder} holds no attested audit run ({type(error).__name__})"
+        raise QualityError(message) from None
+    run = run_of(AUDIT_TOOL, results, [descriptor(f"audit.{name}", text) for name, text in AUDIT_RULES.items()])
+    run["properties"] = properties
+    return run
+
+
+def document_of(runs: list) -> dict:
+    return {"$schema": SCHEMA, "version": VERSION, "runs": runs}
+
+
+def refuse_runs(runs: list, limits: dict) -> None:
+    """
+    Args:
+        runs: The runs of one upload.
+        limits: limits.yml.
+
+    Raises:
+        QualityError: The upload holds more runs than GitHub accepts, a run
+            more results, or two runs share tool and category.
+    """
+    most = require(limits, MAX_RUNS, "limits.yml")
+    if len(runs) > most:
+        message = f"SARIF: {len(runs)} runs exceed GitHub's limit {MAX_RUNS} of {most} per file"
+        raise QualityError(message)
+    results = require(limits, MAX_RESULTS, "limits.yml")
+    for run in runs:
+        name = run["tool"]["driver"]["name"]
+        if len(run["results"]) > results:
+            message = f"SARIF: run {name} holds {len(run['results'])} results, over GitHub's limit {MAX_RESULTS} of {results}"
+            raise QualityError(message)
+    pairs = Counter((run["tool"]["driver"]["name"], run["automationDetails"]["id"]) for run in runs)
+    repeated = sorted(pair for pair, count in pairs.items() if count > 1)
+    if repeated:
+        message = f"SARIF: two runs share tool {repeated[0][0]} and category {repeated[0][1]}, which GitHub refuses in one SARIF file"
+        raise QualityError(message)
+
+
+def refuse_size(encoded: bytes, limits: dict) -> None:
+    most = require(limits, MAX_GZIP_BYTES, "limits.yml")
+    size = len(gzip.compress(encoded))
+    if size > most:
+        message = f"SARIF: {size} bytes gzipped exceed GitHub's limit {MAX_GZIP_BYTES} of {most}"
+        raise QualityError(message)
+
+
+def encoded_document(runs: list, limits: dict) -> bytes:
+    """
+    Args:
+        runs: The runs of one upload.
+        limits: limits.yml.
+
+    Returns:
+        The SARIF file's bytes once every GitHub limit holds.
+
+    Raises:
+        QualityError: A limit is broken; the message names it.
+    """
+    refuse_runs(runs, limits)
+    encoded = json.dumps(document_of(runs), indent=2, sort_keys=True).encode("utf-8")
+    refuse_size(encoded, limits)
+    return encoded
+
+
+def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
+    """
+    Args:
+        outcome: A finished --all check.
+        target: The --sarif file.
+        audit: The --audit run directory, or None.
+        rules: The --rules value, or None for the packaged rule data.
+
+    Raises:
+        QualityError: A GitHub limit is broken or the audit run is unreadable;
+            nothing is written then.
+    """
+    runs = tool_runs(outcome)
+    if audit is not None:
+        runs.append(audit_run(Path(audit)))
+    limits = read_yaml(locate(rules) / "limits.yml")
+    Path(target).write_bytes(encoded_document(runs, limits))

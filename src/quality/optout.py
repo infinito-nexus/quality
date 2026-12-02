@@ -1,0 +1,95 @@
+from dataclasses import replace
+
+from quality.ruledata import RuleData
+from quality.scanning import from_snapshot
+
+NOT_COVERED = "not_covered"
+
+
+def disabled_tools(scanning, known: dict) -> dict:
+    """
+    Args:
+        scanning: The repository's Scanning of `.quality/scanning.yml`.
+        known: tools.yml, whose keys name the tools quality runs.
+
+    Returns:
+        Per tool of tools.yml the repository switches off, its reason. Other
+        names, such as the bots of requirement 014, are left to their owners.
+    """
+    return {name: scanning.disabled(name) for name in sorted(known) if scanning.disabled(name) is not None}
+
+
+def not_covered_notes(disabled: dict) -> list:
+    return [f"{NOT_COVERED}: {name}: {reason}" for name, reason in disabled.items()]
+
+
+def without_tools(data: RuleData, tools) -> RuleData:
+    """
+    Args:
+        data: Rule data of the run.
+        tools: Names of tools.yml the repository switched off.
+
+    Returns:
+        The rule data whose rules no longer bind those tools; runner checks
+        and the bindings of every other tool stay.
+    """
+    rules = tuple(
+        replace(rule, enforcer={kind: settings for kind, settings in rule.enforcer.items() if settings.get("tool") not in tools})
+        if isinstance(rule.enforcer, dict)
+        else rule
+        for rule in data.rules
+    )
+    return replace(data, rules=rules)
+
+
+def silenced(data: RuleData, tools) -> set:
+    """
+    Args:
+        data: Rule data of the run, before any tool was switched off.
+        tools: Names of tools.yml the repository switched off.
+
+    Returns:
+        The ids of the rules every binding of which names one of them.
+    """
+    bound = {}
+    for tool, bindings in data.bindings().items():
+        for binding in bindings:
+            bound.setdefault(binding.rule.id, set()).add(tool)
+    return {rule_id for rule_id, names in bound.items() if names <= set(tools)}
+
+
+def switch_off(collector, snapshot) -> dict:
+    """
+    Args:
+        collector: The run's collector; its rule data loses the bindings of
+            every tool the repository switches off.
+        snapshot: The checked side, holding `.quality/scanning.yml`.
+
+    Returns:
+        Per tool switched off, its reason.
+    """
+    disabled = disabled_tools(from_snapshot(snapshot, True), collector.data.tools)
+    collector.data = without_tools(collector.data, disabled)
+    return disabled
+
+
+def checked_entries(data: RuleData, entries: list, disabled: dict) -> list:
+    """
+    Args:
+        data: Rule data of the run, before any tool was switched off.
+        entries: The checked side's ignore entries.
+        disabled: Tools the repository switched off, with their reasons.
+
+    Returns:
+        The entries whose rules all ran: --rule kept them and a tool still
+        enabled enforces at least one of them, so an unused one is stale.
+    """
+    quiet = silenced(data, disabled)
+    checked = []
+    for entry in entries:
+        members = data.members(entry.rule)
+        selected = all(map(data.runs, members))
+        enforced = not all(member.id in quiet for member in members)
+        if selected and enforced:
+            checked.append(entry)
+    return checked
