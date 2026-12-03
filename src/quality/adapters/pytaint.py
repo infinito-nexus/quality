@@ -1,5 +1,6 @@
 import ast
 
+from quality.adapters.pybookkeeping import none_test, refills, sentinels
 from quality.adapters.pycalls import Calls
 from quality.adapters.pylabels import (
     CARRIED,
@@ -209,11 +210,29 @@ class Expressions(Calls):
             self.listed = sequences(self.root or [])
         return isinstance(node, SEQUENCE_NODES) or ast.unparse(node) in self.listed
 
+    def sentinel(self, side, empty, operator) -> bool:
+        """
+        Args:
+            side: One side of a comparison.
+            empty: The empty literal on its other side.
+            operator: The comparison operator.
+
+        Returns:
+            True where the test of an `if` whose body only refills it checks
+            a name the function sets to None for None, a sentinel whose
+            presence tags state which branch set it, not what a text holds.
+        """
+        if self.fills is None or not none_test(side, empty, operator):
+            return False
+        if self.reset is None:
+            self.reset = sentinels(self.root or [])
+        return side.id in self.reset and refills(self.fills, side.id, self.root or [])
+
     def comparison(self, left, operator, right) -> frozenset:
         if empty_literal(right) or empty_literal(left):
             side, empty = (left, right) if empty_literal(right) else (right, left)
             value = self.taint(side)
-            if STRUCT in value and scalar_leaf(side, empty):
+            if (STRUCT in value and scalar_leaf(side, empty)) or self.sentinel(side, empty, operator):
                 return value - TAGS
             return flip(value) if isinstance(operator, (ast.Eq, ast.Is, ast.LtE, ast.Lt)) else value
         negated = isinstance(operator, (ast.NotEq, ast.IsNot))

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import jinja2
@@ -12,6 +13,57 @@ INCLUDES = {
     "roles/sys-svc-container/templates/deploy.yml.j2": "deploy: included",
 }
 OPENS = {"compose_networks": "networks:"}
+ROOT_USERS = {"0", "root"}
+NETWORKS = {"networks", "container_networks"}
+ATTACHMENTS = NETWORKS | {"volumes", "container_volumes", "ports", "container_ports", "environment", "tmpfs", "build", "extra_hosts", "container_extra_hosts"}
+SIZE = re.compile(r"(\d+)([kmg]?)b?", re.IGNORECASE)
+POWERS = {"": 0, "k": 1, "m": 2, "g": 3}
+ESCAPES = {"privileged", "cap_add", "devices", "device_cgroup_rules", "sysctls"}
+NAMESPACES = {"network_mode", "pid", "ipc", "uts", "userns_mode", "cgroup"}
+SHARED = re.compile(r"host|(?:container|service):.*")
+CONFINEMENTS = {"seccomp", "apparmor", "label", "systempaths"}
+
+
+def shared_namespaces(service: dict) -> list:
+    """
+    Returns:
+        Each namespace key of the service that joins the host's or another
+        container's namespace.
+    """
+    return [key for key in NAMESPACES if SHARED.fullmatch(str(service.get(key, "")))]
+
+
+def unconfined(option) -> bool:
+    """
+    Args:
+        option: One security_opt entry, such as seccomp=unconfined or
+            label:disable.
+
+    Returns:
+        True where it switches a confinement off.
+    """
+    name, value = (re.split(r"[:=]", str(option), maxsplit=1) + [""])[:2]
+    return name in CONFINEMENTS and value in {"unconfined", "disable"}
+
+
+def size(value) -> int:
+    """
+    Args:
+        value: A compose byte size, such as 16m or a bare count of bytes.
+
+    Returns:
+        Its bytes; 0 where it does not parse as one.
+    """
+    match = None if isinstance(value, bool) else SIZE.fullmatch(str(value))
+    return int(match[1]) * 1024 ** POWERS[match[2].lower()] if match else 0
+
+
+def count(value) -> int:
+    """
+    Returns:
+        The value where it is an integer and no boolean, else 0.
+    """
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 class Named(jinja2.ChainableUndefined):
@@ -37,20 +89,34 @@ def services() -> dict:
     return yaml.safe_load(rendered)["services"]
 
 
-# nocheck: test.value-pinning -- security policy guard: scan container hardening
-def test_scan_anchor_holds_nothing():
-    assert services()["scan"] == {
-        "deploy": "included",
-        "container_image": ["application_id", "scan"],
-        "compose_only": ["container_name", "QUALITY_CHECK_SCAN"],
-        "command": ["sleep", "infinity"],
-        "compose_restart": [],
-        "template": ["roles/sys-svc-container/templates/logging.yml.j2"],
-        "network_mode": "none",
-        "read_only": True,
-        "user": "QUALITY_CHECK_STEP_UID:QUALITY_CHECK_STEP_UID",
-        "cap_drop": ["ALL"],
-        "security_opt": ["no-new-privileges:true"],
-        "mem_limit": "16m",
-        "pids_limit": 4,
-    }
+def test_every_service_is_read_only_without_capabilities_privilege_gain_or_root():
+    found = services()
+    assert found
+    for name, service in found.items():
+        assert service["read_only"] is True, name
+        assert service["cap_drop"] == ["ALL"], name
+        assert "no-new-privileges:true" in service["security_opt"], name
+        assert "user" not in service or service["user"].split(":")[0] not in ROOT_USERS, name
+
+
+def test_no_service_gains_privilege_devices_or_a_shared_namespace():
+    found = services()
+    assert found
+    for name, service in found.items():
+        assert [key for key in service if key in ESCAPES] == [], name
+        assert shared_namespaces(service) == [], name
+        assert [option for option in service.get("security_opt", []) if unconfined(option)] == [], name
+
+
+def test_every_service_without_a_network_of_its_own_has_none():
+    for name, service in services().items():
+        if not NETWORKS & service.keys():
+            assert service.get("network_mode") == "none", name
+
+
+def test_the_scan_anchor_holds_nothing_and_runs_bounded_as_a_user():
+    scan = services()["scan"]
+    assert [key for key in scan if key in ATTACHMENTS] == []
+    assert "user" in scan
+    assert size(scan.get("mem_limit")) > 0
+    assert count(scan.get("pids_limit")) > 0

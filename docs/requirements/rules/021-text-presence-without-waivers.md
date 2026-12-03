@@ -12,6 +12,7 @@ As a maintainer of any repository that quality checks, I want `test.text-presenc
 4. **Quality's own waivers**: each of the 19 `test.value-pinning` nochecks in quality (security and licence policy guards in `tests/workflows`, `tests/integration`, `tests/service`, `tests/skills`) is rewritten into a check of logic or a catalogue rule, or deleted; none stays.
 5. **Order**: 021 builds on 020's `waivable` flag and lands after it. The absence-scan exemption and the flag land in one release, so no absence lint turns red without a way out.
 6. **Staged rollout** (decision 99ab28147fd8acae): the release ships only after the hit lists, counted after the absence-scan exemption, on core `origin/main`, the IAM line HEAD and the DB-HA line HEAD reached Main 2.0, Stage 2.0 and HA Database and each line confirmed. HA Database removes core's presence tests itself.
+7. **Root-cause exemption** (operator decision 5644cda26113d740, 2026-12-03): an absence scan is exempt only by the root fix, under which exactly two kinds of bookkeeping carry no text: an `is None` test of a sentinel set to `None`, on an `if` without `else`, whose body only refills that sentinel, beside text labels and fresh helpers its nested `if` tests read, and below which the sentinel is read only against `None` or as the value `(end if end is not None else index) + 1` picks, and its labels only in a message f-string passed to a call (`if end is None and X: end, shape = close, "..."`); and an integer `+=` or `-=` step of a `while` cursor, a name the loop's test reads, its body indexes with and nothing after the loop reads, standing in the body of an `if` that ends in `continue` (`if 'python' not in line: index += 1; continue`). Any other use of a sentinel or counter keeps its text. Core's `:126` was reported because `end = None`, retested by `end is None`, and the `while` cursor `index += 1` carried presence tags into its finding condition. A lint whose finding pairs a pattern with an exception text stays a finding, since it cannot be told apart from a positive check. Rejected: a listed-file or line-piece heuristic, in which two review rounds found false negatives.
 
 ## Approach
 
@@ -43,11 +44,11 @@ flowchart TD
 
 ### Absence scans
 
-- [ ] A test that walks the repository, collects the lines matching a pattern into a list and fails when the list is not empty is not reported.
+- [ ] A test that walks the repository, collects the lines matching a pattern into a list and fails when the list is not empty is not reported, also where a `None` sentinel or an integer cursor tracks the scan; one whose finding pairs the pattern with an exception text is reported.
 - [ ] The same test asserting that every walked file holds the pattern is reported.
 - [ ] A test asserting that one named file lacks a text is reported, as today.
 - [ ] On the DB-HA line at `6eb601ee87`, `tests/lint/repository/test_no_inline_multiline_python.py:126` is not reported, and `tests/lint/ansible/swarm/test_db_instance_model.py:40` and `:80` still are.
-- [ ] `tests/lint/ansible/swarm/test_primary_node_delegate_default.py:82` on `6eb601ee87` stays unreported.
+- [ ] `tests/lint/ansible/swarm/test_primary_node_delegate_default.py:82` on `6eb601ee87` is reported (HA Database rewrites it).
 
 ### Waiver
 

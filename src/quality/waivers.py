@@ -53,11 +53,12 @@ def refused_waivers(data: RuleData, snapshot, paths: list) -> list:
         One finding per inline nocheck, `.nocheck` line or ignore file entry
         whose name equals the id of a rule the catalogue marks
         `waivable: false`, at its own line, its message that name; a group
-        name is never refused. None when --rule leaves this check out.
+        name is never refused. Where --rule leaves this check out, only the
+        waivers naming a selected rule.
     """
     rule = data.runner_rule(REFUSED_WAIVER)
-    refused = data.unwaivable_ids()
-    if not data.runs(rule) or not refused:
+    refused = frozenset(name for name in data.unwaivable_ids() if data.runs(rule) or name in data.selected)
+    if not refused:
         return []
     return [
         code_hit(rule, path, line, name, snapshot)

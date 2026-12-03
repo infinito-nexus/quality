@@ -7,7 +7,6 @@ import pytest
 from quality.repo import Repo, hardened_env
 from tests.integration.support import (
     DEEP_TOOLS,
-    RULES,
     SECRET_ENV_LINE,
     UNTAGGED_DOCKERFILE,
     findings_of_rule,
@@ -17,6 +16,7 @@ from tests.integration.support import (
     report,
     rule_for,
     rule_ids,
+    rules_copy,
     rules_without_pending,
     write_every_kind,
 )
@@ -252,17 +252,17 @@ def test_rule_runs_only_the_named_rules(target, flags):
     assert sorted(rule_ids(both)) == sorted([F401, PRESENCE])
 
 
-# nocheck: test.value-pinning -- RULES only configures the CLI run; the asserted findings come from the synthetic test_role.py
-def test_rule_of_the_fast_tier_checks_a_base_without_the_database(target):
+def test_rule_of_the_fast_tier_checks_a_base_without_the_database(target, tmp_path):
+    rules = str(rules_copy(tmp_path / "rules", deep=True))
     target.write("a.py", "x = 1\n")
     target.commit()
     target.git("checkout", "-q", "-b", "feature")
     target.write("test_role.py", PRESENCE_TEST)
     target.commit()
-    every = target.check("--base", "main", "--rules", str(RULES))
+    every = target.check("--base", "main", "--rules", rules)
     assert every.returncode == 2
     assert "no vulnerability database" in every.stderr
-    result = target.check("--base", "main", "--json", "--rules", str(RULES), "--rule", PRESENCE)
+    result = target.check("--base", "main", "--json", "--rules", rules, "--rule", PRESENCE)
     assert result.returncode == 1, result.stderr
     assert findings_of_rule(result, PRESENCE) == [("test_role.py", 4)]
 

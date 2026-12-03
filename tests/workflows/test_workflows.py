@@ -1,71 +1,85 @@
 import re
-from pathlib import Path
+from itertools import pairwise
 
 import pytest
-import yaml
 
-WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
-FILES = ["ort.yml", "quality.yml", "release.yml", "tests.yml", "tool.yml", "update.yml"]
-ORT_PIN = WORKFLOWS.parent / "ort" / "image"
-ORT_IMAGE = re.compile(r"^ghcr\.io/oss-review-toolkit/ort:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\n$")
-ORT_COMMANDS = (" analyze ", " evaluate ", " report ")
-PIN_CHECK = 'image="$(python3 .github/ort/pin.py check .github/ort/image)"'
-PIN_UPDATE = "python3 .github/ort/pin.py update .github/ort/image"
-ORT_EXCLUDES = "yq -o=json 'explode(.)' rules/legal.yml | python3 .github/ort/excludes.py > \"$RUNNER_TEMP/ort-project/.ort.yml\""
-SUITE = "nix develop --command make test-unit test-integration test-service"
-PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}$")
-USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
-VERSION_COMMENT = re.compile(r"^ # v\d+(?:\.\d+)*$")
-PIP = re.compile(r"\bpip3?\s+install\b|-m\s+pip\b")
-FLAKE_BUILD = 'nix build "github:infinito-nexus/quality/${QUALITY_REF}#default"'
-FLAKE_RUN = 'nix shell "github:infinito-nexus/quality/${QUALITY_REF}#${TOOL}" --command "$TOOL" "${args[@]}"'
-OWN_COMMIT = "${{ job.workflow_sha }}"
-SECURITY_EVENTS = "security-events"
-UPLOAD_SARIF = "github/codeql-action/upload-sarif@"
-SARIF_SCAN = 'check --all --db "$RUNNER_TEMP/quality-db" --sarif "$RUNNER_TEMP/quality.sarif"'
-SARIF_EVENTS = ("github.event_name == 'pull_request'", "github.ref_name == github.event.repository.default_branch")
-
-
-def load(name: str) -> dict:
-    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
-
-
-def triggers(workflow: dict) -> dict:
-    return workflow[True]
-
-
-def script_of(job: dict) -> str:
-    return "\n".join(step.get("run", "") for step in job.get("steps", []))
-
-
-def parsed_uses(workflow: dict) -> list:
-    found = []
-    for job in workflow["jobs"].values():
-        found += [job["uses"]] if "uses" in job else []
-        found += [step["uses"] for step in job.get("steps", []) if "uses" in step]
-    return found
-
-
-def ancestors(jobs: dict, name: str) -> set:
-    needs = jobs[name].get("needs", [])
-    direct = {needs} if isinstance(needs, str) else set(needs)
-    return direct.union(*(ancestors(jobs, parent) for parent in direct))
-
-
-def grants_id_token(permissions) -> bool:
-    if isinstance(permissions, str):
-        return permissions == "write-all"
-    return (permissions or {}).get("id-token") == "write"
-
-
-def step_index(job: dict, predicate) -> int:
-    matches = [index for index, step in enumerate(job["steps"]) if predicate(step)]
-    assert len(matches) == 1, matches
-    return matches[0]
-
-
-def uploads_sarif(step: dict) -> bool:
-    return step.get("uses", "").startswith(UPLOAD_SARIF)
+from tests.workflows.support import (
+    CALLER_CONTEXTS,
+    CONTEXT,
+    COPY_CHECKOUT,
+    DEFAULT_BRANCH,
+    FILES,
+    FINDINGS_ONLY,
+    FLAKE_BUILD,
+    FLAKE_RUN,
+    FULL_SHA,
+    NOT_SHAS,
+    NOT_TOOL_NAMES,
+    ORT_COMMANDS,
+    ORT_EXCLUDES,
+    ORT_PIN,
+    PIN_CHECK,
+    PIN_UPDATE,
+    PINNED,
+    PIP,
+    PR_ACTIONS,
+    PR_WRITES,
+    QUALITY_BIN,
+    ROOT,
+    SARIF_EVENTS,
+    SARIF_SCAN,
+    SECURITY_EVENTS,
+    SHALLOW_CHECK,
+    SIGNERS_FILE,
+    SUITE,
+    TOOL_NAMES,
+    TRUSTED_REFS,
+    USES_LINE,
+    VERSION_COMMENT,
+    WORKFLOWS,
+    ancestors,
+    anchored,
+    as_shell,
+    begins,
+    cache_keys,
+    cache_steps,
+    calls,
+    checkout_mounts,
+    commands,
+    contexts,
+    copied,
+    copies,
+    docker_runs,
+    every_step,
+    expands,
+    exported,
+    gates,
+    grants_id_token,
+    handed_to,
+    image_index,
+    load,
+    notices_only,
+    ort_command,
+    ort_pin,
+    pairs,
+    parsed_uses,
+    reads_the_pin,
+    required_pattern,
+    run_of,
+    runs_ort,
+    sandboxed,
+    script_of,
+    starts,
+    step_index,
+    substituted,
+    triggers,
+    uploads_sarif,
+    uses,
+    verifier_of,
+    volumes,
+    words,
+    writer_of,
+)
 
 
 def test_quality_is_reusable_with_typed_inputs():
@@ -83,60 +97,84 @@ def test_quality_checks_out_full_history():
     assert all(step.get("with", {}).get("fetch-depth") == 0 for step in checkouts)
 
 
-# nocheck: test.value-pinning -- security policy guard: tool built from the resolved own ref, no pip installs
-def test_quality_builds_the_tool_from_its_own_flake():
-    job = load("quality.yml")["jobs"]["check"]
-    install = job["steps"][step_index(job, lambda step: FLAKE_BUILD in step.get("run", ""))]
-    assert install["env"]["QUALITY_REF"] == "${{ inputs.quality-ref || job.workflow_sha }}"
-    assert "^[0-9a-f]{40}$" in install["run"]
-    assert install["run"].rstrip().endswith('echo "ref=${QUALITY_REF}" >> "$GITHUB_OUTPUT"')
+def test_no_workflow_installs_with_pip():
     every_job = [each for name in FILES for each in load(name)["jobs"].values()]
     assert not any(PIP.search(script_of(each)) for each in every_job)
 
 
-# nocheck: test.value-pinning -- security policy guard: database cache keyed by the resolved ref, never by caller input
+def test_every_quality_ref_is_a_trusted_commit_checked_before_use():
+    steps = [step for step in every_step() if "QUALITY_REF" in step.get("env", {})]
+    assert steps
+    for step in steps:
+        references = contexts(step["env"]["QUALITY_REF"])
+        assert references and references <= TRUSTED_REFS, references
+        pattern = required_pattern(commands(step["run"])[0], "QUALITY_REF")
+        assert anchored(pattern) and re.search(pattern, FULL_SHA), pattern
+        assert [ref for ref in NOT_SHAS if re.search(pattern, ref)] == [], pattern
+
+
+def test_no_run_script_interpolates_an_expression():
+    scripts = [step["run"] for step in every_step() if "run" in step]
+    assert scripts
+    assert [script for script in scripts if "${{" in script] == []
+
+
 def test_quality_keys_the_database_cache_by_the_resolved_ref():
-    caches = [step["with"] for step in load("quality.yml")["jobs"]["check"]["steps"] if step.get("uses", "").startswith("actions/cache/")]
-    keys = [settings[key] for settings in caches for key in ("key", "restore-keys") if key in settings]
-    assert len(keys) == 3
-    assert all("${{ steps.quality.outputs.ref }}" in key and "inputs.quality-ref" not in key for key in keys)
+    job = load("quality.yml")["jobs"]["check"]
+    install_at = step_index(job, lambda step: calls(run_of(step), *words(FLAKE_BUILD)))
+    install = job["steps"][install_at]
+    caches = cache_steps(job)
+    assert caches and all(install_at < at and "key" in job["steps"][at]["with"] for at in caches)
+    outputs = exported(install["run"], "$GITHUB_OUTPUT")
+    resolved = {f"steps.{install['id']}.outputs.{name}" for name, value in outputs.items() if expands(value, "QUALITY_REF")}
+    assert resolved and all(contexts(key) & resolved and not contexts(key) & TRUSTED_REFS for key in cache_keys(job))
 
 
-# nocheck: test.value-pinning -- security policy guard: reusable workflow inputs and no job permissions
 def test_tool_runs_the_named_package_of_its_own_flake():
     workflow = load("tool.yml")
     inputs = triggers(workflow)["workflow_call"]["inputs"]
-    assert {name: (spec["required"], spec["type"]) for name, spec in inputs.items()} == {"tool": (True, "string"), "args": (True, "string")}
+    assert inputs and all(spec["required"] for spec in inputs.values())
     assert all("permissions" not in job for job in workflow["jobs"].values())
     job = workflow["jobs"]["run"]
-    run = job["steps"][step_index(job, lambda step: FLAKE_RUN in step.get("run", ""))]
-    assert run["env"] == {"QUALITY_REF": OWN_COMMIT, "TOOL": "${{ inputs.tool }}", "ARGS": "${{ inputs.args }}"}
-    assert '[[ ! "$QUALITY_REF" =~ ^[0-9a-f]{40}$ ]]' in run["run"]
-    assert '[[ ! "$TOOL" =~ ^[a-z][a-z0-9-]*$ ]]' in run["run"]
-    assert run["run"].rstrip().endswith(FLAKE_RUN)
-    assert "${{" not in run["run"]
+    run = job["steps"][step_index(job, lambda step: calls(run_of(step), *words(FLAKE_RUN)))]
+    assert {f"inputs.{name}" for name in inputs} <= set().union(*map(contexts, run["env"].values()))
+    assert commands(run["run"])[-1] == words(FLAKE_RUN)
+    references = contexts(run["env"]["QUALITY_REF"])
+    assert references and references <= TRUSTED_REFS
+    assert [reference for reference in references if re.match(r"[a-z_]+", reference)[0] in CALLER_CONTEXTS] == []
+
+
+def test_tool_refuses_every_name_but_a_flake_package_before_it_runs():
+    job = load("tool.yml")["jobs"]["run"]
+    found = commands(job["steps"][step_index(job, lambda step: calls(run_of(step), *words(FLAKE_RUN)))]["run"])
+    [pattern] = [pattern for pattern in (required_pattern(command, "TOOL") for command in found[:-1]) if pattern]
+    assert anchored(pattern), pattern
+    assert [name for name in TOOL_NAMES if not re.search(pattern, name)] == []
+    assert [name for name in NOT_TOOL_NAMES if re.search(pattern, name)] == []
 
 
 def test_quality_fetches_the_database_before_an_offline_scan():
     job = load("quality.yml")["jobs"]["check"]
     restore = step_index(job, lambda step: step.get("uses", "").startswith("actions/cache/restore@"))
-    update = step_index(job, lambda step: " db update " in step.get("run", ""))
+    update = step_index(job, lambda step: calls(run_of(step), QUALITY_BIN, "db", "update"))
     save = step_index(job, lambda step: step.get("uses", "").startswith("actions/cache/save@"))
-    scan = step_index(job, lambda step: " check --base " in step.get("run", ""))
+    scan = step_index(job, gates)
     assert restore < update < save < scan
     assert job["steps"][restore]["with"]["key"] == job["steps"][save]["with"]["key"]
-    assert job["steps"][scan]["run"].startswith("sudo unshare --net -- ")
+    assert sandboxed(job["steps"][scan]["run"])
     assert "continue-on-error" not in job["steps"][scan]
 
 
-# nocheck: test.value-pinning -- security policy guard: gate scans the whole pushed range
 def test_quality_gates_and_scans_the_whole_range():
     job = load("quality.yml")["jobs"]["check"]
-    base = job["steps"][step_index(job, lambda step: step.get("id") == "base")]
-    assert 'test "$(git rev-parse --is-shallow-repository)" = false' in base["run"]
-    scan = job["steps"][step_index(job, lambda step: " check --base " in step.get("run", ""))]
-    assert scan["env"]["BASE"] == "${{ steps.base.outputs.sha }}"
-    assert 'check --base "$BASE" --db ' in scan["run"]
+    base_at = step_index(job, lambda step: starts(run_of(step), *words(SHALLOW_CHECK)))
+    scan_at = step_index(job, gates)
+    assert base_at < scan_at
+    scan = job["steps"][scan_at]
+    produced = f"steps.{job['steps'][base_at]['id']}.outputs."
+    references = contexts(scan["env"]["BASE"])
+    assert references and all(reference.startswith(produced) for reference in references)
+    assert ("--base", "$BASE") in pairs(scan["run"])
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -150,9 +188,10 @@ def test_every_action_is_pinned_to_a_commit_with_its_version(name: str):
 
 
 @pytest.mark.parametrize("name", FILES)
-# nocheck: test.value-pinning -- security policy guard: read-only workflow token
 def test_top_level_permissions_are_read_only(name: str):
-    assert load(name)["permissions"] == {"contents": "read"}
+    permissions = load(name)["permissions"]
+    assert isinstance(permissions, dict) and permissions
+    assert [scope for scope, level in permissions.items() if level not in {"read", "none"}] == []
 
 
 def test_quality_jobs_write_only_what_the_code_scanning_upload_needs():
@@ -164,16 +203,16 @@ def test_quality_jobs_write_only_what_the_code_scanning_upload_needs():
 
 def test_quality_uploads_one_full_scan_on_default_branch_pushes_and_pull_requests():
     job = load("quality.yml")["jobs"]["check"]
-    scan_at = step_index(job, lambda step: SARIF_SCAN in step.get("run", ""))
+    scan_at = step_index(job, lambda step: calls(run_of(step), QUALITY_BIN, *words(SARIF_SCAN)))
     scan = job["steps"][scan_at]
     assert all(event in scan["if"] for event in SARIF_EVENTS)
-    assert scan["run"].splitlines()[1].startswith("sudo unshare --net -- ")
-    assert scan["run"].rstrip().endswith('test "$status" -le 1')
+    assert sandboxed(scan["run"])
+    assert commands(scan["run"])[-1] == words(FINDINGS_ONLY)
     upload_at = step_index(job, uploads_sarif)
     upload = job["steps"][upload_at]
     assert f"steps.{scan['id']}.outcome == 'success'" in upload["if"]
-    assert upload["with"]["sarif_file"].replace("${{ runner.temp }}", "$RUNNER_TEMP") in scan["run"]
-    gate = step_index(job, lambda step: " check --base " in step.get("run", ""))
+    assert ("--sarif", as_shell(upload["with"]["sarif_file"])) in pairs(scan["run"])
+    gate = step_index(job, gates)
     assert scan_at < upload_at < gate
 
 
@@ -182,7 +221,7 @@ def test_quality_keeps_the_sarif_and_stays_green_without_code_scanning():
     upload = job["steps"][step_index(job, uploads_sarif)]
     assert upload["continue-on-error"] is True
     fallback = [step for step in job["steps"] if f"steps.{upload['id']}.outcome == 'failure'" in step.get("if", "")]
-    notices = [step for step in fallback if step.get("run", "").startswith('echo "::notice::')]
+    notices = [step for step in fallback if notices_only(run_of(step))]
     kept = [step for step in fallback if step.get("uses", "").startswith("actions/upload-artifact@")]
     assert notices and kept
     assert len(notices) + len(kept) == len(fallback)
@@ -210,110 +249,163 @@ def test_publish_uses_trusted_publishing_behind_an_environment():
     assert not any("password" in step.get("with", {}) for step in publish["steps"])
 
 
-# nocheck: test.value-pinning -- security policy guard: tag signature verified before release
 def test_tag_signature_is_verified_before_anything_ships():
     workflow = load("release.yml")
-    assert triggers(workflow) == {"push": {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}}
+    on = triggers(workflow)
+    assert set(on) <= {"push"} and on["push"]["tags"] and set(on["push"]) <= {"tags"}
     jobs = workflow["jobs"]
-    assert [name for name, job in jobs.items() if "git tag -v" in script_of(job)] == ["verify"]
-    assert all("verify" in ancestors(jobs, shipping) for shipping in ("build", "publish", "image", "release"))
-    verify = jobs["verify"]
-    assert verify["steps"][-1]["env"]["SIGNERS"].endswith(":.github/release-signers.asc")
+    verifier = verifier_of(jobs)
+    assert [name for name in jobs if name != verifier and verifier not in ancestors(jobs, name)] == []
+    verify = jobs[verifier]
     assert not any(step.get("continue-on-error") for step in verify["steps"])
-    assert "||" not in script_of(verify)
+    assert "||" not in {word for line in script_of(verify).splitlines() for word in words(line)}
 
 
-# nocheck: test.value-pinning -- security policy guard: gated own-commit image build and release arches
-def test_image_is_gated_and_built_from_the_flake_for_both_architectures():
+def test_the_tag_is_verified_against_the_signers_of_the_default_branch():
     jobs = load("release.yml")["jobs"]
-    image = jobs["image"]
-    assert "vars.QUALITY_IMAGE_RELEASE" in image.get("if", "")
-    assert "nix build .#image" in script_of(image)
-    assert {entry["arch"] for entry in image["strategy"]["matrix"]["include"]} == {"amd64", "arm64"}
-    assert "--digestfile" in script_of(image)
-    assert jobs["image-index"]["outputs"]["digest"] == "${{ steps.index.outputs.digest }}"
-    assert jobs["release"]["steps"][-1]["env"]["DIGEST"] == "${{ needs.image-index.outputs.digest }}"
+    step = jobs[verifier_of(jobs)]["steps"][-1]
+    ref, path = step["env"]["SIGNERS"].rsplit(":", 1)
+    assert ROOT / path == SIGNERS_FILE and SIGNERS_FILE.is_file()
+    assert ref.startswith("origin/") and contexts(ref) and contexts(ref) <= {DEFAULT_BRANCH}
+    assert starts(step["run"], "git", "show", "$SIGNERS")
+    assert starts(step["run"], "git", "tag", "-v")
+
+
+def test_image_is_gated_and_built_from_the_flake_for_every_architecture():
+    image = load("release.yml")["jobs"]["image"]
+    assert "vars.QUALITY_IMAGE_RELEASE" in CONTEXT.findall(image.get("if", ""))
+    found = commands(script_of(image))
+    assert ["nix", "build", ".#image"] in [command[:3] for command in found]
+    assert "--digestfile" in {word for command in found for word in command}
+    assert len({entry["arch"] for entry in image["strategy"]["matrix"]["include"]}) > 1
+
+
+def test_the_image_index_joins_the_digest_of_every_architecture():
+    jobs = load("release.yml")["jobs"]
+    index = jobs[image_index(jobs)]
+    arches = [entry["arch"] for entry in jobs["image"]["strategy"]["matrix"]["include"]]
+    read = substituted(script_of(index))
+    assert [arch for arch in arches if ["cat", f"$RUNNER_TEMP/digests/{arch}"] not in read.get(arch, [])] == []
+    assert [arch for arch in arches if ("--manifest", f"$IMAGE@${arch}") not in pairs(script_of(index))] == []
+    producers = tuple(f"steps.{step['id']}.outputs." for step in index["steps"] if "id" in step)
+    produced = contexts(index["outputs"]["digest"])
+    assert produced and all(reference.startswith(producers) for reference in produced)
+
+
+def test_the_release_notes_carry_the_digest_of_the_image_index():
+    jobs = load("release.yml")["jobs"]
+    index_job = image_index(jobs)
+    digest = contexts(jobs["release"]["steps"][-1]["env"]["DIGEST"])
+    assert digest and digest <= {f"needs.{index_job}.outputs.{key}" for key in jobs[index_job]["outputs"]}
+    assert index_job in ancestors(jobs, "release")
 
 
 def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
-    assert all(SUITE in script_of(job) and "permissions" not in job for job in workflow["jobs"].values())
+    assert all(starts(script_of(job), *words(SUITE)) and "permissions" not in job for job in workflow["jobs"].values())
 
 
-# nocheck: test.value-pinning -- security policy guard: new pins tested before their pull request
 def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     workflow = load("update.yml")
     assert {"schedule", "workflow_dispatch"} <= triggers(workflow).keys()
-    job = workflow["jobs"]["flake-lock"]
-    inputs = step_index(job, lambda step: step.get("run", "").endswith("python3 .github/update/inputs.py flake.nix"))
+    jobs = workflow["jobs"]
+    [tested] = [name for name, job in jobs.items() if starts(script_of(job), *words(SUITE))]
+    job = jobs[tested]
+    inputs = step_index(job, lambda step: calls(run_of(step), "python3", ".github/update/inputs.py", "flake.nix"))
     update = step_index(job, lambda step: step.get("run") == "nix flake update")
     pin = step_index(job, lambda step: step.get("run") == PIN_UPDATE)
     suite = step_index(job, lambda step: step.get("run") == SUITE)
     handed = step_index(job, lambda step: step.get("uses", "").startswith("actions/upload-artifact@"))
     assert inputs < update < pin < suite < handed == len(job["steps"]) - 1
-    assert "--inputs-from ." in job["steps"][inputs]["run"]
-    assert job["steps"][handed]["with"]["path"].split() == ["flake.nix", "flake.lock", ".github/ort/image"]
+    assert ("--inputs-from", ".") in pairs(job["steps"][inputs]["run"])
     assert job["steps"][handed]["with"]["include-hidden-files"] is True
     assert "permissions" not in job
-    assert list(workflow["jobs"]) == ["flake-lock", "pull-request"]
+    assert [name for name in jobs if name != tested and tested not in ancestors(jobs, name)] == []
 
 
-# nocheck: test.value-pinning -- security policy guard: write token isolated from tools
+def test_the_update_pull_request_job_writes_only_pull_requests_through_known_actions():
+    jobs = load("update.yml")["jobs"]
+    job = jobs[writer_of(jobs)]
+    assert {scope for scope, level in job["permissions"].items() if level == "write"} <= PR_WRITES
+    assert {step["uses"].split("@")[0] for step in job["steps"] if "uses" in step} <= PR_ACTIONS
+
+
 def test_the_update_pull_request_job_runs_no_tool_its_token_could_leak_to():
-    job = load("update.yml")["jobs"]["pull-request"]
-    assert job["needs"] == "flake-lock"
-    assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
-    uses = [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step]
-    assert uses == ["actions/checkout", "actions/download-artifact", "peter-evans/create-pull-request"]
-    assert script_of(job).split() == [
-        "cp", "--", '"$RUNNER_TEMP/flake-lock/flake.nix"', '"$RUNNER_TEMP/flake-lock/flake.lock"', ".",
-        "cp", "--", '"$RUNNER_TEMP/flake-lock/.github/ort/image"', ".github/ort/image",
-    ]
-    assert job["steps"][-1]["with"]["add-paths"] == "flake.lock,flake.nix,.github/ort/image"
+    jobs = load("update.yml")["jobs"]
+    writer = writer_of(jobs)
+    steps = jobs[writer]["steps"]
+    handed = handed_to(jobs, writer)
+    [fetched] = [step for step in steps if uses(step, "actions/download-artifact")]
+    assert fetched["with"]["name"] == handed["with"]["name"]
+    found = commands(script_of(jobs[writer]))
+    assert found and [command for command in found if not copies(command, as_shell(fetched["with"]["path"]))] == []
+    taken = sorted(path for command in found for path in copied(command))
+    assert taken == sorted(steps[-1]["with"]["add-paths"].split(","))
+    assert taken == sorted(handed["with"]["path"].split())
 
 
-# nocheck: test.value-pinning -- licence policy guard: ORT licence scan scope
-def test_ort_runs_only_on_pushes_to_the_default_branch():
-    assert triggers(load("ort.yml")) == {"push": {"branches": ["main"]}}
+def test_ort_runs_only_on_pushes_to_one_branch():
+    on = triggers(load("ort.yml"))
+    assert set(on) <= {"push"} and set(on["push"]) <= {"branches"}
+    [branch] = on["push"]["branches"]
+    assert not set(branch) & set("*?[!")
 
 
-# nocheck: test.value-pinning -- licence policy guard: digest-pinned ORT image and report
-def test_ort_runs_a_digest_pinned_image_and_uploads_its_report():
+def test_every_artifact_upload_fails_without_files():
+    uploads = [step for step in every_step() if step.get("uses", "").startswith("actions/upload-artifact@")]
+    assert uploads
+    for step in uploads:
+        assert step["with"]["if-no-files-found"] == "error", step["name"]
+
+
+def test_ort_reads_its_image_from_the_digest_pin_before_any_container_runs():
     job = load("ort.yml")["jobs"]["dependency-tree"]
     assert "permissions" not in job
-    assert ORT_IMAGE.match(ORT_PIN.read_text(encoding="utf-8"))
+    assert ort_pin().parsed(ORT_PIN.read_text(encoding="utf-8"))["digest"]
     assert "ORT_IMAGE" not in job["env"]
-    read = step_index(job, lambda step: PIN_CHECK in step.get("run", ""))
-    assert read == 1 and '>> "$GITHUB_ENV"' in job["steps"][read]["run"]
-    assert job["steps"][0]["uses"].startswith("actions/checkout@")
-    runs = [step["run"] for step in job["steps"][read + 1 :] if "docker run " in step.get("run", "")]
-    assert runs and all('"$ORT_IMAGE" ' in run for run in runs)
-    assert not any("docker run " in step.get("run", "") for step in job["steps"][:read])
-    assert [command for command in ORT_COMMANDS if not any(f'"$ORT_IMAGE"{command}' in run for run in runs)] == []
-    report = step_index(job, lambda step: '"$ORT_IMAGE" report ' in step.get("run", ""))
-    upload = step_index(job, lambda step: step.get("uses", "").startswith("actions/upload-artifact@"))
+    read = step_index(job, reads_the_pin)
+    assert expands(exported(job["steps"][read]["run"], "$GITHUB_ENV")["ORT_IMAGE"], PIN_CHECK.split("=")[0])
+    assert job["steps"][:read] and all(uses(step, "actions/checkout") for step in job["steps"][:read])
+
+
+def test_ort_runs_every_container_from_the_pinned_image():
+    job = load("ort.yml")["jobs"]["dependency-tree"]
+    read = step_index(job, reads_the_pin)
+    assert [command for step in job["steps"][:read] for command in docker_runs(step)] == []
+    ran = [ort_command(command) for step in job["steps"][read + 1 :] for command in docker_runs(step)]
+    assert ran and None not in ran
+    assert ORT_COMMANDS <= set(ran)
+
+
+def test_ort_uploads_the_folder_its_report_writes():
+    job = load("ort.yml")["jobs"]["dependency-tree"]
+    report = step_index(job, lambda step: runs_ort(step, "report"))
+    upload = step_index(job, lambda step: uses(step, "actions/upload-artifact"))
     assert report < upload
-    assert job["steps"][upload]["with"]["path"] == "${{ runner.temp }}/ort"
-    assert job["steps"][upload]["with"]["if-no-files-found"] == "error"
+    uploaded = as_shell(job["steps"][upload]["with"]["path"])
+    assert uploaded in [volume.split(":")[0] for command in docker_runs(job["steps"][report]) for volume in volumes(command)]
     assert "!cancelled()" in job["steps"][upload]["if"]
 
 
 def test_ort_analyzes_a_writable_copy_and_mounts_the_checkout_read_only():
     job = load("ort.yml")["jobs"]["dependency-tree"]
-    copy = step_index(job, lambda step: step.get("run", "").startswith('cp -a -- "$GITHUB_WORKSPACE/." "$RUNNER_TEMP/ort-project"'))
-    analyze = step_index(job, lambda step: '"$ORT_IMAGE" analyze ' in step.get("run", ""))
+    copy = step_index(job, lambda step: starts(run_of(step), *COPY_CHECKOUT))
+    analyze = step_index(job, lambda step: runs_ort(step, "analyze"))
     assert copy < analyze
-    assert '--volume "$RUNNER_TEMP/ort-project:/project" ' in job["steps"][analyze]["run"]
-    mounts = [step["run"] for step in job["steps"] if "docker run " in step.get("run", "") and "$GITHUB_WORKSPACE" in step["run"]]
-    assert mounts and all('--volume "$GITHUB_WORKSPACE:/project:ro" ' in run for run in mounts)
+    [target] = [command[-1] for command in commands(job["steps"][copy]["run"]) if begins(command, COPY_CHECKOUT)]
+    assert ("--volume", f"{target}:/project") in pairs(job["steps"][analyze]["run"])
+    checkout = checkout_mounts(job)
+    assert checkout and all(mount[2:] == ["ro"] for mount in checkout)
 
 
 def test_ort_excludes_the_exempt_paths_of_rules_legal_in_the_analyzed_copy():
     job = load("ort.yml")["jobs"]["dependency-tree"]
-    copy = step_index(job, lambda step: ORT_EXCLUDES in step.get("run", ""))
-    analyze = step_index(job, lambda step: '"$ORT_IMAGE" analyze ' in step.get("run", ""))
+    excludes = words(ORT_EXCLUDES)
+    copy = step_index(job, lambda step: excludes in map(words, run_of(step).splitlines()))
+    analyze = step_index(job, lambda step: runs_ort(step, "analyze"))
     assert copy < analyze
-    lines = job["steps"][copy]["run"].splitlines()
-    assert lines.index(ORT_EXCLUDES) == 1 and lines[0].startswith("cp -a -- ")
-    assert "--repository-configuration-file" not in job["steps"][analyze]["run"]
+    lines = [words(line) for line in job["steps"][copy]["run"].splitlines()]
+    assert lines.index(excludes) == 1 and begins(lines[0], COPY_CHECKOUT)
+    assert (">", f"{lines[0][-1]}/.ort.yml") in pairwise(excludes)
+    assert not any(word.startswith("--repository-configuration-file") for command in docker_runs(job["steps"][analyze]) for word in command)

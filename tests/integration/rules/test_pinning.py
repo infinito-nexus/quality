@@ -35,8 +35,9 @@ def test_only_the_value_pinning_test_is_reported(target):
     assert findings_of_rule(result, RULE) == [(PATH, 7)]
 
 
-def test_a_nocheck_above_the_test_waives_it(target):
+def test_a_nocheck_above_the_test_is_refused_and_leaves_the_finding(target):
     write_repository(target, MODULE.replace("def test_wordpress", f"{WAIVER}def test_wordpress"))
     result = target.check("--all", "--json", "--rule", RULE)
-    assert findings_of_rule(result, RULE) == []
-    assert [item["rule"] for item in report(result)["nocheck"]] == [RULE]
+    assert findings_of_rule(result, RULE) == [(PATH, 8)]
+    assert findings_of_rule(result, "clean.refused-waiver") == [(PATH, 7)]
+    assert report(result)["nocheck"] == []

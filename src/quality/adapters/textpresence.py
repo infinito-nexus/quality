@@ -6,7 +6,6 @@ from quality.adapters.pylabels import PATH, TEMP, TEMP_NAME, call_name
 from quality.adapters.pymodules import TEST_FILE, Index, Module
 from quality.adapters.pyprogram import Program, Scope, parameters
 from quality.gate import code_hit
-from quality.suppress import waived_row
 
 PATCHES = ("patch", "mock")
 
@@ -122,18 +121,14 @@ def judged(kind):
 
     Returns:
         A builtin giving one finding on the def line of each test of the
-        rule's Python test files that kind judges a hit, or on the line
-        above where a nocheck naming the rule stands alone there.
+        rule's Python test files that kind judges a hit; the rule takes no
+        waiver, so a nocheck above the def line leaves it there.
     """
 
     def check(item, snapshot) -> list:
         program = kind(Index(snapshot))
         rule = item.binding.rule
-        hits = []
-        for path in filter(TEST_FILE.search, item.files):
-            lines = program.flagged(path)
-            hits += [code_hit(rule, path, waived_row(snapshot, path, line, rule.id, set(lines)), "", snapshot) for line in lines]
-        return hits
+        return [code_hit(rule, path, line, "", snapshot) for path in filter(TEST_FILE.search, item.files) for line in program.flagged(path)]
 
     return check
 

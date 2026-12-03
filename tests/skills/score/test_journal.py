@@ -40,6 +40,7 @@ BASE = {
 }
 BLOCK_LINES = 11
 READERS = {"skills/kvb-quality-score/journal.md", "src/quality/agent/state.py"}
+IMPORTERS = {"skills/kvb-quality-score/scripts/score.py", "skills/kvb-quality-score/scripts/backfill.py"}
 TEXT = {".py", ".sh", ".md", ".js", ".j2", ".json", ".yml"}
 FIXTURE_REMOTE = "git@github.com:example/fixture.git"
 
@@ -164,7 +165,6 @@ class TestScoreJournal(JournalCase):
         self.assertEqual(stat.S_IMODE((self.council / JOURNAL_NAME).stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.council.stat().st_mode), 0o700)
 
-    # nocheck: test.value-pinning -- security policy guard: only score.py and backfill.py import the journal
     def test_no_gate_reads_the_journal(self):
         found = {
             str(path.relative_to(ROOT))
@@ -175,7 +175,7 @@ class TestScoreJournal(JournalCase):
         self.assertLessEqual(found, READERS)
         pattern = re.compile(r"^from journal import|^import journal", re.MULTILINE)
         importers = {str(path.relative_to(ROOT)) for path in (ROOT / "skills").rglob("*.py") if pattern.search(path.read_text(encoding="utf-8"))}
-        self.assertEqual(importers, {"skills/kvb-quality-score/scripts/score.py", "skills/kvb-quality-score/scripts/backfill.py"})
+        self.assertLessEqual(importers, IMPORTERS)
         self.council.mkdir()
         (self.council / JOURNAL_NAME).write_text('{"time": 1, "values": {"score": 0}}\n{broken\n', encoding="utf-8")
         self.assertEqual(self.score(*values({}), cwd=self.tmp).returncode, 0)
