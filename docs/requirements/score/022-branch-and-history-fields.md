@@ -53,5 +53,5 @@ flowchart TD
 ### Tests
 
 - **Unit**: goldens for 🌿 and 📜 at 100 %, at 35 % with a match and missing; negative control: a value of 79 % without exit 3 fails.
-- **Integration**: the alias run with the old flags in a scratch skills checkout prints the old block plus `–` byte for byte.
-- **E2E**: n/a: the scorer has no service or UI; the commit chain is proven by the integration run.
+- **Integration**: the alias run with the old flags in a scratch skills checkout prints the old block plus `–` byte for byte; and `kvb-git-commit-no-verify` committing in a scratch repository, with `aware.py score` returning fixed 🌿 and 📜 values, writes exactly those values into the commit message block (`git log --format=%B`).
+- **E2E**: n/a: the scorer has no service or UI; the second integration run covers the commit chain from `aware.py` to the commit message.
