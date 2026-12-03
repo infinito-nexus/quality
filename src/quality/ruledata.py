@@ -7,7 +7,7 @@ import pathspec
 import yaml
 
 from quality import QualityError
-from quality.kinds import CODE_KIND, KindMap
+from quality.kinds import CODE_KIND, TEMPLATE_KIND, KindMap
 from quality.suppress import COMMENTS_FILE, comment_patterns, nocheck_names
 
 BOTS_FILE = "bots.yml"
@@ -19,9 +19,11 @@ BINARY_GUARD = "binary-guard"
 FOLDER_ITEMS = "folder-items"
 PREFIX_GROUPS = "prefix-groups"
 UNUSED_NOCHECK = "unused-nocheck"
+REFUSED_WAIVER = "refused-waiver"
+FIXTURE_COPY = "fixture-copy"
 IMAGE_SCAN = "image-scan"
 BOT_CHECKS = ("bots-missing-config", "bots-config-drift", "bots-missing-evidence", "bots-setting-off")
-RUNNER_CHECKS = (SIZE_GUARD, BINARY_GUARD, FOLDER_ITEMS, PREFIX_GROUPS, UNUSED_NOCHECK, IMAGE_SCAN, *BOT_CHECKS)
+RUNNER_CHECKS = (SIZE_GUARD, BINARY_GUARD, FOLDER_ITEMS, PREFIX_GROUPS, UNUSED_NOCHECK, REFUSED_WAIVER, FIXTURE_COPY, IMAGE_SCAN, *BOT_CHECKS)
 RULE_DIR = "rule_dir"
 PLACEHOLDERS = "placeholders"
 COMMENTS = "comments"
@@ -58,6 +60,7 @@ class Rule:
     lens: str | None
     architecture: int | None
     legal: int | None
+    unwaivable: bool
 
     def excludes(self, path: str) -> bool:
         return self.exclude is not None and self.exclude.match_file(path)
@@ -141,6 +144,9 @@ class RuleData:
 
     def members(self, name: str) -> list:
         return [rule for rule in self.rules if rule.id == name or rule.id.startswith(f"{name}.")]
+
+    def unwaivable_ids(self) -> frozenset:
+        return frozenset(rule.id for rule in self.rules if rule.unwaivable)
 
     def pending_rules(self, tiers: tuple) -> list:
         return [rule for rule in self.rules if rule.pending and rule.tier in tiers and self.runs(rule)]
@@ -294,6 +300,7 @@ def build_rule(raw: dict, where: str, placeholders: dict) -> Rule:
         lens=raw.get("lens"),
         architecture=raw.get("architecture"),
         legal=raw.get("legal"),
+        unwaivable=refuses_waivers(raw, entry),
     )
     check_architecture(rule, entry)
     check_weight(rule.legal, "legal", entry)
@@ -306,6 +313,12 @@ def build_rule(raw: dict, where: str, placeholders: dict) -> Rule:
     if rule.pending:
         require(raw, "tier", entry)
     return rule
+
+
+def refuses_waivers(raw: dict, entry: str) -> bool:
+    if "waivable" in raw and type(raw["waivable"]) is not bool:
+        raise QualityError(f"rule data: {entry} sets waivable other than a boolean")
+    return raw.get("waivable") is False
 
 
 def check_architecture(rule: Rule, entry: str) -> None:
@@ -375,6 +388,7 @@ def lowered(listing: dict) -> dict:
 def load_kinds(raw: dict) -> KindMap:
     known = lowered(require(raw, "known_suffixes", "kinds.yml"))
     require(known, CODE_KIND, "kinds.yml known_suffixes")
+    require(known, TEMPLATE_KIND, "kinds.yml known_suffixes")
     return KindMap(
         extensions={
             suffix.lower(): kind for suffix, kind in require(raw, "extensions", "kinds.yml").items()

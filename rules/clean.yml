@@ -32,6 +32,11 @@
   severity: medium
   summary: A nocheck comment suppresses no finding on its line
   enforcer: unused-nocheck
+- id: clean.refused-waiver
+  severity: high
+  summary: "A nocheck or ignore entry names a rule the catalogue marks waivable: false; fix the finding instead"
+  waivable: false
+  enforcer: refused-waiver
 - id: clean.inline-script
   severity: medium
   summary: Inline script exceeds the logical line limit

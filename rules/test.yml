@@ -17,3 +17,8 @@
   summary: "Test asserts that configuration read from the repository equals values written into it; assert logic or an invariant instead"
   enforcer:
     python: {builtin: value-pinning}
+- id: test.fixture-copy
+  severity: medium
+  summary: "Test data holds a verbatim copy of a static repository file; read the file itself, or snapshot only rendered output"
+  waivable: false
+  enforcer: fixture-copy

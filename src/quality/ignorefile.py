@@ -42,6 +42,8 @@ class IgnoreEntry:
         return rule_matches(rule_id, self.rule) and path in self.literal_paths()
 
     def waives(self, hit) -> bool:
+        if hit.rule.unwaivable:
+            return False
         if hit.rule.file_gap():
             return self.names(hit.rule.id, hit.path)
         return self.covers(hit.rule.id, hit.path)
@@ -166,11 +168,66 @@ def folder_entries(files: dict, data: RuleData) -> list:
     entries = []
     for folder, content in sorted(files.items()):
         source = posixpath.join(folder, NOCHECK_FILE)
-        for number, line in enumerate(content.decode("utf-8", "replace").splitlines(), start=1):
-            match = FOLDER_DIRECTIVE.match(line)
-            if match is not None and data.members(match["rule"]):
+        for number, match in folder_lines(content):
+            if data.members(match["rule"]):
                 entries.append(folder_entry(match["rule"], match["reason"], f"{source}:{number}", folder, data))
     return entries
+
+
+def folder_lines(content: bytes) -> list:
+    """
+    Args:
+        content: Content of a `.nocheck` file.
+
+    Returns:
+        (line number, match) per `# nocheck: <name>` line, any name.
+    """
+    lines = enumerate(content.decode("utf-8", "replace").splitlines(), start=1)
+    return [(number, match) for number, line in lines if (match := FOLDER_DIRECTIVE.match(line)) is not None]
+
+
+def entry_lines(content: bytes) -> list:
+    """
+    Args:
+        content: Content of a `.qualityignore.yml` file.
+
+    Returns:
+        (name, line number) per entry whose `rule` is a scalar, merge keys
+        resolved and the last `rule` winning as in parse(), at the line of
+        that value; none for content that is not YAML.
+    """
+    rules = [rule_node(item) for item in merged_entries(content)]
+    return [(node.value, node.start_mark.line + 1) for node in rules if isinstance(node, yaml.ScalarNode)]
+
+
+def merged_entries(content: bytes) -> list:
+    """
+    Args:
+        content: Content of a `.qualityignore.yml` file.
+
+    Returns:
+        Each mapping entry of the top-level sequence, merge keys resolved;
+        none for content that is not YAML.
+    """
+    try:
+        loader = yaml.SafeLoader(content)
+    except yaml.YAMLError:
+        return []
+    try:
+        root = loader.get_single_node()
+        items = [item for item in root.value if isinstance(item, yaml.MappingNode)] if isinstance(root, yaml.SequenceNode) else []
+        for item in items:
+            loader.flatten_mapping(item)
+        return items
+    except yaml.YAMLError:
+        return []
+    finally:
+        loader.dispose()
+
+
+def rule_node(item: yaml.MappingNode) -> yaml.Node | None:
+    values = [value for key, value in item.value if isinstance(key, yaml.ScalarNode) and key.value == "rule"]
+    return values[-1] if values else None
 
 
 def folder_entry(rule: str, reason: str | None, where: str, folder: str, data: RuleData) -> IgnoreEntry:
