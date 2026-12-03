@@ -209,7 +209,10 @@ def merged_entries(content: bytes) -> list:
         Each mapping entry of the top-level sequence, merge keys resolved;
         none for content that is not YAML.
     """
-    loader = yaml.SafeLoader(content)
+    try:
+        loader = yaml.SafeLoader(content)
+    except yaml.YAMLError:
+        return []
     try:
         root = loader.get_single_node()
         items = [item for item in root.value if isinstance(item, yaml.MappingNode)] if isinstance(root, yaml.SequenceNode) else []

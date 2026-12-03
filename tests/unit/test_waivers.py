@@ -4,7 +4,7 @@ import pytest
 
 from quality import QualityError
 from quality.gate import Hit
-from quality.ignorefile import folder_entries, parse
+from quality.ignorefile import entry_lines, folder_entries, parse
 from quality.optout import checked_entries
 from quality.ruledata import (
     FIXTURE_COPY,
@@ -140,6 +140,11 @@ def test_a_note_names_the_rule_a_refused_entry_names(tmp_path, name, refused):
 def test_an_ignore_entry_naming_only_unwaivable_rules_is_never_stale():
     entries = parse(f"- rule: {UNWAIVABLE}\n  reason: why\n- rule: {WAIVABLE}\n  reason: why\n".encode(), DATA)
     assert [entry.rule for entry in checked_entries(DATA, entries, {})] == [WAIVABLE]
+
+
+@pytest.mark.parametrize("content", [b"- rule: \xff\n", b"- rule: a\x00\n"], ids=["invalid UTF-8", "NUL"])
+def test_an_unreadable_ignore_file_names_no_waiver(content):
+    assert entry_lines(content) == []
 
 
 def test_only_catalogue_entries_setting_waivable_false_refuse_waivers():

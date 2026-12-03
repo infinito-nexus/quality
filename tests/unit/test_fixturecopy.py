@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from quality import fixturecopy
 from quality.fixturecopy import fixture_copies
 from quality.ruledata import FIXTURE_COPY, load, locate
 from quality.waivers import finding_notes
@@ -146,9 +147,12 @@ def test_a_note_names_the_copied_static_file(tmp_path, fixture, copied):
     assert finding_notes(fixture_copies(DATA, snapshot, None)) == expected
 
 
-def test_a_yaml_fixture_nested_beyond_the_recursion_limit_does_not_abort_the_run(tmp_path):
-    nested = "[" * 100000 + "]" * 100000 + "\n"
-    files = {STATIC: SCRIPT, "tests/fixtures/deep.yml": nested, RAW_FIXTURE: SCRIPT}
+def test_a_yaml_fixture_nested_beyond_the_recursion_limit_does_not_abort_the_run(tmp_path, monkeypatch):
+    def too_deep(*_args, **_kwargs):
+        raise RecursionError
+
+    monkeypatch.setattr(fixturecopy.yaml, "compose_all", too_deep)
+    files = {STATIC: SCRIPT, "tests/fixtures/deep.yml": "[[[]]]\n", RAW_FIXTURE: SCRIPT}
     assert copies(tmp_path, files, None) == found(RAW_FIXTURE, 1, STATIC)
 
 

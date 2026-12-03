@@ -83,16 +83,16 @@ def checked_entries(data: RuleData, entries: list, disabled: dict) -> list:
     Returns:
         The entries whose rules all ran: --rule kept them and a tool still
         enabled enforces at least one of them, so an unused one is stale.
-        An entry whose rules all refuse waivers is left out: the
-        refused-waiver check reports it instead.
+        An entry naming a rule that refuses waivers is left out: the
+        refused-waiver check reports it instead; a group name stays in.
     """
     quiet = silenced(data, disabled)
+    refused = data.unwaivable_ids()
     checked = []
     for entry in entries:
         members = data.members(entry.rule)
         selected = all(map(data.runs, members))
         enforced = not all(member.id in quiet for member in members)
-        waivable = not all(member.unwaivable for member in members)
-        if selected and enforced and waivable:
+        if selected and enforced and entry.rule not in refused:
             checked.append(entry)
     return checked
