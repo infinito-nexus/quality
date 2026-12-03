@@ -101,20 +101,36 @@ def skip_steps(statements: list) -> frozenset:
         A cursor is a name the loop's test reads, its body indexes with,
         as `lines[index]`, and nothing after the loop reads.
     """
-    return frozenset(id(item) for loop in loops(statements) for item in cursor_steps(loop, read_outside(statements, [loop.test, *loop.body])))
+    return frozenset(id(item) for loop in loops(statements) for item in cursor_steps(loop, read_beyond(statements, loop)))
 
 
-def read_outside(statements: list, parts: list) -> set:
+def read_beyond(statements: list, loop) -> set:
     """
     Args:
         statements: A function body.
-        parts: Nodes in it, as a loop's test and body without its `else`.
+        loop: A `while` loop in it.
 
     Returns:
-        The names the body reads outside those nodes.
+        The names the body reads below the loop's body, its `else`
+        included, or anywhere in a loop around it, whose next round reads
+        them after this loop ran; a read above it cannot see a step.
     """
-    inner = {id(node) for part in parts for node in ast.walk(part)}
-    return {node.id for node in loads(statements) if id(node) not in inner}
+    inner = {id(node) for part in [loop.test, *loop.body] for node in ast.walk(part)}
+    again = {id(node) for outer in around(statements, loop) for node in ast.walk(outer)}
+    end = loop.body[-1].end_lineno
+    return {node.id for node in loads(statements) if id(node) not in inner and (node.lineno > end or id(node) in again)}
+
+
+def around(statements: list, loop) -> list:
+    """
+    Args:
+        statements: A function body.
+        loop: A loop in it.
+
+    Returns:
+        Every loop of the body that holds it.
+    """
+    return [node for statement in statements for node in ast.walk(statement) if isinstance(node, LOOPS) and node is not loop and any(item is loop for item in ast.walk(node))]
 
 
 def read_after(statements: list, line: int) -> set:
@@ -144,7 +160,7 @@ def cursors(loop, outside: set) -> tuple:
     """
     Args:
         loop: A `while` loop.
-        outside: Names read outside the loop.
+        outside: Names read after the loop, see read_beyond().
 
     Returns:
         The names its test reads and its body indexes with, as `index` in
@@ -170,7 +186,7 @@ def cursor_steps(loop, outside: set) -> list:
     """
     Args:
         loop: A `while` loop.
-        outside: Names read outside the loop.
+        outside: Names read after the loop, see read_beyond().
 
     Returns:
         The integer steps of its cursors standing directly in the body of

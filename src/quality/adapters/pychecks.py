@@ -237,9 +237,11 @@ class Analyzer(Expressions):
             self.bind(node.target, self.assigned(node.value))
 
     def stmt_AugAssign(self, node):
-        skipped = self.conds.pop() if self.skip_step(node) else None
+        position = self.step_condition() if self.skip_step(node) else None
+        skipped = self.conds.pop(position) if position is not None else None
         found = self.guarded(self.taint(node.value))
-        self.conds += [skipped] if skipped else []
+        if skipped is not None:
+            self.conds.insert(position, skipped)
         self.bind(node.target, found)
 
     def stmt_For(self, node):
@@ -278,6 +280,16 @@ class Analyzer(Expressions):
         if self.steps is None:
             self.steps = skip_steps(self.root or [])
         return id(node) in self.steps
+
+    def step_condition(self):
+        """
+        Returns:
+            The position of the innermost enclosing condition, the `if` a
+            skip step stands in, past the skipped-past filters of earlier
+            statements in its body; None without one.
+        """
+        found = [index for index, (_condition, enclosing) in enumerate(self.conds) if enclosing]
+        return found[-1] if found else None
 
     def stmt_If(self, node):
         test = self.gating(node)

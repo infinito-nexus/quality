@@ -202,8 +202,27 @@ def nginx_directives(text):
     """
     lexer = shlex.shlex(text, posix=True, punctuation_chars="".join(NGINX_ENDS))
     lexer.whitespace_split = True
-    statements = [list(group) for end, group in groupby(lexer, NGINX_ENDS.__contains__) if not end]
+    statements = [list(group) for end, group in groupby(lexer, ends) if not end]
     return [(statement[0], tuple(statement[1:])) for statement in statements]
+
+
+def ends(token):
+    """
+    Args:
+        token: One token of the nginx lexer, which returns a run of
+            delimiters such as ;} as one token.
+
+    Returns:
+        True where it is such a run.
+    """
+    return bool(token) and set(token) <= NGINX_ENDS
+
+
+def test_a_block_closed_right_after_its_last_statement_ends_that_statement():
+    joined = nginx_directives("location /health { return 200;}\naccess_log /var/log/x;\n")
+    spaced = nginx_directives("location /health { return 200; }\naccess_log /var/log/x;\n")
+    assert joined == spaced
+    assert len(spaced) == 3
 
 
 def discarded(name, args):

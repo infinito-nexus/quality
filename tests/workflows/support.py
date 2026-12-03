@@ -69,6 +69,32 @@ def contexts(value: str) -> set:
     return {reference for expression in EXPRESSION.findall(value) for reference in CONTEXT.findall(expression)}
 
 
+def resolved(value: str, known: dict) -> str:
+    """
+    Args:
+        value: A workflow value holding one expression of context
+            references joined by ||.
+        known: The value of each context reference at run time; any other
+            reference, or a term that is no plain reference, is empty.
+
+    Returns:
+        What GitHub evaluates the expression to: its first non-empty term.
+    """
+    [expression] = EXPRESSION.findall(value)
+    found = [known.get(term.strip(), "") for term in expression.split("||")]
+    return next((item for item in found if item), "")
+
+
+def omitted_inputs(workflow: dict) -> dict:
+    """
+    Returns:
+        The value each optional input of a reusable workflow takes when its
+        caller leaves it out, by its context reference.
+    """
+    inputs = (triggers(workflow).get("workflow_call") or {}).get("inputs") or {}
+    return {f"inputs.{name}": spec.get("default", "") for name, spec in inputs.items() if not spec.get("required")}
+
+
 def words(line: str) -> list:
     """
     Returns:
@@ -262,12 +288,28 @@ def copies(command: list, origin: str) -> bool:
     Returns:
         True for `cp -- <source>... <target>` whose sources are plain paths
         below the origin and whose target is a plain path, the workspace
-        itself where it takes several sources.
+        itself where it takes several sources, where each source lands at
+        the path it has below the origin, so no file takes another's place.
     """
     head, sources, target = command[:2], command[2:-1], command[-1]
+    return head == ["cp", "--"] and bool(sources) and landed(sources, origin, target) and plain(target) and (target == "." or len(sources) == 1)
+
+
+def landed(sources: list, origin: str, target: str) -> bool:
+    """
+    Args:
+        sources: The source words of one cp command.
+        origin: Directory every source must lie below.
+        target: The cp target word.
+
+    Returns:
+        True where every source is a plain path below the origin that lands
+        at the path it has there: its file name for a copy to the
+        workspace itself, else the target.
+    """
     below = [source.removeprefix(f"{origin}/") for source in sources]
     fetched = all(source != path and plain(path) for source, path in zip(sources, below))
-    return head == ["cp", "--"] and bool(sources) and fetched and plain(target) and (target == "." or len(sources) == 1)
+    return fetched and all(path == (Path(path).name if target == "." else target) for path in below)
 
 
 def copied(command: list) -> list:

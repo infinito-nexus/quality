@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 import jinja2
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -15,7 +16,20 @@ INCLUDES = {
 OPENS = {"compose_networks": "networks:"}
 ROOT_USERS = {"0", "root"}
 NETWORKS = {"networks", "container_networks"}
-ATTACHMENTS = NETWORKS | {"volumes", "container_volumes", "ports", "container_ports", "environment", "tmpfs", "build", "extra_hosts", "container_extra_hosts"}
+ATTACHMENTS = NETWORKS | {
+    "volumes",
+    "container_volumes",
+    "volumes_from",
+    "configs",
+    "secrets",
+    "ports",
+    "container_ports",
+    "environment",
+    "tmpfs",
+    "build",
+    "extra_hosts",
+    "container_extra_hosts",
+}
 SIZE = re.compile(r"(\d+)([kmg]?)b?", re.IGNORECASE)
 POWERS = {"": 0, "k": 1, "m": 2, "g": 3}
 ESCAPES = {"privileged", "cap_add", "devices", "device_cgroup_rules", "sysctls"}
@@ -114,9 +128,20 @@ def test_every_service_without_a_network_of_its_own_has_none():
             assert service.get("network_mode") == "none", name
 
 
+def attachments(service: dict) -> list:
+    return [key for key in service if key in ATTACHMENTS]
+
+
+@pytest.mark.parametrize("key", ["volumes_from", "configs", "secrets"])
+def test_a_service_borrowing_volumes_configs_or_secrets_holds_an_attachment(key):
+    bare = {"user": "1000", "read_only": True}
+    assert attachments(bare) == []
+    assert attachments({**bare, key: ["other"]}) == [key]
+
+
 def test_the_scan_anchor_holds_nothing_and_runs_bounded_as_a_user():
     scan = services()["scan"]
-    assert [key for key in scan if key in ATTACHMENTS] == []
+    assert attachments(scan) == []
     assert "user" in scan
     assert size(scan.get("mem_limit")) > 0
     assert count(scan.get("pids_limit")) > 0

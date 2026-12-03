@@ -29,6 +29,7 @@ from tests.integration.support import (
 
 SERVICE_PATHS = ("service/web/", "ansible/roles/web-app-cst-quality-check/")
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+SEPARATORS = re.compile(r"[-_.]+")
 
 
 def project() -> dict:
@@ -106,12 +107,28 @@ def test_mirrors_list_the_right_project():
     assert [urlsplit(url)[:3] for url in packages] == [("https", "pypi.org", f"/project/{project()['project']['name']}/")]
 
 
+def canonical(name: str) -> str:
+    """
+    Args:
+        name: A distribution name, as metadata or a requirement spells it.
+
+    Returns:
+        Its normalized form, under which PyYAML and pyyaml are one name.
+    """
+    return SEPARATORS.sub("-", name).lower()
+
+
 def test_dependencies_are_exactly_the_third_party_imports_of_the_shipped_code():
     distributions = importlib.metadata.packages_distributions()
-    imported = {distribution for module in third_party_imports() for distribution in distributions[module]}
-    declared = {REQUIREMENT_NAME.match(requirement).group(0) for requirement in project()["project"]["dependencies"]}
+    imported = {canonical(distribution) for module in third_party_imports() for distribution in distributions[module]}
+    declared = {canonical(REQUIREMENT_NAME.match(requirement).group(0)) for requirement in project()["project"]["dependencies"]}
     assert imported
     assert imported == declared
+
+
+def test_distribution_names_match_across_case_and_separators_only():
+    assert canonical("Zope.Interface") == canonical("zope_interface") == canonical("ZOPE-interface")
+    assert canonical("zope-interface") != canonical("zopeinterface")
 
 
 def test_every_package_under_src_ships():

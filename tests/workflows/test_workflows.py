@@ -59,12 +59,14 @@ from tests.workflows.support import (
     image_index,
     load,
     notices_only,
+    omitted_inputs,
     ort_command,
     ort_pin,
     pairs,
     parsed_uses,
     reads_the_pin,
     required_pattern,
+    resolved,
     run_of,
     runs_ort,
     sandboxed,
@@ -113,6 +115,26 @@ def test_every_quality_ref_is_a_trusted_commit_checked_before_use():
         assert [ref for ref in NOT_SHAS if re.search(pattern, ref)] == [], pattern
 
 
+def test_every_quality_ref_passes_its_guard_when_the_caller_omits_every_optional_input():
+    found = []
+    for name in FILES:
+        workflow = load(name)
+        known = {reference: FULL_SHA for reference in TRUSTED_REFS} | omitted_inputs(workflow)
+        steps = [step for job in workflow["jobs"].values() for step in job.get("steps", []) if "QUALITY_REF" in step.get("env", {})]
+        for step in steps:
+            reference = resolved(step["env"]["QUALITY_REF"], known)
+            found.append((name, reference, required_pattern(commands(step["run"])[0], "QUALITY_REF")))
+    assert found
+    assert [(name, reference) for name, reference, pattern in found if not re.search(pattern, reference)] == []
+
+
+def test_an_expression_resolves_to_its_first_non_empty_reference():
+    known = {"inputs.ref": "", "job.sha": FULL_SHA}
+    assert resolved("${{ inputs.ref || job.sha }}", known) == FULL_SHA
+    assert resolved("${{ inputs.ref }}", known) == ""
+    assert resolved("${{ format('{0}', job.sha) }}", known) == ""
+
+
 def test_no_run_script_interpolates_an_expression():
     scripts = [step["run"] for step in every_step() if "run" in step]
     assert scripts
@@ -137,7 +159,7 @@ def test_tool_runs_the_named_package_of_its_own_flake():
     assert all("permissions" not in job for job in workflow["jobs"].values())
     job = workflow["jobs"]["run"]
     run = job["steps"][step_index(job, lambda step: calls(run_of(step), *words(FLAKE_RUN)))]
-    assert {f"inputs.{name}" for name in inputs} <= set().union(*map(contexts, run["env"].values()))
+    assert [name for name in inputs if contexts(run["env"].get(name.upper(), "")) != {f"inputs.{name}"}] == []
     assert commands(run["run"])[-1] == words(FLAKE_RUN)
     references = contexts(run["env"]["QUALITY_REF"])
     assert references and references <= TRUSTED_REFS
@@ -343,6 +365,14 @@ def test_the_update_pull_request_job_runs_no_tool_its_token_could_leak_to():
     taken = sorted(path for command in found for path in copied(command))
     assert taken == sorted(steps[-1]["with"]["add-paths"].split(","))
     assert taken == sorted(handed["with"]["path"].split())
+
+
+def test_a_copy_lands_each_fetched_file_at_its_own_path_only():
+    origin = "$RUNNER_TEMP/fetched"
+    assert copies(["cp", "--", f"{origin}/a.nix", f"{origin}/a.lock", "."], origin)
+    assert copies(["cp", "--", f"{origin}/pins/image", "pins/image"], origin)
+    assert not copies(["cp", "--", f"{origin}/a.lock", "a.nix"], origin)
+    assert not copies(["cp", "--", f"{origin}/pins/image", "."], origin)
 
 
 def test_ort_runs_only_on_pushes_to_one_branch():
