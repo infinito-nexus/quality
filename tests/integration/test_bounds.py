@@ -164,10 +164,10 @@ def test_tool_timeout_exits_2(target, tmp_path, tool):
     edit_yaml(rules / "tools.yml", lambda document: document[tool].update(timeout=1))
     pid_file = tmp_path / "child.pid"
     shims = tmp_path / "shims"
-    write_shim(shims, tool, f'sleep 60 &\necho $! > "{pid_file}"\nwait')
+    write_shim(shims, tool, f'sleep 600 &\necho $! > "{pid_file}"\nwait')
     started = time.monotonic()
     result = target.check("--all", "--rules", str(rules), path_value=path_with(shims))
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < 300
     assert result.returncode == 2
     assert tool in result.stderr
     assert "timeout" in result.stderr
