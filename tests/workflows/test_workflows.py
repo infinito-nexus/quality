@@ -184,6 +184,9 @@ def test_quality_fetches_the_database_before_an_offline_scan():
     assert restore < update < save < scan
     assert job["steps"][restore]["with"]["key"] == job["steps"][save]["with"]["key"]
     assert sandboxed(job["steps"][scan]["run"])
+    freed = step_index(job, lambda step: calls(run_of(step), "sudo", "rm", "-rf"))
+    assert restore < freed < update
+    assert job["steps"][freed]["if"] == job["steps"][update]["if"]
     assert "continue-on-error" not in job["steps"][scan]
 
 
