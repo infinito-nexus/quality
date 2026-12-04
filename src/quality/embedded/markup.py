@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from quality.kinds import mask_jinja
 
-TAG = re.compile(r"""<!--.*?(?:-->|\Z)|<(?P<name>[A-Za-z][\w:.-]*)(?P<attributes>(?:"[^"]*"|'[^']*'|[^'">])*)>""", re.S)
+TAG = re.compile(r"""<!--(?:-?>|.*?(?:--!?>|\Z))|<(?P<name>[A-Za-z][\w:.-]*)(?P<attributes>(?:"[^"]*"|'[^']*'|[^'">])*)>""", re.S)
 ATTRIBUTE = re.compile(
     r"""(?P<name>[^\s"'<>/=]+)(?:\s*=\s*(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s"'<>`]+)))?"""
 )
@@ -17,7 +17,7 @@ LINE_BREAK = re.compile(r"\n")
 SCRIPT = "script"
 STYLE = "style"
 CLOSERS = {name: re.compile(rf"</{name}(?=[\s/>]|\Z)", re.I) for name in (SCRIPT, STYLE)}
-COMMENTS = re.compile(r"^[ \t]*//[^\n]*|/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|$)|^[ \t]*-->[^\n]*", re.S | re.M)
+COMMENTS = re.compile(r"^[ \t]*//[^\n]*|/\*.*?(?:\*/|\Z)|<!--[^\n]*|^[ \t]*-->[^\n]*", re.S | re.M)
 SELF_CLOSING = "/"
 SOURCE = "src"
 TYPE = "type"
@@ -185,8 +185,8 @@ def block_size(element: Element) -> tuple:
 
     Returns:
         (lines, characters) of its body: the lines left once blank lines,
-        comment-only lines (`//`), `/* */` and same-line `<!-- -->` comments
-        are dropped, and the characters of those lines without their
+        comment-only lines (`//`), `/* */` comments and `<!--` up to the
+        line end are dropped, and the characters of those lines without their
         leading and trailing blanks.
     """
     code = COMMENTS.sub(lambda found: "\n" * found.group().count("\n"), element.body)
