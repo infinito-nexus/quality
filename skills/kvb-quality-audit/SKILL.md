@@ -91,11 +91,15 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      attempt, without a findings record;
    - a unit still `planned` or `in_progress`;
    - a rejection whose trace and evidence never name the seed's path and
-     line.
+     line;
+   - a rejected seed whose sha1 `security.py accept` would refuse.
 
    A `blocked` unit or archived attempt blocks like a `needs_validation`
-   record. Only an audit that does not block records each rejected seed as a
-   `security.py accept` row with the verdict's reason. It writes
+   record. An audit that does not block lists each rejected seed and records
+   none, since an acceptance is the operator's waiver: each seed's
+   `security.py accept` command, with the verdict's reason and this run's
+   council root, goes to stderr and to `<dir>/accept-<tree>.txt`, which
+   stays when `prepare` later reuses the attestation. It writes
    `<dir>/attestation-<tree>.json` with the live unit statuses under
    `coverage`, so deferred units stay visible.
 
@@ -105,8 +109,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 `verdicts` (`confirmed`, `needs_validation`, `rejected`), `severities` (of the
 confirmed ones: `critical` to `informational`), `coverage` (live unit status
 counts), `accepted` (rule, path, line,
-sha1 per recorded seed), `tokens`, `minutes` and `verdict`: `pass`, `blocked`
-or `skipped: docs-only`.
+sha1 per refuted seed, for the operator to accept), `tokens`, `minutes` and
+`verdict`: `pass`, `blocked` or `skipped: docs-only`.
 
 ## Exit codes
 

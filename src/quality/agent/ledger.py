@@ -34,6 +34,41 @@ def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
     return digest(lines[line - 1].strip()), digest("\n".join(row.strip() for row in around))
 
 
+def readable(path: Path) -> str:
+    """
+    Returns:
+        The text of path, empty for an unreadable file.
+    """
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def refusal(text: str, path: str, line: int | None, sha1: str) -> str | None:
+    """
+    Args:
+        text: Content of the reviewed file, empty when it cannot be read.
+        path: Its repository path, for the message.
+        line: The reviewed line, or None.
+        sha1: The sha1 an accepted row would name.
+
+    Returns:
+        Why an acceptance of sha1 at path and line is refused: not that
+        line's sha1, or, without a line, a line text recurring in the file
+        or a sha1 naming neither a line nor the whole file; None when it
+        fits.
+    """
+    if line is not None:
+        return None if fingerprint(text, line)[0] == sha1 else f"--sha1 is not the sha1 of line {line} of {path}"
+    twins = sum(digest(row.strip()) == sha1 for row in text.splitlines())
+    if twins > 1:
+        return f"the line occurs {twins} times in {path}; name the reviewed one with --line"
+    if twins == 0 and digest(text) != sha1:
+        return f"--sha1 names no line of {path} and is not the sha1 of the whole file"
+    return None
+
+
 def parse(text: str, source: str) -> set[Key]:
     """
     Args:

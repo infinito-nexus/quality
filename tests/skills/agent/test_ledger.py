@@ -44,3 +44,25 @@ def test_a_malformed_row_names_its_source_and_line(line):
 
 def test_a_missing_ledger_holds_no_rows(tmp_path):
     assert ledger.listing(tmp_path) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "digest", "refused"),
+    [
+        (TEXT, LINE, sha1("def long():"), None),
+        (TEXT, LINE, SHA, "not the sha1 of line"),
+        ("", LINE, sha1("def long():"), "not the sha1 of line"),
+        (TEXT, None, sha1("def long():"), None),
+        (TEXT, None, sha1(TEXT), None),
+        (TEXT + "def long():\n", None, sha1("def long():"), "occurs 2 times"),
+        (TEXT, None, SHA, "names no line"),
+    ],
+    ids=["line", "stale-line", "unreadable", "unique-text", "whole-file", "twin", "stale-file"],
+)
+def test_a_refusal_names_why_accept_would_reject_the_sha1(text, line, digest, refused):
+    problem = ledger.refusal(text, "a.py", line, digest)
+    assert problem is None if refused is None else refused in problem
+
+
+def test_an_unreadable_path_reads_as_empty(tmp_path):
+    assert ledger.readable(tmp_path / "missing") == ""

@@ -15,8 +15,11 @@ Args:
         the agents' copy and never read back), validates
         <out>/run-<tree>/findings.json and coverage-ledger.json with the
         upstream validators, refuses an audit that left a seed, a candidate
-        or a unit unfinished, records every rejected MEDUSA seed of a
-        non-blocked audit as a `security.py accept` row and writes
+        or a unit unfinished or a seed whose sha1 `security.py accept`
+        would refuse, lists every rejected MEDUSA seed of a non-blocked
+        audit under `accepted`, records none itself, prints each seed's
+        `security.py accept` command under this run's council root on
+        stderr and in <out>/accept-<tree>.txt for the operator, and writes
         <out>/attestation-<tree>.json.
 
 Output:
@@ -31,6 +34,7 @@ Exit codes:
 import argparse
 import hashlib
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -48,6 +52,9 @@ from scope import (
     resolved_range,
     toplevel,
 )
+
+from quality.agent import ledger as shared
+from quality.agent.state import root as council_root
 
 SKILL = Path(__file__).resolve().parents[1]
 UPSTREAM = SKILL / "upstream"
@@ -357,7 +364,7 @@ def traced(item: dict, seed: dict) -> bool:
     return any(place.get("file") == seed["path"] and seed["line"] in (None, place.get("line")) for place in places)
 
 
-def accepted(root: Path, plan: dict, findings: list) -> list[dict]:
+def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[str]]:
     """
     Args:
         root: The target's work tree.
@@ -365,27 +372,31 @@ def accepted(root: Path, plan: dict, findings: list) -> list[dict]:
         findings: The validated findings.
 
     Returns:
-        The seeds a rejected verdict refuted, each recorded by
-        `security.py accept` with the verdict's reason; a rejection whose
-        trace and evidence never name the seed's path and line is refused.
+        The seeds a rejected verdict refuted and, per seed, the
+        `security.py accept` command that records it under this run's
+        council root; nothing is recorded here. A rejection whose trace and
+        evidence never name the seed's path and line, or a seed whose sha1
+        `security.py accept` would refuse, is refused.
     """
     by_print = {seed["fingerprint"]: seed for seed in plan["seeds"]}
-    rows = []
+    council = f"AGENTS_COUNCIL_ROOT={council_root()}"
+    rows, commands = [], []
     for item in findings:
         seed = by_print.get(item["fingerprint"])
         if item["verdict"] != "rejected" or seed is None:
             continue
         if not traced(item, seed):
             raise Usage(f"rejected {seed['fingerprint']} never names {seed['path']}:{seed['line']} in its trace or evidence")
+        problem = shared.refusal(shared.readable(root / seed["path"]), seed["path"], seed["line"], seed["sha1"])
+        if problem is not None:
+            raise Usage(f"security.py accept would refuse {seed['fingerprint']}: {problem}")
         reason = " ".join(item["reason"].split())[:REASON_CHARS]
         flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", f"audit: {reason}"]
         if seed["line"] is not None:
             flags += ["--line", str(seed["line"])]
-        result = subprocess.run([sys.executable, str(ACCEPT), "accept", "--repo", str(root), *flags], capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            raise Usage(f"security.py accept refused {seed['fingerprint']}: {result.stderr.strip()[:REASON_CHARS]}")
+        commands.append(shlex.join(["env", council, str(ACCEPT), "accept", "--repo", str(root), *flags]))
         rows.append({key: seed[key] for key in ("rule", "path", "line", "sha1")})
-    return rows
+    return rows, commands
 
 
 def attest(args: argparse.Namespace) -> int:
@@ -393,7 +404,10 @@ def attest(args: argparse.Namespace) -> int:
     if args.invocations > plan["budget"]:
         raise Usage(f"{args.invocations} agent invocations exceed the budget of {plan['budget']}")
     findings, judgement, blocked = judged(plan, folder)
-    rows = [] if blocked else accepted(root, plan, findings)
+    rows, commands = ([], []) if blocked else accepted(root, plan, findings)
+    put(folder, f"accept-{plan['tree']}.txt", "".join(f"{command}\n" for command in commands))
+    if commands:
+        print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
     run = {
         "invocations": args.invocations,
         **judgement,
