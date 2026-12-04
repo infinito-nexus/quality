@@ -405,8 +405,8 @@ def attest(args: argparse.Namespace) -> int:
         raise Usage(f"{args.invocations} agent invocations exceed the budget of {plan['budget']}")
     findings, judgement, blocked = judged(plan, folder)
     rows, commands = ([], []) if blocked else accepted(root, plan, findings)
+    put(folder, f"accept-{plan['tree']}.txt", "".join(f"{command}\n" for command in commands))
     if commands:
-        put(folder, f"accept-{plan['tree']}.txt", "".join(f"{command}\n" for command in commands))
         print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
     run = {
         "invocations": args.invocations,

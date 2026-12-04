@@ -339,6 +339,21 @@ def test_a_blocked_audit_records_no_acceptance(target):
 
 
 @needs_node
+def test_a_blocked_re_attest_empties_the_earlier_accept_commands(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    run = prepared(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
+    first = target.attest("3", findings=[HIGH])
+    assert first.returncode == 0, first.stderr
+    commands = target.out / f"accept-{json.loads(first.stdout)['tree']}.txt"
+    assert commands.read_text(encoding="utf-8")
+    records = [rejected_high(), record("needs_validation", "audit:token")]
+    (run / "findings.json").write_text(json.dumps(sorted(records, key=lambda item: item["fingerprint"])), encoding="utf-8")
+    again = target.attest("3", findings=[HIGH])
+    assert again.returncode == 1, again.stderr
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+@needs_node
 def test_a_planted_pass_attestation_is_refused_on_reuse(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = audited(target, [record("needs_validation", "audit:token")], ledger(["app.py"]))
