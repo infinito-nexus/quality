@@ -17,7 +17,7 @@ LINE_BREAK = re.compile(r"\n")
 SCRIPT = "script"
 STYLE = "style"
 CLOSERS = {name: re.compile(rf"</{name}(?=[\s/>]|\Z)", re.I) for name in (SCRIPT, STYLE)}
-COMMENTS = re.compile(r"^[ \t]*//[^\n]*|/\*.*?(?:\*/|\Z)|<!--[^\n]*|^[ \t]*-->[^\n]*", re.S | re.M)
+COMMENTS = re.compile(r"^[ \t]*//[^\n]*|/\*.*?(?:\*/|\Z)|<!--[^\n]*|^[ \t]*--!?>[^\n]*", re.S | re.M)
 SELF_CLOSING = "/"
 SOURCE = "src"
 TYPE = "type"

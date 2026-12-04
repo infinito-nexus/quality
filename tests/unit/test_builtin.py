@@ -350,8 +350,9 @@ def test_a_comment_ends_where_the_html_parser_ends_it(comment):
     assert bodies(text, False, False) == [("script", 3, (1, 3))]
 
 
-def test_a_script_line_from_an_html_open_comment_on_is_a_comment():
-    assert bodies("<script>\na()\n<!-- b() --> c()\n</script>", False, False) == [("script", 1, (1, 3))]
+@pytest.mark.parametrize("line", ["<!-- b() --> c()", "  --> b()", "--!> b()"])
+def test_a_script_line_that_opens_or_closes_an_html_comment_is_a_comment(line):
+    assert bodies(f"<script>\na()\n{line}\n</script>", False, False) == [("script", 1, (1, 3))]
 
 
 def test_template_and_server_tags_inside_a_tag_do_not_end_it_and_count_as_text_in_a_body():
