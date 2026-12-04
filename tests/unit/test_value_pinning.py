@@ -1,7 +1,7 @@
 import pytest
 
-from quality.adapters.pymodules import Index
 from quality.adapters.valuepinning import Pins
+from tests.unit.support import def_lines, flagged_by
 
 PATH = "tests/test_config.py"
 HEAD = (
@@ -250,24 +250,12 @@ CASES = {
 }
 
 
-class Files:
-    def __init__(self, files: dict):
-        self.files = files
-
-    def text(self, path: str) -> bytes:
-        return self.files[path].encode()
-
-
 def flagged(source: str) -> list:
-    return Pins(Index(Files({PATH: HEAD + source, "app/plan.py": PLAN, "app/expected.py": "CAPS = [3, 1]\n"}))).flagged(PATH)
-
-
-def def_lines(source: str) -> list:
-    return [index for index, line in enumerate((HEAD + source).splitlines(), start=1) if line.lstrip().startswith("def test_")]
+    return flagged_by(Pins, PATH, {PATH: HEAD + source, "app/plan.py": PLAN, "app/expected.py": "CAPS = [3, 1]\n"})
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_only_the_pinning_side_of_a_case_is_reported(case):
     pinning, control = CASES[case]
-    assert flagged(pinning) == def_lines(pinning)
+    assert flagged(pinning) == def_lines(HEAD + pinning)
     assert flagged(control) == []

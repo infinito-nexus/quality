@@ -6,6 +6,7 @@ import yaml
 
 from quality import QualityError
 from quality.adapters import astgrep
+from quality.report import BLOCKER_SEVERITY
 from quality.ruledata import LENSES, build_rule, load, read_yaml
 from tests.integration.support import (
     ROOT,
@@ -19,15 +20,6 @@ from tests.integration.support import (
 )
 
 PREFIXES = ("security.", "coding.", "clean.", "legal.", "architecture.", "test.", "version.", "repo.")
-LEGAL = {
-    "legal.license-declared": ({"license-declared"}, "medium", 25),
-    "legal.vendored-license": ({"vendored-license"}, "critical", 50),
-    "legal.dependency-license": ({"dependency-license"}, "critical", 50),
-    "legal.external-request": ({"rg"}, "medium", 25),
-    "legal.reuse": ({"reuse"}, "medium", 25),
-    "legal.foreign-origin": ({"scancode"}, "critical", 50),
-    "legal.foreign-copyright": ({"scancode"}, "medium", 25),
-}
 PRINT_CALL = {"python": {"tool": "ruff", "codes": ["T201"]}}
 
 LIMIT_LEAK = re.compile(r"500|MAX_")
@@ -102,19 +94,29 @@ def test_malformed_architecture_raises(extra: dict, message: str):
         build_rule(raw, "fixture.yml", {})
 
 
-# nocheck: test.value-pinning -- licence policy guard: legal gate severities and weights
-def test_legal_rules_carry_their_enforcer_severity_and_weight():
-    found = {
-        rule["id"]: (
-            {settings.get("builtin") or settings["tool"] for settings in rule["enforcer"].values()},
-            rule["severity"],
-            rule["legal"],
-        )
-        for rule in catalogue()
-        if rule["id"].startswith("legal.")
-    }
-    assert found == LEGAL
-    assert [rule["id"] for rule in catalogue() if "legal" in rule and not rule["id"].startswith("legal.")] == []
+def legal_weights(rules: list) -> dict:
+    """
+    Returns:
+        The legal weights the rules of each severity carry.
+    """
+    weights = {}
+    for rule in rules:
+        if "legal" in rule:
+            weights.setdefault(rule["severity"], set()).add(rule["legal"])
+    return weights
+
+
+def test_only_legal_rules_carry_a_legal_weight():
+    rules = catalogue()
+    weighed = {rule["id"] for rule in rules if "legal" in rule}
+    assert weighed and weighed == {rule["id"] for rule in rules if rule["id"].startswith("legal.")}
+
+
+def test_legal_weights_follow_the_severity_and_blockers_weigh_most():
+    weights = legal_weights(catalogue())
+    assert all(len(weight) == 1 for weight in weights.values()), weights
+    blocker = weights.pop(BLOCKER_SEVERITY)
+    assert weights and min(blocker) > max(max(weight) for weight in weights.values())
 
 
 def test_lens_without_architecture_is_valid():

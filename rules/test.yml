@@ -1,6 +1,7 @@
 - id: test.text-presence
   severity: medium
   summary: "Test only checks that a file contains text; parse, render or run it and assert on the result"
+  waivable: false
   enforcer:
     python: {builtin: text-presence}
     shell: {tool: ast-grep, language: bash}
@@ -15,6 +16,7 @@
 - id: test.value-pinning
   severity: medium
   summary: "Test asserts that configuration read from the repository equals values written into it; assert logic or an invariant instead"
+  waivable: false
   enforcer:
     python: {builtin: value-pinning}
 - id: test.fixture-copy

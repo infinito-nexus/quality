@@ -1,5 +1,8 @@
+import ast
 import importlib
+import importlib.metadata
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+import yaml
 
 from tests.distribution.support import SYSTEM, copy_of, needs_nix, nix_eval
 from tests.integration.support import (
@@ -24,10 +28,47 @@ from tests.integration.support import (
 )
 
 SERVICE_PATHS = ("service/web/", "ansible/roles/web-app-cst-quality-check/")
+REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+SEPARATORS = re.compile(r"[-_.]+")
 
 
 def project() -> dict:
     return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def package_root(package: str, mapping: dict) -> Path:
+    """
+    Args:
+        package: A dotted package name.
+        mapping: tool.setuptools.package-dir of pyproject.toml.
+
+    Returns:
+        The directory setuptools builds the package from: the longest
+        mapped prefix of the package, "" mapping the root, with the rest
+        of the name as subdirectories.
+    """
+    prefix = max((key for key in mapping if key == "" or package == key or package.startswith(f"{key}.")), key=len)
+    rest = package.removeprefix(prefix).lstrip(".")
+    return ROOT / mapping[prefix] / rest.replace(".", "/")
+
+
+def third_party_imports() -> set:
+    """
+    Returns:
+        The top-level modules the shipped packages import that are neither
+        in the standard library nor one of the shipped packages.
+    """
+    setuptools = project()["tool"]["setuptools"]
+    shipped = set(setuptools["packages"])
+    found = set()
+    for package in shipped:
+        for path in package_root(package, setuptools["package-dir"]).glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    found |= {alias.name.split(".")[0] for alias in node.names}
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    found.add(node.module.split(".")[0])
+    return found - set(sys.stdlib_module_names) - {package.split(".")[0] for package in shipped}
 
 
 def tracked_files() -> list:
@@ -62,12 +103,11 @@ def wheel(tmp_path_factory) -> Path:
     return next(dist.glob("kvb_quality-*.whl"))
 
 
-# nocheck: test.value-pinning -- licence policy guard: MIT project licence
-def test_license_is_mit():
-    text = (ROOT / "LICENSE").read_text(encoding="utf-8")
-    assert text.startswith("MIT License")
-    assert "Permission is hereby granted, free of charge" in text
-    assert project()["project"]["license"] == "MIT"
+def test_ort_evaluates_the_declared_license():
+    declared = project()["project"]["license"]
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ort.yml").read_text(encoding="utf-8"))
+    scanned = [job["env"]["PROJECT_LICENSE"] for job in workflow["jobs"].values() if "PROJECT_LICENSE" in job.get("env", {})]
+    assert scanned == [declared]
 
 
 def test_every_script_resolves_to_a_callable():
@@ -84,9 +124,36 @@ def test_mirrors_list_the_right_project():
     assert [urlsplit(url)[:3] for url in packages] == [("https", "pypi.org", f"/project/{project()['project']['name']}/")]
 
 
-# nocheck: test.value-pinning -- security policy guard: runtime dependency allow-list
-def test_dependencies_are_only_pyyaml_and_pathspec():
-    assert sorted(project()["project"]["dependencies"]) == ["PyYAML", "pathspec"]
+def canonical(name: str) -> str:
+    """
+    Args:
+        name: A distribution name, as metadata or a requirement spells it.
+
+    Returns:
+        Its normalized form, under which PyYAML and pyyaml are one name.
+    """
+    return SEPARATORS.sub("-", name).lower()
+
+
+def test_dependencies_are_exactly_the_third_party_imports_of_the_shipped_code():
+    distributions = importlib.metadata.packages_distributions()
+    imported = {canonical(distribution) for module in third_party_imports() for distribution in distributions[module]}
+    declared = {canonical(REQUIREMENT_NAME.match(requirement).group(0)) for requirement in project()["project"]["dependencies"]}
+    assert imported
+    assert imported == declared
+
+
+def test_distribution_names_match_across_case_and_separators_only():
+    assert canonical("Zope.Interface") == canonical("zope_interface") == canonical("ZOPE-interface")
+    assert canonical("zope-interface") != canonical("zopeinterface")
+
+
+def test_a_package_resolves_through_its_longest_mapped_prefix():
+    mapping = {"": "src", "pkg.data": "data"}
+    assert package_root("pkg.data", mapping) == ROOT / "data"
+    assert package_root("pkg.data.nested", mapping) == ROOT / "data" / "nested"
+    assert package_root("pkg.database", mapping) == ROOT / "src" / "pkg" / "database"
+    assert package_root("pkg", mapping) == ROOT / "src" / "pkg"
 
 
 def test_every_package_under_src_ships():

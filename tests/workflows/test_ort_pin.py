@@ -45,12 +45,10 @@ def registry(digest: str):
     return fetch, seen
 
 
-# nocheck: test.value-pinning -- security policy guard: digest pin of the ORT image
-def test_the_committed_pin_is_well_formed():
-    assert pin.parsed((ROOT / ".github" / "ort" / "image").read_text(encoding="utf-8")).group("host", "name") == (
-        "ghcr.io",
-        "oss-review-toolkit/ort",
-    )
+def test_the_committed_pin_passes_the_check_the_workflow_reads_it_with(capsys):
+    committed = ROOT / ".github" / "ort" / "image"
+    assert pin.main(["check", str(committed)]) == 0
+    assert capsys.readouterr().out == committed.read_text(encoding="utf-8")
 
 
 def test_update_pins_the_newest_semver_release_by_its_digest(tmp_path):

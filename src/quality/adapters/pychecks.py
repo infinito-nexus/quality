@@ -1,5 +1,6 @@
 import ast
 
+from quality.adapters.pybookkeeping import skip_steps
 from quality.adapters.pylabels import (
     ABSENT,
     ARITY,
@@ -148,6 +149,9 @@ class Analyzer(Expressions):
         self.conds = []
         self.root = None
         self.listed = None
+        self.reset = None
+        self.steps = None
+        self.fills = None
 
     def record(self, check) -> None:
         self.checks.append(frozenset(check))
@@ -220,7 +224,7 @@ class Analyzer(Expressions):
             if handler is not None:
                 handler(statement)
             if isinstance(statement, ast.If) and not statement.orelse and exits(statement.body):
-                self.conds.append(skip_condition(flip(self.taint(statement.test)), waived(statement.test)))
+                self.conds.append(skip_condition(flip(self.gating(statement)), waived(statement.test)))
         del self.conds[depth:]
 
     def stmt_Assign(self, node):
@@ -233,7 +237,12 @@ class Analyzer(Expressions):
             self.bind(node.target, self.assigned(node.value))
 
     def stmt_AugAssign(self, node):
-        self.bind(node.target, self.guarded(self.taint(node.value)))
+        position = self.step_condition() if self.skip_step(node) else None
+        skipped = self.conds.pop(position) if position is not None else None
+        found = self.guarded(self.taint(node.value))
+        if skipped is not None:
+            self.conds.insert(position, skipped)
+        self.bind(node.target, found)
 
     def stmt_For(self, node):
         source = self.taint(node.iter)
@@ -252,8 +261,38 @@ class Analyzer(Expressions):
         self.conds.pop()
         self.block(node.orelse)
 
+    def gating(self, node) -> frozenset:
+        """
+        Args:
+            node: An `if`.
+
+        Returns:
+            The taint of its test, read with its body at hand, so a sentinel
+            test whose body only refills that sentinel and that has no
+            `else` drops its tags.
+        """
+        self.fills = None if node.orelse else node.body
+        found = self.taint(node.test)
+        self.fills = None
+        return found
+
+    def skip_step(self, node) -> bool:
+        if self.steps is None:
+            self.steps = skip_steps(self.root or [])
+        return id(node) in self.steps
+
+    def step_condition(self):
+        """
+        Returns:
+            The position of the innermost enclosing condition, the `if` a
+            skip step stands in, past the skipped-past filters of earlier
+            statements in its body; None without one.
+        """
+        found = [index for index, (_condition, enclosing) in enumerate(self.conds) if enclosing]
+        return found[-1] if found else None
+
     def stmt_If(self, node):
-        test = self.taint(node.test)
+        test = self.gating(node)
         for condition, body in ((test, node.body), (flip(test), node.orelse)):
             self.conds.append((condition, True))
             self.block(body)

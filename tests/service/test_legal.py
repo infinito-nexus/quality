@@ -1,8 +1,11 @@
 import json
 import re
+import shlex
+from itertools import groupby
 
 import jinja2
 import pytest
+import yaml
 
 from tests.service.support import ROLE, ROOT, load_launcher
 from tests.service.webapp import BASE, build, headers
@@ -20,7 +23,8 @@ HOST_LOG_DAYS = 5
 LEGAL = {"controller": CONTROLLER, "resolvers": RESOLVERS, "host_log_days": HOST_LOG_DAYS}
 RETENTION_HOURS = 7
 SESSION_HOURS = 3
-LOG_DIRECTIVES = {"access_log off;", "error_log /dev/null crit;"}
+DISCARDS = {"access_log": ("off",), "error_log": ("/dev/null",)}
+NGINX_ENDS = {";", "{", "}"}
 BASIS = re.compile(r"(?:Legal basis|Rechtsgrundlage): (Art\. 6\S*(?: Abs\. 1 lit\. [a-f])? (?:GDPR|DSGVO))")
 LOG_CLAIMS = {
     "en": {
@@ -161,13 +165,69 @@ DEMO_CASES = (
     ("core-contact-on-own-domain", {**OPERATOR, "contact": CORE_DEFAULTS["contact"]}, "infinito.nexus", []),
     ("core-contact-on-foreign-domain", {**OPERATOR, "contact": CORE_DEFAULTS["contact"]}, "example.org", ["email"]),
 )
-STACK_INCLUDE = """    name: svc-stack
-    tasks_from: consumer.yml
-"""
-SERVER_VHOST = """vhosts:
-  default:
-    extra_template: nginx/server.conf.j2
-"""
+STACK_INCLUDE = {"name": "svc-stack", "tasks_from": "consumer.yml"}
+SERVER_CONF = ROLE / "templates" / "nginx" / "server.conf.j2"
+
+
+def read_yaml(path):
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def vhost_templates():
+    """
+    Returns:
+        The template each vhost of the role's server meta adds, as a path.
+    """
+    vhosts = read_yaml(ROLE / "meta" / "server.yml")["vhosts"]
+    return {ROLE / "templates" / vhost["extra_template"] for vhost in vhosts.values()}
+
+
+def rendered(path):
+    """
+    Returns:
+        The template rendered as the role renders it; it reads no variable,
+        and StrictUndefined fails on any it starts to read.
+    """
+    return jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(path.read_text(encoding="utf-8")).render()
+
+
+def nginx_directives(text):
+    """
+    Args:
+        text: An nginx configuration.
+
+    Returns:
+        The name and the arguments of every statement, comments stripped,
+        quotes honoured, split at ; and at block braces.
+    """
+    lexer = shlex.shlex(text, posix=True, punctuation_chars="".join(NGINX_ENDS))
+    lexer.whitespace_split = True
+    statements = [list(group) for end, group in groupby(lexer, ends) if not end]
+    return [(statement[0], tuple(statement[1:])) for statement in statements]
+
+
+def ends(token):
+    """
+    Args:
+        token: One token of the nginx lexer, which returns a run of
+            delimiters such as ;} as one token.
+
+    Returns:
+        True where it is such a run.
+    """
+    return bool(token) and set(token) <= NGINX_ENDS
+
+
+def test_a_block_closed_right_after_its_last_statement_ends_that_statement():
+    joined = nginx_directives("location /health { return 200;}\naccess_log /var/log/x;\n")
+    spaced = nginx_directives("location /health { return 200; }\naccess_log /var/log/x;\n")
+    assert joined == spaced
+    assert len(spaced) == 3
+
+
+def discarded(name, args):
+    target = DISCARDS.get(name)
+    return target is not None and args[: len(target)] == target
 
 
 def flake_packages():
@@ -229,12 +289,12 @@ def test_privacy_pages_name_the_legal_basis_of_each_processing(tmp_path):
             assert BASIS.findall(item) == [basis], (language, start)
 
 
-# nocheck: test.value-pinning -- licence policy guard: published privacy log claims
 def test_privacy_log_claims_match_the_code(tmp_path):
-    directives = (ROLE / "templates" / "nginx" / "server.conf.j2").read_text(encoding="utf-8").splitlines()
-    assert {line.strip() for line in directives if "log" in line.strip().split(" ")[0]} == LOG_DIRECTIVES
-    assert STACK_INCLUDE in (ROLE / "tasks" / "00_core.yml").read_text(encoding="utf-8")
-    assert SERVER_VHOST in (ROLE / "meta" / "server.yml").read_text(encoding="utf-8")
+    logs = [directive for directive in nginx_directives(rendered(SERVER_CONF)) if "log" in directive[0]]
+    assert {name for name, _args in logs} >= DISCARDS.keys()
+    assert [directive for directive in logs if not discarded(*directive)] == []
+    assert STACK_INCLUDE in [task.get("include_role") for task in read_yaml(ROLE / "tasks" / "00_core.yml")]
+    assert vhost_templates() == {SERVER_CONF}
     assert "--log-driver=none" in load_launcher().Launcher(BASE).sandbox("probe", "none")
     app, _state = build(tmp_path, **LEGAL)
     for language, claims in LOG_CLAIMS.items():
