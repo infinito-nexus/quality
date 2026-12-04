@@ -39,14 +39,60 @@
   enforcer: refused-waiver
 - id: clean.inline-script
   severity: medium
-  summary: Inline script exceeds the logical line limit
+  summary: Inline script exceeds the logical line limit, or in markup the character limit; move it into a file of its own
   metric:
     limit: 11
+    characters: 600
   enforcer:
     workflow: &inline-script
       builtin: inline-script
     yaml: *inline-script
     dockerfile: *inline-script
+    html: &markup-script
+      builtin: markup-script
+    xhtml: *markup-script
+    svg: *markup-script
+    php: *markup-script
+    phtml: *markup-script
+    markdown: *markup-script
+    mdx: *markup-script
+    vue: *markup-script
+    svelte: *markup-script
+    markup-template: *markup-script
+- id: clean.inline-style
+  severity: medium
+  summary: Style block over the logical line or character limit, or style attribute over the declaration limit; move it into a .css file
+  metric:
+    limit: 11
+    characters: 600
+    declarations: 3
+  enforcer:
+    html: &inline-style
+      builtin: inline-style
+    xhtml: *inline-style
+    svg: *inline-style
+    php: *inline-style
+    phtml: *inline-style
+    markdown: *inline-style
+    mdx: *inline-style
+    vue: *inline-style
+    svelte: *inline-style
+    markup-template: *inline-style
+- id: clean.inline-handler
+  severity: medium
+  summary: Inline on* event handler attribute; bind the handler from a .js file
+  enforcer:
+    html: &inline-handler
+      builtin: inline-handler
+    xhtml: *inline-handler
+    svg: *inline-handler
+    php: *inline-handler
+    phtml: *inline-handler
+    markdown: *inline-handler
+    mdx: *inline-handler
+    vue: *inline-handler
+    svelte: *inline-handler
+    markup-template: *inline-handler
 - id: clean.embedded-code
   severity: medium
   summary: Program handed to an interpreter as text; move it into a file of its own
