@@ -15,8 +15,9 @@ Args:
         the agents' copy and never read back), validates
         <out>/run-<tree>/findings.json and coverage-ledger.json with the
         upstream validators, refuses an audit that left a seed, a candidate
-        or a unit unfinished, records every rejected MEDUSA seed of a
-        non-blocked audit as a `security.py accept` row and writes
+        or a unit unfinished, lists every rejected MEDUSA seed of a
+        non-blocked audit under `accepted` with its `security.py accept`
+        command on stderr for the operator, records none itself and writes
         <out>/attestation-<tree>.json.
 
 Output:
@@ -31,6 +32,7 @@ Exit codes:
 import argparse
 import hashlib
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -365,9 +367,10 @@ def accepted(root: Path, plan: dict, findings: list) -> list[dict]:
         findings: The validated findings.
 
     Returns:
-        The seeds a rejected verdict refuted, each recorded by
-        `security.py accept` with the verdict's reason; a rejection whose
-        trace and evidence never name the seed's path and line is refused.
+        The seeds a rejected verdict refuted; a rejection whose trace and
+        evidence never name the seed's path and line is refused. Nothing is
+        recorded: each seed's `security.py accept` command goes to stderr
+        for the operator.
     """
     by_print = {seed["fingerprint"]: seed for seed in plan["seeds"]}
     rows = []
@@ -381,9 +384,7 @@ def accepted(root: Path, plan: dict, findings: list) -> list[dict]:
         flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", f"audit: {reason}"]
         if seed["line"] is not None:
             flags += ["--line", str(seed["line"])]
-        result = subprocess.run([sys.executable, str(ACCEPT), "accept", "--repo", str(root), *flags], capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            raise Usage(f"security.py accept refused {seed['fingerprint']}: {result.stderr.strip()[:REASON_CHARS]}")
+        print(shlex.join([str(ACCEPT), "accept", "--repo", str(root), *flags]), file=sys.stderr)
         rows.append({key: seed[key] for key in ("rule", "path", "line", "sha1")})
     return rows
 

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -231,13 +232,17 @@ def test_identical_lines_in_two_files_are_two_seeds(target):
 
 
 @needs_node
-def test_a_rejected_seed_becomes_one_acceptance_and_a_low_finding_passes(target):
+def test_a_rejected_seed_is_left_to_the_operator_and_a_low_finding_passes(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = audited(target, [rejected_high(), record("confirmed", "audit:echo", "low")], ledger(["app.py"]), findings=[HIGH])
     assert result.returncode == 0, result.stderr
     document = json.loads(result.stdout)
     assert (document["verdict"], document["verdicts"], document["severities"]["low"]) == ("pass", {"confirmed": 1, "needs_validation": 0, "rejected": 1}, 1)
     assert document["accepted"] == [{"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1}]
+    assert not (Path(target.env["AGENTS_COUNCIL_ROOT"]) / "security-accepted.jsonl").exists()
+    [command] = [shlex.split(line) for line in result.stderr.splitlines() if " accept " in line]
+    proposed = subprocess.run([sys.executable, *command], env=target.env, capture_output=True, text=True, check=False)
+    assert proposed.returncode == 0, proposed.stderr
     rows = (Path(target.env["AGENTS_COUNCIL_ROOT"]) / "security-accepted.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(row)["reason"] for row in rows] == ["audit: Only a test constant reaches it."]
     again = target.prepare()
