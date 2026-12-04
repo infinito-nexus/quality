@@ -1,6 +1,4 @@
-import hashlib
 import json
-import os
 import shlex
 import shutil
 import subprocess
@@ -10,166 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from tests.skills.gitcase import GitCase
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SKILL = REPO_ROOT / "skills" / "kvb-quality-audit"
-AUDIT = SKILL / "scripts" / "audit.py"
-SEEDED = "token = request.args['t']  # MARK-HIGH"
-SHA1 = hashlib.sha1(SEEDED.encode()).hexdigest()
-HIGH = {"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1, "severity": "high"}
-
-
-def seed_print(item: dict) -> str:
-    place = hashlib.sha256(f"{item['path']}\0{item['line']}\0{item['sha1']}".encode()).hexdigest()
-    return f"medusa:{item['rule']}:{place}"
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node runs the upstream validators")
-
-
-class Target(GitCase):
-    def __init__(self, base: Path):
-        """
-        Args:
-            base: Directory for the fixture repository, the council and the output.
-        """
-        self.repo = base / "repo"
-        self.repo.mkdir()
-        self.out = base / "out"
-        self.env = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(base),
-            "PYTHONPATH": str(REPO_ROOT / "src"),
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "AGENTS_COUNCIL_ROOT": str(base / "council"),
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_AUTHOR_NAME": "Test",
-            "GIT_AUTHOR_EMAIL": "test@example.org",
-            "GIT_COMMITTER_NAME": "Test",
-            "GIT_COMMITTER_EMAIL": "test@example.org",
-        }
-        self.git("init", "-q", "-b", "main")
-        self.commit({"app.py": "print(1)\n", "README.md": "# app\n"})
-        self.git("tag", "v1.0.0")
-
-    def medusa(self, findings: list) -> Path:
-        report = self.repo.parent / "medusa.json"
-        report.write_text(json.dumps({"security": 100, "findings": findings}), encoding="utf-8")
-        return report
-
-    def run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(AUDIT), *args], env=self.env, capture_output=True, text=True, check=False)
-
-    def shared(self, command: str, findings: list | None) -> list:
-        report = self.medusa([] if findings is None else findings)
-        return [command, "--repo", str(self.repo), "--out", str(self.out), "--budget", "4", "--medusa", str(report)]
-
-    def prepare(self, *extra: str, findings: list | None = None) -> subprocess.CompletedProcess:
-        return self.run(*self.shared("prepare", findings), *extra)
-
-    def attest(self, invocations: str, findings: list | None = None) -> subprocess.CompletedProcess:
-        counters = ("--invocations", invocations, "--tokens", "1200", "--minutes", "3")
-        return self.run(*self.shared("attest", findings), *counters)
-
-
-def place(kind: str, line: int) -> dict:
-    return {"file": "app.py", "line": line, "description": "Read in the audit."} | ({"kind": kind, "scope": "main"} if kind else {})
-
-
-def record(verdict: str, fingerprint: str, severity: str | None = None) -> dict:
-    common = {"verdict": verdict, "fingerprint": fingerprint, "title": "Candidate", "description": "Checked.", "trace": [place("entrypoint", 2)], "evidence": [place("", 2)]}
-    if verdict == "rejected":
-        return common | {"claimed_root_cause": "Input reaches the token.", "reason": "Only a test constant\nreaches it."}
-    if verdict == "needs_validation":
-        return common | {"claimed_root_cause": "Input reaches the token.", "blockers": ["No sandbox."], "validation_plan": {"local": "Run it."}}
-    score = {"score": severity, "reason": "Fixture."}
-    return common | {
-        "root_cause": "The token is echoed.",
-        "intended_behavior": "A generic message.",
-        "conditions": [{"kind": "data_state", "description": "A token."}],
-        "execution": {"attacker_perspective": "A client.", "payloads": ["t"], "instructions": ["Send it."], "observed_result": "Echoed."},
-        "remediation": {"strategy": "Drop the echo."},
-        "severity": {"likelihood": score, "impact": score, "overall_severity": severity},
-        "confidence": {"score": "high", "reason": "Reproduced."},
-    }
-
-
-def ledger(paths: list, fingerprints: list | None = None) -> list:
-    refs = {"surface": "app.py#main", "boundary": "app.py#main", "subsystem": "app", "attack_class": "ATTACK-CLASSES.md#Injection"}
-    check = {"agent_id": "hunter-1", "reviewed_paths": paths, "invariant": "No input reaches the call.", "method": "source", "result": "Held.", "artifact": None}
-    unit = {
-        "coverage_id": "::".join(urllib.parse.quote(refs[key], safe="-._~") for key in ("surface", "boundary", "subsystem", "attack_class")),
-        "canonical_refs": refs,
-        "surface": "Main entry",
-        "boundary": "Input handling",
-        "subsystem": "App",
-        "attack_class": "Injection",
-        "starting_paths": paths,
-        "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
-        "selected_companion_blocks": [],
-        "excluded_blocks": [],
-        "prior_status": "new",
-        "attempts": [],
-        "wave": 1,
-        "status": "candidate" if fingerprints else "covered",
-        "agent_id": "hunter-1",
-        "reviewed_paths": paths,
-        "local_checks": [check],
-        "result_fingerprints": fingerprints or [],
-        "unresolved": [],
-    }
-    return [unit]
-
-
-def archived(status: str, fingerprints: list | None = None) -> dict:
-    unit = ledger(["app.py"])[0]
-    refs = unit["canonical_refs"] | {"surface": "app.py#other"}
-    check = unit["local_checks"][0] | {"agent_id": "hunter-2"}
-    attempt = {
-        "wave": 1,
-        "status": status,
-        "agent_id": "hunter-2",
-        "reviewed_paths": ["app.py"],
-        "local_checks": [check],
-        "result_fingerprints": fingerprints or [],
-        "unresolved": ["Needs a sandbox."] if status == "blocked" else [],
-        "reassignment_reason": "The critic reassigned it.",
-    }
-    return unit | {
-        "coverage_id": "::".join(urllib.parse.quote(refs[key], safe="-._~") for key in ("surface", "boundary", "subsystem", "attack_class")),
-        "canonical_refs": refs,
-        "surface": "Other entry",
-        "attempts": [attempt],
-        "wave": 2,
-        "status": "deferred",
-        "agent_id": None,
-        "reviewed_paths": [],
-        "local_checks": [],
-        "result_fingerprints": [],
-        "unresolved": ["quick_profile_final_critic: reassigned."],
-    }
-
-
-def prepared(target: Target, records: list, units: list, findings: list | None = None) -> Path:
-    plan = json.loads(target.prepare(findings=findings).stdout)
-    run = target.out / f"run-{plan['tree']}"
-    run.mkdir()
-    (run / "findings.json").write_text(json.dumps(sorted(records, key=lambda item: item["fingerprint"])), encoding="utf-8")
-    (run / "coverage-ledger.json").write_text(json.dumps(sorted(units, key=lambda unit: unit["coverage_id"])), encoding="utf-8")
-    return run
-
-
-def audited(target: Target, records: list, units: list, findings: list | None = None) -> subprocess.CompletedProcess:
-    prepared(target, records, units, findings)
-    return target.attest("3", findings=findings)
-
-
-def rejected_high() -> dict:
-    return record("rejected", seed_print(HIGH))
-
-
-@pytest.fixture
-def target(tmp_path):
-    return Target(tmp_path)
+from tests.skills.audit.support import (
+    HIGH,
+    SEEDED,
+    SHA1,
+    SKILL,
+    archived,
+    audited,
+    ledger,
+    needs_node,
+    prepared,
+    record,
+    rejected_high,
+    seed_print,
+)
 
 
 def test_the_vendored_upstream_matches_its_lock_file_byte_for_byte(target, tmp_path):
@@ -239,14 +91,30 @@ def test_a_rejected_seed_is_left_to_the_operator_and_a_low_finding_passes(target
     document = json.loads(result.stdout)
     assert (document["verdict"], document["verdicts"], document["severities"]["low"]) == ("pass", {"confirmed": 1, "needs_validation": 0, "rejected": 1}, 1)
     assert document["accepted"] == [{"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1}]
-    assert not (Path(target.env["AGENTS_COUNCIL_ROOT"]) / "security-accepted.jsonl").exists()
-    [command] = [shlex.split(line) for line in result.stderr.splitlines() if " accept " in line]
-    proposed = subprocess.run([sys.executable, *command], env=target.env, capture_output=True, text=True, check=False)
+    council = Path(target.env["AGENTS_COUNCIL_ROOT"])
+    assert not (council / "security-accepted.jsonl").exists()
+    printed = [line for line in result.stderr.splitlines() if " accept " in line]
+    assert (target.out / f"accept-{document['tree']}.txt").read_text(encoding="utf-8").splitlines() == printed
+    [command] = [shlex.split(line) for line in printed]
+    assert command[:2] == ["env", f"AGENTS_COUNCIL_ROOT={council}"]
+    elsewhere = {key: value for key, value in target.env.items() if key != "AGENTS_COUNCIL_ROOT"}
+    proposed = subprocess.run(["env", command[1], sys.executable, *command[2:]], env=elsewhere, capture_output=True, text=True, check=False)
     assert proposed.returncode == 0, proposed.stderr
-    rows = (Path(target.env["AGENTS_COUNCIL_ROOT"]) / "security-accepted.jsonl").read_text(encoding="utf-8").splitlines()
+    rows = (council / "security-accepted.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(row)["reason"] for row in rows] == ["audit: Only a test constant reaches it."]
     again = target.prepare()
     assert (again.returncode, json.loads(again.stdout)) == (0, document)
+
+
+@needs_node
+def test_a_rejected_seed_with_a_stale_sha1_refuses_the_attestation(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    stale = HIGH | {"sha1": "c" * 40}
+    result = audited(target, [record("rejected", seed_print(stale))], ledger(["app.py"]), findings=[stale])
+    assert result.returncode == 2
+    assert "security.py accept would refuse" in result.stderr
+    assert not list(target.out.glob("attestation-*.json"))
+    assert not list(target.out.glob("accept-*.txt"))
 
 
 @needs_node

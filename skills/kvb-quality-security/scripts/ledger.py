@@ -54,21 +54,11 @@ def reviewed_context(parser: argparse.ArgumentParser, root: Path, args: argparse
         --sha1 is not that line's, or, without --line, when the line's text
         recurs in the file or --sha1 names neither a line nor the whole file.
     """
-    if args.line is not None:
-        sha1, context = fingerprint(root, args.path, args.line)
-        if sha1 != args.sha1:
-            parser.error(f"--sha1 is not the sha1 of line {args.line} of {args.path}")
-        return context
-    try:
-        text = (root / args.path).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        text = ""
-    twins = sum(shared.digest(row.strip()) == args.sha1 for row in text.splitlines())
-    if twins > 1:
-        parser.error(f"the line occurs {twins} times in {args.path}; name the reviewed one with --line")
-    if twins == 0 and shared.digest(text) != args.sha1:
-        parser.error(f"--sha1 names no line of {args.path} and is not the sha1 of the whole file")
-    return None
+    text = shared.readable(root / args.path)
+    problem = shared.refusal(text, args.path, args.line, args.sha1)
+    if problem is not None:
+        parser.error(problem)
+    return None if args.line is None else shared.fingerprint(text, args.line)[1]
 
 
 def rows_of(args: argparse.Namespace, root: str, context: str | None) -> list[dict]:
