@@ -32,6 +32,12 @@ extensions:
   .md: markdown
   .html: html
   .htm: html
+  .xhtml: xhtml
+  .svg: svg
+  .phtml: phtml
+  .mdx: mdx
+  .vue: vue
+  .svelte: svelte
   .css: css
   .sql: sql
   .toml: toml
@@ -82,6 +88,39 @@ globs:
     - "*.nginx.conf"
     - "**/nginx/**/*.conf"
     - "**/conf.d/*.conf"
+  markup-template:
+    - "*.html.twig"
+    - "*.htm.twig"
+    - "*.xhtml.twig"
+    - "*.svg.twig"
+    - "*.html.erb"
+    - "*.htm.erb"
+    - "*.xhtml.erb"
+    - "*.svg.erb"
+    - "*.html.hbs"
+    - "*.htm.hbs"
+    - "*.xhtml.hbs"
+    - "*.svg.hbs"
+    - "*.html.handlebars"
+    - "*.htm.handlebars"
+    - "*.xhtml.handlebars"
+    - "*.svg.handlebars"
+    - "*.html.mustache"
+    - "*.htm.mustache"
+    - "*.xhtml.mustache"
+    - "*.svg.mustache"
+    - "*.html.njk"
+    - "*.htm.njk"
+    - "*.xhtml.njk"
+    - "*.svg.njk"
+    - "*.html.ejs"
+    - "*.htm.ejs"
+    - "*.xhtml.ejs"
+    - "*.svg.ejs"
+    - "*.html.liquid"
+    - "*.htm.liquid"
+    - "*.xhtml.liquid"
+    - "*.svg.liquid"
 names:
   dockerfile: [Dockerfile, Containerfile]
 binary_names: [.DS_Store, Thumbs.db]
@@ -145,3 +184,11 @@ comment_markers:
   tex: "%"
   css: "/*"
   html: "<!--"
+  xhtml: "<!--"
+  svg: "<!--"
+  phtml: "<!--"
+  markdown: "<!--"
+  mdx: "{/*"
+  vue: "<!--"
+  svelte: "<!--"
+  markup-template: "<!--"

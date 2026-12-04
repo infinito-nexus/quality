@@ -7,6 +7,7 @@ import yaml
 from quality import QualityError
 from quality.adapters.textpresence import text_presence
 from quality.adapters.valuepinning import value_pinning
+from quality.embedded.inline import inline_handlers, inline_styles, markup_scripts
 from quality.embedded.program import javascript_bodies, python_bodies
 from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
@@ -442,6 +443,9 @@ BUILTINS = {
     "file-lines": file_lines,
     "inline-script": inline_scripts,
     "embedded-code": embedded_code,
+    "markup-script": markup_scripts,
+    "inline-style": inline_styles,
+    "inline-handler": inline_handlers,
     "uncounted-line-break": uncounted_line_breaks,
     "json-syntax": syntax(json_error),
     "yaml-syntax": syntax(yaml_error),

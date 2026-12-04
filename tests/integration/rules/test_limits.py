@@ -288,3 +288,87 @@ def test_clone_limit(target, tmp_path):
     assert control.returncode == 0
     raw = json.loads((output / "jscpd-report.json").read_text(encoding="utf-8"))
     assert raw["duplicates"] == []
+
+
+MARKUP_RULES = ("clean.inline-script", "clean.inline-style", "clean.inline-handler")
+MARKUP_FORMATS = [
+    "page.html",
+    "page.htm",
+    "page.xhtml",
+    "page.html.j2",
+    "page.html.twig",
+    "page.php",
+    "page.phtml",
+    "page.svg",
+    "page.md",
+    "page.mdx",
+    "page.vue",
+    "page.svelte",
+]
+ISLANDS = (
+    f'<script type="application/json">{{"a": "{"x" * 700}"}}</script>\n'
+    + '<script type="importmap">\n' + "{}\n" * 20 + "</script>\n"
+    + '<script src="app.js"></script>\n'
+)
+
+
+def style_block(lines: int, opening: str) -> str:
+    return opening + "\n" + "".join(f".c{index} {{ color: red; }}\n" for index in range(lines)) + "</style>\n"
+
+
+def markup_page(style_lines: int, script_characters: int, declarations: int, handler: str) -> str:
+    inline = ";".join(f"p{index}:1" for index in range(declarations))
+    return (
+        f'<button{handler} style="{inline}">go</button>\n'
+        + style_block(style_lines, "<style>")
+        + f"<script>{'x' * script_characters}</script>\n"
+    )
+
+
+def markup_findings(result) -> list:
+    return sorted(
+        (item["rule"], item["path"], item["line"], item["value"])
+        for item in report(result)["findings"]
+        if item["rule"] in MARKUP_RULES
+    )
+
+
+def markup_check(target) -> list:
+    return markup_findings(target.check("--all", "--json", *(flag for rule in MARKUP_RULES for flag in ("--rule", rule))))
+
+
+def test_markup_blocks_and_attributes_alike_in_every_format(target):
+    for path in MARKUP_FORMATS:
+        target.write(f"hit/{path}", markup_page(12, 601, 4, ' onclick="x()"'))
+        target.write(f"clean/{path}", markup_page(11, 600, 3, "") + ISLANDS)
+    target.write("hit/notes.j2", markup_page(12, 601, 4, ' onclick="x()"'))
+    target.commit()
+    expected = [("clean.inline-handler", 1, None), ("clean.inline-style", 1, 4), ("clean.inline-style", 2, 12), ("clean.inline-script", 16, 601)]
+    assert markup_check(target) == sorted((rule, f"hit/{path}", line, value) for path in MARKUP_FORMATS for rule, line, value in expected)
+
+
+def test_a_jinja_page_measures_its_blocks_with_template_tags_as_text(target):
+    includes = "".join(f'{{% include "part{index}.js" %}}\n\n' for index in range(12))
+    page = (
+        style_block(12, '<style nonce="{{ nonce }}">')
+        + '<script nonce="{{ nonce }}" type="application/json">{{ state | tojson }}</script>\n'
+        + f'<script nonce="{{{{ nonce }}}}">\n{includes}</script>\n'
+        + '<script nonce="{{ nonce }}">\n' + "a();\n" * 11 + "</script>\n"
+    )
+    target.write("templates/index.html.j2", page)
+    target.commit()
+    assert markup_check(target) == [
+        ("clean.inline-script", "templates/index.html.j2", 16, 12),
+        ("clean.inline-style", "templates/index.html.j2", 1, 12),
+    ]
+
+
+def test_inline_style_nocheck_above_the_tag_waives_that_block_only(target):
+    target.write("seed.py", "x = 1\n")
+    target.commit()
+    style = style_block(12, "<style>")
+    target.write("page.html", "<!-- nocheck: clean.inline-style -- vendored widget theme -->\n" + style + style)
+    target.stage()
+    document = report(target.check("--staged", "--json"))
+    assert [(item["rule"], item["line"]) for item in document["findings"]] == [("clean.inline-style", 16)]
+    assert document["nocheck"] == [{"path": "page.html", "line": 1, "rule": "clean.inline-style"}]

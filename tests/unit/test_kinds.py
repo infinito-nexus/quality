@@ -32,6 +32,9 @@ TEMPLATE = "{# base #}\nFROM {{ image }}\n{% if dev %}RUN true{% endif %}\nFROM 
         ("nginx.conf", b"", {"conf", "nginx"}),
         (".env", b"", {"env"}),
         (".github/workflows/ci.yml", b"", {"workflow", "yaml"}),
+        ("views/page.HTML.twig", b"", {"markup-template"}),
+        ("views/mail.txt.twig", b"", set()),
+        ("icons/logo.svg.j2", b"", {"jinja", "svg"}),
     ],
 )
 def test_kinds_of(path, first_line, expected):

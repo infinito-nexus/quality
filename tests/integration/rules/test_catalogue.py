@@ -179,6 +179,7 @@ def test_coverage_census(target):
 
 def test_coverage_names_gaps(target, tmp_path):
     target.write("README.md", "# Title\n")
+    target.write("settings.toml", "a = 1\n")
     target.write("data.xyz", "x\n")
     target.write("LICENSE", "MIT\n")
     target.write("a.py", "x = 1\n")
@@ -187,21 +188,24 @@ def test_coverage_names_gaps(target, tmp_path):
     assert document["gaps"] == ["unclassified *.xyz", "unclassified LICENSE"]
     assert document["kinds"]["markdown"]["rules"] == [
         "clean.em-dash",
+        "clean.inline-handler",
+        "clean.inline-script",
+        "clean.inline-style",
         "clean.line-reference",
         "clean.private-use-char",
         "coding.conflict-marker",
     ]
     without_rg = rules_without_tool(tmp_path / "rules", "rg")
     assert coverage(target.path, "--rules", str(without_rg))["gaps"] == [
-        "markdown",
+        "toml",
         "unclassified *.xyz",
         "unclassified LICENSE",
     ]
     text = quality(target.path, "coverage", "--rules", str(without_rg))
     assert text.returncode == 0, text.stderr
-    assert "markdown (1 files): no rules" in text.stdout
+    assert "toml (1 files): no rules" in text.stdout
     assert text.stdout.splitlines()[-1].endswith(
-        "without rules: markdown, unclassified *.xyz, unclassified LICENSE"
+        "without rules: toml, unclassified *.xyz, unclassified LICENSE"
     )
 
 

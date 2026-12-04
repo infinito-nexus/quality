@@ -3,6 +3,14 @@ from collections import Counter
 import pytest
 
 from quality.adapters import builtin
+from quality.embedded.markup import (
+    block_size,
+    declarations,
+    elements,
+    handler,
+    measured,
+    structure,
+)
 from quality.embedded.program import javascript_bodies, python_bodies
 from quality.embedded.recipes import make_recipes, run_bodies
 from quality.embedded.shell import embedded_bodies
@@ -262,3 +270,91 @@ def test_fed_and_wrapped_interpreters_are_found(script, name):
 )
 def test_text_no_interpreter_runs_is_clean(script):
     assert multi_line(embedded_bodies(script, 1, 1)) == []
+
+
+def parsed(text: str, template: bool, prose: bool) -> list:
+    return elements(text, structure(text, template, prose))
+
+
+def bodies(text: str, template: bool, prose: bool) -> list:
+    return [(element.name, element.line, block_size(element)) for element in parsed(text, template, prose) if measured(element)]
+
+
+def flagged(text: str, template: bool, prose: bool) -> list:
+    return [
+        (attribute.name, attribute.line)
+        for element in parsed(text, template, prose)
+        for attribute in element.attributes
+        if handler(attribute)
+    ]
+
+
+def test_blank_and_comment_only_lines_are_no_logical_lines_and_hold_no_characters():
+    body = "\n  a {}\n\n  /* one\n  two */\n  // note\n  <!-- note -->\n  b {} /* tail */\n"
+    assert bodies(f"<style>{body}</style>", False, False) == [("style", 1, (2, 8))]
+    assert bodies(f"<script>{body}</script>", False, False) == [("script", 1, (2, 8))]
+
+
+@pytest.mark.parametrize("size", [600, 601])
+def test_a_one_line_script_counts_its_characters_without_the_indentation(size):
+    assert bodies(f"<script>\n    {'x' * size}\n</script>\n", False, False) == [("script", 1, (1, size))]
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        '<script type="application/json">',
+        "<script type='application/ld+json'>",
+        "<script type=importmap>",
+        '<script type="speculationrules">',
+        '<script src="app.js">',
+        '<script type="module" src="app.js">',
+    ],
+)
+def test_data_islands_and_loaded_scripts_are_never_measured(opening):
+    assert bodies(f"{opening}{'x' * 700}\n" + "y\n" * 20 + "</script>", False, False) == []
+
+
+@pytest.mark.parametrize(
+    "opening",
+    ["<script>", '<script type="module">', '<SCRIPT TYPE="Text/JavaScript; charset=utf-8">', '<script type="">'],
+)
+def test_executable_scripts_are_measured(opening):
+    assert bodies(f"{opening}a()\n</script>", False, False) == [("script", 1, (1, 3))]
+
+
+def test_a_script_body_ends_at_its_closing_tag_or_the_end_of_the_file():
+    text = '<script>\na()\n</SCRIPT >\n<p onclick="x()">\n<script>\nb()\nc()\n'
+    assert bodies(text, False, False) == [("script", 1, (1, 3)), ("script", 5, (2, 6))]
+    assert flagged(text, False, False) == [("onclick", 4)]
+
+
+def test_on_attributes_with_a_value_are_handlers_and_framework_directives_are_not():
+    text = '<button\n  class="b"\n  onclick="go()"\n  on:click={go}\n  @click="go"\n  onload>\n<a ONMOUSEOVER=go()>'
+    assert flagged(text, False, False) == [("onclick", 3), ("onmouseover", 7)]
+
+
+@pytest.mark.parametrize(("value", "count"), [("a:1;b:2;c:3", 3), ("a:1;b:2;c:3;d:4", 4), ("a:1; ;b:2;", 2), ("", 0)])
+def test_style_declarations_count_the_non_blank_pieces(value, count):
+    assert declarations(value) == count
+
+
+def test_a_comment_hides_its_tags():
+    assert parsed("<!-- <script>a()</script> <p onclick='x()'> -->\n<p>", False, False)[0].name == "p"
+
+
+def test_template_and_server_tags_inside_a_tag_do_not_end_it_and_count_as_text_in_a_body():
+    text = '<p {% if a > b %}onclick="x()"{% endif %}>\n<?php if ($a > 1): ?>\n<i onclick="y()">\n<script>\n{{ a > b }}\n</script>'
+    assert flagged(text, True, False) == [("onclick", 1), ("onclick", 3)]
+    assert bodies(text, True, False) == [("script", 4, (1, 11))]
+
+
+def test_markdown_code_blocks_and_spans_hold_no_markup():
+    text = "Use `<script>` here.\n\n```html\n<script>\na()\n</script>\n```\n\n<style>\na {}\n</style>\n"
+    assert bodies(text, False, True) == [("style", 9, (1, 4))]
+    assert bodies(text, False, False)[0][:2] == ("script", 1)
+
+
+def test_a_markdown_code_span_wraps_a_line_but_ends_at_a_blank_line():
+    assert bodies("stops with `block: <script> exited\n<code>` first.\n", False, True) == []
+    assert bodies("a `b\n\n<script>\nc()\n</script>`\n", False, True) == [("script", 3, (1, 3))]
