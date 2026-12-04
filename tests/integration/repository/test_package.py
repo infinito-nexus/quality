@@ -36,16 +36,33 @@ def project() -> dict:
     return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
 
+def package_root(package: str, mapping: dict) -> Path:
+    """
+    Args:
+        package: A dotted package name.
+        mapping: tool.setuptools.package-dir of pyproject.toml.
+
+    Returns:
+        The directory setuptools builds the package from: the longest
+        mapped prefix of the package, "" mapping the root, with the rest
+        of the name as subdirectories.
+    """
+    prefix = max((key for key in mapping if key == "" or package == key or package.startswith(f"{key}.")), key=len)
+    rest = package.removeprefix(prefix).lstrip(".")
+    return ROOT / mapping[prefix] / rest.replace(".", "/")
+
+
 def third_party_imports() -> set:
     """
     Returns:
         The top-level modules the shipped packages import that are neither
         in the standard library nor one of the shipped packages.
     """
-    shipped = set(project()["tool"]["setuptools"]["packages"])
+    setuptools = project()["tool"]["setuptools"]
+    shipped = set(setuptools["packages"])
     found = set()
     for package in shipped:
-        for path in (ROOT / "src" / package.replace(".", "/")).glob("*.py"):
+        for path in package_root(package, setuptools["package-dir"]).glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Import):
                     found |= {alias.name.split(".")[0] for alias in node.names}
@@ -129,6 +146,14 @@ def test_dependencies_are_exactly_the_third_party_imports_of_the_shipped_code():
 def test_distribution_names_match_across_case_and_separators_only():
     assert canonical("Zope.Interface") == canonical("zope_interface") == canonical("ZOPE-interface")
     assert canonical("zope-interface") != canonical("zopeinterface")
+
+
+def test_a_package_resolves_through_its_longest_mapped_prefix():
+    mapping = {"": "src", "pkg.data": "data"}
+    assert package_root("pkg.data", mapping) == ROOT / "data"
+    assert package_root("pkg.data.nested", mapping) == ROOT / "data" / "nested"
+    assert package_root("pkg.database", mapping) == ROOT / "src" / "pkg" / "database"
+    assert package_root("pkg", mapping) == ROOT / "src" / "pkg"
 
 
 def test_every_package_under_src_ships():
