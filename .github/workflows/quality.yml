@@ -81,6 +81,13 @@ jobs:
           key: ${{ inputs.db-cache-key }}-${{ steps.quality.outputs.ref }}-${{ steps.day.outputs.day }}
           restore-keys: ${{ inputs.db-cache-key }}-${{ steps.quality.outputs.ref }}-
 
+      - name: Free runner disk for a second bundle next to the restored one
+        if: steps.db.outputs.cache-hit != 'true'
+        run: |
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h "$RUNNER_TEMP"
+
       - name: Update the vulnerability database, the only step with network
         id: update
         if: steps.db.outputs.cache-hit != 'true'
