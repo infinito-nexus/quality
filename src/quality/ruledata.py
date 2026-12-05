@@ -40,7 +40,20 @@ def require(mapping: dict, key: str, where: str):
 
 
 def gitignore_spec(patterns: list):
-    return pathspec.GitIgnoreSpec.from_lines(patterns)
+    return pathspec.GitIgnoreSpec.from_lines(flat_patterns(patterns))
+
+
+def flat_patterns(patterns: list) -> list:
+    """
+    Args:
+        patterns: Pattern strings or nested lists of them, as a YAML alias of a shared list yields.
+
+    Returns:
+        Every pattern string in order; anything but a list unchanged, so pathspec rejects a scalar.
+    """
+    if not isinstance(patterns, list):
+        return patterns
+    return [pattern for item in patterns for pattern in (flat_patterns(item) if isinstance(item, list) else [item])]
 
 
 @dataclass(frozen=True, eq=False)

@@ -7,26 +7,27 @@
       builtin: spot-drift
       size_guard: false
       files: &spot-files
-        - Makefile
-        - makefile
-        - GNUmakefile
-        - "*.mk"
-        - Dockerfile
-        - Containerfile
-        - "Dockerfile.*"
-        - "*.Dockerfile"
-        - "*.env*"
-        - env.example
-        - compose.yml
-        - compose.yaml
-        - "compose.*.yml"
-        - "compose.*.yaml"
-        - "docker-compose*.yml"
-        - "docker-compose*.yaml"
-        - /.github/workflows/*.yml
-        - /.github/workflows/*.yaml
-        - "*.sh"
-        - "*.bash"
+        - &build-files
+          - Makefile
+          - makefile
+          - GNUmakefile
+          - "*.mk"
+          - Dockerfile
+          - Containerfile
+          - "Dockerfile.*"
+          - "*.Dockerfile"
+          - "*.env*"
+          - env.example
+          - compose.yml
+          - compose.yaml
+          - "compose.*.yml"
+          - "compose.*.yaml"
+          - "docker-compose*.yml"
+          - "docker-compose*.yaml"
+          - /.github/workflows/*.yml
+          - /.github/workflows/*.yaml
+          - "*.sh"
+          - "*.bash"
         - package-lock.json
         - npm-shrinkwrap.json
         - "*requirements*.txt"
@@ -59,24 +60,21 @@
     any:
       builtin: duplicate-literal
       size_guard: false
-      files:
-        - Makefile
-        - makefile
-        - GNUmakefile
-        - "*.mk"
-        - Dockerfile
-        - Containerfile
-        - "Dockerfile.*"
-        - "*.Dockerfile"
+      files: *build-files
+- id: clean.duplicate-port
+  severity: medium
+  summary: One port number repeats in several config or build files; define it once in an env file and reference it
+  lens: DRY
+  enforcer:
+    any:
+      builtin: duplicate-port
+      size_guard: false
+      sources:
         - "*.env*"
         - env.example
-        - compose.yml
-        - compose.yaml
-        - "compose.*.yml"
-        - "compose.*.yaml"
-        - "docker-compose*.yml"
-        - "docker-compose*.yaml"
-        - /.github/workflows/*.yml
-        - /.github/workflows/*.yaml
-        - "*.sh"
-        - "*.bash"
+      files:
+        - *build-files
+        - "*.conf"
+        - "*.ini"
+        - "*.toml"
+        - "*.cfg"

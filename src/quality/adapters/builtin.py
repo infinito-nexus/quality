@@ -13,6 +13,7 @@ from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
 from quality.gate import code_hit, metric_hit
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
+from quality.port.checks import BUILTINS as PORT_BUILTINS
 from quality.ruledata import YAML_LOADER, require
 from quality.suppress import waived_row
 from quality.version.checks import BUILTINS as VERSION_BUILTINS
@@ -440,6 +441,7 @@ def syntax(parser):
 
 BUILTINS = {
     **VERSION_BUILTINS,
+    **PORT_BUILTINS,
     "file-lines": file_lines,
     "inline-script": inline_scripts,
     "embedded-code": embedded_code,
