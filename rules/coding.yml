@@ -109,7 +109,7 @@
     lua: {tool: ast-grep, language: lua}
     c: {tool: ast-grep, language: c}
     cpp: {tool: ast-grep, language: cpp}
-    yaml: {tool: ast-grep, language: yaml}
+    yaml: {builtin: duplicate-key, parses: true}
     json: {tool: ast-grep, language: json}
     html: {tool: ast-grep, language: html}
     css: {tool: ast-grep, language: css}
