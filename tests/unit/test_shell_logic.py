@@ -33,6 +33,14 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         ("v=`a | b`\n", (0, "|")),
         ("cat <<'EOF'\n EOF\na | b\nEOF\nmake\n", None),
         ("cat <<-EOF\n\tbody\n\tEOF\na | b\n", (3, "|")),
+        ("v=$(a ||", (0, "||")),
+        ("v=$(a |", (0, "|")),
+        ('v="$(a |', (0, "|")),
+        ("! [[ -f x ]]\n", (0, "[[")),
+        ("! if x; then y; fi\n", (0, "if")),
+        ("echo ! if\n", None),
+        ("v=${x:-$(a | b)}\n", (0, "|")),
+        ("v=${x:-$((a | b))}\n", None),
     ],
     ids=[
         "for",
@@ -57,6 +65,14 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         "pipe-in-backtick",
         "indented-word-in-heredoc-body",
         "tab-indented-closer-of-tab-stripping-heredoc",
+        "or-at-end-of-unclosed-substitution",
+        "pipe-at-end-of-unclosed-substitution",
+        "pipe-at-end-of-unclosed-quoted-substitution",
+        "negated-double-bracket",
+        "negated-if",
+        "negation-as-argument",
+        "substitution-in-parameter-default",
+        "arithmetic-in-parameter-default",
     ],
 )
 def test_shell_logic_finds_the_first_keyword_pipe_or_list_operator_of_a_line(script, expected):
@@ -73,6 +89,8 @@ def test_shell_logic_finds_the_first_keyword_pipe_or_list_operator_of_a_line(scr
         ("multi-line-quote", (2, "|")),
         ("heredoc-body", None),
         ("logic-after-heredoc", (4, "|")),
+        ("arithmetic-shift", (4, "|")),
+        ("negated-if", (2, "if")),
     ],
 )
 def test_shell_logic_counts_the_lines_of_a_script(name, expected):

@@ -4,13 +4,16 @@ from quality.embedded.shell import (
     DOUBLE_TOKENS,
     TOKENS,
     quote_end,
-    substitution_end,
+    substitution_close,
 )
 
 KEYWORDS = frozenset({"if", "for", "while", "until", "case", "select", "function", "[["})
+NEGATION = "!"
 DOUBLED = {"|": "||", "&": "&&"}
 PIPE = "|"
+OPENER = "("
 CLOSERS = (")", "}")
+ARITHMETIC_CLOSER = "))"
 CONTINUED_LINE = "\\\n"
 COMMAND_SUBSTITUTION = "$("
 SUBSTITUTIONS = (COMMAND_SUBSTITUTION, "`")
@@ -18,7 +21,42 @@ TAB_STRIPPING = "<<-"
 
 
 def arithmetic(script: str, pos: int, opener: str) -> bool:
-    return opener == COMMAND_SUBSTITUTION and script.startswith("(", pos)
+    return opener == COMMAND_SUBSTITUTION and script.startswith(OPENER, pos)
+
+
+def arithmetic_end(script: str, pos: int) -> int | None:
+    """
+    Args:
+        script: Shell text.
+        pos: Position right after a `(` that starts a command.
+
+    Returns:
+        The position after the `))` that closes an arithmetic command
+        `(( ))` opened at pos - 1, None when no such command opens there.
+    """
+    if not script.startswith(OPENER, pos):
+        return None
+    close = substitution_close(script, pos, COMMAND_SUBSTITUTION)
+    return close + 1 if close is not None and script.startswith(ARITHMETIC_CLOSER, close - 1) else None
+
+
+def substitution_logic(script: str, pos: int, opener: str) -> tuple:
+    """
+    Args:
+        script: Shell text.
+        pos: Position right after `$(` or a backtick.
+        opener: That opener.
+
+    Returns:
+        (end, logic): the position after what closes the substitution, or
+        the end of the script when nothing does, and shell_logic() of the
+        text it holds, None for an arithmetic expansion.
+    """
+    close = substitution_close(script, pos, opener)
+    end = len(script) if close is None else close + 1
+    if arithmetic(script, pos, opener):
+        return end, None
+    return end, shell_logic(script[pos : len(script) if close is None else close])
 
 
 class Logic:
@@ -73,7 +111,7 @@ class Logic:
 
     def quote(self, text: str) -> tuple | None:
         end = quote_end(self.script, self.pos, text)
-        return self.past(end, quoted_logic(self.script, self.pos, end) if text == DOUBLE else None)
+        return self.past(end, substitutions_logic(self.script, self.pos, end) if text == DOUBLE else None)
 
     def past(self, end: int, inner: tuple | None) -> tuple | None:
         if inner is not None:
@@ -86,27 +124,33 @@ class Logic:
         doubled = self.script.startswith(text, self.pos) and text in DOUBLED
         if doubled or text == PIPE:
             return self.line, DOUBLED[text] if doubled else text
+        if text == OPENER and self.start:
+            self.arithmetic_command()
+            return None
         self.start = text not in CLOSERS
         return None
+
+    def arithmetic_command(self) -> None:
+        end = arithmetic_end(self.script, self.pos)
+        if end is not None:
+            self.past(end, None)
 
     def word(self, text: str) -> tuple | None:
         if self.start and text in KEYWORDS:
             return self.line, text
-        self.start = False
+        self.start = self.start and text == NEGATION
         return None
 
     def subst(self, text: str) -> tuple | None:
-        end = substitution_end(self.script, self.pos, text)
-        plain = not arithmetic(self.script, self.pos, text)
-        return self.past(end, shell_logic(self.script[self.pos : end - 1]) if plain else None)
+        return self.past(*substitution_logic(self.script, self.pos, text))
 
     def escape(self, text: str) -> None:
         continued = text == CONTINUED_LINE
         self.line += continued
         self.start = self.start and continued
 
-    def parameter(self, _text: str) -> None:
-        self.start = False
+    def parameter(self, text: str) -> tuple | None:
+        return self.past(self.pos, substitutions_logic(self.script, self.pos - len(text), self.pos))
 
 
 def shell_logic(script: str) -> tuple | None:
@@ -117,31 +161,29 @@ def shell_logic(script: str) -> tuple | None:
     Returns:
         (line, token) of the first piece of shell logic outside quotes and
         comments, line counted from 0 in the script: a keyword such as `if`,
-        `for`, `case` or `[[` where a command starts, a pipe, `&&` or `||`,
-        also inside a `$( )` or backtick substitution within double quotes;
-        None for a plain sequence of commands.
+        `for`, `case` or `[[` where a command starts, also after `!`, a pipe,
+        `&&` or `||`, also inside a `$( )` or backtick substitution within
+        double quotes or a `${ }` parameter; an arithmetic command `(( ))`
+        holds none. None for a plain sequence of commands.
     """
     return Logic(script).first()
 
 
-def quoted_logic(script: str, pos: int, end: int) -> tuple | None:
+def substitutions_logic(script: str, pos: int, end: int) -> tuple | None:
     """
     Args:
         script: Shell text.
-        pos: Position right after an opening double quote.
-        end: Position after its closing quote.
+        pos: Position right after an opening double quote, or of a `${`.
+        end: Position after the closing quote or `}`.
 
     Returns:
         (line, token) of the first shell logic inside a substitution of the
-        quoted text, line counted from the quote's line; None when there is
-        none.
+        text, line counted from the line of pos; None when there is none.
     """
     found = DOUBLE_TOKENS.search(script, pos, end)
     while found is not None:
         if found.group() in SUBSTITUTIONS:
-            close = substitution_end(script, found.end(), found.group())
-            plain = not arithmetic(script, found.end(), found.group())
-            inner = shell_logic(script[found.end() : close - 1]) if plain else None
+            close, inner = substitution_logic(script, found.end(), found.group())
             if inner is not None:
                 return script.count("\n", pos, found.end()) + inner[0], inner[1]
             found = DOUBLE_TOKENS.search(script, close, end)

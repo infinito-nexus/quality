@@ -99,14 +99,29 @@ def substitution_end(text: str, pos: int, opener: str) -> int:
         The position after what closes it, quotes and nested parentheses
         skipped, or the end of the text.
     """
+    close = substitution_close(text, pos, opener)
+    return len(text) if close is None else close + 1
+
+
+def substitution_close(text: str, pos: int, opener: str) -> int | None:
+    """
+    Args:
+        text: Shell text.
+        pos: Position right after `$(` or a backtick.
+        opener: That opener.
+
+    Returns:
+        The position of what closes it, quotes and nested parentheses
+        skipped, or None when the text ends first.
+    """
     if opener == "`":
         found = BACKTICK_END.match(text, pos)
-        return len(text) if found is None else found.end()
+        return None if found is None else found.end() - 1
     depth = 1
     while depth:
         found = SUBST_TOKENS.search(text, pos)
         if found is None:
-            return len(text)
+            return None
         mark, pos = found.group(), found.end()
         if mark in (SINGLE, DOUBLE):
             pos = quote_end(text, pos, mark)
@@ -114,7 +129,7 @@ def substitution_end(text: str, pos: int, opener: str) -> int:
             depth += 1
         elif mark == ")":
             depth -= 1
-    return pos
+    return pos - 1
 
 
 def is_option(word: str) -> bool:
