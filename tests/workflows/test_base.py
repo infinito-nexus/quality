@@ -3,17 +3,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "quality.yml"
+from tests.workflows.support import FETCHED, ROOT, load
+
 ZERO = "0" * 40
 IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false"]
 ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-def base_script() -> str:
-    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["check"]["steps"]
-    return next(step["run"] for step in steps if step.get("id") == "base")
+def base_step() -> dict:
+    return next(step for step in load("quality.yml")["jobs"]["check"]["steps"] if step.get("id") == "base")
 
 
 def git(repo: Path, *args: str) -> str:
@@ -34,12 +33,17 @@ def repo(tmp_path):
 
 
 def resolve(repo: Path, tmp_path: Path, **inputs: str) -> tuple:
+    step = base_step()
     output = tmp_path / "output"
     output.write_text("", encoding="utf-8")
+    runner = tmp_path / "runner"
+    fetched = runner / FETCHED.removeprefix("$RUNNER_TEMP/")
+    fetched.parent.mkdir(parents=True)
+    fetched.symlink_to(ROOT, target_is_directory=True)
     env = {key: os.environ[key] for key in ("PATH", "HOME")} | ISOLATED
-    env.update({"GITHUB_OUTPUT": str(output), "BASE_INPUT": "", "PR_BASE": "", "PUSH_BEFORE": "", "DEFAULT_BRANCH": ""})
+    env.update({"GITHUB_OUTPUT": str(output), "RUNNER_TEMP": str(runner)} | dict.fromkeys(step["env"], ""))
     env.update(inputs)
-    result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", base_script()], cwd=repo, env=env, capture_output=True, text=True)
+    result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=repo, env=env, capture_output=True, text=True)
     return result.returncode, output.read_text(encoding="utf-8"), result.stderr
 
 

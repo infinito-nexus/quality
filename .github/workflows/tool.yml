@@ -32,13 +32,17 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
+      - name: Fetch the scripts of this workflow's commit outside the target's checkout
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}  # nocheck: coding.workflow-lint -- actionlint 1.7.12 predates job.workflow_sha, which GitHub documents as the commit of the reusable workflow
+        run: |
+          git init --quiet "$RUNNER_TEMP/quality-workflow"
+          git -C "$RUNNER_TEMP/quality-workflow" fetch --quiet --depth 1 https://github.com/infinito-nexus/quality "$WORKFLOW_SHA"
+          git -C "$RUNNER_TEMP/quality-workflow" checkout --quiet FETCH_HEAD
+
       - name: Run the tool from the quality flake
         env:
           QUALITY_REF: ${{ job.workflow_sha }}  # nocheck: coding.workflow-lint -- actionlint 1.7.12 predates job.workflow_sha, which GitHub documents as the commit of the reusable workflow
           TOOL: ${{ inputs.tool }}
           ARGS: ${{ inputs.args }}
-        run: |
-          if [[ ! "$QUALITY_REF" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::job.workflow_sha is no full commit SHA" >&2; exit 2; fi
-          if [[ ! "$TOOL" =~ ^[a-z][a-z0-9-]*$ ]]; then echo "::error::inputs.tool must name a package of the quality flake" >&2; exit 2; fi
-          read -ra args <<< "$ARGS"
-          nix shell "github:infinito-nexus/quality/${QUALITY_REF}#${TOOL}" --command "$TOOL" "${args[@]}"
+        run: '"$RUNNER_TEMP/quality-workflow/.github/quality/tool.sh"'
