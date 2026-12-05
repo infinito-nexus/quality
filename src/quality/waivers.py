@@ -5,7 +5,13 @@ from quality.gate import code_hit
 from quality.ignorefile import entry_lines, folder_lines, split_ignored, waived_pairs
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.report import sorted_hits
-from quality.ruledata import FIXTURE_COPY, REFUSED_WAIVER, UNUSED_NOCHECK, RuleData
+from quality.ruledata import (
+    FIXTURE_COPY,
+    REFUSED_WAIVER,
+    UNUSED_NOCHECK,
+    RuleData,
+    gitignore_spec,
+)
 from quality.suppress import idle, nocheck_rule, split_nocheck
 
 NOCHECK_BYTES = b"nocheck:"
@@ -31,7 +37,7 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
     used = {(item.path, item.line) for item in applied}
     refused = data.unwaivable_ids()
     files = {path: snapshot.kinds_of(path) for path in paths if NOCHECK_BYTES in snapshot.data(path)}
-    able = data.ids_per_path(data.every_binding(), files)
+    able = able_ids(data, files)
     return [
         code_hit(rule, path, line, "", snapshot)
         for path in files
@@ -40,6 +46,27 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         and nocheck_rule(comment) not in refused
         and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()))
     ]
+
+
+def able_ids(data: RuleData, files: dict) -> dict:
+    """
+    Args:
+        data: Rule data of the run.
+        files: Path to every kind of the file.
+
+    Returns:
+        Path to the ids of every rule that can fire on it, a binding whose
+        enforcer names `files` patterns counting only for the files they
+        match, as the run selects them.
+    """
+    found = {}
+    for binding in data.every_binding():
+        patterns = binding.settings.get("files")
+        named = None if patterns is None else gitignore_spec(patterns)
+        chosen = {path: kinds for path, kinds in files.items() if named is None or named.match_file(path)}
+        for path, ids in data.ids_per_path([binding], chosen).items():
+            found.setdefault(path, set()).update(ids)
+    return found
 
 
 def refused_waivers(data: RuleData, snapshot, paths: list) -> list:

@@ -4,7 +4,9 @@ HIGHEST = 65535
 EXPOSE = re.compile(r"^\s*EXPOSE\s+(?P<rest>.*)", re.I)
 EXPOSED = re.compile(r"(?<![\w$])(?P<port>\d{2,5})(?:/(?:tcp|udp))?(?![\w.])")
 VARIABLE = r"\$\{[^}\n]{0,256}\}"
-EXPANSION = re.compile(VARIABLE)
+DEFAULT = re.compile(r"\$\{(\w{1,64}):?[-=?+][^}\n]{0,256}\}")
+IMAGE_URL = re.compile(r"docker(?:-image)?://[^\s'\"]{0,512}", re.I)
+CREDENTIALS = re.compile(r"(?<=://)[^\s/?#@'\"]{0,256}@")
 HOST_PORT = rf"(?:[\d.]+:)?(?:(?P<host>\d{{2,5}})|{VARIABLE}):(?P<container>\d{{2,5}})"
 PUBLISH = re.compile(rf"(?:^|\s)(?:-p|--publish)(?:\s+|=)[\"']?{HOST_PORT}(?!\d)")
 PORT_ITEM = re.compile(rf"^\s*-\s*[\"']?{HOST_PORT}(?:/(?:tcp|udp))?[\"']?\s*(?:#.*)?$")
@@ -14,7 +16,7 @@ PORT_KEY = re.compile(
 )
 COMMENT = re.compile(r"(?:^|\s)#.*")
 URL_HOST = re.compile(
-    r"(?:(?<![a-z0-9+.-])(?!docker(?:-image)?://)[a-z][a-z0-9+.-]*://(?:[^\s/@'\"]*@)?[^\s/:@'\"]+"
+    r"(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/:@'\"]+"
     r"|(?<![\w.-])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]*\])):(?P<port>\d{2,5})(?![\w.@%~+-])",
     re.I,
 )
@@ -31,19 +33,21 @@ def line_ports(line: str) -> list:
         list, `-p` or `--publish A:B`, a compose `ports:` item `A:B`, a key or
         flag ending in `port`, a `published`, `target` or `listen` key, each
         followed by `:`, `=`, a Make assignment, a comma or a space, and the
-        port of a URL other than `docker://`, credentials included, or of
-        localhost or an IP address; each number 1 to 65535. A `#` comment,
-        whole or trailing, and a line that is a `;` comment name none.
+        port of a URL or of localhost or an IP address; each number 10 to
+        65535. A `#` comment, whole or trailing, a line that is a `;` comment,
+        the default of a `${NAME:-default}` expansion, URL credentials and a
+        `docker://` or `docker-image://` image reference name none.
     """
     code = COMMENT.sub("", line)
     if code.lstrip().startswith(";"):
         return []
+    code = CREDENTIALS.sub("", IMAGE_URL.sub(" ", DEFAULT.sub(r"${\1}", code)))
     return sorted({int(port) for port in context_ports(code) if 0 < int(port) <= HIGHEST})
 
 
 def context_ports(line: str) -> list:
     expose = EXPOSE.match(line)
-    found = [] if expose is None else [match.group("port") for match in EXPOSED.finditer(EXPANSION.sub(" ", expose.group("rest")))]
+    found = [] if expose is None else [match.group("port") for match in EXPOSED.finditer(expose.group("rest"))]
     for pattern in (PUBLISH, PORT_ITEM, PORT_KEY, URL_HOST):
         found += [match.group(name) for match in pattern.finditer(line) for name in GROUPS if name in pattern.groupindex]
     return [port for port in found if port is not None]
