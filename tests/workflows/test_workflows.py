@@ -110,7 +110,7 @@ def test_every_quality_ref_is_a_trusted_commit_checked_before_use():
     for step in steps:
         references = contexts(step["env"]["QUALITY_REF"])
         assert references and references <= TRUSTED_REFS, references
-        pattern = required_pattern(commands(step["run"])[0], "QUALITY_REF")
+        pattern = required_pattern(commands(run_of(step))[0], "QUALITY_REF")
         assert anchored(pattern) and re.search(pattern, FULL_SHA), pattern
         assert [ref for ref in NOT_SHAS if re.search(pattern, ref)] == [], pattern
 
@@ -123,7 +123,7 @@ def test_every_quality_ref_passes_its_guard_when_the_caller_omits_every_optional
         steps = [step for job in workflow["jobs"].values() for step in job.get("steps", []) if "QUALITY_REF" in step.get("env", {})]
         for step in steps:
             reference = resolved(step["env"]["QUALITY_REF"], known)
-            found.append((name, reference, required_pattern(commands(step["run"])[0], "QUALITY_REF")))
+            found.append((name, reference, required_pattern(commands(run_of(step))[0], "QUALITY_REF")))
     assert found
     assert [(name, reference) for name, reference, pattern in found if not re.search(pattern, reference)] == []
 
@@ -147,7 +147,7 @@ def test_quality_keys_the_database_cache_by_the_resolved_ref():
     install = job["steps"][install_at]
     caches = cache_steps(job)
     assert caches and all(install_at < at and "key" in job["steps"][at]["with"] for at in caches)
-    outputs = exported(install["run"], "$GITHUB_OUTPUT")
+    outputs = exported(run_of(install), "$GITHUB_OUTPUT")
     resolved = {f"steps.{install['id']}.outputs.{name}" for name, value in outputs.items() if expands(value, "QUALITY_REF")}
     assert resolved and all(contexts(key) & resolved and not contexts(key) & TRUSTED_REFS for key in cache_keys(job))
 
@@ -160,7 +160,7 @@ def test_tool_runs_the_named_package_of_its_own_flake():
     job = workflow["jobs"]["run"]
     run = job["steps"][step_index(job, lambda step: calls(run_of(step), *words(FLAKE_RUN)))]
     assert [name for name in inputs if contexts(run["env"].get(name.upper(), "")) != {f"inputs.{name}"}] == []
-    assert commands(run["run"])[-1] == words(FLAKE_RUN)
+    assert commands(run_of(run))[-1] == words(FLAKE_RUN)
     references = contexts(run["env"]["QUALITY_REF"])
     assert references and references <= TRUSTED_REFS
     assert [reference for reference in references if re.match(r"[a-z_]+", reference)[0] in CALLER_CONTEXTS] == []
@@ -168,7 +168,7 @@ def test_tool_runs_the_named_package_of_its_own_flake():
 
 def test_tool_refuses_every_name_but_a_flake_package_before_it_runs():
     job = load("tool.yml")["jobs"]["run"]
-    found = commands(job["steps"][step_index(job, lambda step: calls(run_of(step), *words(FLAKE_RUN)))]["run"])
+    found = commands(run_of(job["steps"][step_index(job, lambda step: calls(run_of(step), *words(FLAKE_RUN)))]))
     [pattern] = [pattern for pattern in (required_pattern(command, "TOOL") for command in found[:-1]) if pattern]
     assert anchored(pattern), pattern
     assert [name for name in TOOL_NAMES if not re.search(pattern, name)] == []
@@ -231,12 +231,12 @@ def test_quality_uploads_one_full_scan_on_default_branch_pushes_and_pull_request
     scan_at = step_index(job, lambda step: calls(run_of(step), QUALITY_BIN, *words(SARIF_SCAN)))
     scan = job["steps"][scan_at]
     assert all(event in scan["if"] for event in SARIF_EVENTS)
-    assert sandboxed(scan["run"])
-    assert commands(scan["run"])[-1] == words(FINDINGS_ONLY)
+    assert sandboxed(run_of(scan))
+    assert commands(run_of(scan))[-1] == words(FINDINGS_ONLY)
     upload_at = step_index(job, uploads_sarif)
     upload = job["steps"][upload_at]
     assert f"steps.{scan['id']}.outcome == 'success'" in upload["if"]
-    assert ("--sarif", as_shell(upload["with"]["sarif_file"])) in pairs(scan["run"])
+    assert ("--sarif", as_shell(upload["with"]["sarif_file"])) in pairs(run_of(scan))
     gate = step_index(job, gates)
     assert scan_at < upload_at < gate
 
@@ -426,7 +426,7 @@ def test_ort_analyzes_a_writable_copy_and_mounts_the_checkout_read_only():
     copy = step_index(job, lambda step: starts(run_of(step), *COPY_CHECKOUT))
     analyze = step_index(job, lambda step: runs_ort(step, "analyze"))
     assert copy < analyze
-    [target] = [command[-1] for command in commands(job["steps"][copy]["run"]) if begins(command, COPY_CHECKOUT)]
+    [target] = [command[-1] for command in commands(run_of(job["steps"][copy])) if begins(command, COPY_CHECKOUT)]
     assert ("--volume", f"{target}:/project") in pairs(job["steps"][analyze]["run"])
     checkout = checkout_mounts(job)
     assert checkout and all(mount[2:] == ["ro"] for mount in checkout)
@@ -438,7 +438,7 @@ def test_ort_excludes_the_exempt_paths_of_rules_legal_in_the_analyzed_copy():
     copy = step_index(job, lambda step: excludes in map(words, run_of(step).splitlines()))
     analyze = step_index(job, lambda step: runs_ort(step, "analyze"))
     assert copy < analyze
-    lines = [words(line) for line in job["steps"][copy]["run"].splitlines()]
+    lines = [words(line) for line in run_of(job["steps"][copy]).splitlines()]
     assert lines.index(excludes) == 1 and begins(lines[0], COPY_CHECKOUT)
     assert (">", f"{lines[0][-1]}/.ort.yml") in pairwise(excludes)
     assert not any(word.startswith("--repository-configuration-file") for command in docker_runs(job["steps"][analyze]) for word in command)

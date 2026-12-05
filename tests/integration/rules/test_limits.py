@@ -117,6 +117,7 @@ def workflow(*steps: tuple) -> str:
     return body
 
 
+SHELL_LOGIC = "clean.inline-shell-logic"
 ELEVEN = [*(f"echo {index}" for index in range(10)), "echo a \\", "  b", "# note", ""]
 TWELVE = [f"echo {index}" for index in range(12)]
 
@@ -164,6 +165,38 @@ def test_inline_script_aliases_counted_once(target):
     assert [item["rule"] for item in report(target.check("--staged", "--json"))["findings"]] == [
         "clean.inline-script"
     ]
+
+
+def test_shell_logic_in_a_workflow_run_is_a_finding_on_its_line(target):
+    target.write("seed.py", "x = 1\n")
+    target.commit()
+    plain = ("plain", ["make build", "make test"])
+    target.write(".github/workflows/w.yml", workflow(plain))
+    target.stage()
+    assert rule_findings(target.check("--staged", "--json"), SHELL_LOGIC) == []
+    logic = ("logic", ["set -e", 'if [ -f x ]; then make; fi'])
+    target.write(".github/workflows/w.yml", workflow(plain, logic))
+    target.stage()
+    assert rule_findings(target.check("--staged", "--json"), SHELL_LOGIC) == [(".github/workflows/w.yml", 13, None)]
+
+
+WAIVED_TEXTS = {
+    "above-its-line": workflow(("waived", ["# nocheck: clean.inline-shell-logic -- vendored step", "a | b"])),
+    "folded-header": workflow(("folded", ["make", "a | b"])).replace(
+        "run: |", "run: >-  # nocheck: clean.inline-shell-logic -- vendored step"
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(WAIVED_TEXTS))
+def test_shell_logic_nocheck_waives_it(target, name):
+    target.write("seed.py", "x = 1\n")
+    target.commit()
+    target.write(".github/workflows/w.yml", WAIVED_TEXTS[name])
+    target.stage()
+    document = report(target.check("--staged", "--json"))
+    assert [item["rule"] for item in document["findings"]] == []
+    assert [item["rule"] for item in document["nocheck"]] == [SHELL_LOGIC]
 
 
 def indented(lines: list, indent: str) -> str:

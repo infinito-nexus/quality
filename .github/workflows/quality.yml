@@ -44,14 +44,19 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
+      - name: Fetch the scripts of this workflow's commit outside the target's checkout
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}  # nocheck: coding.workflow-lint -- actionlint 1.7.12 predates job.workflow_sha, which GitHub documents as the commit of the reusable workflow
+        run: |
+          git init --quiet "$RUNNER_TEMP/quality-workflow"
+          git -C "$RUNNER_TEMP/quality-workflow" fetch --quiet --depth 1 https://github.com/infinito-nexus/quality "$WORKFLOW_SHA"
+          git -C "$RUNNER_TEMP/quality-workflow" checkout --quiet FETCH_HEAD
+
       - name: Build quality from its flake
         id: quality
         env:
           QUALITY_REF: ${{ inputs.quality-ref || job.workflow_sha }}  # nocheck: coding.workflow-lint -- actionlint 1.7.12 predates job.workflow_sha, which GitHub documents as the commit of the reusable workflow
-        run: |
-          if [[ ! "$QUALITY_REF" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::inputs.quality-ref must be a full commit SHA" >&2; exit 2; fi
-          nix build "github:infinito-nexus/quality/${QUALITY_REF}#default" --out-link "$RUNNER_TEMP/quality"
-          echo "ref=${QUALITY_REF}" >> "$GITHUB_OUTPUT"
+        run: '"$RUNNER_TEMP/quality-workflow/.github/quality/build.sh"'
 
       - name: Resolve the base and require full history
         id: base
@@ -60,14 +65,7 @@ jobs:
           PR_BASE: ${{ github.base_ref }}
           PUSH_BEFORE: ${{ github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          base="${BASE_INPUT:-${PR_BASE:+origin/$PR_BASE}}"  # nocheck: clean.default-value -- precedence of the three event sources, an empty result fails below
-          base="${base:-$PUSH_BEFORE}"  # nocheck: clean.default-value -- precedence of the three event sources, an empty result fails below
-          if [[ "$base" =~ ^0+$ && -n "$DEFAULT_BRANCH" ]]; then base="$(git merge-base "origin/${DEFAULT_BRANCH}" HEAD)" || exit 2; fi
-          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then echo "::error::no base for the differential gate: pass inputs.base-ref" >&2; exit 2; fi
-          test "$(git rev-parse --is-shallow-repository)" = false
-          sha="$(git rev-parse --verify "${base}^{commit}")"
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+        run: '"$RUNNER_TEMP/quality-workflow/.github/quality/base.sh"'
 
       - name: Stamp the database cache key
         id: day
@@ -104,10 +102,7 @@ jobs:
       - name: Scan the whole tree into one SARIF run per tool, without network
         id: sarif
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
-        run: |
-          status=0
-          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env PATH="$PATH" HOME="$HOME" "$RUNNER_TEMP/quality/bin/quality" check --all --db "$RUNNER_TEMP/quality-db" --sarif "$RUNNER_TEMP/quality.sarif" > /dev/null || status=$?
-          test "$status" -le 1
+        run: '"$RUNNER_TEMP/quality-workflow/.github/quality/sarif.sh"'
 
       - name: Upload the runs to code scanning
         id: upload

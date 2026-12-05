@@ -36,7 +36,9 @@ USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
 VERSION_COMMENT = re.compile(r"^ # v\d+(?:\.\d+)*$")
 PIP = re.compile(r"\bpip3?\s+install\b|-m\s+pip\b")
 FLAKE_BUILD = 'nix build "github:infinito-nexus/quality/${QUALITY_REF}#default"'
-FLAKE_RUN = 'nix shell "github:infinito-nexus/quality/${QUALITY_REF}#${TOOL}" --command "$TOOL" "${args[@]}"'
+FLAKE_RUN = 'nix shell "github:infinito-nexus/quality/${QUALITY_REF}#${TOOL}" --command "$TOOL" "${words[@]}"'
+FETCHED = "$RUNNER_TEMP/quality-workflow/"
+SCRIPT_HEADER = ("#!/usr/bin/env bash", "set -eo pipefail")
 TRUSTED_REFS = {"inputs.quality-ref", "job.workflow_sha"}
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 CONTEXT = re.compile(r"\b[a-z_]+(?:\.[\w-]+|\[[^\]]*\])+")
@@ -57,7 +59,7 @@ def triggers(workflow: dict) -> dict:
 
 
 def script_of(job: dict) -> str:
-    return "\n".join(step.get("run", "") for step in job.get("steps", []))
+    return "\n".join(map(run_of, job.get("steps", [])))
 
 
 def contexts(value: str) -> set:
@@ -159,8 +161,33 @@ def substituted(script: str) -> dict:
     return {name: commands(value[2:-1]) for name, value in assignments if value.startswith("$(") and value.endswith(")")}
 
 
+def called_script(step: dict):
+    """
+    Returns:
+        The file of this repository a step's run calls as its only word,
+        from the checkout or, for a workflow that fetches its own commit,
+        from below $RUNNER_TEMP/quality-workflow; None for any other run.
+    """
+    found = commands(step.get("run", ""))
+    if [len(command) for command in found] != [1]:
+        return None
+    path = found[0][0].removeprefix(FETCHED)
+    return ROOT / path if plain(path) and (ROOT / path).is_file() else None
+
+
 def run_of(step: dict) -> str:
-    return step.get("run", "")
+    """
+    Returns:
+        The shell a step runs: its run block, or the body of the script it
+        calls after the header that makes bash run it as GitHub runs a run
+        block.
+    """
+    script = called_script(step)
+    if script is None:
+        return step.get("run", "")
+    lines = script.read_text(encoding="utf-8").splitlines()
+    header = len(list(takewhile(lambda pair: pair[0] == pair[1], zip(lines, SCRIPT_HEADER))))
+    return "\n".join(lines[header:])
 
 
 def begins(command: list, argv: tuple) -> bool:

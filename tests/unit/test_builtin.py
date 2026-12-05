@@ -3,6 +3,7 @@ from collections import Counter
 import pytest
 
 from quality.adapters import builtin
+from quality.embedded import workflow
 from quality.embedded.markup import (
     block_size,
     declarations,
@@ -48,22 +49,27 @@ def counting(calls: Counter, name: str, original):
 def scans(monkeypatch):
     calls = Counter()
     for name in ("mapping_items", "sequence_items"):
-        monkeypatch.setattr(builtin, name, counting(calls, name, getattr(builtin, name)))
+        monkeypatch.setattr(workflow, name, counting(calls, name, getattr(workflow, name)))
     return calls
 
 
-def test_aliased_jobs_are_scanned_once(scans):
-    aliases = "".join(f"  j{index}: *job\n" for index in range(REFERENCES))
-    document = f"on: push\njobs:\n  a: &job\n{JOB}{aliases}"
-    assert len(builtin.workflow_scripts(document.encode())) == 1
-    assert scans["mapping_items"] < 10
+def mapping_scans(scans: Counter, document: str) -> int:
+    scans.clear()
+    assert len(workflow.workflow_scripts(document.encode())) == 1
+    return scans["mapping_items"]
 
 
-def test_aliased_steps_are_scanned_once(scans):
-    aliases = "".join("      - *step\n" for _ in range(REFERENCES))
-    document = f"on: push\njobs:\n  a:\n{JOB}{aliases}"
-    assert len(builtin.workflow_scripts(document.encode())) == 1
-    assert scans["mapping_items"] < 10
+def aliased_jobs(count: int) -> str:
+    return f"on: push\njobs:\n  a: &job\n{JOB}" + "".join(f"  j{index}: *job\n" for index in range(count))
+
+
+def aliased_steps(count: int) -> str:
+    return f"on: push\njobs:\n  a:\n{JOB}" + "".join("      - *step\n" for _ in range(count))
+
+
+@pytest.mark.parametrize("build", [aliased_jobs, aliased_steps], ids=["jobs", "steps"])
+def test_aliases_are_scanned_once(scans, build):
+    assert mapping_scans(scans, build(REFERENCES)) == mapping_scans(scans, build(2 * REFERENCES))
 
 
 def test_shared_step_lists_are_scanned_once(scans):
@@ -72,12 +78,12 @@ def test_shared_step_lists_are_scanned_once(scans):
         "on: push\njobs:\n  a:\n    steps: &steps\n      - name: s\n        run: echo 1\n"
         f"{lists}"
     )
-    assert len(builtin.workflow_scripts(document.encode())) == 1
+    assert len(workflow.workflow_scripts(document.encode())) == 1
     assert scans["sequence_items"] == 1
 
 
 def test_invalid_yaml_yields_nothing():
-    assert builtin.workflow_scripts(b"jobs: [unclosed\n") == []
+    assert workflow.workflow_scripts(b"jobs: [unclosed\n") == []
 
 
 @pytest.mark.parametrize(

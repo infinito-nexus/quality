@@ -121,10 +121,7 @@ jobs:
           DESTINATION: docker://ghcr.io/${{ github.repository }}:${{ github.ref_name }}-${{ matrix.arch }}
           GHCR_TOKEN: ${{ github.token }}
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
-        run: |
-          printf '%s' "$GHCR_TOKEN" | nix run --inputs-from . nixpkgs#skopeo -- login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          mkdir -p "$RUNNER_TEMP/digests"
-          nix run --inputs-from . nixpkgs#skopeo -- --insecure-policy copy --digestfile "$RUNNER_TEMP/digests/$ARCH" "docker-archive:$RUNNER_TEMP/image" "$DESTINATION"
+        run: .github/release/push-image.sh
 
       - name: Hand the digest to the index job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -165,13 +162,7 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository }}
           TAG: ${{ github.ref_name }}
           GHCR_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GHCR_TOKEN" | nix run --inputs-from . nixpkgs#crane -- auth login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          amd64="$(cat "$RUNNER_TEMP/digests/amd64")"
-          arm64="$(cat "$RUNNER_TEMP/digests/arm64")"
-          nix run --inputs-from . nixpkgs#crane -- index append --docker-empty-base --manifest "$IMAGE@$amd64" --manifest "$IMAGE@$arm64" --tag "$IMAGE:$TAG"
-          digest="$(nix run --inputs-from . nixpkgs#crane -- digest "$IMAGE:$TAG")"
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+        run: .github/release/index.sh
 
   release:
     needs: [publish, image, image-index]
@@ -184,6 +175,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - name: Fetch the distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -196,8 +193,4 @@ jobs:
           TAG: ${{ github.ref_name }}
           IMAGE: ghcr.io/${{ github.repository }}
           DIGEST: ${{ needs.image-index.outputs.digest }}
-        run: |
-          image="not published: vars.QUALITY_IMAGE_RELEASE is off"
-          if [[ -n "$DIGEST" ]]; then image="${IMAGE}@${DIGEST}"; fi
-          printf 'PyPI: https://pypi.org/project/kvb-quality/%s/\nImage: %s\n' "${TAG#v}" "$image" > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" dist/*
+        run: .github/release/notes.sh
