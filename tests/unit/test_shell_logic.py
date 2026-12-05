@@ -84,6 +84,32 @@ def test_a_literal_block_reports_the_logic_line_a_folded_one_its_header_a_non_sh
     assert logic_lines(shell_runs(data)) == [(8, "|"), (9, "&&"), (13, "|"), (16, "|"), (17, "|"), (22, "|"), (34, "|")]
 
 
-def test_a_shell_an_expression_picks_is_read():
-    data = b"on: push\njobs:\n  a:\n    steps:\n      - shell: ${{ matrix.shell }}\n        run: make | cat\n"
-    assert logic_lines(shell_runs(data)) == [(6, "|")]
+@pytest.mark.parametrize(
+    ("shell", "expected"),
+    [
+        ("${{ matrix.shell }}", [(6, "|")]),
+        ("${{inputs.shell||'/bin/bash'}}", [(6, "|")]),
+        ("pwsh -Command ${{ inputs.flag }}", []),
+    ],
+    ids=["spaced-expression", "path-in-expression", "expression-argument-of-pwsh"],
+)
+def test_a_shell_an_expression_picks_is_read(shell, expected):
+    data = f"on: push\njobs:\n  a:\n    steps:\n      - shell: {shell}\n        run: make | cat\n".encode()
+    assert logic_lines(shell_runs(data)) == expected
+
+
+PWSH_JOB = "on: push\njobs:\n  a:\n    defaults:\n      run:\n        shell: pwsh\n"
+BASH_JOB = "  b:\n    defaults:\n      run:\n        shell: bash\n"
+
+
+@pytest.mark.parametrize(
+    ("shared", "reference", "line"),
+    [
+        ("    steps: &steps\n      - run: make | cat\n", "    steps: *steps\n", 8),
+        ("    steps:\n      - &step\n        run: make | cat\n", "    steps:\n      - *step\n", 9),
+    ],
+    ids=["step-list", "step"],
+)
+def test_a_step_a_pwsh_job_shares_with_a_bash_job_is_read_once(shared, reference, line):
+    data = f"{PWSH_JOB}{shared}{BASH_JOB}{reference}".encode()
+    assert logic_lines(shell_runs(data)) == [(line, "|")]

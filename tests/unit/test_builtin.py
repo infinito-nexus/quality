@@ -53,18 +53,23 @@ def scans(monkeypatch):
     return calls
 
 
-def test_aliased_jobs_are_scanned_once(scans):
-    aliases = "".join(f"  j{index}: *job\n" for index in range(REFERENCES))
-    document = f"on: push\njobs:\n  a: &job\n{JOB}{aliases}"
+def mapping_scans(scans: Counter, document: str) -> int:
+    scans.clear()
     assert len(workflow.workflow_scripts(document.encode())) == 1
-    assert scans["mapping_items"] < 10
+    return scans["mapping_items"]
 
 
-def test_aliased_steps_are_scanned_once(scans):
-    aliases = "".join("      - *step\n" for _ in range(REFERENCES))
-    document = f"on: push\njobs:\n  a:\n{JOB}{aliases}"
-    assert len(workflow.workflow_scripts(document.encode())) == 1
-    assert scans["mapping_items"] < 10
+def aliased_jobs(count: int) -> str:
+    return f"on: push\njobs:\n  a: &job\n{JOB}" + "".join(f"  j{index}: *job\n" for index in range(count))
+
+
+def aliased_steps(count: int) -> str:
+    return f"on: push\njobs:\n  a:\n{JOB}" + "".join("      - *step\n" for _ in range(count))
+
+
+@pytest.mark.parametrize("build", [aliased_jobs, aliased_steps], ids=["jobs", "steps"])
+def test_aliases_are_scanned_once(scans, build):
+    assert mapping_scans(scans, build(REFERENCES)) == mapping_scans(scans, build(2 * REFERENCES))
 
 
 def test_shared_step_lists_are_scanned_once(scans):

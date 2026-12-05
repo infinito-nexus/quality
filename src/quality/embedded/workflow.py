@@ -14,7 +14,8 @@ def workflow_scripts(data: bytes) -> list:
     Returns:
         (entity, line, script) per `run:` step. Each node is visited once.
     """
-    return [(entity, run.start_mark.line + 1, run.value) for entity, run, _step, _scopes in workflow_runs(data)]
+    runs = unique((run, entity) for entity, run, _step, _scopes in workflow_runs(data))
+    return [(entity, run.start_mark.line + 1, run.value) for run, entity in runs]
 
 
 def shell_runs(data: bytes) -> list:
@@ -23,13 +24,20 @@ def shell_runs(data: bytes) -> list:
         data: Workflow file content.
 
     Returns:
-        (line, script, literal) per `run:` step that bash or sh runs, the
-        runner's own shell included, literal telling a literal block from a
-        folded or plain one.
+        (line, script, literal) per `run:` step that bash or sh runs in at
+        least one job reaching it, the runner's own shell included, literal
+        telling a literal block from a folded or plain one.
     """
     found = workflow_runs(data)
-    shelled = [run for _, run, step, scopes in found if step_shell(step, scopes) in POSIX_SHELLS]
-    return [(run.start_mark.line + 1, run.value, run.style == LITERAL_STYLE) for run in shelled]
+    shelled = unique((run, None) for _, run, step, scopes in found if step_shell(step, scopes) in POSIX_SHELLS)
+    return [(run.start_mark.line + 1, run.value, run.style == LITERAL_STYLE) for run, _ in shelled]
+
+
+def unique(pairs) -> list:
+    found = {}
+    for node, value in pairs:
+        found.setdefault(id(node), (node, value))
+    return list(found.values())
 
 
 def workflow_runs(data: bytes) -> list:
@@ -38,9 +46,9 @@ def workflow_runs(data: bytes) -> list:
         data: Workflow file content.
 
     Returns:
-        (entity, run node, step node, scopes) per `run:` step, scopes being
-        the nodes of its job and workflow, see step_shell(). Each node is
-        visited once.
+        (entity, run node, step node, scopes) per `run:` step and job shell,
+        scopes being the nodes of its job and workflow, see step_shell().
+        Each node is visited once per shell its jobs set.
     """
     try:
         root = yaml.compose(data, Loader=yaml.SafeLoader)
@@ -49,16 +57,20 @@ def workflow_runs(data: bytes) -> list:
     found = []
     seen = set()
     for job, node in mapping_items(mapping_value(root, "jobs")):
-        steps = mapping_value(node, "steps") if first_visit(seen, node) else None
-        if steps is not None and first_visit(seen, steps):
-            found += job_scripts(job, steps, seen, (node, root))
+        if not first_visit(seen, id(node)):
+            continue
+        scopes = (node, root)
+        shell = step_shell(None, scopes)
+        steps = mapping_value(node, "steps")
+        if steps is not None and first_visit(seen, (id(steps), shell)):
+            found += job_scripts(job, steps, seen, scopes, shell)
     return found
 
 
-def job_scripts(job: str, steps, seen: set, scopes: tuple) -> list:
+def job_scripts(job: str, steps, seen: set, scopes: tuple, shell) -> list:
     found = []
     for index, step in enumerate(sequence_items(steps)):
-        run = mapping_value(step, "run") if first_visit(seen, step) else None
+        run = mapping_value(step, "run") if first_visit(seen, (id(step), shell)) else None
         if isinstance(run, yaml.ScalarNode):
             label = scalar(mapping_value(step, "id")) or scalar(mapping_value(step, "name"))
             found.append((f"{job}/{label or index}", run, step, scopes))
@@ -79,14 +91,16 @@ def step_shell(step, scopes: tuple):
     """
     defaults = [mapping_value(mapping_value(mapping_value(scope, "defaults"), "run"), "shell") for scope in scopes]
     named = [value for value in map(scalar, [mapping_value(step, "shell"), *defaults]) if value and value.split()]
-    program = PurePosixPath(named[0].split()[0]).name if named else None
-    return None if program and program.startswith("${{") else program
+    program = named[0].split()[0] if named else None
+    if program is None or "${{" in program:
+        return None
+    return PurePosixPath(program).name
 
 
-def first_visit(seen: set, node) -> bool:
-    if id(node) in seen:
+def first_visit(seen: set, key) -> bool:
+    if key in seen:
         return False
-    seen.add(id(node))
+    seen.add(key)
     return True
 
 

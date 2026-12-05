@@ -180,22 +180,19 @@ def test_shell_logic_in_a_workflow_run_is_a_finding_on_its_line(target):
     assert rule_findings(target.check("--staged", "--json"), SHELL_LOGIC) == [(".github/workflows/w.yml", 13, None)]
 
 
-def test_shell_logic_nocheck_above_its_line_waives_it(target):
-    target.write("seed.py", "x = 1\n")
-    target.commit()
-    waived = ["# nocheck: clean.inline-shell-logic -- vendored step", "a | b"]
-    target.write(".github/workflows/w.yml", workflow(("waived", waived)))
-    target.stage()
-    document = report(target.check("--staged", "--json"))
-    assert [item["rule"] for item in document["findings"]] == []
-    assert [item["rule"] for item in document["nocheck"]] == [SHELL_LOGIC]
+WAIVED_TEXTS = {
+    "above-its-line": workflow(("waived", ["# nocheck: clean.inline-shell-logic -- vendored step", "a | b"])),
+    "folded-header": workflow(("folded", ["make", "a | b"])).replace(
+        "run: |", "run: >-  # nocheck: clean.inline-shell-logic -- vendored step"
+    ),
+}
 
 
-def test_shell_logic_nocheck_on_the_header_of_a_folded_block_waives_it(target):
+@pytest.mark.parametrize("name", sorted(WAIVED_TEXTS))
+def test_shell_logic_nocheck_waives_it(target, name):
     target.write("seed.py", "x = 1\n")
     target.commit()
-    text = workflow(("folded", ["make", "a | b"])).replace("run: |", "run: >-  # nocheck: clean.inline-shell-logic -- vendored step")
-    target.write(".github/workflows/w.yml", text)
+    target.write(".github/workflows/w.yml", WAIVED_TEXTS[name])
     target.stage()
     document = report(target.check("--staged", "--json"))
     assert [item["rule"] for item in document["findings"]] == []
