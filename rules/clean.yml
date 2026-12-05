@@ -93,6 +93,12 @@
     vue: *inline-handler
     svelte: *inline-handler
     markup-template: *inline-handler
+- id: clean.inline-shell-logic
+  severity: medium
+  summary: Shell logic in a workflow run block; move it into a script file the step calls
+  enforcer:
+    workflow:
+      builtin: shell-logic
 - id: clean.embedded-code
   severity: medium
   summary: Program handed to an interpreter as text; move it into a file of its own

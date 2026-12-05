@@ -1,0 +1,19 @@
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          make
+          make | cat
+      - run: make && make test
+      - run: make
+      - run: |2
+          make
+          make | cat
+      - run: | # note
+          make
+          make | cat
+      - run: >
+          make
+          make | cat

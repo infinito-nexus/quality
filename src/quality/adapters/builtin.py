@@ -8,6 +8,7 @@ from quality import QualityError
 from quality.adapters.textpresence import text_presence
 from quality.adapters.valuepinning import value_pinning
 from quality.embedded.inline import inline_handlers, inline_styles, markup_scripts
+from quality.embedded.logic import logic_lines
 from quality.embedded.program import javascript_bodies, python_bodies
 from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
@@ -64,6 +65,27 @@ def inline_scripts(item, snapshot) -> list:
             value = logical_lines(script)
             if value > rule.metric["limit"]:
                 hits.append(metric_hit(rule, path, row, value, entity))
+    return hits
+
+
+def shell_logic_steps(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule with its workflow files.
+        snapshot: Snapshot holding the files.
+
+    Returns:
+        One finding per `run:` block holding shell logic; waived_row() moves it.
+    """
+    rule = item.binding.rule
+    hits = []
+    for path in item.files:
+        found = logic_lines(snapshot.data(path), workflow_scripts(snapshot.data(path)))
+        taken = {line for line, _ in found}
+        hits += [
+            code_hit(rule, path, waived_row(snapshot, path, line, rule.id, taken), token, snapshot)
+            for line, token in found
+        ]
     return hits
 
 
@@ -442,6 +464,7 @@ BUILTINS = {
     **VERSION_BUILTINS,
     "file-lines": file_lines,
     "inline-script": inline_scripts,
+    "shell-logic": shell_logic_steps,
     "embedded-code": embedded_code,
     "markup-script": markup_scripts,
     "inline-style": inline_styles,
