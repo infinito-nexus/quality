@@ -1,5 +1,3 @@
-import re
-
 from quality.embedded.shell import (
     DELIMITER,
     DOUBLE,
@@ -16,7 +14,7 @@ CLOSERS = (")", "}")
 CONTINUED_LINE = "\\\n"
 COMMAND_SUBSTITUTION = "$("
 SUBSTITUTIONS = (COMMAND_SUBSTITUTION, "`")
-LITERAL_HEADER = re.compile(r":\s+\|[1-9+-]{0,2}\s*(?:#.*)?$")
+TAB_STRIPPING = "<<-"
 
 
 def arithmetic(script: str, pos: int, opener: str) -> bool:
@@ -43,24 +41,31 @@ class Logic:
 
     def newline(self, _text: str) -> None:
         self.line, self.start = self.line + 1, True
-        for delimiter in self.pending:
-            self.skip_body(delimiter)
+        for delimiter, tabbed in self.pending:
+            self.skip_body(delimiter, tabbed)
         self.pending = []
 
-    def skip_body(self, delimiter: str) -> None:
+    def skip_body(self, delimiter: str, tabbed: bool) -> None:
+        """
+        Args:
+            delimiter: Word that closes the heredoc.
+            tabbed: Whether the heredoc opened with <<-, whose closing line
+                may start with tabs.
+        """
         while self.pos < len(self.script):
             end = self.script.find("\n", self.pos)
             end = len(self.script) if end < 0 else end + 1
             body = self.script[self.pos : end]
             self.pos, self.line = end, self.line + body.endswith("\n")
-            if body.strip() == delimiter:
+            closer = body.removesuffix("\n")
+            if (closer.lstrip("\t") if tabbed else closer) == delimiter:
                 return
 
-    def heredoc(self, _text: str) -> None:
+    def heredoc(self, text: str) -> None:
         word = DELIMITER.match(self.script, self.pos)
         if word is not None:
             self.pos = word.end()
-            self.pending.append(next(part for part in word.groups() if part is not None))
+            self.pending.append((next(part for part in word.groups() if part is not None), text == TAB_STRIPPING))
 
     def redirect(self, _text: str) -> None:
         if self.script.startswith(PIPE, self.pos):
@@ -145,22 +150,20 @@ def quoted_logic(script: str, pos: int, end: int) -> tuple | None:
     return None
 
 
-def logic_lines(data: bytes, scripts: list) -> list:
+def logic_lines(scripts: list) -> list:
     """
     Args:
-        data: Workflow file content.
-        scripts: (entity, line, script) per `run:` block of that file.
+        scripts: (line, script, literal) per `run:` block of a workflow, the
+            line that of its `run:` key, literal true for a literal block.
 
     Returns:
         (line, token) per block holding shell logic, see shell_logic(), the
         line counted from 1 in the file: the logic's own line in a literal
         block, the block's first line otherwise, since folding joins lines.
     """
-    lines = data.decode("utf-8", "replace").splitlines()
     found = []
-    for _entity, row, script in scripts:
+    for row, script, literal in scripts:
         logic = shell_logic(script)
         if logic is not None:
-            literal = LITERAL_HEADER.search(lines[row - 1].rstrip()) is not None
             found.append((row + 1 + logic[0] if literal else row, logic[1]))
     return found

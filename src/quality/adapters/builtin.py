@@ -12,6 +12,15 @@ from quality.embedded.logic import logic_lines
 from quality.embedded.program import javascript_bodies, python_bodies
 from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
+from quality.embedded.workflow import (
+    LITERAL_STYLE,
+    first_visit,
+    mapping_items,
+    mapping_value,
+    scalar,
+    shell_runs,
+    workflow_scripts,
+)
 from quality.gate import code_hit, metric_hit
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.ruledata import YAML_LOADER, require
@@ -24,7 +33,6 @@ CONTINUATION = "\\"
 SCRIPT_KEYS = frozenset({"run", "shell", "command", "script", "raw", "win_shell", "cmd", "entrypoint"})
 ARGV_KEY = "argv"
 MODULE_PREFIX = re.compile(r"(?:ansible\.(?:builtin|legacy|windows)|community\.\w+)\.")
-LITERAL_STYLE = "|"
 
 
 def file_lines(item, snapshot) -> list:
@@ -80,7 +88,7 @@ def shell_logic_steps(item, snapshot) -> list:
     rule = item.binding.rule
     hits = []
     for path in item.files:
-        found = logic_lines(snapshot.data(path), workflow_scripts(snapshot.data(path)))
+        found = logic_lines(shell_runs(snapshot.data(path)))
         taken = {line for line, _ in found}
         hits += [
             code_hit(rule, path, waived_row(snapshot, path, line, rule.id, taken), token, snapshot)
@@ -207,65 +215,6 @@ def yaml_bodies(data: bytes) -> list:
             literal = node.style == LITERAL_STYLE
             found += embedded_bodies(node.value, node.start_mark.line + (2 if literal else 1), int(literal))
     return found
-
-
-def workflow_scripts(data: bytes) -> list:
-    """
-    Args:
-        data: Workflow file content.
-
-    Returns:
-        (entity, line, script) per `run:` step. Each node is visited once.
-    """
-    try:
-        root = yaml.compose(data, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
-        return []
-    found = []
-    seen = set()
-    for job, node in mapping_items(mapping_value(root, "jobs")):
-        steps = mapping_value(node, "steps") if first_visit(seen, node) else None
-        if steps is not None and first_visit(seen, steps):
-            found += job_scripts(job, steps, seen)
-    return found
-
-
-def job_scripts(job: str, steps, seen: set) -> list:
-    found = []
-    for index, step in enumerate(sequence_items(steps)):
-        run = mapping_value(step, "run") if first_visit(seen, step) else None
-        if isinstance(run, yaml.ScalarNode):
-            label = scalar(mapping_value(step, "id")) or scalar(mapping_value(step, "name"))
-            found.append((f"{job}/{label or index}", run.start_mark.line + 1, run.value))
-    return found
-
-
-def first_visit(seen: set, node) -> bool:
-    if id(node) in seen:
-        return False
-    seen.add(id(node))
-    return True
-
-
-def mapping_value(node, key: str):
-    for name, value in mapping_items(node):
-        if name == key:
-            return value
-    return None
-
-
-def mapping_items(node) -> list:
-    if not isinstance(node, yaml.MappingNode):
-        return []
-    return [(name.value, value) for name, value in node.value if isinstance(name, yaml.ScalarNode)]
-
-
-def sequence_items(node) -> list:
-    return node.value if isinstance(node, yaml.SequenceNode) else []
-
-
-def scalar(node) -> str | None:
-    return node.value if isinstance(node, yaml.ScalarNode) else None
 
 
 def logical_lines(script: str) -> int:

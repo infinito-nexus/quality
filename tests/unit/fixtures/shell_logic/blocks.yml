@@ -17,3 +17,18 @@ jobs:
       - run: >
           make
           make | cat
+      - run: &cmd |
+          make
+          make | cat
+      - shell: python
+        run: |
+          print(1 | 2)
+  script:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: python {0}
+    steps:
+      - run: print(1 | 2)
+      - shell: bash -e {0}
+        run: make | cat

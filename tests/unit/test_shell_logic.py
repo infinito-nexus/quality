@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from quality.adapters.builtin import workflow_scripts
 from quality.embedded.logic import logic_lines, shell_logic
+from quality.embedded.workflow import shell_runs
 
 FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
 
@@ -31,6 +31,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         ("echo `date` for\n", None),
         ("(make) if\n", None),
         ("v=`a | b`\n", (0, "|")),
+        ("cat <<'EOF'\n EOF\na | b\nEOF\nmake\n", None),
+        ("cat <<-EOF\n\tbody\n\tEOF\na | b\n", (3, "|")),
     ],
     ids=[
         "for",
@@ -53,6 +55,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         "word-after-backtick",
         "word-after-subshell",
         "pipe-in-backtick",
+        "indented-word-in-heredoc-body",
+        "tab-indented-closer-of-tab-stripping-heredoc",
     ],
 )
 def test_shell_logic_finds_the_first_keyword_pipe_or_list_operator_of_a_line(script, expected):
@@ -75,6 +79,11 @@ def test_shell_logic_counts_the_lines_of_a_script(name, expected):
     assert shell_logic((FIXTURES / f"{name}.sh").read_text(encoding="utf-8")) == expected
 
 
-def test_a_literal_block_reports_the_logic_line_a_folded_one_its_header():
+def test_a_literal_block_reports_the_logic_line_a_folded_one_its_header_a_non_shell_step_nothing():
     data = (FIXTURES / "blocks.yml").read_bytes()
-    assert logic_lines(data, workflow_scripts(data)) == [(8, "|"), (9, "&&"), (13, "|"), (16, "|"), (17, "|")]
+    assert logic_lines(shell_runs(data)) == [(8, "|"), (9, "&&"), (13, "|"), (16, "|"), (17, "|"), (22, "|"), (34, "|")]
+
+
+def test_a_shell_an_expression_picks_is_read():
+    data = b"on: push\njobs:\n  a:\n    steps:\n      - shell: ${{ matrix.shell }}\n        run: make | cat\n"
+    assert logic_lines(shell_runs(data)) == [(6, "|")]
