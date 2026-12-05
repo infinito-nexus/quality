@@ -233,6 +233,13 @@ def test_nocheck_for_a_rule_that_did_not_run_is_not_judged(target, mode):
     assert findings_of_rule(target.judge(mode, "--json"), "clean.unused-nocheck") == sorted(judged)
 
 
+def test_a_group_nocheck_no_rule_of_which_reads_the_file_is_unused(target, mode):
+    target.start_feature(mode)
+    target.write("kind.py", "x = 1  # nocheck: version -- pinned in the Makefile\n")
+    target.advance(mode)
+    assert findings_of_rule(target.judge(mode, "--json"), "clean.unused-nocheck") == [("kind.py", 1)]
+
+
 def test_old_nocheck_under_an_old_path_entry_stays_old(target, mode):
     target.write(".qualityignore.yml", "- rule: clean.default-value\n  paths: [a.py]\n  reason: legacy accessors\n")
     source = "def f(d):\n    return d.get('k', 1)  # nocheck: clean.default-value -- the key is optional\n"
