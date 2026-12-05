@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import fcntl
 import json
 import re
 from pathlib import Path
@@ -11,8 +10,10 @@ from pathlib import Path
 from staging import fail, git
 
 from quality.agent import ledger as shared
+from quality.agent import nofollow
 
 SHA1 = re.compile(r"[0-9a-f]{40}")
+FILE_MODE = 0o600
 
 
 def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, str | None]:
@@ -78,10 +79,18 @@ def rows_of(args: argparse.Namespace, root: str, context: str | None) -> list[di
 
 
 def record(listing: Path, rows: list[dict]) -> None:
-    listing.parent.mkdir(parents=True, exist_ok=True)
-    with listing.open("a", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        handle.write("".join(json.dumps(row) + "\n" for row in rows))
+    """
+    Args:
+        listing: the ledger in the council root, made with mode FILE_MODE; a
+            linked root, a link, a dangling link or a non-regular file there
+            raises OSError and nothing is written.
+        rows: the rows to append, one JSON line each, in one write under an
+            exclusive flock on the ledger, so concurrent accepts never
+            interleave.
+    """
+    listing.parent.mkdir(mode=nofollow.DIRECTORY_MODE, parents=True, exist_ok=True)
+    with nofollow.locked(listing.parent, listing, FILE_MODE, None):
+        nofollow.append(listing.parent, listing, "".join(json.dumps(row) + "\n" for row in rows), FILE_MODE)
 
 
 def accept(argv: list[str], listing: Path) -> int:
@@ -90,7 +99,8 @@ def accept(argv: list[str], listing: Path) -> int:
         listing: the accepted-findings ledger the rows are appended to.
 
     Returns:
-        0 once the rows are recorded; exit 2 for a usage error.
+        0 once the rows are recorded; exit 2 for a usage error or a ledger
+        record() refuses.
     """
     parser = argparse.ArgumentParser(prog="security.py accept", description="Record a reviewed false positive.")
     for flag in ("--repo", "--path", "--sha1", "--reason"):
@@ -104,6 +114,9 @@ def accept(argv: list[str], listing: Path) -> int:
         parser.error("--reason must be one non-empty line")
     root = git(Path(args.repo), "rev-parse", "--show-toplevel").strip()
     context = reviewed_context(parser, Path(root), args)
-    record(listing, rows_of(args, root, context))
+    try:
+        record(listing, rows_of(args, root, context))
+    except OSError as error:
+        fail(f"accepted-findings ledger {listing}: {error}")
     print(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[:12]}) in {listing}")
     return 0

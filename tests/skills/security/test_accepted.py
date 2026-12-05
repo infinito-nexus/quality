@@ -12,6 +12,7 @@ class TestAccepted(support.SecurityCase):
         result = self.accept("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--reason", "fixture marker")
         self.assertEqual(result.returncode, 0, result.stderr)
         listing = self.base / "council" / "security-accepted.jsonl"
+        self.assertEqual(listing.stat().st_mode & 0o777, 0o600)
         row = json.loads(listing.read_text(encoding="utf-8"))
         self.assertEqual(
             {k: row[k] for k in ("rule", "path", "sha1", "reason", "repo")},
@@ -96,6 +97,37 @@ class TestAccepted(support.SecurityCase):
         result = self.accept("--rule", "FAKE-HIGH", "--path", "app.py", "--sha1", future, "--reason", "fixture")
         self.assertEqual(result.returncode, 2)
         self.assertIn("names no line of app.py and is not the sha1 of the whole file", result.stderr)
+
+    def test_a_linked_ledger_refuses_accept_and_leaves_the_target_alone(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"{line}\n")
+        sha1 = hashlib.sha1(line.encode()).hexdigest()
+        council = self.base / "council"
+        council.mkdir()
+        target = self.base / "target.rc"
+        target.write_text("export KEPT=1\n", encoding="utf-8")
+        for name, points_to in (("file", target), ("dangling", self.base / "new.rc")):
+            with self.subTest(name):
+                listing = council / "security-accepted.jsonl"
+                listing.symlink_to(points_to)
+                result = self.accept("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
+                listing.unlink()
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("security: accepted-findings ledger", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(target.read_text(encoding="utf-8"), "export KEPT=1\n")
+        self.assertFalse((self.base / "new.rc").exists())
+
+    def test_a_linked_council_root_refuses_accept(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"{line}\n")
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        (self.base / "council").symlink_to(elsewhere)
+        sha1 = hashlib.sha1(line.encode()).hexdigest()
+        result = self.accept("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(list(elsewhere.iterdir()), [])
 
     def test_one_accept_takes_every_rule_of_a_line(self):
         line = "z = both()  # MARK-HIGH MARK-LOW"

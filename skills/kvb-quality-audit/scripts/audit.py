@@ -5,7 +5,9 @@ Args:
         verifies the vendored upstream against lock.json, resolves the range
         (newest vX.Y.Z tag on the first-parent line of HEAD to HEAD by
         default), then prints the stored attestation of the same request once
-        its run supports it, writes a `skipped: docs-only` attestation, or
+        its run supports it, its `accepted` rows included, and writes
+        <out>/accept-<tree>.txt again from that run, writes a
+        `skipped: docs-only` attestation, or
         writes the audit plan <out>/plan-<tree>.json with the MEDUSA seeds of
         the changed files. FILE is the `security.py --json` report of the
         range and lies outside DIR, which must be yours, writable by no one
@@ -18,8 +20,9 @@ Args:
         or a unit unfinished or a seed whose sha1 `security.py accept`
         would refuse, lists every rejected MEDUSA seed of a non-blocked
         audit under `accepted`, records none itself, prints each seed's
-        `security.py accept` command under this run's council root on
-        stderr and in <out>/accept-<tree>.txt for the operator, and writes
+        `security.py accept` command, its reason stripped of control and
+        format characters, under this run's council root on stderr and in
+        <out>/accept-<tree>.txt for the operator, and writes
         <out>/attestation-<tree>.json.
 
 Output:
@@ -38,6 +41,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -71,6 +75,7 @@ UNFINISHED = frozenset({"planned", "in_progress"})
 HUNT_WAVE = 1
 COVERAGE_WAVE = 2
 REASON_CHARS = 200
+CONTROL = frozenset({"Cc", "Cf"})
 LISTED = 5
 
 
@@ -330,20 +335,24 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
 
     Returns:
         The stored attestation of the same request, None without one; a
-        stored verdict or count its run or range no longer supports is
-        refused, since the audit agents can write the output directory.
+        stored verdict, count or `accepted` row its run or range no longer
+        supports is refused, since the audit agents can write the output
+        directory. accept-<tree>.txt is written again from the run, so no
+        line added after attest survives.
     """
     stored = folder / f"attestation-{plan['tree']}.json"
     document = stored_request(stored, plan)
     if document is None:
         return None
     if document.get("verdict") == SKIPPED:
-        expected, derived = (SKIPPED if docs_only(root, plan) else None), {}
+        expected, derived, commands = (SKIPPED if docs_only(root, plan) else None), {"accepted": []}, []
     else:
-        _findings, derived, blocked = judged(plan, folder)
-        expected = "blocked" if blocked else "pass"
+        findings, judgement, blocked = judged(plan, folder)
+        rows, commands = offered(root, plan, findings, blocked)
+        expected, derived = ("blocked" if blocked else "pass"), judgement | {"accepted": rows}
     if document.get("verdict") != expected or any(document.get(key) != value for key, value in derived.items()):
         raise Usage(f"{stored} disagrees with what its run supports: remove it and attest again")
+    handed(folder, plan, commands)
     return document
 
 
@@ -390,7 +399,7 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
         problem = shared.refusal(shared.readable(root / seed["path"]), seed["path"], seed["line"], seed["sha1"])
         if problem is not None:
             raise Usage(f"security.py accept would refuse {seed['fingerprint']}: {problem}")
-        reason = " ".join(item["reason"].split())[:REASON_CHARS]
+        reason = plain(item["reason"])[:REASON_CHARS]
         flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", f"audit: {reason}"]
         if seed["line"] is not None:
             flags += ["--line", str(seed["line"])]
@@ -399,13 +408,35 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
     return rows, commands
 
 
+def plain(text: str) -> str:
+    """
+    Args:
+        text: An agent-written reason.
+
+    Returns:
+        text without control and format characters (Unicode categories
+        CONTROL), its whitespace runs collapsed to one space, so no escape
+        sequence, bell or bidirectional override reaches the operator's
+        terminal through an accept command.
+    """
+    return " ".join("".join(char for char in text if char.isspace() or unicodedata.category(char) not in CONTROL).split())
+
+
+def offered(root: Path, plan: dict, findings: list, blocked: bool) -> tuple[list[dict], list[str]]:
+    return ([], []) if blocked else accepted(root, plan, findings)
+
+
+def handed(folder: Path, plan: dict, commands: list[str]) -> None:
+    put(folder, f"accept-{plan['tree']}.txt", "".join(f"{command}\n" for command in commands))
+
+
 def attest(args: argparse.Namespace) -> int:
     root, folder, plan = planned(args)
     if args.invocations > plan["budget"]:
         raise Usage(f"{args.invocations} agent invocations exceed the budget of {plan['budget']}")
     findings, judgement, blocked = judged(plan, folder)
-    rows, commands = ([], []) if blocked else accepted(root, plan, findings)
-    put(folder, f"accept-{plan['tree']}.txt", "".join(f"{command}\n" for command in commands))
+    rows, commands = offered(root, plan, findings, blocked)
+    handed(folder, plan, commands)
     if commands:
         print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
     run = {
