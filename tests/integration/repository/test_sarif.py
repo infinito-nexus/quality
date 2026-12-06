@@ -76,7 +76,7 @@ def test_a_tool_switched_off_emits_no_run_and_prints_as_not_covered(target, tmp_
     target.commit()
     findings, document = scanned(target, tmp_path)
     assert "shellcheck" not in runs_by_name(document)
-    assert "not_covered: shellcheck: scripts are generated" in findings["notes"]
+    assert "not_covered: tool shellcheck: scripts are generated" in findings["notes"]
     assert "coding.shell-lint" not in [item["rule"] for item in findings["findings"]]
 
 

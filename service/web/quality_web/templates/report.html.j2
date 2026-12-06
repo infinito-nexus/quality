@@ -30,8 +30,9 @@
 </table>
 {% endif %}
 <h2>{{ t("report.exclusions") }}</h2>
-{% if report.result.ignored or report.result.nocheck %}
+{% if report.result.ignored or report.result.nocheck or switched_off %}
 <ul>
+  {% for tool, reason in switched_off %}<li>{{ t("report.ignored", rule=code(tool), paths=t("report.whole_project"), reason=reason) }}</li>{% endfor %}
   {% for entry in report.result.ignored %}<li>{{ t("report.ignored", rule=code(entry.rule), paths=entry.paths | join(", ") or t("report.whole_project"), reason=entry.reason) }}</li>{% endfor %}
   {% for entry in report.result.nocheck %}<li>{{ t("report.suppressed", rule=code(entry.rule), location=code(entry.path ~ ":" ~ entry.line)) }}</li>{% endfor %}
 </ul>

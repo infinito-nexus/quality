@@ -85,7 +85,7 @@ jobs:
 
 - **Full scan only**: `--sarif` with `--staged`, `--base` or `--rule` exits 2, because an upload replaces the earlier results of its tool and category, so a differential or filtered one would close every alert outside it.
 - **Limits**: more than `sarif_max_runs` (20) runs, more than `sarif_max_results` (25,000) results in one run, more than `sarif_max_gzip_bytes` (10 MB) gzipped, or two runs of one tool and category exit 2 naming the limit, and no file is written. The values sit in `rules/limits.yml`.
-- **Opt-out**: every repository gets every bundled tool. `.quality/scanning.yml` switches one off with a reason; it then runs on no file, emits no run and prints as `not_covered: <tool>: <reason>`, and an entry without a reason exits 2. Names outside `rules/tools.yml` are left to the other users of the file:
+- **Opt-out**: every repository gets every bundled tool. `.quality/scanning.yml` switches one off with a reason; it then runs on no file, emits no run and prints as `not_covered: tool <tool>: <reason>`, and an entry without a reason exits 2. Names outside `rules/tools.yml` are left to the other users of the file:
 
 ```yaml
 tools:

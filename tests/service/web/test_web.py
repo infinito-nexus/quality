@@ -266,6 +266,22 @@ def test_report_without_digest(tmp_path):
     assert "digest" not in page
 
 
+def test_report_lists_switched_off_tools(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
+    bot = "not_covered: repo.bots.missing-config: no github.com remote, so the GitHub bots do not apply"
+    notes = ["vulnerability database: 2026-12-06 abc", bot, "not_covered: tool gitleaks: no <b>secrets</b>: ever"]
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={**{key: [] for key in keys}, "notes": notes}, finished=0)
+    (state / "reports" / f"{'d' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'d' * 32}", headers=headers()).get_data(as_text=True)
+    exclusions = page.split("Applied exclusions</h2>")[1].split("</ul>")[0]
+    assert "<li><code>gitleaks</code> off for the whole project: no &lt;b&gt;secrets&lt;/b&gt;: ever</li>" in exclusions
+    assert "None." not in exclusions
+    assert "vulnerability database" not in exclusions
+    assert "repo.bots" not in exclusions
+
+
 def test_every_template_escapes(tmp_path):
     app, _state = build(tmp_path)
     environment = app.jinja_env
