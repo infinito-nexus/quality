@@ -49,6 +49,10 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         ("v=${x:-$'can\\'t'$(a | b)}\n", (0, "|")),
         ("v=${x:-$'$(a | b)'}\n", None),
         ("v=${x:-\"${y:-\"'$(printf expanded | cat)'\"}\"}\n", (0, "|")),
+        ("v=${x:-\"${y}'$(printf expanded | cat)\"}\n", (0, "|")),
+        ("v=${x:-\"${y:-'$(printf expanded | cat)'}\"}\n", (0, "|")),
+        ("v=${x:-\"a}b\"} && c\n", (0, "&&")),
+        ("v=${x:-\"${y:-$'$(printf expanded | cat)'}\"}\n", (0, "|")),
     ],
     ids=[
         "for",
@@ -89,6 +93,10 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         "substitution-after-ansi-c-quote-with-escaped-apostrophe",
         "ansi-c-quoted-substitution-in-parameter-default",
         "single-quoted-substitution-in-nested-double-quoted-default",
+        "substitution-after-closed-parameter-in-double-quoted-default",
+        "single-quote-in-parameter-inside-double-quoted-default",
+        "logic-after-brace-in-double-quoted-default",
+        "ansi-c-quote-in-parameter-inside-double-quoted-default",
     ],
 )
 def test_shell_logic_finds_the_first_keyword_pipe_or_list_operator_of_a_line(script, expected):

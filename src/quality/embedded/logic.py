@@ -24,6 +24,7 @@ SUBSTITUTIONS = (COMMAND_SUBSTITUTION, "`")
 TAB_STRIPPING = "<<-"
 PARAMETER_OPENER = "${"
 PARAMETER_CLOSER = "}"
+QUOTED_PARAMETER = DOUBLE + PARAMETER_OPENER
 PARAMETER_TOKENS = re.compile(r"""\\.|\$\(|`|\$\{|\$'|'|"|\}""", re.S)
 
 
@@ -156,7 +157,9 @@ class Logic:
         self.start = self.start and continued
 
     def parameter(self, text: str) -> tuple | None:
-        return self.past(self.pos, parameter_logic(self.script, self.pos - len(text), self.pos))
+        if not text.startswith(PARAMETER_OPENER):
+            return None
+        return self.past(*parameter_logic(self.script, self.pos - len(text)))
 
 
 def shell_logic(script: str) -> tuple | None:
@@ -175,23 +178,23 @@ def shell_logic(script: str) -> tuple | None:
     return Logic(script).first()
 
 
-def parameter_logic(script: str, pos: int, end: int) -> tuple | None:
+def parameter_logic(script: str, pos: int) -> tuple:
     """
     Args:
         script: Shell text.
         pos: Position of a `${`.
-        end: Position after its `}`.
 
     Returns:
-        (line, token) of the first shell logic inside a substitution of the
-        parameter, nested `${ }` included; None when there is none. In a
+        (end, logic): the position after the `}` that closes the parameter,
+        nested `${ }` and quoted text in its word included, or the end of the
+        script when nothing does; and (line, token) of the first shell logic
+        inside a substitution of the parameter, None when there is none. In a
         parameter word, `'...'` and `$'...'` are skipped and `"` opens
         double-quoted text, in which quotes and `}` are plain characters.
     """
-    if not script.startswith(PARAMETER_OPENER, pos):
-        return None
     contexts = [PARAMETER_OPENER]
-    found = PARAMETER_TOKENS.search(script, pos + len(PARAMETER_OPENER), end)
+    after = pos + len(PARAMETER_OPENER)
+    found = PARAMETER_TOKENS.search(script, after)
     while found is not None and contexts:
         mark, after = found.group(), found.end()
         if mark not in SUBSTITUTIONS:
@@ -199,9 +202,9 @@ def parameter_logic(script: str, pos: int, end: int) -> tuple | None:
         else:
             after, inner = substitution_logic(script, after, mark)
             if inner is not None:
-                return script.count("\n", pos, found.end()) + inner[0], inner[1]
-        found = PARAMETER_TOKENS.search(script, after, end)
-    return None
+                return after, (script.count("\n", pos, found.end()) + inner[0], inner[1])
+        found = PARAMETER_TOKENS.search(script, after)
+    return (len(script) if contexts else after), None
 
 
 def parameter_context(script: str, after: int, mark: str, contexts: list[str]) -> int:
@@ -210,19 +213,23 @@ def parameter_context(script: str, after: int, mark: str, contexts: list[str]) -
         script: Shell text.
         after: Position right after mark.
         mark: A PARAMETER_TOKENS match other than a substitution opener.
-        contexts: Open `${` and `"` contexts, innermost last; updated in place.
+        contexts: Open `${`, QUOTED_PARAMETER and `"` contexts, innermost
+            last; updated in place. A `${` opened inside double-quoted text
+            is a QUOTED_PARAMETER, whose word keeps that quoting, so `'` and
+            `$'` are plain characters there.
 
     Returns:
         The position to scan on from: after a skipped `'...'` or `$'...'`,
         else after.
     """
+    top = contexts[-1]
     if mark == PARAMETER_OPENER:
-        contexts.append(mark)
-    elif contexts[-1] == DOUBLE:
+        contexts.append(mark if top == PARAMETER_OPENER else QUOTED_PARAMETER)
+    elif top == DOUBLE:
         if mark == DOUBLE:
             contexts.pop()
     elif mark in (ANSI, SINGLE):
-        return quote_end(script, after, mark)
+        return quote_end(script, after, mark) if top == PARAMETER_OPENER else after
     elif mark == DOUBLE:
         contexts.append(mark)
     elif mark == PARAMETER_CLOSER:
