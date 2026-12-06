@@ -97,9 +97,11 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    A `blocked` unit or archived attempt blocks like a `needs_validation`
    record. An audit that does not block lists each rejected seed and records
    none, since an acceptance is the operator's waiver: each seed's
-   `security.py accept` command, with the verdict's reason and this run's
-   council root, goes to stderr and to `<dir>/accept-<tree>.txt`, which
-   stays when `prepare` later reuses the attestation. It writes
+   `security.py accept` command, with the verdict's reason stripped of
+   control and format characters and this run's council root, goes to
+   stderr and to `<dir>/accept-<tree>.txt`. When `prepare` later reuses the
+   attestation, it refuses an `accepted` list the run no longer derives and
+   writes `<dir>/accept-<tree>.txt` again from the run. It writes
    `<dir>/attestation-<tree>.json` with the live unit statuses under
    `coverage`, so deferred units stay visible.
 

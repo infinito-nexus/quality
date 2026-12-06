@@ -44,7 +44,8 @@ scans in the background, the log outside the repository.
   (values from `--json`) keeps a finding out of the score until its line or
   neighbourhood changes; `--line` is required when the text recurs. The row
   lands in the shared ledger `security-accepted.jsonl` under the council
-  root. Accept only after a skeptical review judged it a false positive or
+  root; a link there, or a linked council root, stops accept with exit 2
+  and writes nothing. Accept only after a skeptical review judged it a false positive or
   by design; name each acceptance in the commit message.
 
 ## Rules

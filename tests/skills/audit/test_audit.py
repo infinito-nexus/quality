@@ -102,8 +102,55 @@ def test_a_rejected_seed_is_left_to_the_operator_and_a_low_finding_passes(target
     assert proposed.returncode == 0, proposed.stderr
     rows = (council / "security-accepted.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(row)["reason"] for row in rows] == ["audit: Only a test constant reaches it."]
+    again = target.prepare(findings=[HIGH])
+    assert (again.returncode, json.loads(again.stdout)) == (0, document)
+
+
+@needs_node
+def test_reuse_refuses_a_planted_accepted_row_and_rewrites_the_accept_commands(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 0, result.stderr
+    document = json.loads(result.stdout)
+    commands = target.out / f"accept-{document['tree']}.txt"
+    issued = commands.read_text(encoding="utf-8")
+    commands.write_text(f"{issued}touch planted\n", encoding="utf-8")
+    again = target.prepare(findings=[HIGH])
+    assert (again.returncode, json.loads(again.stdout)) == (0, document)
+    assert commands.read_text(encoding="utf-8") == issued
+    planted = {"rule": "FAKE-HIGH", "path": "lib.py", "line": 1, "sha1": "d" * 40}
+    stored = target.out / f"attestation-{document['tree']}.json"
+    stored.write_text(json.dumps(document | {"accepted": [*document["accepted"], planted]}), encoding="utf-8")
+    refused = target.prepare(findings=[HIGH])
+    assert refused.returncode == 2
+    assert "disagrees with what its run supports" in refused.stderr
+
+
+def test_a_docs_only_reuse_refuses_a_planted_accepted_row_and_empties_the_accept_commands(target):
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    document = json.loads(target.prepare().stdout)
+    commands = target.out / f"accept-{document['tree']}.txt"
+    commands.write_text("touch planted\n", encoding="utf-8")
     again = target.prepare()
     assert (again.returncode, json.loads(again.stdout)) == (0, document)
+    assert commands.read_text(encoding="utf-8") == ""
+    stored = target.out / f"attestation-{document['tree']}.json"
+    planted = {key: HIGH[key] for key in ("rule", "path", "line", "sha1")}
+    stored.write_text(json.dumps(document | {"accepted": [planted]}), encoding="utf-8")
+    refused = target.prepare()
+    assert refused.returncode == 2
+    assert "disagrees with what its run supports" in refused.stderr
+
+
+@needs_node
+def test_control_and_format_characters_of_a_reason_never_reach_the_accept_command(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    hostile = rejected_high() | {"reason": "Only a \x1b[2Jtest\x07 constant\N{RIGHT-TO-LEFT OVERRIDE} reaches\N{ZERO WIDTH SPACE} it."}
+    result = audited(target, [hostile], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 0, result.stderr
+    [line] = (target.out / f"accept-{json.loads(result.stdout)['tree']}.txt").read_text(encoding="utf-8").splitlines()
+    command = shlex.split(line)
+    assert command[command.index("--reason") + 1] == "audit: Only a [2Jtest constant reaches it."
 
 
 @needs_node
