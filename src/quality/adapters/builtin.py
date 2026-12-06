@@ -7,6 +7,7 @@ import yaml
 from quality import QualityError
 from quality.adapters.textpresence import text_presence
 from quality.adapters.valuepinning import value_pinning
+from quality.adapters.yamlkeys import duplicate_keys
 from quality.embedded.inline import inline_handlers, inline_styles, markup_scripts
 from quality.embedded.logic import logic_lines
 from quality.embedded.program import javascript_bodies, python_bodies
@@ -426,6 +427,7 @@ BUILTINS = {
     "utf-8": syntax(utf8_error),
     "text-presence": text_presence,
     "value-pinning": value_pinning,
+    "duplicate-key": duplicate_keys,
 }
 
 

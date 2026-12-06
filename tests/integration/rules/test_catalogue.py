@@ -268,7 +268,7 @@ def test_ast_grep_rule_files_match_the_catalogue():
     for language in languages:
         own = ast_grep_documents(language)
         bound = {rule for rule, where in bindings if where == language}
-        assert {document["language"] for document in own} == {language}
+        assert {document["language"] for document in own} == ({language} if bound - prefixes(shared["documents"]) else set())
         assert not prefixes(own) & prefixes(shared["documents"]), language
         assert prefixes(own) <= bound, language
         composed = astgrep.composed(AST_GREP, language, settings)
