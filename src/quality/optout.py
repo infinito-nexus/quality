@@ -3,7 +3,7 @@ from dataclasses import replace
 from quality.ruledata import RuleData
 from quality.scanning import from_snapshot
 
-NOT_COVERED = "not_covered"
+TOOL_OFF = "not_covered: tool "
 
 
 def disabled_tools(scanning, known: dict) -> dict:
@@ -20,7 +20,7 @@ def disabled_tools(scanning, known: dict) -> dict:
 
 
 def not_covered_notes(disabled: dict) -> list:
-    return [f"{NOT_COVERED}: {name}: {reason}" for name, reason in disabled.items()]
+    return [f"{TOOL_OFF}{name}: {reason}" for name, reason in disabled.items()]
 
 
 def without_tools(data: RuleData, tools) -> RuleData:

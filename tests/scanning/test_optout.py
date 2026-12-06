@@ -31,7 +31,7 @@ def test_a_name_outside_tools_yml_is_left_to_its_owner():
 
 
 def test_a_disabled_tool_prints_as_not_covered_with_its_reason():
-    assert not_covered_notes({"semgrep": "no JavaScript here"}) == ["not_covered: semgrep: no JavaScript here"]
+    assert not_covered_notes({"semgrep": "no JavaScript here"}) == ["not_covered: tool semgrep: no JavaScript here"]
 
 
 def test_a_switched_off_tool_loses_every_binding_and_the_others_keep_theirs():

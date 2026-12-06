@@ -22,8 +22,7 @@ LOGIN_COOKIE = "__Host-quality-login"
 LOGIN_COOKIE_SECONDS = 600
 LEGAL_LANGUAGES = ("en", "de")
 LEGAL_CONTEXT = ("controller", "limits", "resolvers", "host_log_days")
-# Exception: a copy of quality.optout.NOT_COVERED, because the web image ships without the quality package.
-NOT_COVERED = "not_covered: "
+TOOL_OFF = "not_covered: tool "
 
 pages = Blueprint("pages", __name__)
 pages.url_defaults(i18n.keep_language)
@@ -169,10 +168,10 @@ def switched_off(document):
 
     Returns:
         (tool, reason) per tool the scanned repository's .quality/scanning.yml
-        switched off, read from the scan's not_covered notes.
+        switched off, read from the scan's tool notes.
     """
     notes = (document.get("result") or {}).get("notes", [])
-    return [note.removeprefix(NOT_COVERED).partition(": ")[::2] for note in notes if note.startswith(NOT_COVERED)]
+    return [note.removeprefix(TOOL_OFF).partition(": ")[::2] for note in notes if note.startswith(TOOL_OFF)]
 
 
 @pages.get("/r/<job_id>")
