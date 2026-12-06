@@ -3,9 +3,53 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 from . import support
+
+BLOCK_VALUED = (
+    "import json, pathlib, sys; sys.path[:0] = sys.argv[1:3]; import verdict; tree = pathlib.Path(sys.argv[3]); "
+    "print(json.dumps([verdict.block_valued(entry, tree) for entry in json.loads(sys.argv[4])]))"
+)
+USERS = (
+    "users:\n  flowise:\n    password:\n      algorithm: strong_password\n      validation: '^.{12,}$'\n"
+    "    token:\n    empty_password:\n    # comment\n  other:\n    - password:\n        length: 3\n"
+    "  password:\n    hunter2\n  db_password:\n    \"a: b\"\n  password:\n    -hunter2\n"
+    "  password:\n    'kind': generated\n"
+)
+
+
+class TestBlockValued(unittest.TestCase):
+    def test_only_a_password_key_holding_an_indented_block_is_dropped(self):
+        tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (tree / "users.yml").write_text(USERS, encoding="utf-8")
+        (tree / "users.json").write_text(USERS, encoding="utf-8")
+        rule = "MEDUSA-INFRA-SCAN-004"
+        cases = [
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 3}, True),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 10}, True),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 7}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 6}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 12}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 14}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 16}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 18}, True),
+            ({"rule_id": [rule], "file": str(tree / "users.yml"), "line": 3}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 99}, False),
+            ({"rule_id": rule, "file": str(tree / "users.json"), "line": 3}, False),
+            ({"rule_id": rule, "file": "/etc/users.yml", "line": 3}, False),
+            ({"rule_id": "FAKE-CRITICAL", "file": str(tree / "users.yml"), "line": 3}, False),
+            ("not a finding", False),
+        ]
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", BLOCK_VALUED, str(support.SCRIPTS), str(support.SOURCE), str(tree),
+             json.dumps([entry for entry, _ in cases])],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [expected for _, expected in cases])
 
 
 class TestScoring(support.SecurityCase):

@@ -35,7 +35,9 @@ Inputs:
         KNOB set to --timeout (a medusa that ignores KNOB keeps its own cap),
         read from `<dir>/medusa-scan-*.json`: a `findings` list whose entries
         carry `severity` (critical, high, medium, low or info), `rule_id`,
-        `file` and `line`. medusa skips the SKIPPED suffixes (.mjs, .cjs, any
+        `file` and `line`; a finding of a verdict.BLOCK_VALUED rule on a YAML
+        key whose value is the more indented block below it never counts.
+        medusa skips the SKIPPED suffixes (.mjs, .cjs, any
         case), so such a file is copied under its name with ALIAS (.js)
         appended, again while a path or folder of the change holds that name,
         or under the sha1 of its path with ALIAS when that file name would
