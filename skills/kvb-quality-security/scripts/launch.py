@@ -17,6 +17,10 @@ from typing import NamedTuple
 
 CORE_SHARE = 0.95
 CPUINFO = Path("/proc/cpuinfo")
+STAT = Path("/proc/stat")
+SAMPLE = 1.0
+STAT_FIELDS = 8
+IDLE_FIELDS = (3, 4)
 KNOB = "MEDUSA_SCANNER_TIMEOUT"
 TIMEOUT = 900
 DEADLINE = 3600
@@ -92,12 +96,53 @@ def physical_cores(cpuinfo: str) -> int:
     return len(pairs) or os.cpu_count() or 1  # nocheck: clean.default-value -- os.cpu_count() is None on a host that hides its CPUs, and one worker still scans there
 
 
-def scan_workers(cores: int) -> int:
+def cpu_times(stat: str) -> tuple[int, int]:
     """Returns:
-        CORE_SHARE of the cores rounded down, at least one core left free and
-        at least one worker.
+        The total and the idle jiffies of the aggregate cpu line of /proc/stat:
+        its first STAT_FIELDS fields (guest time is already inside user and
+        nice), idle being idle plus iowait.
     """
-    return max(1, min(int(cores * CORE_SHARE), cores - 1))
+    values = [int(value) for value in stat.splitlines()[0].split()[1 : 1 + STAT_FIELDS]]
+    return sum(values), sum(values[index] for index in IDLE_FIELDS if index < len(values))
+
+
+def busy_share(first: str, second: str) -> float:
+    """
+    Args:
+        first: /proc/stat read before the sample.
+        second: /proc/stat read SAMPLE seconds later.
+
+    Returns:
+        The share of CPU time the host spent busy between them, 0 to 1.
+    """
+    total_before, idle_before = cpu_times(first)
+    total_after, idle_after = cpu_times(second)
+    elapsed = total_after - total_before
+    if elapsed <= 0:
+        return 0.0
+    return min(1.0, max(0.0, 1 - (idle_after - idle_before) / elapsed))
+
+
+def scan_workers(cores: int, busy: float) -> int:
+    """
+    Args:
+        cores: physical cores of the host.
+        busy: share of the host's CPU time other work holds, 0 to 1.
+
+    Returns:
+        CORE_SHARE of the cores the other work leaves free, rounded down, at
+        least one core left free and at least one worker.
+    """
+    return max(1, min(int(cores * (1 - busy) * CORE_SHARE), cores - 1))
+
+
+def host_busy() -> float:
+    try:
+        first = STAT.read_text(encoding="ascii")
+        time.sleep(SAMPLE)
+        return busy_share(first, STAT.read_text(encoding="ascii"))
+    except (OSError, ValueError, IndexError):
+        return 0.0
 
 
 def host_workers() -> int:
@@ -105,7 +150,7 @@ def host_workers() -> int:
         cpuinfo = CPUINFO.read_text(encoding="utf-8", errors="replace")
     except OSError:
         cpuinfo = ""
-    return scan_workers(physical_cores(cpuinfo))
+    return scan_workers(physical_cores(cpuinfo), host_busy())
 
 
 def advice(short: str, cap: int | None, lasted: float) -> str:

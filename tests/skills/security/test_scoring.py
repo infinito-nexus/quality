@@ -23,9 +23,10 @@ class TestScoring(support.SecurityCase):
         self.assertEqual(result.returncode, 3, result.stderr)
         argv = json.loads((self.bin / "argv.json").read_text(encoding="utf-8"))
         self.assertEqual(
-            [argv[0], *argv[2:4], argv[4], *argv[6:]],
-            ["scan", "--format", "json", "-o", "--no-cache", "--workers", str(support.launch().host_workers())],
+            [argv[0], *argv[2:4], argv[4], *argv[6:-1]],
+            ["scan", "--format", "json", "-o", "--no-cache", "--workers"],
         )
+        self.assertGreaterEqual(int(argv[-1]), 1)
         result = self.scan("--json", env=self.env)
         self.assertNotIn(support.PLACEHOLDER, result.stdout + result.stderr)
         found = json.loads(result.stdout)
