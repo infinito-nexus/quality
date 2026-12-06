@@ -1,7 +1,10 @@
+import re
+
 from quality.embedded.shell import (
     DELIMITER,
     DOUBLE,
     DOUBLE_TOKENS,
+    SINGLE,
     TOKENS,
     quote_end,
     substitution_close,
@@ -18,6 +21,7 @@ CONTINUED_LINE = "\\\n"
 COMMAND_SUBSTITUTION = "$("
 SUBSTITUTIONS = (COMMAND_SUBSTITUTION, "`")
 TAB_STRIPPING = "<<-"
+PARAMETER_TOKENS = re.compile(r"""\\.|\$\(|`|'|\"""", re.S)
 
 
 def arithmetic(script: str, pos: int, opener: str) -> bool:
@@ -32,12 +36,13 @@ def arithmetic_end(script: str, pos: int) -> int | None:
 
     Returns:
         The position after the `))` that closes an arithmetic command
-        `(( ))` opened at pos - 1, None when no such command opens there.
+        `(( ))` opened at pos - 1, None when no such command opens there,
+        as for `((a) && (b))`, whose first group closes before a `)`.
     """
     if not script.startswith(OPENER, pos):
         return None
-    close = substitution_close(script, pos, COMMAND_SUBSTITUTION)
-    return close + 1 if close is not None and script.startswith(ARITHMETIC_CLOSER, close - 1) else None
+    close = substitution_close(script, pos + 1, COMMAND_SUBSTITUTION)
+    return close + 2 if close is not None and script.startswith(ARITHMETIC_CLOSER, close) else None
 
 
 def substitution_logic(script: str, pos: int, opener: str) -> tuple:
@@ -125,15 +130,13 @@ class Logic:
         if doubled or text == PIPE:
             return self.line, DOUBLED[text] if doubled else text
         if text == OPENER and self.start:
-            self.arithmetic_command()
-            return None
+            return self.arithmetic_command()
         self.start = text not in CLOSERS
         return None
 
-    def arithmetic_command(self) -> None:
+    def arithmetic_command(self) -> tuple | None:
         end = arithmetic_end(self.script, self.pos)
-        if end is not None:
-            self.past(end, None)
+        return None if end is None else self.past(end, substitutions_logic(self.script, self.pos, end))
 
     def word(self, text: str) -> tuple | None:
         if self.start and text in KEYWORDS:
@@ -150,7 +153,7 @@ class Logic:
         self.start = self.start and continued
 
     def parameter(self, text: str) -> tuple | None:
-        return self.past(self.pos, substitutions_logic(self.script, self.pos - len(text), self.pos))
+        return self.past(self.pos, parameter_logic(self.script, self.pos - len(text), self.pos))
 
 
 def shell_logic(script: str) -> tuple | None:
@@ -163,18 +166,48 @@ def shell_logic(script: str) -> tuple | None:
         comments, line counted from 0 in the script: a keyword such as `if`,
         `for`, `case` or `[[` where a command starts, also after `!`, a pipe,
         `&&` or `||`, also inside a `$( )` or backtick substitution within
-        double quotes or a `${ }` parameter; an arithmetic command `(( ))`
-        holds none. None for a plain sequence of commands.
+        double quotes, a `${ }` parameter outside its single quotes or an
+        arithmetic command `(( ))`. None for a plain sequence of commands.
     """
     return Logic(script).first()
+
+
+def parameter_logic(script: str, pos: int, end: int) -> tuple | None:
+    """
+    Args:
+        script: Shell text.
+        pos: Position of a `${`.
+        end: Position after its `}`.
+
+    Returns:
+        (line, token) of the first shell logic inside a substitution of the
+        parameter, single-quoted text skipped, double-quoted text scanned as
+        substitutions_logic() does; None when there is none.
+    """
+    found = PARAMETER_TOKENS.search(script, pos, end)
+    while found is not None:
+        mark, after = found.group(), found.end()
+        inner = None
+        if mark in SUBSTITUTIONS:
+            after, inner = substitution_logic(script, after, mark)
+        elif mark == SINGLE:
+            after = quote_end(script, after, SINGLE)
+        elif mark == DOUBLE:
+            closed = quote_end(script, after, DOUBLE)
+            inner, after = substitutions_logic(script, after, closed), closed
+        if inner is not None:
+            return script.count("\n", pos, found.end()) + inner[0], inner[1]
+        found = PARAMETER_TOKENS.search(script, after, end)
+    return None
 
 
 def substitutions_logic(script: str, pos: int, end: int) -> tuple | None:
     """
     Args:
         script: Shell text.
-        pos: Position right after an opening double quote, or of a `${`.
-        end: Position after the closing quote or `}`.
+        pos: Position right after an opening double quote, or inside an
+            arithmetic command `(( ))`.
+        end: Position after the closing quote or `))`.
 
     Returns:
         (line, token) of the first shell logic inside a substitution of the

@@ -41,6 +41,11 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         ("echo ! if\n", None),
         ("v=${x:-$(a | b)}\n", (0, "|")),
         ("v=${x:-$((a | b))}\n", None),
+        ("((printf a) && (printf b))\n", (0, "&&")),
+        ("(( (a | b) * 2 ))\n", None),
+        ("(( x = $(printf 1 | cat) ))\n", (0, "|")),
+        ("v=${x:-'$(a | b)'}\n", None),
+        ("v=${x:-\"$(a | b)\"}\n", (0, "|")),
     ],
     ids=[
         "for",
@@ -73,6 +78,11 @@ FIXTURES = Path(__file__).parent / "fixtures" / "shell_logic"
         "negation-as-argument",
         "substitution-in-parameter-default",
         "arithmetic-in-parameter-default",
+        "subshells-starting-with-double-parenthesis",
+        "nested-group-in-arithmetic-command",
+        "substitution-in-arithmetic-command",
+        "single-quoted-substitution-in-parameter-default",
+        "double-quoted-substitution-in-parameter-default",
     ],
 )
 def test_shell_logic_finds_the_first_keyword_pipe_or_list_operator_of_a_line(script, expected):
