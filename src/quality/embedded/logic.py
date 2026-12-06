@@ -1,6 +1,7 @@
 import re
 
 from quality.embedded.shell import (
+    ANSI,
     DELIMITER,
     DOUBLE,
     DOUBLE_TOKENS,
@@ -21,7 +22,9 @@ CONTINUED_LINE = "\\\n"
 COMMAND_SUBSTITUTION = "$("
 SUBSTITUTIONS = (COMMAND_SUBSTITUTION, "`")
 TAB_STRIPPING = "<<-"
-PARAMETER_TOKENS = re.compile(r"""\\.|\$\(|`|'|\"""", re.S)
+PARAMETER_OPENER = "${"
+PARAMETER_CLOSER = "}"
+PARAMETER_TOKENS = re.compile(r"""\\.|\$\(|`|\$\{|\$'|'|"|\}""", re.S)
 
 
 def arithmetic(script: str, pos: int, opener: str) -> bool:
@@ -181,24 +184,50 @@ def parameter_logic(script: str, pos: int, end: int) -> tuple | None:
 
     Returns:
         (line, token) of the first shell logic inside a substitution of the
-        parameter, single-quoted text skipped, double-quoted text scanned as
-        substitutions_logic() does; None when there is none.
+        parameter, nested `${ }` included; None when there is none. In a
+        parameter word, `'...'` and `$'...'` are skipped and `"` opens
+        double-quoted text, in which quotes and `}` are plain characters.
     """
-    found = PARAMETER_TOKENS.search(script, pos, end)
-    while found is not None:
+    if not script.startswith(PARAMETER_OPENER, pos):
+        return None
+    contexts = [PARAMETER_OPENER]
+    found = PARAMETER_TOKENS.search(script, pos + len(PARAMETER_OPENER), end)
+    while found is not None and contexts:
         mark, after = found.group(), found.end()
-        inner = None
-        if mark in SUBSTITUTIONS:
+        if mark not in SUBSTITUTIONS:
+            after = parameter_context(script, after, mark, contexts)
+        else:
             after, inner = substitution_logic(script, after, mark)
-        elif mark == SINGLE:
-            after = quote_end(script, after, SINGLE)
-        elif mark == DOUBLE:
-            closed = quote_end(script, after, DOUBLE)
-            inner, after = substitutions_logic(script, after, closed), closed
-        if inner is not None:
-            return script.count("\n", pos, found.end()) + inner[0], inner[1]
+            if inner is not None:
+                return script.count("\n", pos, found.end()) + inner[0], inner[1]
         found = PARAMETER_TOKENS.search(script, after, end)
     return None
+
+
+def parameter_context(script: str, after: int, mark: str, contexts: list[str]) -> int:
+    """
+    Args:
+        script: Shell text.
+        after: Position right after mark.
+        mark: A PARAMETER_TOKENS match other than a substitution opener.
+        contexts: Open `${` and `"` contexts, innermost last; updated in place.
+
+    Returns:
+        The position to scan on from: after a skipped `'...'` or `$'...'`,
+        else after.
+    """
+    if mark == PARAMETER_OPENER:
+        contexts.append(mark)
+    elif contexts[-1] == DOUBLE:
+        if mark == DOUBLE:
+            contexts.pop()
+    elif mark in (ANSI, SINGLE):
+        return quote_end(script, after, mark)
+    elif mark == DOUBLE:
+        contexts.append(mark)
+    elif mark == PARAMETER_CLOSER:
+        contexts.pop()
+    return after
 
 
 def substitutions_logic(script: str, pos: int, end: int) -> tuple | None:
