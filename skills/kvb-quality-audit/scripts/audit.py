@@ -57,6 +57,7 @@ from scope import (
     toplevel,
 )
 
+from quality import printable
 from quality.agent import ledger as shared
 from quality.agent.state import root as council_root
 
@@ -476,7 +477,7 @@ def main(argv: list[str]) -> int:
     try:
         return prepare(args) if args.command == "prepare" else attest(args)
     except Usage as error:
-        print(f"audit.py: {error}", file=sys.stderr)
+        print(f"audit.py: {printable(str(error))}", file=sys.stderr)
         return 2
 
 

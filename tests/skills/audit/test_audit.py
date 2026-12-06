@@ -182,6 +182,16 @@ def test_a_ledger_that_skips_a_changed_file_is_refused(target):
 
 
 @needs_node
+def test_a_hostile_changed_file_name_reaches_the_terminal_escaped(target):
+    hostile = "x\x1b]52;c;ZWNobw==\x07\N{RIGHT-TO-LEFT OVERRIDE}y\x9b2K.py"
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n", hostile: "x = 1\n"})
+    result = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
+    assert result.returncode == 2
+    assert all(char.isprintable() for char in result.stderr.rstrip("\n"))
+    assert "x\\x1b]52;c;ZWNobw==\\x07\\u202ey\\x9b2K.py" in result.stderr
+
+
+@needs_node
 def test_more_invocations_than_the_budget_are_refused(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     prepared(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
