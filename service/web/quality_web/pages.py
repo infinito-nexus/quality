@@ -22,6 +22,8 @@ LOGIN_COOKIE = "__Host-quality-login"
 LOGIN_COOKIE_SECONDS = 600
 LEGAL_LANGUAGES = ("en", "de")
 LEGAL_CONTEXT = ("controller", "limits", "resolvers", "host_log_days")
+# Exception: a copy of quality.optout.NOT_COVERED, because the web image ships without the quality package.
+NOT_COVERED = "not_covered: "
 
 pages = Blueprint("pages", __name__)
 pages.url_defaults(i18n.keep_language)
@@ -160,13 +162,26 @@ def submit_account():
     return enqueue("registered", job)
 
 
+def switched_off(document):
+    """
+    Args:
+        document: A stored report.
+
+    Returns:
+        (tool, reason) per tool the scanned repository's .quality/scanning.yml
+        switched off, read from the scan's not_covered notes.
+    """
+    notes = (document.get("result") or {}).get("notes", [])
+    return [note.removeprefix(NOT_COVERED).partition(": ")[::2] for note in notes if note.startswith(NOT_COVERED)]
+
+
 @pages.get("/r/<job_id>")
 def report(job_id):
     state, document = quality()["spool"].status(job_id)
     if state is None:
         abort(404)
     if state == "report":
-        return render_template("report.html.j2", report=document)
+        return render_template("report.html.j2", report=document, switched_off=switched_off(document))
     return render_template("pending.html.j2", state=state)
 
 
