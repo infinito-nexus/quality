@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from quality import QualityError
-from quality.adapters import REGISTRY, Collector
+from quality.adapters import REGISTRY, Collector, scancode
 from quality.adapters.base import Bound, thread_environment
 from quality.cli import thread_count
 from quality.ruledata import BUILTIN, load
@@ -40,7 +40,8 @@ def holds(prefix: list, cap: list) -> bool:
 
 
 @pytest.mark.parametrize("tool", sorted(CAPS))
-def test_each_tool_gets_the_cap_only_when_one_is_set(tool, tmp_path):
+def test_each_tool_gets_the_cap_only_when_one_is_set(tool, tmp_path, monkeypatch):
+    monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
     cap = CAPS[tool][2]
     capped = prefixes(tool, 2, tmp_path)
     assert capped and all(holds(prefix, cap) for prefix in capped)

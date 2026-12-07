@@ -1,5 +1,6 @@
 import json
 import re
+from multiprocessing.connection import Listener
 from pathlib import PurePosixPath
 
 from quality import QualityError
@@ -14,6 +15,33 @@ SPDX_ID = "1-spdx-id"
 ORIGIN_KINDS = ("is_license_text", "is_license_notice")
 TIMEOUT = "ERROR: Processing interrupted: timeout after "
 ERROR_PATH = "Path: "
+IN_PROCESS = ["--processes", "0"]
+
+
+def unix_sockets() -> bool:
+    try:
+        Listener(family="AF_UNIX").close()
+    except OSError:
+        return False
+    return True
+
+
+def processes(settings: dict) -> list:
+    """
+    Args:
+        settings: The tool's entry in tools.yml with the values of this run.
+
+    Returns:
+        --processes with the run's thread cap. Where no AF_UNIX listener
+        opens, as in a sandbox, scancode runs in-process: its pool starts
+        through multiprocessing's forkserver, which listens on one.
+    """
+    return thread_args(settings, "--processes") if unix_sockets() else IN_PROCESS
+
+
+def last_line(log: bytes) -> str:
+    lines = log.decode("utf-8", "replace").strip().splitlines()
+    return lines[-1] if lines else "no error output"
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -26,8 +54,8 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
     Returns:
         One command reporting licence detections at or above the
         `license_score` of tools.yml, the kind of each licence rule that
-        matched, and copyright holders as JSON on stdout. --processes carries
-        the run's thread cap.
+        matched, and copyright holders as JSON on stdout, with the
+        --processes of processes().
     """
     prefix = [
         "--license",
@@ -35,7 +63,7 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         "--license-references",
         "--strip-root",
         "--quiet",
-        *thread_args(settings, "--processes"),
+        *processes(settings),
         "--license-score",
         str(require(settings, "license_score", "tools.yml scancode")),
         "--json",
@@ -157,14 +185,14 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         chunk the report leaves out raises KeyError there.
 
     Raises:
-        QualityError: scancode wrote no report, reported an error no file
-            carries, or could not scan a file for another reason than its
-            timeout.
+        QualityError: scancode wrote no report, named with the last line of
+            its stderr, reported an error no file carries, or could not scan a
+            file for another reason than its timeout.
     """
     try:
         document = json.loads(stdout)
     except ValueError as error:
-        raise QualityError("scancode wrote no report, so its files stay unchecked") from error
+        raise QualityError(f"scancode wrote no report, so its files stay unchecked: {last_line(command.log)}") from error
     owned = {f"{ERROR_PATH}{INPUT}/{entry['path']}" for entry in document["files"] if entry["scan_errors"]}
     if any(set(header["errors"]) - owned for header in document["headers"]):
         raise QualityError("scancode reported an error, so a file stays unchecked")
