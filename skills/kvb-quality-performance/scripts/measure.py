@@ -13,7 +13,8 @@ Outputs:
     shows `(cpu <b>→<a> s)` for velocity and ends in `(estimated: other load <x> %)`, or
     `unknown` for <x>. Tokens is the mean of the CPU ratio (user plus system seconds
     of the command and its waited-for children) and the peak RSS ratio; each ratio is
-    working tree over base, times 100.
+    working tree over base, times 100. The command starts from launch.py, so its peak
+    RSS starts from that small process's, not from the caller's.
 
     Runs: one run per tree, base first. When tokens and velocity are both at most 100
     that is the result; otherwise 4 more runs per tree, alternating, and the arithmetic
@@ -41,7 +42,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import NoReturn
+from typing import IO, NoReturn
 
 DESCRIPTION = "Measure a command's CPU seconds, peak RAM and wall time on a base ref and on the working tree."
 LIMIT = 100
@@ -54,6 +55,7 @@ CLOCK_TICKS = os.sysconf("SC_CLK_TCK")
 RSS_UNIT = 1 if sys.platform == "darwin" else 1024
 USAGE = "usage: measure.py --base <ref> [--json] -- <command...>"
 LABELS = Path(__file__).resolve().parents[2] / "kvb-quality-score" / "labels.json"
+LAUNCHER = Path(__file__).resolve().with_name("launch.py")
 LABEL_ERRORS = (OSError, ValueError, LookupError, TypeError)
 
 
@@ -111,26 +113,38 @@ def idle_load() -> float | None:
     return share(before, cpu_ticks(), 0.0)
 
 
+def last_line(err: IO[bytes]) -> str:
+    err.seek(0)
+    lines = err.read().decode(errors="replace").strip().splitlines()
+    return lines[-1] if lines else ""
+
+
 def sample(command: list[str], cwd: Path, tree: str) -> dict[str, float | None]:
-    with tempfile.TemporaryFile() as err:
+    read_end, write_end = os.pipe()
+    with tempfile.TemporaryFile() as err, os.fdopen(read_end, encoding="utf-8") as channel:
         ticks = cpu_ticks()
-        started = time.perf_counter()
         try:
-            child = subprocess.Popen(
-                command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err
+            launcher = subprocess.Popen(
+                [sys.executable, "-I", "-S", str(LAUNCHER), str(write_end), *command],
+                cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, pass_fds=(write_end,),
             )
         except OSError as error:
             fail(f"{tree} tree {cwd}: {error}")
-        _, status, usage = os.wait4(child.pid, 0)
-        wall = time.perf_counter() - started
-        cpu = usage.ru_utime + usage.ru_stime
-        load = share(ticks, cpu_ticks(), cpu * CLOCK_TICKS)
-        child.returncode = os.waitstatus_to_exitcode(status)
-        if child.returncode != 0:
-            err.seek(0)
-            lines = err.read().decode(errors="replace").strip().splitlines()
-            fail(f"command exited {child.returncode} in the {tree} tree {cwd}: {lines[-1] if lines else ''}")
-    return {"cpu": cpu, "ram": usage.ru_maxrss * RSS_UNIT / 2**20, "wall": wall, "load": load}
+        finally:
+            os.close(write_end)
+        text = channel.read()
+        _, status, own = os.wait4(launcher.pid, 0)
+        launcher.returncode = os.waitstatus_to_exitcode(status)
+        load = share(ticks, cpu_ticks(), (own.ru_utime + own.ru_stime) * CLOCK_TICKS)
+        if launcher.returncode != 0 or not text:
+            fail(f"launcher exited {launcher.returncode} in the {tree} tree {cwd}: {last_line(err)}")
+        report = json.loads(text)
+        if "error" in report:
+            fail(f"{tree} tree {cwd}: {report['error']}")
+        code = os.waitstatus_to_exitcode(report["status"])
+        if code != 0:
+            fail(f"command exited {code} in the {tree} tree {cwd}: {last_line(err)}")
+    return {"cpu": report["cpu"], "ram": report["maxrss"] * RSS_UNIT / 2**20, "wall": report["wall"], "load": load}
 
 
 def ratio(after: float, before: float) -> float:

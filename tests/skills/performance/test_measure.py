@@ -146,6 +146,17 @@ class TestMeasure(GitCase, unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.line(out)["tail"], " (estimated: other load unknown)")
 
+    def test_ram_is_the_commands_own_peak_not_the_callers(self):
+        ballast = bytes([1]) * (200 * 2**20)
+        cheap = measure.sample([sys.executable, "-c", "pass"], self.repo, "head")["ram"]
+        costly = measure.sample([sys.executable, "-c", COSTLY], self.repo, "head")["ram"]
+        self.assertLess(cheap, len(ballast) / 2**20 / 2)
+        self.assertGreater(costly, cheap)
+
+    def test_the_command_dies_of_sigpipe_like_a_shell_started_it(self):
+        script = 'yes | head -n 1 > /dev/null; test "${PIPESTATUS[0]}" = 141'
+        self.assertIn("ram", measure.sample(["bash", "-c", script], self.repo, "head"))
+
     @unittest.skipUnless(measure.PROC_STAT.is_file(), "no /proc/stat on this platform")
     def test_proc_stat_yields_busy_and_total_jiffies(self):
         busy, total = measure.cpu_ticks()
@@ -158,6 +169,13 @@ class TestMeasure(GitCase, unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("exited 1 in the head tree", err)
         self.assertIn("broken here", err)
+        self.assertCleanedUp()
+
+    def test_command_that_cannot_start_names_the_tree_and_exits_2(self):
+        code, out, err, _ = self.measured("--base", "HEAD", "--", "kvb-no-such-command")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("base tree", err)
+        self.assertIn("kvb-no-such-command", err)
         self.assertCleanedUp()
 
     def test_usage_errors_exit_2(self):
