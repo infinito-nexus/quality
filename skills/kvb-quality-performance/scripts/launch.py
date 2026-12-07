@@ -1,3 +1,4 @@
+#!/usr/bin/env kvb-quality-python
 """
 Args:
     <fd>: inherited descriptor the report is written to; the command does not inherit it.
@@ -15,8 +16,11 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 import time
+
+PYTHON_IGNORED = (signal.SIGPIPE, signal.SIGXFSZ)
 
 
 def main(argv: list[str]) -> int:
@@ -24,7 +28,7 @@ def main(argv: list[str]) -> int:
     os.set_inheritable(fd, False)
     started = time.perf_counter()
     try:
-        pid = os.posix_spawnp(argv[1], argv[1:], os.environ)
+        pid = os.posix_spawnp(argv[1], argv[1:], os.environ, setsigdef=PYTHON_IGNORED)
     except OSError as error:
         report: dict[str, object] = {"error": str(error)}
     else:

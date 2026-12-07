@@ -153,6 +153,10 @@ class TestMeasure(GitCase, unittest.TestCase):
         self.assertLess(cheap, len(ballast) / 2**20 / 2)
         self.assertGreater(costly, cheap)
 
+    def test_the_command_dies_of_sigpipe_like_a_shell_started_it(self):
+        script = 'yes | head -n 1 > /dev/null; test "${PIPESTATUS[0]}" = 141'
+        self.assertIn("ram", measure.sample(["bash", "-c", script], self.repo, "head"))
+
     @unittest.skipUnless(measure.PROC_STAT.is_file(), "no /proc/stat on this platform")
     def test_proc_stat_yields_busy_and_total_jiffies(self):
         busy, total = measure.cpu_ticks()
