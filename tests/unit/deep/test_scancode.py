@@ -1,4 +1,5 @@
 import json
+import socket
 
 import pytest
 
@@ -73,7 +74,44 @@ def test_any_scancode_error_but_a_timeout_aborts_the_run(tmp_path, errors, heade
         judged(snapshot, {"a.py": "python"}, report([entry(0, "file.py", errors)], header_errors))
 
 
-def test_a_scancode_run_without_a_report_aborts_the_run(tmp_path):
+@pytest.mark.parametrize(
+    ("log", "cause"),
+    [
+        (b"", "no error output"),
+        (b"Traceback (most recent call last):\n  File x\nPermissionError: [Errno 1] Operation not permitted\n\n", "PermissionError: [Errno 1] Operation not permitted"),
+    ],
+    ids=["silent", "traceback"],
+)
+def test_a_scancode_run_without_a_report_aborts_the_run_naming_its_last_error(tmp_path, log, cause):
     snapshot = snapshot_of(tmp_path, {"a.py": "y = 1\n"})
-    with pytest.raises(QualityError, match="^scancode wrote no report, so its files stay unchecked$"):
-        judged(snapshot, {"a.py": "python"}, b"")
+    files = {"a.py": "python"}
+    bound = [bound_of(ORIGIN, "scancode", files), bound_of(COPYRIGHT, "scancode", files)]
+    with pytest.raises(QualityError) as raised:
+        scancode.parse(b"", Command([], list(files), bound, log=log), snapshot)
+    assert str(raised.value) == f"scancode wrote no report, so its files stay unchecked: {cause}"
+
+
+def scancode_prefix(threads) -> list:
+    bound = [bound_of(ORIGIN, "scancode", {"a.py": "python"})]
+    [command] = scancode.commands(bound, {**DATA.tool("scancode"), "threads": threads}, None)
+    return command.prefix
+
+
+def refused(*_args):
+    raise PermissionError(1, "Operation not permitted")
+
+
+@pytest.mark.parametrize("threads", [None, 2])
+@pytest.mark.parametrize(("owner", "name"), [(socket, "socket"), (socket.socket, "bind")], ids=["create", "bind"])
+def test_scancode_runs_in_process_where_no_unix_listener_opens(monkeypatch, threads, owner, name):
+    monkeypatch.setattr(owner, name, refused)
+    prefix = scancode_prefix(threads)
+    assert prefix.count("--processes") == 1
+    assert prefix[prefix.index("--processes") + 1] == "0"
+
+
+@pytest.mark.parametrize(("threads", "expected"), [(None, []), (2, ["2"])])
+def test_scancode_keeps_its_process_pool_where_a_unix_socket_opens(monkeypatch, threads, expected):
+    monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
+    prefix = scancode_prefix(threads)
+    assert [prefix[index + 1] for index, arg in enumerate(prefix) if arg == "--processes"] == expected
