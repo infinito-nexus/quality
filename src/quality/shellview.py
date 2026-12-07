@@ -33,8 +33,9 @@ OPTION = re.compile(rb"[-+][A-Za-z]+|--[A-Za-z-]*")
 REDIRECT = re.compile(rb"[0-9]*(?:&>>?|[<>]+&?[0-9-]*)")
 GROUP = re.compile(rb"\$?\([^()]*\)|`[^`]*`")
 POSITIONAL = b"\x1f"
-PIPED = re.compile(rb"(?:[^;&|]|[<>]&|&>)*\|(?!\|)")
-CONTINUED = re.compile(rb"(?:[^;&|]|[<>]&|&>)*\\$")
+SIMPLE_COMMAND = rb"(?:[^;&|<>]|[<>]&|[<>](?!&)|&>)*"
+PIPED = re.compile(SIMPLE_COMMAND + rb"\|(?!\|)")
+CONTINUED = re.compile(SIMPLE_COMMAND + rb"\\$")
 TRAILING = re.compile(rb"[\s;]*(?:" + heredoc.COMMENT + rb")?$")
 STARTS = rb"""
     (?P<escape>\\(?:[^\n]|\Z))

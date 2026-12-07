@@ -143,6 +143,9 @@ def test_a_line_after_an_open_quote_is_read_from_both_sides(source, view):
         (b'sh -c "\n a\n" \\\n | b', b"sh -c \n a ;  a \\\n\x1f \\\n | b"),
         (b"sh -c '\n a # c' && b | c", b"sh -c \n a  && b | c"),
         (b'su -c "\n a\n" \\\n u | b', b"su -c \n a ;  a \\\n\x1f \\\n u | b"),
+        (b'sh -c "\n a\n" &>/dev/null | b', b"sh -c \n a ;  a \\\n &>/dev/null | b"),
+        (b'sh -c "\n a\n" <&0 >&2 | b', b"sh -c \n a ;  a \\\n <&0 >&2 | b"),
+        (b'sh -c "\n a\n" & b | c', b"sh -c \n a\n & b | c"),
     ],
 )
 def test_a_code_argument_over_several_lines_is_read_as_code_up_to_its_quote(source, view):
@@ -180,6 +183,12 @@ def test_heredoc_ends_are_found_in_time_linear_in_the_lines():
     for opener in (b"cat <<EOF\n", b"cat <<-EOF\n"):
         code_view(opener * 20000 + b"\tEOF\n" * 20000, LEVELS, WINDOW)
     assert time.perf_counter() - started < 3
+
+
+def test_a_closed_code_argument_followed_by_many_redirect_ampersands_is_read_in_linear_time():
+    started = time.perf_counter()
+    code_view(b'sh -c "\n a\n" ' + b"<&>" * 24 + b"!", LEVELS, WINDOW)
+    assert time.perf_counter() - started < 1
 
 
 def test_a_carried_context_keeps_at_most_levels_of_its_quotes():
