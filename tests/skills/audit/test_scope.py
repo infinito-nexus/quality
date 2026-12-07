@@ -137,6 +137,24 @@ def committed(scope, repo: Path, message: str) -> None:
     scope.git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
 
 
+def test_a_first_release_starts_at_the_empty_tree(scope, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "ci").mkdir(parents=True)
+    (repo / "app.py").write_text("print(1)\n", encoding="utf-8")
+    (repo / "requirements.txt").write_text("-r ci/base.txt\n", encoding="utf-8")
+    (repo / "ci" / "base.txt").write_text("requests\n", encoding="utf-8")
+    scope.git(repo, "init", "-q", "-b", "main")
+    committed(scope, repo, "root")
+    empty = scope.git(repo, "hash-object", "-t", "tree", "/dev/null").strip()
+    assert scope.resolved_range(repo, f"{empty}..HEAD") == (empty, "HEAD")
+    assert scope.changed(repo, empty, "HEAD") == ["app.py", "ci/base.txt", "requirements.txt"]
+    assert scope.included(repo, (empty, "HEAD")) == {"ci/base.txt"}
+    blob = scope.git(repo, "rev-parse", "HEAD:app.py").strip()
+    for option in (f"HEAD..{empty}", f"{blob}..HEAD"):
+        with pytest.raises(scope.Usage):
+            scope.resolved_range(repo, option)
+
+
 def test_deleted_paths_and_both_sides_of_a_rename_are_changed(scope, tmp_path):
     repo = tmp_path / "repo"
     (repo / "rules").mkdir(parents=True)
