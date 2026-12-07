@@ -19,6 +19,7 @@ USERS = (
     "  password:\n    hunter2\n  db_password:\n    \"a: b\"\n  password:\n    -hunter2\n"
     "  password:\n    'kind': generated\n"
     "  password:\n    \"x\\\": secret\"\n  list:\n    - password:\n      username: alice\n"
+    "  password:\n    -foo: bar\n"
 )
 
 
@@ -39,6 +40,7 @@ class TestBlockValued(unittest.TestCase):
             ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 18}, True),
             ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 20}, False),
             ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 23}, False),
+            ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 25}, True),
             ({"rule_id": [rule], "file": str(tree / "users.yml"), "line": 3}, False),
             ({"rule_id": rule, "file": str(tree / "users.yml"), "line": 99}, False),
             ({"rule_id": rule, "file": str(tree / "users.json"), "line": 3}, False),
