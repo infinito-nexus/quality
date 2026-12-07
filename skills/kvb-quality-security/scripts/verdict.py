@@ -19,8 +19,8 @@ COUNTS = ("files_scanned", "lines_scanned")
 UNKNOWN = "?"
 FAULT = re.compile(rf"{TIMED.pattern}|could not be read and were skipped")
 SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
-BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*)(?:-[ \t]+)?[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
-BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"[^"]*"|'[^']*'|[^\s#'"\[\]{},&*!|>%@`?:-][^#]*?):(?:[ \t]|$))""")
+BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
+BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"\[\]{},&*!|>%@`?:-][^#]*?):(?:[ \t]|$))""")
 YAML_SUFFIXES = (".yml", ".yaml")
 
 
