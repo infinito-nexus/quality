@@ -11,11 +11,17 @@ INSTALL_TOOL = "install"
 SEPARATORS = ";&|"
 SHELLS = frozenset({"sh", "bash", "ash", "dash", "zsh"})
 SHELL_COMMAND = re.compile(r"-[A-Za-z]{0,8}c[A-Za-z]{0,8}")
+OPTION_SIGNS = ("-", "+")
+VALUED_OPTIONS = frozenset({"-o", "+o", "-O", "+O"})
 QUOTES = "\"'"
 TOOL = re.compile(r"^\s*(?:(?i:RUN)(?:\s+--\S{1,512})*\s+)?(?:sudo\s+)?(?:\S{0,256}/)?(?P<tool>[\w-]{1,64})(?!\S)")
 EXEC_FORM = re.compile(r"^\s*RUN(?:\s+--\S{1,512})*\s+(?=\[)", re.IGNORECASE)
 COPYING = re.compile(r"^\s*(?:COPY|ADD)(?!\S)", re.IGNORECASE)
-HEREDOC = re.compile(r"<<-?(?P<quote>[\"']?)(?P<word>\w{1,64})(?P=quote)")
+HEREDOC = re.compile(r"<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>\w{1,64})(?P=quote)")
+TABS = "\t"
+SPACE = re.compile(r"\s")
+MASK = "\x00"
+LINE_END = "\r\n"
 ACCOUNT_FLAG = re.compile(r"(?<!\S)(?:-[ug](?:\s+|=)?|--[ug]id(?:\s+|=))(?P<spec>\S{1,512})")
 INSTALL_FLAG = re.compile(r"(?<!\S)(?:-[og](?:\s+|=)?|--(?:owner|group)(?:\s+|=))(?P<spec>\S{1,512})")
 OWNER_ARGUMENT = re.compile(r"(?:\s+-\S{0,512})*\s+(?P<spec>[^\s-]\S{0,511})")
@@ -24,18 +30,34 @@ USER = re.compile(r"^\s*USER\s+(?P<spec>\S{1,512})", re.IGNORECASE)
 NUMBER = re.compile(r"\d{1,10}")
 
 
-def copied_heredoc(parts: list) -> str | None:
+def copied_heredoc(parts: list) -> tuple | None:
     """
     Args:
         parts: Text of each line of one instruction.
 
     Returns:
-        The delimiter of the heredoc a COPY or ADD instruction opens, whose
-        body is file content and no instruction, else None.
+        (delimiter, strip_tabs) of the heredoc a COPY or ADD instruction
+        opens, whose body is file content and no instruction; strip_tabs
+        is true for `<<-`, which alone lets leading tabs precede the
+        delimiter. None without such a heredoc.
     """
     text = "".join(parts)
     heredoc = HEREDOC.search(text) if COPYING.match(text) else None
-    return None if heredoc is None else heredoc.group("word")
+    return None if heredoc is None else (heredoc.group("word"), bool(heredoc.group("dash")))
+
+
+def closes(line: str, closing: tuple) -> bool:
+    """
+    Args:
+        line: A line inside a heredoc body.
+        closing: (delimiter, strip_tabs) of copied_heredoc.
+
+    Returns:
+        Whether the line is the heredoc's delimiter line in its form.
+    """
+    word, strip_tabs = closing
+    text = line.rstrip(LINE_END)
+    return (text.lstrip(TABS) if strip_tabs else text) == word
 
 
 def instructions(lines: list) -> list:
@@ -55,7 +77,7 @@ def instructions(lines: list) -> list:
     closing = None
     for row, line in enumerate(lines, 1):
         if closing is not None:
-            closing = None if line.strip() == closing else closing
+            closing = None if closes(line, closing) else closing
             continue
         if line.lstrip().startswith(COMMENT) or (parts and not line.strip()):
             continue
@@ -106,17 +128,38 @@ def shell_commands(text: str) -> list:
     return found
 
 
+def shell_script(arguments: list) -> str | None:
+    """
+    Args:
+        arguments: Decoded argument array of an exec-form RUN.
+
+    Returns:
+        The script a shell runs with -c, found among its leading options
+        alone or combined (`-c`, `-e -c`, `-ec`, `-lc`, `-o pipefail -c`),
+        else None.
+    """
+    if not arguments or arguments[0].rsplit("/", 1)[-1] not in SHELLS:
+        return None
+    index = 1
+    while index < len(arguments) and arguments[index].startswith(OPTION_SIGNS):
+        option = arguments[index]
+        if SHELL_COMMAND.fullmatch(option):
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+        index += 2 if option in VALUED_OPTIONS else 1
+    return None
+
+
 def commands(text: str) -> list:
     """
     Args:
         text: Text of one instruction.
 
     Returns:
-        (offset, text) of each command it runs: the decoded argument array
-        of an exec-form RUN as one command at the array's offset, or the
-        shell_commands of its script when the array runs a shell with -c
-        (alone or combined, as -ec or -lc), all at the array's offset,
-        else the shell_commands of the text.
+        (offset, text) of each command it runs, all of an exec-form RUN at
+        the array's offset: the shell_commands of the script its shell runs
+        with -c, else its arguments as one command, whitespace inside an
+        argument masked so its content never reads as a flag; the
+        shell_commands of the text for the shell form.
     """
     exec_form = EXEC_FORM.match(text)
     if exec_form is not None:
@@ -125,9 +168,10 @@ def commands(text: str) -> list:
         except (ValueError, RecursionError):
             arguments = None
         if isinstance(arguments, list) and all(isinstance(argument, str) for argument in arguments):
-            if len(arguments) > 2 and arguments[0].rsplit("/", 1)[-1] in SHELLS and SHELL_COMMAND.fullmatch(arguments[1]):
-                return [(exec_form.end(), command) for _, command in shell_commands(arguments[2])]
-            return [(exec_form.end(), " ".join(arguments))]
+            script = shell_script(arguments)
+            if script is not None:
+                return [(exec_form.end(), command) for _, command in shell_commands(script)]
+            return [(exec_form.end(), " ".join(SPACE.sub(MASK, argument) for argument in arguments))]
     return shell_commands(text)
 
 

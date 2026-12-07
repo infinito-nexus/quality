@@ -37,6 +37,9 @@ from quality.ids.places import instruction_ids, instructions
         ('RUN ["useradd", "-u", "10001", "app"]', [10001]),
         ('RUN ["/bin/sh", "-c", "apt-get update && useradd -u 10001 app"]', [10001]),
         ('RUN ["bash", "-lc", "useradd -u 10001 app"]', [10001]),
+        ('RUN ["sh", "-e", "-c", "useradd -u 10001 app"]', [10001]),
+        ('RUN ["bash", "-o", "pipefail", "-c", "useradd -u 10001 app"]', [10001]),
+        ('RUN ["useradd", "--comment", "note -u 10001", "app"]', []),
         ('RUN echo "x && useradd -u 10001 app"', []),
         ("RUN echo 'a; chown 10001 /srv' && chown 10002 /srv", [10002]),
         ("RUN echo --chown=10001", []),
@@ -73,6 +76,9 @@ from quality.ids.places import instruction_ids, instructions
         "exec-form",
         "exec-form-shell",
         "exec-form-combined-flags",
+        "exec-form-option-before-c",
+        "exec-form-valued-option",
+        "exec-form-argument-content",
         "quoted-operator",
         "quoted-separator",
         "run-chown-argument",
@@ -105,3 +111,10 @@ def test_continued_lines_join_without_a_separator():
 def test_the_body_of_a_copied_heredoc_is_no_instruction():
     lines = ["COPY <<EOF /example.Dockerfile", "USER 10001", "EOF", "USER 10002"]
     assert [rows for rows, _ in instructions(lines)] == [[1], [4]]
+
+
+def test_an_indented_delimiter_ends_only_a_dash_heredoc():
+    plain = ["COPY <<EOF /a", "  EOF", "USER 10001", "EOF", "USER 10002"]
+    dashed = ["COPY <<-EOF /a", "\tEOF", "USER 10001"]
+    assert [rows for rows, _ in instructions(plain)] == [[1], [5]]
+    assert [rows for rows, _ in instructions(dashed)] == [[1], [3]]
