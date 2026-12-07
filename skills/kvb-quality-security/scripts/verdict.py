@@ -1,6 +1,7 @@
 #!/usr/bin/env kvb-quality-python
 from __future__ import annotations
 
+import functools
 import json
 import re
 from pathlib import Path
@@ -18,6 +19,9 @@ COUNTS = ("files_scanned", "lines_scanned")
 UNKNOWN = "?"
 FAULT = re.compile(rf"{TIMED.pattern}|could not be read and were skipped")
 SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
+BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
+BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
+YAML_SUFFIXES = (".yml", ".yaml")
 
 
 class Unreadable(Exception):
@@ -95,6 +99,46 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
     }
 
 
+@functools.cache
+def yaml_lines(name: str, tree: Path) -> tuple[str, ...]:
+    """Returns:
+        the lines of the copied YAML file name, none for another or an
+        unreadable file and for one outside tree.
+    """
+    scratch = located(name, tree)
+    if not name.lower().endswith(YAML_SUFFIXES) or Path(scratch).is_absolute():
+        return ()
+    try:
+        return tuple((tree / scratch).read_text(encoding="utf-8", errors="replace").splitlines())
+    except OSError:
+        return ()
+
+
+def opens_block(lines: tuple[str, ...], line: int, key: re.Pattern) -> bool:
+    """Returns:
+        True when line, counted from 1, is a key matching key whose value is
+        the more indented mapping or list below it. A plain or quoted scalar
+        on the next line is no block.
+    """
+    head = key.match(lines[line - 1]) if 0 < line <= len(lines) else None
+    below = [text for text in lines[line:] if text.strip() and not text.lstrip().startswith("#")]
+    if head is None or not below or BLOCK_ENTRY.match(below[0]) is None:
+        return False
+    return len(below[0]) - len(below[0].lstrip()) > len(head["indent"])
+
+
+def block_valued(entry: object, tree: Path) -> bool:
+    """Returns:
+        True for a finding of a BLOCK_VALUED rule on a YAML key that opens a
+        block: medusa's empty-password pattern ends at the line end, so it
+        also hits such a key.
+    """
+    rule = entry.get("rule_id") if isinstance(entry, dict) else None
+    key = BLOCK_VALUED.get(rule) if isinstance(rule, str) else None
+    line = entry.get("line") if key else None
+    return isinstance(line, int) and opens_block(yaml_lines(str(entry.get("file") or ""), tree), line, key)
+
+
 def order(entry: dict) -> tuple[int, str, int]:
     return RANK.index(entry["severity"]), entry["path"], entry["line"] if entry["line"] is not None else 0
 
@@ -102,10 +146,11 @@ def order(entry: dict) -> tuple[int, str, int]:
 def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dict], dict]:
     """Returns:
         the findings of medusa's report at their repository paths, by
-        severity, path and line, and its `scan_summary`.
+        severity, path and line, without the block_valued ones, and its
+        `scan_summary`.
     """
     name, entries, summary = report(reports)
-    found = [finding(entry, tree, names) for entry in entries]
+    found = [finding(entry, tree, names) for entry in entries if not block_valued(entry, tree)]
     if None in found:
         raise Unreadable(f"{name}: a finding without a known severity")
     return sorted(found, key=order), summary
