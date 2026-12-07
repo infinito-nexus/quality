@@ -1,3 +1,4 @@
+import json
 import re
 from bisect import bisect_right
 
@@ -7,15 +8,34 @@ COMMENT = "#"
 ACCOUNT_TOOLS = frozenset({"groupadd", "addgroup", "useradd", "adduser", "groupmod", "usermod"})
 OWNER_TOOLS = frozenset({"chown", "chgrp"})
 INSTALL_TOOL = "install"
-SEGMENT = re.compile(r"[^;&|]+")
+SEPARATORS = ";&|"
+SHELLS = frozenset({"sh", "bash", "ash", "dash", "zsh"})
+SHELL_COMMAND = re.compile(r"-[A-Za-z]{0,8}c[A-Za-z]{0,8}")
+QUOTES = "\"'"
 TOOL = re.compile(r"^\s*(?:(?i:RUN)(?:\s+--\S{1,512})*\s+)?(?:sudo\s+)?(?:\S{0,256}/)?(?P<tool>[\w-]{1,64})(?!\S)")
-ACCOUNT_FLAG = re.compile(r"(?<!\S)(?:-[ug]|--[ug]id)(?:\s+|=)(?P<spec>\S{1,512})")
-INSTALL_FLAG = re.compile(r"(?<!\S)(?:-[og]|--owner|--group)(?:\s+|=)(?P<spec>\S{1,512})")
+EXEC_FORM = re.compile(r"^\s*RUN(?:\s+--\S{1,512})*\s+(?=\[)", re.IGNORECASE)
+COPYING = re.compile(r"^\s*(?:COPY|ADD)(?!\S)", re.IGNORECASE)
+HEREDOC = re.compile(r"<<-?(?P<quote>[\"']?)(?P<word>\w{1,64})(?P=quote)")
+ACCOUNT_FLAG = re.compile(r"(?<!\S)(?:-[ug](?:\s+|=)?|--[ug]id(?:\s+|=))(?P<spec>\S{1,512})")
+INSTALL_FLAG = re.compile(r"(?<!\S)(?:-[og](?:\s+|=)?|--(?:owner|group)(?:\s+|=))(?P<spec>\S{1,512})")
 OWNER_ARGUMENT = re.compile(r"(?:\s+-\S{0,512})*\s+(?P<spec>[^\s-]\S{0,511})")
 CHOWN_FLAG = re.compile(r"(?<!\S)--chown=(?P<spec>\S{1,512})")
 USER = re.compile(r"^\s*USER\s+(?P<spec>\S{1,512})", re.IGNORECASE)
 NUMBER = re.compile(r"\d{1,10}")
-QUOTES = "\"'"
+
+
+def copied_heredoc(parts: list) -> str | None:
+    """
+    Args:
+        parts: Text of each line of one instruction.
+
+    Returns:
+        The delimiter of the heredoc a COPY or ADD instruction opens, whose
+        body is file content and no instruction, else None.
+    """
+    text = "".join(parts)
+    heredoc = HEREDOC.search(text) if COPYING.match(text) else None
+    return None if heredoc is None else heredoc.group("word")
 
 
 def instructions(lines: list) -> list:
@@ -26,18 +46,25 @@ def instructions(lines: list) -> list:
     Returns:
         (rows, parts) per instruction: the line numbers it spans, joined by a
         trailing backslash, and the text of each without that backslash; a
-        comment line names nothing and joins nothing.
+        comment line names nothing and joins nothing, an empty line inside a
+        continuation keeps it open, and the body of a COPY or ADD heredoc is
+        skipped up to its delimiter.
     """
     found = []
     rows, parts = [], []
+    closing = None
     for row, line in enumerate(lines, 1):
-        if line.lstrip().startswith(COMMENT):
+        if closing is not None:
+            closing = None if line.strip() == closing else closing
+            continue
+        if line.lstrip().startswith(COMMENT) or (parts and not line.strip()):
             continue
         text = line.rstrip()
         rows.append(row)
         parts.append(text.removesuffix(CONTINUATION))
         if not text.endswith(CONTINUATION):
             found.append((rows, parts))
+            closing = copied_heredoc(parts)
             rows, parts = [], []
     if parts:
         found.append((rows, parts))
@@ -57,17 +84,64 @@ def spec_ids(spec: str) -> list:
     return [number for number in numbers if number not in RESERVED]
 
 
-def segment_specs(segment) -> list:
+def shell_commands(text: str) -> list:
     """
     Args:
-        segment: Match of one shell command of an instruction.
+        text: Shell text of one instruction.
+
+    Returns:
+        (offset, text) of each command between `;`, `&` and `|` outside
+        quotes, so an operator inside a quoted argument splits nothing.
+    """
+    found, start, quote = [], 0, None
+    for index, char in enumerate(text):
+        if quote is not None:
+            quote = None if char == quote else quote
+        elif char in QUOTES:
+            quote = char
+        elif char in SEPARATORS:
+            found.append((start, text[start:index]))
+            start = index + 1
+    found.append((start, text[start:]))
+    return found
+
+
+def commands(text: str) -> list:
+    """
+    Args:
+        text: Text of one instruction.
+
+    Returns:
+        (offset, text) of each command it runs: the decoded argument array
+        of an exec-form RUN as one command at the array's offset, or the
+        shell_commands of its script when the array runs a shell with -c
+        (alone or combined, as -ec or -lc), all at the array's offset,
+        else the shell_commands of the text.
+    """
+    exec_form = EXEC_FORM.match(text)
+    if exec_form is not None:
+        try:
+            arguments = json.loads(text[exec_form.end() :])
+        except (ValueError, RecursionError):
+            arguments = None
+        if isinstance(arguments, list) and all(isinstance(argument, str) for argument in arguments):
+            if len(arguments) > 2 and arguments[0].rsplit("/", 1)[-1] in SHELLS and SHELL_COMMAND.fullmatch(arguments[1]):
+                return [(exec_form.end(), command) for _, command in shell_commands(arguments[2])]
+            return [(exec_form.end(), " ".join(arguments))]
+    return shell_commands(text)
+
+
+def command_specs(text: str) -> list:
+    """
+    Args:
+        text: One shell command of an instruction.
 
     Returns:
         Match of each owner spec the command names, by the flags of its tool:
         `-u`, `--uid`, `-g` and `--gid` of an account tool, `-o`, `--owner`,
-        `-g` and `--group` of install, the first argument of chown and chgrp.
+        `-g` and `--group` of install, short flags with the value attached
+        too, the first argument of chown and chgrp.
     """
-    text = segment.group()
     tool = TOOL.match(text)
     if tool is None:
         return []
@@ -89,19 +163,21 @@ def instruction_ids(parts: list) -> list:
 
     Returns:
         (index of the line, id) for each numeric user or group id the
-        instruction spells in an owner context: `USER`, `--chown=`, and the
-        flags or argument of the tools segment_specs names.
+        instruction spells in an owner context: `USER`, `--chown=` of COPY
+        and ADD, and the flags or argument of the tools command_specs names;
+        the lines join without a separator, as Docker joins them.
     """
     starts, offset = [], 0
     for part in parts:
         starts.append(offset)
-        offset += len(part) + 1
-    text = " ".join(parts)
+        offset += len(part)
+    text = "".join(parts)
     user = USER.match(text)
     specs = [] if user is None else [(user.start("spec"), user.group("spec"))]
-    specs += [(match.start("spec"), match.group("spec")) for match in CHOWN_FLAG.finditer(text)]
-    for segment in SEGMENT.finditer(text):
-        specs += [(segment.start() + match.start("spec"), match.group("spec")) for match in segment_specs(segment)]
+    if COPYING.match(text):
+        specs += [(match.start("spec"), match.group("spec")) for match in CHOWN_FLAG.finditer(text)]
+    for start, command in commands(text):
+        specs += [(start + match.start("spec"), match.group("spec")) for match in command_specs(command)]
     return [(bisect_right(starts, start) - 1, number) for start, spec in specs for number in spec_ids(spec)]
 
 

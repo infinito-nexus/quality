@@ -32,6 +32,14 @@ from quality.ids.places import instruction_ids, instructions
         ("RUN npm install -g 10001", []),
         ("RUN sort -u 10001", []),
         ("RUN chmod 10001 /data", []),
+        ("RUN useradd -u10001 -g10002 app", [10001, 10002]),
+        ("RUN install -o10001 -d /srv", [10001]),
+        ('RUN ["useradd", "-u", "10001", "app"]', [10001]),
+        ('RUN ["/bin/sh", "-c", "apt-get update && useradd -u 10001 app"]', [10001]),
+        ('RUN ["bash", "-lc", "useradd -u 10001 app"]', [10001]),
+        ('RUN echo "x && useradd -u 10001 app"', []),
+        ("RUN echo 'a; chown 10001 /srv' && chown 10002 /srv", [10002]),
+        ("RUN echo --chown=10001", []),
     ],
     ids=[
         "groupadd",
@@ -60,6 +68,14 @@ from quality.ids.places import instruction_ids, instructions
         "npm-global",
         "other-tool-flag",
         "chmod-mode",
+        "attached-short-flags",
+        "install-attached-owner",
+        "exec-form",
+        "exec-form-shell",
+        "exec-form-combined-flags",
+        "quoted-operator",
+        "quoted-separator",
+        "run-chown-argument",
     ],
 )
 def test_instruction_ids_name_the_ids_of_an_owner_context(line, expected):
@@ -70,3 +86,22 @@ def test_a_continued_instruction_maps_each_id_to_its_own_line():
     lines = ["RUN groupadd -g 10001 app \\", "# the user", "  && useradd -u 10002 app \\", "  && chown 10001 /srv"]
     [(rows, parts)] = instructions(lines)
     assert [(rows[index], number) for index, number in instruction_ids(parts)] == [(1, 10001), (3, 10002), (4, 10001)]
+
+
+def test_a_deeply_nested_exec_array_falls_back_to_the_shell_form():
+    assert instruction_ids(["RUN " + "[" * 100000 + " && useradd -u 10001 app"]) == [(0, 10001)]
+
+
+def test_an_empty_line_keeps_a_continuation_open():
+    [(rows, parts)] = instructions(["RUN useradd \\", "", "  -u 10001 app"])
+    assert [(rows[index], number) for index, number in instruction_ids(parts)] == [(3, 10001)]
+
+
+def test_continued_lines_join_without_a_separator():
+    [(rows, parts)] = instructions(["RUN useradd --uid=10\\", "001 app"])
+    assert [number for _, number in instruction_ids(parts)] == [10001]
+
+
+def test_the_body_of_a_copied_heredoc_is_no_instruction():
+    lines = ["COPY <<EOF /example.Dockerfile", "USER 10001", "EOF", "USER 10002"]
+    assert [rows for rows, _ in instructions(lines)] == [[1], [4]]
