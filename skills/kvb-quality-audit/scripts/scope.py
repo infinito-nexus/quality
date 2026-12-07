@@ -155,14 +155,19 @@ def release_start(root: Path) -> str:
 
 
 def resolved_range(root: Path, option: str | None) -> tuple[str, str]:
+    """
+    Returns:
+        The range's start, a commit or a tree such as the empty tree of a
+        first release, and its end, a commit; Usage for any other.
+    """
     if option is None:
         start, end = release_start(root), "HEAD"
     else:
         start, separator, end = option.partition("..")
         if not separator or not start or not end:
             raise Usage(f"--range wants <a>..<b>, got {option!r}")
-    for ref in (start, end):
-        git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    git(root, "rev-parse", "--verify", "--quiet", f"{start}^{{tree}}")
+    git(root, "rev-parse", "--verify", "--quiet", f"{end}^{{commit}}")
     return start, end
 
 
@@ -198,7 +203,7 @@ def included(root: Path, refs: tuple[str, ...]) -> frozenset:
     """
     Args:
         root: The target's work tree.
-        refs: The commits whose manifests are read.
+        refs: The commits or trees whose manifests are read.
 
     Returns:
         Every path a dependency manifest of those commits pulls in with -r,
