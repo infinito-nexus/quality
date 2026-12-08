@@ -1,9 +1,9 @@
 """
 Args:
     argv[1]: Mode, followed by its arguments.
-        dns <public> <private>: answers A queries on UDP 53 with public and private in turn at TTL 0
-            and prints "query" per A query.
-        listen: accepts on TCP 443 and prints "hit" per connection.
+        dns <public> <private>: answers A queries on UDP 53 of the container's own address with public
+            and private in turn at TTL 0 and prints "query" per A query.
+        listen: accepts on TCP 443 of the container's own address and prints "hit" per connection.
         request <proxy> <line>...: sends each request line to the proxy on its own connection
             and prints the status codes as JSON, 0 where no status line came back.
         repeat <proxy> <seconds> <line>: sends the line every half second for that long
@@ -23,9 +23,13 @@ READY_SECONDS = 30
 A_RECORD = 1
 
 
+def own_address():
+    return socket.gethostbyname(socket.gethostname())
+
+
 def dns(public, private):
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind(("", 53))
+    server.bind((own_address(), 53))
     answered = 0
     while True:
         query, client = server.recvfrom(512)
@@ -44,7 +48,7 @@ def dns(public, private):
 
 
 def listen():
-    server = socket.create_server(("", 443))
+    server = socket.create_server((own_address(), 443))
     while True:
         connection, _client = server.accept()
         print("hit", flush=True)
