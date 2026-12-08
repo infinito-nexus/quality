@@ -9,7 +9,7 @@ on:
         type: string
         default: ""
       base-ref:
-        description: Ref the differential gate compares against; empty means the pull request base, else the commit before the push, else for the first push of a branch its merge base with the default branch
+        description: Ref the differential gate compares against; empty means the pull request base, else the commit before the push, else for the first push of a branch or an event without a base, such as a manual dispatch, its merge base with the default branch
         required: false
         type: string
         default: ""
