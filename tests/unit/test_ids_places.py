@@ -43,6 +43,13 @@ from quality.ids.places import instruction_ids, instructions
         ('RUN echo "x && useradd -u 10001 app"', []),
         ("RUN echo 'a; chown 10001 /srv' && chown 10002 /srv", [10002]),
         ("RUN echo --chown=10001", []),
+        ('RUN ["sh", "-e", "-c", "useradd --comment \'note -u 10001\' app"]', []),
+        ("RUN useradd --comment \"note -u 10001\" -u 10002 app", [10002]),
+        ("RUN useradd -u '10001' app", [10001]),
+        ('RUN ["useradd", "--comment", "it\'s", "-u", "10001", "app"]', [10001]),
+        ("RUN useradd --comment it\\'s -u 10001 app", [10001]),
+        ('RUN useradd --comment "say \\"-u 10001\\" here" app', []),
+        ("RUN useradd --comment 'a\\' -u 10001 app", [10001]),
     ],
     ids=[
         "groupadd",
@@ -82,6 +89,13 @@ from quality.ids.places import instruction_ids, instructions
         "quoted-operator",
         "quoted-separator",
         "run-chown-argument",
+        "exec-form-shell-quoted-flag",
+        "shell-form-quoted-flag",
+        "quoted-flag-value",
+        "exec-form-apostrophe",
+        "escaped-apostrophe",
+        "escaped-double-quote",
+        "backslash-in-single-quotes",
     ],
 )
 def test_instruction_ids_name_the_ids_of_an_owner_context(line, expected):
@@ -104,7 +118,7 @@ def test_an_empty_line_keeps_a_continuation_open():
 
 
 def test_continued_lines_join_without_a_separator():
-    [(rows, parts)] = instructions(["RUN useradd --uid=10\\", "001 app"])
+    [(_, parts)] = instructions(["RUN useradd --uid=10\\", "001 app"])
     assert [number for _, number in instruction_ids(parts)] == [10001]
 
 

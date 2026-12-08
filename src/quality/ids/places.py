@@ -13,7 +13,9 @@ SHELLS = frozenset({"sh", "bash", "ash", "dash", "zsh"})
 SHELL_COMMAND = re.compile(r"-[A-Za-z]{0,8}c[A-Za-z]{0,8}")
 OPTION_SIGNS = ("-", "+")
 VALUED_OPTIONS = frozenset({"-o", "+o", "-O", "+O"})
-QUOTES = "\"'"
+SINGLE_QUOTE = "'"
+QUOTES = "\"" + SINGLE_QUOTE
+ESCAPE = "\\"
 TOOL = re.compile(r"^\s*(?:(?i:RUN)(?:\s+--\S{1,512})*\s+)?(?:sudo\s+)?(?:\S{0,256}/)?(?P<tool>[\w-]{1,64})(?!\S)")
 EXEC_FORM = re.compile(r"^\s*RUN(?:\s+--\S{1,512})*\s+(?=\[)", re.IGNORECASE)
 COPYING = re.compile(r"^\s*(?:COPY|ADD)(?!\S)", re.IGNORECASE)
@@ -106,6 +108,32 @@ def spec_ids(spec: str) -> list:
     return [number for number in numbers if number not in RESERVED]
 
 
+def quoted(text: str) -> list:
+    """
+    Args:
+        text: Shell text.
+
+    Returns:
+        Per character, whether it sits between quotes; the quote marks
+        themselves do not. A backslash outside single quotes escapes the
+        next character, so `it\\'s` or `\\"` opens or closes no quote.
+    """
+    flags, quote, escaped = [], None, False
+    for char in text:
+        if escaped:
+            escaped = False
+        elif char == ESCAPE and quote != SINGLE_QUOTE:
+            escaped = True
+        elif quote is None:
+            quote = char if char in QUOTES else None
+            flags.append(False)
+            continue
+        elif char == quote:
+            quote = None
+        flags.append(quote is not None)
+    return flags
+
+
 def shell_commands(text: str) -> list:
     """
     Args:
@@ -115,17 +143,26 @@ def shell_commands(text: str) -> list:
         (offset, text) of each command between `;`, `&` and `|` outside
         quotes, so an operator inside a quoted argument splits nothing.
     """
-    found, start, quote = [], 0, None
-    for index, char in enumerate(text):
-        if quote is not None:
-            quote = None if char == quote else quote
-        elif char in QUOTES:
-            quote = char
-        elif char in SEPARATORS:
+    found, start = [], 0
+    for index, (char, inside) in enumerate(zip(text, quoted(text))):
+        if char in SEPARATORS and not inside:
             found.append((start, text[start:index]))
             start = index + 1
     found.append((start, text[start:]))
     return found
+
+
+def masked(text: str) -> str:
+    """
+    Args:
+        text: One shell command.
+
+    Returns:
+        The command with each whitespace between quotes masked, at the same
+        offsets, so a quoted argument's content never reads as a flag while
+        a quoted flag value still does.
+    """
+    return "".join(MASK if inside and SPACE.match(char) else char for char, inside in zip(text, quoted(text)))
 
 
 def shell_script(arguments: list) -> str | None:
@@ -159,7 +196,8 @@ def commands(text: str) -> list:
         the array's offset: the shell_commands of the script its shell runs
         with -c, else its arguments as one command, whitespace inside an
         argument masked so its content never reads as a flag; the
-        shell_commands of the text for the shell form.
+        shell_commands of the text for the shell form. Each shell command
+        is masked(), as quotes there delimit arguments.
     """
     exec_form = EXEC_FORM.match(text)
     if exec_form is not None:
@@ -170,9 +208,9 @@ def commands(text: str) -> list:
         if isinstance(arguments, list) and all(isinstance(argument, str) for argument in arguments):
             script = shell_script(arguments)
             if script is not None:
-                return [(exec_form.end(), command) for _, command in shell_commands(script)]
+                return [(exec_form.end(), masked(command)) for _, command in shell_commands(script)]
             return [(exec_form.end(), " ".join(SPACE.sub(MASK, argument) for argument in arguments))]
-    return shell_commands(text)
+    return [(start, masked(command)) for start, command in shell_commands(text)]
 
 
 def command_specs(text: str) -> list:
