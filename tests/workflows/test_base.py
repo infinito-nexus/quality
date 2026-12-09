@@ -52,6 +52,22 @@ def test_the_first_push_of_a_branch_compares_against_its_merge_base_with_the_def
     assert resolve(repo, tmp_path, PUSH_BEFORE=ZERO, DEFAULT_BRANCH="main")[:2] == (0, f"sha={fork}\n")
 
 
+def test_a_dispatched_run_compares_against_its_merge_base_with_the_default_branch(repo, tmp_path):
+    fork = git(repo, "rev-parse", "origin/main")
+    assert resolve(repo, tmp_path, DEFAULT_BRANCH="main")[:2] == (0, f"sha={fork}\n")
+
+
+def test_a_dispatched_run_on_the_default_branch_checks_an_empty_range(repo, tmp_path):
+    git(repo, "switch", "-q", "main")
+    head = git(repo, "rev-parse", "HEAD")
+    assert resolve(repo, tmp_path, DEFAULT_BRANCH="main")[:2] == (0, f"sha={head}\n")
+
+
+def test_a_run_without_any_base_or_default_branch_fails(repo, tmp_path):
+    code, _, stderr = resolve(repo, tmp_path)
+    assert (code, "no base for the differential gate" in stderr) == (2, True)
+
+
 def test_a_push_without_a_before_commit_or_default_branch_fails(repo, tmp_path):
     code, _, stderr = resolve(repo, tmp_path, PUSH_BEFORE=ZERO)
     assert (code, "no base for the differential gate" in stderr) == (2, True)
