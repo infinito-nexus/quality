@@ -56,6 +56,21 @@ class TestBlockValued(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [expected for _, expected in cases])
 
+    def test_unicode_line_separators_in_a_scalar_keep_the_line_medusa_counted(self):
+        tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        separator = chr(0x2028)
+        text = f'model: m\nc: "{separator}x_password:{separator}  - k"\npassword:\nd: 1\n'
+        (tree / "infer.yml").write_text(text, encoding="utf-8")
+        line = next(number for number, row in enumerate(text.split("\n"), 1) if row == "password:")
+        entry = {"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / "infer.yml"), "line": line}
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", BLOCK_VALUED, str(support.SCRIPTS), str(support.SOURCE), str(tree),
+             json.dumps([entry])],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [False])
+
 
 class TestScoring(support.SecurityCase):
     def test_changed_and_untracked_files_are_weighted(self):

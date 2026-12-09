@@ -109,7 +109,7 @@ def yaml_lines(name: str, tree: Path) -> tuple[str, ...]:
     if not name.lower().endswith(YAML_SUFFIXES) or Path(scratch).is_absolute():
         return ()
     try:
-        return tuple((tree / scratch).read_text(encoding="utf-8", errors="replace").splitlines())
+        return tuple((tree / scratch).read_text(encoding="utf-8", errors="replace").split("\n"))
     except OSError:
         return ()
 
