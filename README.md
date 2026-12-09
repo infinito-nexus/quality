@@ -52,12 +52,14 @@ quality-check:
 
 A bundle older than 5 days makes `quality check` warn on stderr with the date it expires and `quality db update`; at 7 days the check refuses it. On a host where several users or agents share one bundle, run the update daily from a systemd user timer. Sandboxed agents mount the bundle read-only and cannot refresh it themselves.
 
-`~/.config/systemd/user/quality-db-update.service`:
+Keep the shared bundle one level below a directory, here `/srv/quality/db/bundle`, and give agents and containers the parent read-only, for example `- /srv/quality/db:/db:ro` with `--db /db/bundle`. An update swaps the bundle directory by a rename, so a mount of the bundle itself keeps the replaced copy. The timer and every agent name the same bundle with `--db`; without it, the update writes to the timer owner's `$XDG_CACHE_HOME/quality/db`.
+
+`~/.config/systemd/user/quality-db-update.service`, with the absolute path that `command -v quality` prints:
 
 ```ini
 [Service]
 Type=oneshot
-ExecStart=quality db update
+ExecStart=/usr/local/bin/quality db update --db /srv/quality/db/bundle
 ```
 
 `~/.config/systemd/user/quality-db-update.timer`:
@@ -71,7 +73,7 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-Enable it with `systemctl --user enable --now quality-db-update.timer`. Cron alternative: `0 3 * * * quality db update`.
+Enable it with `systemctl --user enable --now quality-db-update.timer`, and run `loginctl enable-linger` once, so the user manager and its timer keep running while the timer's owner is logged out. Cron alternative: `0 3 * * * quality db update --db /srv/quality/db/bundle`.
 
 ## Image scan
 
