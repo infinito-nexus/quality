@@ -52,14 +52,17 @@ quality-check:
 
 A bundle older than 5 days makes `quality check` warn on stderr with the date it expires and `quality db update`; at 7 days the check refuses it. On a host where several users or agents share one bundle, run the update daily from a systemd user timer. Sandboxed agents mount the bundle read-only and cannot refresh it themselves.
 
-Keep the shared bundle one level below a directory, here `/srv/quality/db/bundle`, and give agents and containers the parent read-only, for example `- /srv/quality/db:/db:ro` with `--db /db/bundle`. An update swaps the bundle directory by a rename, so a mount of the bundle itself keeps the replaced copy. The timer and every agent name the same bundle with `--db`; without it, the update writes to the timer owner's `$XDG_CACHE_HOME/quality/db`.
+Keep the shared bundle one level below a directory, here `/srv/quality/db/bundle`, and give agents and containers the parent read-only, for example `- /srv/quality/db:/db:ro` with `--db /db/bundle`. An update swaps the bundle directory by a rename, so a mount of the bundle itself keeps the replaced copy. The timer and every agent name the same bundle with `--db`; without it, the update writes to the timer owner's `$XDG_CACHE_HOME/quality/db`. The update stages the new bundle in that parent, so the timer's owner needs write access to it: `sudo install -d -m 0755 -o "$USER" /srv/quality/db`.
 
-`~/.config/systemd/user/quality-db-update.service`, with the absolute path that `command -v quality` prints:
+`~/.config/systemd/user/quality-db-update.service`, with the absolute path that `command -v quality` prints; `UMask=0022` keeps the bundle readable for other users and containers, and a failed run, for example while a check holds the bundle, retries an hour later:
 
 ```ini
 [Service]
 Type=oneshot
+UMask=0022
 ExecStart=/usr/local/bin/quality db update --db /srv/quality/db/bundle
+Restart=on-failure
+RestartSec=1h
 ```
 
 `~/.config/systemd/user/quality-db-update.timer`:
@@ -73,7 +76,7 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-Enable it with `systemctl --user enable --now quality-db-update.timer`, and run `loginctl enable-linger` once, so the user manager and its timer keep running while the timer's owner is logged out. Cron alternative: `0 3 * * * quality db update --db /srv/quality/db/bundle`.
+Enable it with `systemctl --user enable --now quality-db-update.timer`, and run `loginctl enable-linger` once, so the user manager and its timer keep running while the timer's owner is logged out. Cron alternative, with the same absolute path: `0 3 * * * umask 022 && /usr/local/bin/quality db update --db /srv/quality/db/bundle`; cron does not retry, so after a run that a check blocked, run that command again once the check ends.
 
 ## Image scan
 
