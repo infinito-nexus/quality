@@ -50,6 +50,23 @@ def test_bundle_age_limit(tmp_path):
         db.open_bundle(bundle_at(tmp_path / "old", NOW - limit - timedelta(seconds=1)), 7, NOW)
 
 
+def test_aging_bundle_warns_with_expiry_and_still_opens(tmp_path, capsys):
+    date = NOW - timedelta(days=6)
+    bundle = db.open_bundle(bundle_at(tmp_path / "aging", date), 7, NOW)
+    db.warn_if_aging(bundle, 5, 7, NOW)
+    err = capsys.readouterr().err
+    assert "warning" in err
+    assert "expires on 2026-11-12T12:00:00Z" in err
+    assert "quality db update" in err
+    assert bundle.date == date
+
+
+def test_young_bundle_does_not_warn(tmp_path, capsys):
+    bundle = db.open_bundle(bundle_at(tmp_path / "young", NOW - timedelta(days=4)), 7, NOW)
+    db.warn_if_aging(bundle, 5, 7, NOW)
+    assert capsys.readouterr().err == ""
+
+
 def test_note_names_date_and_digest(tmp_path):
     bundle = db.open_bundle(bundle_at(tmp_path / "b", NOW), 7, NOW)
     assert bundle.note() == f"vulnerability database: 2026-11-11T12:00:00Z {bundle.digest}"
