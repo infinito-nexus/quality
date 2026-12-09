@@ -15,6 +15,7 @@ from quality.adapters.builtin import (
     prefix_groups,
     tree_children,
 )
+from quality.adapters.memory import sized
 from quality.bots.offline import bot_hits
 from quality.environment import open_repository, tool_environment, validated_path
 from quality.fixturecopy import fixture_copies
@@ -231,6 +232,7 @@ def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle |
 def open_session(options: Options, scratch: Path) -> Session:
     rules_dir = locate(options.rules)
     data = load(rules_dir).select(options.selected)
+    threads, budget = sized(options.threads, data.tools, data.limit("memory_share"))
     path_value = validated_path(os.environ)
     repo = open_repository(options.cwd, data.limit("git_timeout"), path_value, os.environ)
     tiers = MODE_TIERS[options.mode]
@@ -246,12 +248,13 @@ def open_session(options: Options, scratch: Path) -> Session:
         "database": bundle,
         "work_dir": scratch,
         "empty_json": empty_json,
-        "threads": options.threads,
+        "threads": threads,
+        "memory_budget": budget,
         "licenses": index.source(options.db, os.environ),
     }
     runtime = Runtime(
         path_value,
-        {**tool_environment(path_value, home, bundle), **thread_environment(options.threads)},
+        {**tool_environment(path_value, home, bundle), **thread_environment(threads)},
         empty_file,
         Path(repo.root).resolve(),
         options.verbose,

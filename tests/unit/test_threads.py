@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from quality import QualityError
-from quality.adapters import REGISTRY, Collector, scancode
+from quality.adapters import REGISTRY, Collector, memory, scancode
 from quality.adapters.base import Bound, thread_environment
+from quality.adapters.memory import thread_cap
 from quality.cli import thread_count
 from quality.ruledata import BUILTIN, load
 
@@ -40,19 +41,46 @@ def holds(prefix: list, cap: list) -> bool:
 
 
 @pytest.mark.parametrize("tool", sorted(CAPS))
-def test_each_tool_gets_the_cap_only_when_one_is_set(tool, tmp_path, monkeypatch):
+def test_each_tool_gets_the_run_thread_cap(tool, tmp_path, monkeypatch):
     monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
-    cap = CAPS[tool][2]
     capped = prefixes(tool, 2, tmp_path)
-    assert capped and all(holds(prefix, cap) for prefix in capped)
-    uncapped = prefixes(tool, None, tmp_path)
-    assert uncapped and not any(cap[0] in prefix for prefix in uncapped)
-    assert [len(prefix) - len(cap) for prefix in capped] == [len(prefix) for prefix in uncapped]
+    assert capped and all(holds(prefix, CAPS[tool][2]) for prefix in capped)
 
 
 def test_the_go_tools_and_ruff_take_the_cap_from_the_environment():
-    assert thread_environment(None) == {}
     assert thread_environment(3) == {"GOMAXPROCS": "3", "RAYON_NUM_THREADS": "3"}
+
+
+ESTIMATES = [[100, 0], [500, 400], [200, 100]]
+
+
+@pytest.mark.parametrize(
+    ("requested", "budget", "cores", "expected"),
+    [(3, 100, 16, 3), (None, 2500, 16, 5), (None, 100_000, 16, 16), (None, 100_000, None, 248), (None, 600, 16, 1)],
+)
+def test_without_threads_the_hungriest_tool_fits_the_budget_at_most_the_cores(requested, budget, cores, expected):
+    assert thread_cap(requested, ESTIMATES, budget, cores) == expected
+
+
+def test_the_budget_is_a_share_of_the_tightest_cgroup_room_or_the_host(tmp_path, monkeypatch):
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal: 33554432 kB\nMemAvailable: 8388608 kB\n", encoding="ascii")
+    root = tmp_path / "cgroup"
+    (root / "a" / "b").mkdir(parents=True)
+    (root / "a" / "memory.max").write_text("max\n", encoding="ascii")
+    (root / "a" / "memory.current").write_text("0\n", encoding="ascii")
+    (root / "a" / "b" / "memory.max").write_text(f"{4 << 30}\n", encoding="ascii")
+    (root / "a" / "b" / "memory.current").write_text(f"{1 << 30}\n", encoding="ascii")
+    cgroups = tmp_path / "self-cgroup"
+    cgroups.write_text("0::/a/b\n", encoding="ascii")
+    monkeypatch.setattr(memory, "MEMINFO", meminfo)
+    monkeypatch.setattr(memory, "CGROUP_ROOT", root)
+    monkeypatch.setattr(memory, "CGROUPS", cgroups)
+    assert memory.memory_budget(0.5) == 1536
+    cgroups.write_text("0::/a\n", encoding="ascii")
+    assert memory.memory_budget(0.5) == 4096
+    monkeypatch.setattr(memory, "CGROUPS", tmp_path / "missing")
+    assert memory.memory_budget(0.25) == 2048
 
 
 def test_threads_accepts_one_to_the_host_cores():
@@ -91,19 +119,37 @@ class Recorder:
         return [tool]
 
 
-def run_all(threads, recorder: Recorder) -> list:
-    collector = Collector(DATA, SimpleNamespace(resources={"threads": threads}))
+def run_all(budget: int, recorder: Recorder) -> list:
+    collector = Collector(DATA, SimpleNamespace(resources={"threads": 2, "memory_budget": budget}))
     collector.run_tool = recorder
     return [(hits, None if error is None else str(error)) for hits, error in collector.run_all(TOOLS, None)]
 
 
-def test_the_external_tools_run_side_by_side_and_the_builtin_rules_in_the_calling_thread():
+def test_tools_that_fit_the_budget_run_side_by_side_and_the_builtin_rules_in_the_calling_thread():
     recorder = Recorder(threading.Barrier(3))
-    assert run_all(None, recorder) == [(["ruff"], None), ([BUILTIN], None), ([], "rg failed"), (["lizard"], None)]
+    assert run_all(1_000_000, recorder) == [(["ruff"], None), ([BUILTIN], None), ([], "rg failed"), (["lizard"], None)]
     assert recorder.calling_thread == {"ruff": False, BUILTIN: True, "rg": False, "lizard": False}
 
 
-def test_negative_control_a_thread_cap_runs_one_tool_at_a_time():
+def test_negative_control_a_tool_over_the_budget_runs_alone():
     recorder = Recorder(None)
-    assert run_all(2, recorder) == [(["ruff"], None), ([BUILTIN], None), ([], "rg failed"), (["lizard"], None)]
+    assert run_all(1, recorder) == [(["ruff"], None), ([BUILTIN], None), ([], "rg failed"), (["lizard"], None)]
     assert recorder.peak == 1
+
+
+def test_the_gate_holds_back_a_need_that_does_not_fit_beside_the_running_one():
+    gate = memory.Gate(10)
+    entered = threading.Event()
+
+    def second():
+        with gate.hold(6):
+            entered.set()
+
+    with gate.hold(6):
+        waiter = threading.Thread(target=second)
+        waiter.start()
+        assert not entered.wait(0.2)
+    waiter.join(timeout=5)
+    assert entered.is_set()
+    with gate.hold(4), gate.hold(4):
+        assert gate.free == 2
