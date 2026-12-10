@@ -18,14 +18,14 @@ FILE_MODE = 0o600
 
 def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, str | None]:
     """Returns:
-        shared.fingerprint() of the file at tree/path, (None, None) for an
-        unreadable file.
+        shared.fingerprint() of the LF lines of the file at tree/path, the
+        lines MEDUSA numbers; (None, None) for an unreadable file.
     """
     try:
         text = (tree / path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None, None
-    return shared.fingerprint(text, line)
+    return shared.fingerprint(text, line, shared.lf_lines)
 
 
 def accepted() -> set[shared.Key]:
@@ -56,10 +56,10 @@ def reviewed_context(parser: argparse.ArgumentParser, root: Path, args: argparse
         recurs in the file or --sha1 names neither a line nor the whole file.
     """
     text = shared.readable(root / args.path)
-    problem = shared.refusal(text, args.path, args.line, args.sha1)
+    problem = shared.refusal(text, args.path, args.line, args.sha1, shared.lf_lines)
     if problem is not None:
         parser.error(problem)
-    return None if args.line is None else shared.fingerprint(text, args.line)[1]
+    return None if args.line is None else shared.fingerprint(text, args.line, shared.lf_lines)[1]
 
 
 def rows_of(args: argparse.Namespace, root: str, context: str | None) -> list[dict]:

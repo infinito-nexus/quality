@@ -1,23 +1,41 @@
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from quality.agent import nofollow, state
 
 REACH = 2
 Key = tuple[str, str, str, str | None]
+Split = Callable[[str], list[str]]
 
 
 def digest(text: str) -> str:
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
 
 
-def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
+def lf_lines(text: str) -> list[str]:
+    """
+    Args:
+        text: Content of a file read with universal newlines.
+
+    Returns:
+        Its LF lines, the lines a scanner such as MEDUSA numbers. Every other
+        break str.splitlines() honours (VT, FF, FS, GS, RS, NEL, LS, PS)
+        stays in its line's text, so a change among them changes the line's
+        fingerprint; for text without them this equals str.splitlines().
+    """
+    return text.removesuffix("\n").split("\n") if text else []
+
+
+def fingerprint(text: str, line: int | None, split: Split) -> tuple[str | None, str | None]:
     """
     Args:
         text: Content of the finding's file.
         line: The finding's line, or None for a file-level finding.
+        split: How the finding's tool numbers lines: lf_lines or
+            str.splitlines.
 
     Returns:
         (sha1 of the stripped line, or of the whole text without a line,
@@ -27,7 +45,7 @@ def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
     """
     if line is None:
         return digest(text), None
-    lines = text.splitlines()
+    lines = split(text)
     if not 1 <= line <= len(lines):
         return None, None
     around = lines[max(0, line - 1 - REACH) : line + REACH]
@@ -45,13 +63,14 @@ def readable(path: Path) -> str:
         return ""
 
 
-def refusal(text: str, path: str, line: int | None, sha1: str) -> str | None:
+def refusal(text: str, path: str, line: int | None, sha1: str, split: Split) -> str | None:
     """
     Args:
         text: Content of the reviewed file, empty when it cannot be read.
         path: Its repository path, for the message.
         line: The reviewed line, or None.
         sha1: The sha1 an accepted row would name.
+        split: How the finding's tool numbers lines, as for fingerprint().
 
     Returns:
         Why an acceptance of sha1 at path and line is refused: not that
@@ -60,8 +79,8 @@ def refusal(text: str, path: str, line: int | None, sha1: str) -> str | None:
         fits.
     """
     if line is not None:
-        return None if fingerprint(text, line)[0] == sha1 else f"--sha1 is not the sha1 of line {line} of {path}"
-    twins = sum(digest(row.strip()) == sha1 for row in text.splitlines())
+        return None if fingerprint(text, line, split)[0] == sha1 else f"--sha1 is not the sha1 of line {line} of {path}"
+    twins = sum(digest(row.strip()) == sha1 for row in split(text))
     if twins > 1:
         return f"the line occurs {twins} times in {path}; name the reviewed one with --line"
     if twins == 0 and digest(text) != sha1:

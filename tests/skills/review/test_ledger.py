@@ -24,7 +24,7 @@ def item(path: str, line: int | None) -> dict:
 
 
 def test_a_row_with_context_accepts_until_the_neighbourhood_changes():
-    sha, context = fingerprint(TEXT, LINE)
+    sha, context = fingerprint(TEXT, LINE, str.splitlines)
     reviewed = {(RULE, "a.py", sha, context)}
     assert ledger.kept([item("a.py", LINE)], {"a.py": TEXT}, reviewed) == [False]
     edited = TEXT.replace("return 1", "return 2")

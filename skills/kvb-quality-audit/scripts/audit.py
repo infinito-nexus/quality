@@ -397,7 +397,8 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
             continue
         if not traced(item, seed):
             raise Usage(f"rejected {seed['fingerprint']} never names {seed['path']}:{seed['line']} in its trace or evidence")
-        problem = shared.refusal(shared.readable(root / seed["path"]), seed["path"], seed["line"], seed["sha1"])
+        text = shared.readable(root / seed["path"])
+        problem = shared.refusal(text, seed["path"], seed["line"], seed["sha1"], shared.lf_lines)
         if problem is not None:
             raise Usage(f"security.py accept would refuse {seed['fingerprint']}: {problem}")
         reason = plain(item["reason"])[:REASON_CHARS]
