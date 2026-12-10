@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import subprocess
@@ -8,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from quality.agent.ledger import fingerprint
 from tests.integration.hard.support import SECRET_LINE, SECRET_RULE
 from tests.integration.support import NO_BUNDLE_CACHE, SRC, TEST_CACHE, TEST_DB
 
@@ -68,18 +68,19 @@ def skipped(document: dict) -> set:
     return {item["lens"] for item in document["skipped"]}
 
 
-def accept(scratch: Path, rule: str, path: str, fingerprinted: str) -> None:
+def accept(scratch: Path, rule: str, path: str, text: str, line: int | None) -> None:
     """
     Args:
         scratch: The test's own directory holding council/.
         rule: Rule of the accepted finding.
         path: Its path.
-        fingerprinted: Its stripped line, or the whole file for a finding
-            without a line.
+        text: The file's content.
+        line: The finding's line, None for a finding without one.
     """
     council = scratch / "council"
     council.mkdir(exist_ok=True)
-    row = {"rule": rule, "path": path, "sha1": hashlib.sha1(fingerprinted.encode()).hexdigest(), "reason": "fixture"}
+    sha1, context = fingerprint(text, line)
+    row = {"rule": rule, "path": path, "sha1": sha1, "context": context, "reason": "fixture"}
     with (council / LEDGER).open("a", encoding="utf-8") as ledger:
         ledger.write(json.dumps(row) + "\n")
 
@@ -149,7 +150,8 @@ def test_waived_and_accepted_findings_are_absent(target, tmp_path):
     assert rows(before, "quality") == [(UNUSED_RULE, "c.py")]
     assert rows(before, "architecture") == [(LENGTH_RULE, "long.py")]
     assert before["scores"]["architecture"] == 90
-    accept(tmp_path, LENGTH_RULE, "long.py", LONG.splitlines()[0].strip())
+    (long_line,) = [item["line"] for item in before["findings"] if item["path"] == "long.py"]
+    accept(tmp_path, LENGTH_RULE, "long.py", LONG, long_line)
     after = parsed(review(target, tmp_path, "--staged", "--json"))
     assert rows(after, "quality") == [(UNUSED_RULE, "c.py")]
     assert rows(after, "architecture") == []
@@ -168,7 +170,7 @@ def test_a_security_finding_in_the_accepted_findings_ledger_is_absent(target, tm
     if not found:
         pytest.skip("MEDUSA reports nothing on the fixture secret")
     for item in found:
-        accept(tmp_path, item["rule"], item["path"], SECRET_LINE if item["line"] is None else SECRET_LINE.strip())
+        accept(tmp_path, item["rule"], item["path"], SECRET_LINE, item["line"])
     after = parsed(review(target, tmp_path, "--staged", "--json"))
     assert rows(after, "security") == []
     assert (SECRET_RULE, "leak.py") in rows(after, "quality")

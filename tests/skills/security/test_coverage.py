@@ -87,7 +87,9 @@ class TestCoverage(support.SecurityCase):
         )
         self.assertEqual((found["files"], found["not_covered"]), (3, ["build/lib.min.js"]))
         sha1 = next(f["sha1"] for f in found["findings"] if f["path"] == "utils/env/run.py")
-        accepted = self.accept("--rule", "FAKE-LOW", "--path", "utils/env/run.py", "--sha1", sha1, "--reason", "fixture")
+        accepted = self.accept(
+            "--rule", "FAKE-LOW", "--path", "utils/env/run.py", "--sha1", sha1, "--line", "1", "--reason", "fixture"
+        )
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         again = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual(sorted(f["path"] for f in again["findings"]), ["app.py", "environ.py"])

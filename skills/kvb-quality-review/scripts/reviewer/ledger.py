@@ -34,7 +34,7 @@ def kept(findings: list, texts: dict, reviewed: set) -> list:
         A flag per finding, True when ledger.accepted() finds no row for it.
     """
     keys = [
-        (item["rule"], item["path"], *ledger.fingerprint(texts[item["path"]], item["line"], str.splitlines))
+        (item["rule"], item["path"], *ledger.fingerprint(texts[item["path"]], item["line"]))
         if item["path"] in texts
         else None
         for item in findings

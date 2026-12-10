@@ -42,7 +42,8 @@ scans in the background, the log outside the repository.
   ${CLAUDE_SKILL_DIR}/scripts/security.py accept --repo <root> --rule <id>
   [--rule <id> ...] --path <path> --sha1 <sha1> --line <n> --reason "<one line>"`
   (values from `--json`) keeps a finding out of the score until its line or
-  neighbourhood changes; `--line` is required when the text recurs. The row
+  neighbourhood changes; a line finding needs `--line`, without it only a
+  file-level finding is accepted, by the sha1 of the whole file. The row
   lands in the shared ledger `security-accepted.jsonl` under the council
   root; a link there, or a linked council root, stops accept with exit 2
   and writes nothing. Accept only after a skeptical review judged it a false positive or
