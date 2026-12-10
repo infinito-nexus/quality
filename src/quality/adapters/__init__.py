@@ -3,7 +3,6 @@ import os
 import shutil
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from quality.adapters import (
 )
 from quality.adapters.base import Bound, Skipped, all_files, gap_rule, tagged
 from quality.adapters.builtin import run_builtin
+from quality.adapters.memory import memory_budget, side_by_side, tool_need
 from quality.architecture import depcruise, importlinter
 from quality.declared.conventions import switched
 from quality.gate import code_hit
@@ -271,15 +271,15 @@ class Collector:
 
         Returns:
             Per tool, in their order, its findings and None, or no findings
-            and its QualityError. The external tools run side by side, one at
-            a time under --threads; the builtin rules run after them in the
-            calling thread, being Python code a thread does not speed up.
+            and its QualityError. The external tools run side by side while
+            their memory estimates at the run's thread cap fit the budget
+            measured now, after the snapshot export took its share of a tmpfs;
+            the builtin rules run after them in the calling thread.
         """
+        resources = self.runtime.resources
         external = [(tool, bound) for tool, bound in tools if tool != BUILTIN]
-        workers = 1 if self.runtime.resources["threads"] is not None else max(len(external), 1)
-        with ThreadPoolExecutor(workers) as pool:
-            futures = {tool: pool.submit(self.attempt, tool, bound, snapshot) for tool, bound in external}
-            results = {tool: future.result() for tool, future in futures.items()}
+        need = {tool: tool_need(tool, self.data.tool(tool), resources["threads"]) for tool, _bound in external}
+        results = side_by_side(external, memory_budget(resources["memory_share"]), need.get, lambda tool, bound: self.attempt(tool, bound, snapshot))
         return [results[tool] if tool in results else self.attempt(tool, bound, snapshot) for tool, bound in tools]
 
     def attempt(self, tool: str, bound: list, snapshot) -> tuple:

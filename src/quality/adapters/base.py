@@ -8,17 +8,15 @@ PARTIAL_SCAN = "security.partial-scan"
 THREAD_VARIABLES = ("GOMAXPROCS", "RAYON_NUM_THREADS")
 
 
-def thread_environment(threads: int | None) -> dict:
+def thread_environment(threads: int) -> dict:
     """
     Args:
-        threads: Most threads each tool may run, from --threads, or None.
+        threads: Most threads each tool may run.
 
     Returns:
         The variables through which the Go tools (gitleaks, trivy,
-        osv-scanner, actionlint) and ruff take the cap; none without a cap.
+        osv-scanner, actionlint) and ruff take the cap.
     """
-    if threads is None:
-        return {}
     return {name: str(threads) for name in THREAD_VARIABLES}
 
 
@@ -29,10 +27,9 @@ def thread_args(settings: dict, flag: str) -> list:
         flag: The tool's own option for its thread count.
 
     Returns:
-        The option with the run's --threads value, or nothing without a cap.
+        The option with the run's thread cap.
     """
-    threads = require(settings, "threads", "runtime")
-    return [] if threads is None else [flag, str(threads)]
+    return [flag, str(require(settings, "threads", "runtime"))]
 
 
 @dataclass(frozen=True, eq=False)

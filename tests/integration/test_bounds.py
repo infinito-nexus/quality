@@ -396,11 +396,12 @@ def test_large_code_file_opted_out_per_path(target, tmp_path):
     assert report(result)["ignored"][0]["rule"] == OVERSIZED
 
 
-def test_missing_rule_setting_aborts_naming_the_key(target, tmp_path):
+@pytest.mark.parametrize("key", ["blob_max_bytes", "memory_share"])
+def test_missing_rule_setting_aborts_naming_the_key(target, tmp_path, key):
     target.write("a.py", "x = 1\n")
     target.commit()
     rules = rules_copy(tmp_path / "rules")
-    edit_yaml(rules / "limits.yml", lambda document: document.pop("blob_max_bytes"))
+    edit_yaml(rules / "limits.yml", lambda document: document.pop(key))
     result = target.check("--all", "--rules", str(rules))
     assert result.returncode == 2
-    assert "blob_max_bytes" in result.stderr
+    assert key in result.stderr

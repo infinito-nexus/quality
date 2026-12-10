@@ -101,17 +101,16 @@ def refused(*_args):
     raise PermissionError(1, "Operation not permitted")
 
 
-@pytest.mark.parametrize("threads", [None, 2])
 @pytest.mark.parametrize(("owner", "name"), [(socket, "socket"), (socket.socket, "bind")], ids=["create", "bind"])
-def test_scancode_runs_in_process_where_no_unix_listener_opens(monkeypatch, threads, owner, name):
+def test_scancode_runs_in_process_where_no_unix_listener_opens(monkeypatch, owner, name):
     monkeypatch.setattr(owner, name, refused)
-    prefix = scancode_prefix(threads)
+    prefix = scancode_prefix(2)
     assert prefix.count("--processes") == 1
     assert prefix[prefix.index("--processes") + 1] == "0"
 
 
-@pytest.mark.parametrize(("threads", "expected"), [(None, []), (2, ["2"])])
-def test_scancode_keeps_its_process_pool_where_a_unix_socket_opens(monkeypatch, threads, expected):
+@pytest.mark.parametrize("threads", [1, 3])
+def test_scancode_keeps_its_process_pool_where_a_unix_socket_opens(monkeypatch, threads):
     monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
     prefix = scancode_prefix(threads)
-    assert [prefix[index + 1] for index, arg in enumerate(prefix) if arg == "--processes"] == expected
+    assert [prefix[index + 1] for index, arg in enumerate(prefix) if arg == "--processes"] == [str(threads)]
