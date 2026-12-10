@@ -3,6 +3,7 @@ import os
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 
@@ -119,10 +120,28 @@ class Recorder:
         return [tool]
 
 
-def run_all(budget: int, recorder: Recorder) -> list:
-    collector = Collector(DATA, SimpleNamespace(resources={"threads": 2, "memory_budget": budget}))
+def collector_with(recorder: Recorder) -> Collector:
+    collector = Collector(DATA, SimpleNamespace(resources={"threads": 2, "memory_share": 0.5}))
     collector.run_tool = recorder
+    return collector
+
+
+def results(collector: Collector) -> list:
     return [(hits, None if error is None else str(error)) for hits, error in collector.run_all(TOOLS, None)]
+
+
+def run_all(budget: int, recorder: Recorder) -> list:
+    with mock.patch("quality.adapters.memory_budget", return_value=budget):
+        return results(collector_with(recorder))
+
+
+def test_the_budget_is_measured_when_the_tools_start_not_when_the_session_opens():
+    recorder = Recorder(None)
+    collector = collector_with(recorder)
+    with mock.patch("quality.adapters.memory_budget", return_value=1) as measured:
+        assert results(collector) == [(["ruff"], None), ([BUILTIN], None), ([], "rg failed"), (["lizard"], None)]
+    assert recorder.peak == 1
+    measured.assert_called_once_with(0.5)
 
 
 def test_tools_that_fit_the_budget_run_side_by_side_and_the_builtin_rules_in_the_calling_thread():

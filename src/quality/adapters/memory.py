@@ -115,7 +115,7 @@ def thread_cap(requested: int | None, estimates: list, budget: int, cores: int |
     return max(1, min(bound for bound in (cores, *fits) if bound is not None))
 
 
-def sized(requested: int | None, tools: dict, share: float) -> tuple:
+def sized(requested: int | None, tools: dict, share: float) -> int:
     """
     Args:
         requested: The --threads value, or None.
@@ -123,11 +123,10 @@ def sized(requested: int | None, tools: dict, share: float) -> tuple:
         share: memory_share of limits.yml.
 
     Returns:
-        The run's threads per tool and its memory budget in MiB.
+        The run's threads per tool, from the memory budget at the start.
     """
-    budget = memory_budget(share)
     estimates = [estimate(tool, settings) for tool, settings in tools.items()]
-    return thread_cap(requested, estimates, budget, os.cpu_count()), budget
+    return thread_cap(requested, estimates, memory_budget(share), os.cpu_count())
 
 
 def side_by_side(jobs: list, budget: int, need, work) -> dict:

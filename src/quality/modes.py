@@ -232,7 +232,7 @@ def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle |
 def open_session(options: Options, scratch: Path) -> Session:
     rules_dir = locate(options.rules)
     data = load(rules_dir).select(options.selected)
-    threads, budget = sized(options.threads, data.tools, data.limit("memory_share"))
+    threads = sized(options.threads, data.tools, data.limit("memory_share"))
     path_value = validated_path(os.environ)
     repo = open_repository(options.cwd, data.limit("git_timeout"), path_value, os.environ)
     tiers = MODE_TIERS[options.mode]
@@ -249,7 +249,7 @@ def open_session(options: Options, scratch: Path) -> Session:
         "work_dir": scratch,
         "empty_json": empty_json,
         "threads": threads,
-        "memory_budget": budget,
+        "memory_share": data.limit("memory_share"),
         "licenses": index.source(options.db, os.environ),
     }
     runtime = Runtime(
