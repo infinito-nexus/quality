@@ -20,7 +20,7 @@ SPEC = importlib.util.spec_from_file_location("measure_under_test", SCRIPT)
 measure = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(measure)
 CHEAP = "print('cheap')\n"
-COSTLY = "data = list(range(2_000_000))\nprint(sum(data))\n"
+COSTLY = "import time\ndata = list(range(2_000_000))\nprint(sum(data))\ntime.sleep(0.5)\n"
 LINE = re.compile(
     r"^💸 tokens (?P<mark>~?)(?P<efficiency>\d+) % \(cpu \d+\.\d\d→\d+\.\d\d s, ram \d+\.\d→\d+\.\d MB\) · "
     r"⏱️ velocity (?P<speed_mark>~?)(?P<speed>\d+) % \((?P<basis>wall|cpu) \d+\.\d\d→\d+\.\d\d s\)(?P<tail>.*)$"
