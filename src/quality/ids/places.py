@@ -8,13 +8,14 @@ COMMENT = "#"
 ACCOUNT_TOOLS = frozenset({"groupadd", "addgroup", "useradd", "adduser", "groupmod", "usermod"})
 OWNER_TOOLS = frozenset({"chown", "chgrp"})
 INSTALL_TOOL = "install"
-SEPARATORS = ";&|"
+SEPARATORS = ";&|\n"
 SHELLS = frozenset({"sh", "bash", "ash", "dash", "zsh"})
 SHELL_COMMAND = re.compile(r"-[A-Za-z]{0,8}c[A-Za-z]{0,8}")
 OPTION_SIGNS = ("-", "+")
 VALUED_OPTIONS = frozenset({"-o", "+o", "-O", "+O"})
 SINGLE_QUOTE = "'"
 QUOTES = "\"" + SINGLE_QUOTE
+LITERAL = (SINGLE_QUOTE, COMMENT)
 ESCAPE = "\\"
 TOOL = re.compile(r"^\s*(?:(?i:RUN)(?:\s+--\S{1,512})*\s+)?(?:sudo\s+)?(?:\S{0,256}/)?(?P<tool>[\w-]{1,64})(?!\S)")
 EXEC_FORM = re.compile(r"^\s*RUN(?:\s+--\S{1,512})*\s+(?=\[)", re.IGNORECASE)
@@ -108,29 +109,71 @@ def spec_ids(spec: str) -> list:
     return [number for number in numbers if number not in RESERVED]
 
 
+def breaks_word(char: str, literal: bool, quote: str | None) -> bool:
+    """
+    Args:
+        char: Character just read.
+        literal: Whether a backslash escaped it.
+        quote: The quote or comment open after it, else None.
+
+    Returns:
+        Whether char ends a word, so a `#` right after it opens a comment:
+        unescaped whitespace or a separator outside quotes. A `#` after
+        `a#`, `$` or the escaped space of `a\\ ` is text.
+    """
+    return not literal and quote is None and (char.isspace() or char in SEPARATORS)
+
+
+def opens_quote(char: str, boundary: bool) -> bool:
+    """
+    Args:
+        char: Character outside quotes and comments.
+        boundary: Whether the character before it ended a word.
+
+    Returns:
+        Whether char opens a quote, or a comment as a `#` at a word start.
+    """
+    return char in QUOTES or (char == COMMENT and boundary)
+
+
+def ends_quote(char: str, quote: str) -> bool:
+    """
+    Args:
+        char: Character inside an open quote or comment.
+        quote: The quote mark, or `#` for a comment.
+
+    Returns:
+        Whether char closes it: the same quote mark, a line end for a comment.
+    """
+    return char in LINE_END if quote == COMMENT else char == quote
+
+
 def quoted(text: str) -> list:
     """
     Args:
         text: Shell text.
 
     Returns:
-        Per character, whether it sits between quotes; the quote marks
-        themselves do not. A backslash outside single quotes escapes the
-        next character, so `it\\'s` or `\\"` opens or closes no quote.
+        Per character, whether it sits between quotes or in a comment; the
+        quote marks and the `#` themselves do not. A backslash outside single
+        quotes and comments escapes the next character, so `it\\'s` or `\\"`
+        opens or closes no quote. A comment runs to the line end, and a quote
+        mark or a backslash inside it does nothing.
     """
-    flags, quote, escaped = [], None, False
+    flags, quote, escaped, boundary = [], None, False, True
     for char in text:
+        literal, opens = escaped, False
         if escaped:
             escaped = False
-        elif char == ESCAPE and quote != SINGLE_QUOTE:
+        elif char == ESCAPE and quote not in LITERAL:
             escaped = True
         elif quote is None:
-            quote = char if char in QUOTES else None
-            flags.append(False)
-            continue
-        elif char == quote:
+            opens = opens_quote(char, boundary)
+            quote = char if opens else None
+        elif ends_quote(char, quote):
             quote = None
-        flags.append(quote is not None)
+        flags.append(quote is not None and not opens)
+        boundary = breaks_word(char, literal, quote)
     return flags
 
 
@@ -140,8 +183,9 @@ def shell_commands(text: str) -> list:
         text: Shell text of one instruction.
 
     Returns:
-        (offset, text) of each command between `;`, `&` and `|` outside
-        quotes, so an operator inside a quoted argument splits nothing.
+        (offset, text) of each command between `;`, `&`, `|` and line
+        breaks outside quotes and comments, so an operator inside a quoted
+        argument or a comment splits nothing.
     """
     found, start = [], 0
     for index, (char, inside) in enumerate(zip(text, quoted(text))):
@@ -158,9 +202,9 @@ def masked(text: str) -> str:
         text: One shell command.
 
     Returns:
-        The command with each whitespace between quotes masked, at the same
-        offsets, so a quoted argument's content never reads as a flag while
-        a quoted flag value still does.
+        The command with each whitespace between quotes or in a comment
+        masked, at the same offsets, so a quoted argument's or a comment's
+        content never reads as a flag while a quoted flag value still does.
     """
     return "".join(MASK if inside and SPACE.match(char) else char for char, inside in zip(text, quoted(text)))
 
