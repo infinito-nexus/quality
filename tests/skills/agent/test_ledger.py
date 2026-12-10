@@ -66,3 +66,12 @@ def test_a_refusal_names_why_accept_would_reject_the_sha1(text, line, digest, re
 
 def test_an_unreadable_path_reads_as_empty(tmp_path):
     assert ledger.readable(tmp_path / "missing") == ""
+
+
+@pytest.mark.parametrize("separator", ["\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"])
+def test_lf_only_fingerprints_the_lf_line_a_scanner_numbers(separator):
+    text = f"a{separator}password:{separator}b\nx: 1\ndb_password:\n"
+    lf = ledger.lf_only(text)
+    assert lf.splitlines() == ["a\ufffdpassword:\ufffdb", "x: 1", "db_password:"]
+    assert ledger.fingerprint(lf, 3)[0] == sha1("db_password:")
+    assert ledger.refusal(lf, "infer.yml", 3, sha1("password:")) is not None

@@ -7,10 +7,24 @@ from quality.agent import nofollow, state
 
 REACH = 2
 Key = tuple[str, str, str, str | None]
+NON_LF_BREAKS = str.maketrans(dict.fromkeys("\v\f\x1c\x1d\x1e\x85\u2028\u2029", "\ufffd"))
 
 
 def digest(text: str) -> str:
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
+
+
+def lf_only(text: str) -> str:
+    """
+    Args:
+        text: Content of a file read with universal newlines.
+
+    Returns:
+        The text with U+FFFD for every line break str.splitlines() honours
+        besides LF, so fingerprint() and refusal() count the LF lines a
+        scanner such as MEDUSA numbers.
+    """
+    return text.translate(NON_LF_BREAKS)
 
 
 def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:

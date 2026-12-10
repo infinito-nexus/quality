@@ -22,6 +22,7 @@ SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
 YAML_SUFFIXES = (".yml", ".yaml")
+YAML11_BREAK = re.compile(r"[\x85\u2028\u2029]")
 
 
 class Unreadable(Exception):
@@ -118,13 +119,18 @@ def opens_block(lines: tuple[str, ...], line: int, key: re.Pattern) -> bool:
     """Returns:
         True when line, counted from 1, is a key matching key whose value is
         the more indented mapping or list below it. A plain or quoted scalar
-        on the next line is no block.
+        on the next line is no block, and neither is anything when a YAML 1.1
+        line break (NEL, LS, PS) stands between the key and that entry: a
+        YAML 1.1 loader ends a comment there and may read another key.
     """
     head = key.match(lines[line - 1]) if 0 < line <= len(lines) else None
-    below = [text for text in lines[line:] if text.strip() and not text.lstrip().startswith("#")]
-    if head is None or not below or BLOCK_ENTRY.match(below[0]) is None:
+    below = [index for index in range(line, len(lines)) if lines[index].strip() and not lines[index].lstrip().startswith("#")]
+    if head is None or not below or BLOCK_ENTRY.match(lines[below[0]]) is None:
         return False
-    return len(below[0]) - len(below[0].lstrip()) > len(head["indent"])
+    if any(YAML11_BREAK.search(text) for text in lines[line : below[0] + 1]):
+        return False
+    first = lines[below[0]]
+    return len(first) - len(first.lstrip()) > len(head["indent"])
 
 
 def block_valued(entry: object, tree: Path) -> bool:

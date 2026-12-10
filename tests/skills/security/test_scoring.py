@@ -71,6 +71,28 @@ class TestBlockValued(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [False])
 
+    def test_a_yaml11_line_break_between_key_and_block_keeps_the_finding(self):
+        tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cases = {
+            "nel.yml": (f"password:\n#{chr(0x85)}name: |\n  - y\n", False),
+            "ls.yml": (f"password:\n#{chr(0x2028)}name: |\n  - y\n", False),
+            "ps.yml": (f"password:\n  - y{chr(0x2029)}\n", False),
+            "before.yml": (f"a: 1{chr(0x2028)}\npassword:\n  - y\n", True),
+            "comment.yml": ("password:\n# note\n  - y\n", True),
+        }
+        entries = []
+        for name, (text, _) in cases.items():
+            (tree / name).write_text(text, encoding="utf-8")
+            line = next(number for number, row in enumerate(text.split("\n"), 1) if row == "password:")
+            entries.append({"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / name), "line": line})
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", BLOCK_VALUED, str(support.SCRIPTS), str(support.SOURCE), str(tree),
+             json.dumps(entries)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [dropped for _, dropped in cases.values()])
+
 
 class TestScoring(support.SecurityCase):
     def test_changed_and_untracked_files_are_weighted(self):
