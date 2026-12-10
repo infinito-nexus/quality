@@ -221,11 +221,10 @@ def needs_database(data: RuleData, tiers: tuple) -> bool:
 def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle | None:
     if not needs_database(data, tiers):
         return None
-    return db.open_bundle(
-        db.location(options.db, os.environ),
-        data.limit("db_max_age_days"),
-        datetime.now(timezone.utc),
-    )
+    now = datetime.now(timezone.utc)
+    bundle = db.open_bundle(db.location(options.db, os.environ), data.limit("db_max_age_days"), now)
+    db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), now)
+    return bundle
 
 
 def open_session(options: Options, scratch: Path) -> Session:

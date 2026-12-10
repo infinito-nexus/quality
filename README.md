@@ -48,6 +48,36 @@ quality-check:
 
 `--staged` needs no database. `--base` and `--all` add the deep tier, which reads the bundle of `quality db update`: mount it with `- <db>:/db:ro` and pass `--db /db`. `--rule <id>`, repeatable, runs only the named catalogue rules in any of the three modes, the checks the runner does itself and `.qualityignore.yml` staleness included; the database is then needed only when a named rule is of the deep tier, so `quality check --base origin/main --rule test.text-presence` runs without `--db`, and an id outside the catalogue stops the check with exit 2. `quality db update --licenses <repo>`, repeatable, also stores the registry licences of the exact pins at each named repository's HEAD and in its staging index for `legal.dependency-license`; a pin without an SPDX licence there stays `unchecked`, and an update without `--licenses` keeps the stored licences. Run the service from a main checkout, because a linked worktree's `.git` file points outside `/src`.
 
+### Refresh timer for a shared database
+
+A bundle older than 5 days makes `quality check` warn on stderr with the date it expires and `quality db update`; at 7 days the check refuses it. On a host where several users or agents share one bundle, run the update daily from a systemd user timer. Sandboxed agents mount the bundle read-only and cannot refresh it themselves.
+
+Keep the shared bundle one level below a directory, here `/srv/quality/db/bundle`, and give agents and containers the parent read-only, for example `- /srv/quality/db:/db:ro` with `--db /db/bundle`. An update swaps the bundle directory by a rename, so a mount of the bundle itself keeps the replaced copy. The timer and every agent name the same bundle with `--db`; without it, the update writes to the timer owner's `$XDG_CACHE_HOME/quality/db`. The update stages the new bundle in that parent, so the timer's owner needs write access to it: `sudo install -d -m 0755 -o "$USER" /srv/quality/db`.
+
+`~/.config/systemd/user/quality-db-update.service`, with the absolute path that `command -v quality` prints; `UMask=0022` keeps the bundle readable for other users and containers, and a failed run, for example while a check holds the bundle, retries an hour later:
+
+```ini
+[Service]
+Type=oneshot
+UMask=0022
+ExecStart=/usr/bin/flock /srv/quality/db/update.lock /usr/local/bin/quality db update --db /srv/quality/db/bundle
+Restart=on-failure
+RestartSec=1h
+```
+
+`~/.config/systemd/user/quality-db-update.timer`:
+
+```ini
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable it with `systemctl --user enable --now quality-db-update.timer`, and run `loginctl enable-linger` once, so the user manager and its timer keep running while the timer's owner is logged out. Cron alternative, with the same absolute path: `0 3 * * * umask 022 && /usr/bin/flock /srv/quality/db/update.lock /usr/local/bin/quality db update --db /srv/quality/db/bundle`; cron does not retry, so after a run that a check blocked, run that command again once the check ends. Two updates of one bundle must not overlap, since the later one replaces the earlier one's bundle with the licence index it read at its start: run every manual update, `--licenses` included, under the same `flock /srv/quality/db/update.lock`.
+
 ## Image scan
 
 `quality image <ref|archive|dir>... [--json]` scans container images with Trivy and osv-scanner, offline, on the bundle of `quality db update` ([requirement 010](docs/requirements/scan/010-image-vulnerability-scan.md)). It writes one `security.vulnerable-image` finding per vulnerable package and image, in the schema of `quality check --json` plus `package`, `installed`, `fixed`, `vulnerabilities`, `engines` and `message`, and exits 1 when an image has a finding or stays unscanned.

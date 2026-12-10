@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -217,6 +218,22 @@ def open_bundle(root: Path, max_age_days: int, now: datetime) -> Bundle:
     except QualityError:
         handle.close()
         raise
+
+
+def warn_if_aging(bundle: Bundle, warn_age_days: int, max_age_days: int, now: datetime) -> None:
+    """
+    Args:
+        bundle: The opened bundle.
+        warn_age_days: Age from limits.yml after which stderr gets a warning.
+        max_age_days: Age from limits.yml after which the bundle is refused.
+        now: Current UTC time.
+    """
+    if now - bundle.date > timedelta(days=warn_age_days):
+        expires = (bundle.date + timedelta(days=max_age_days)).strftime(TIMESTAMP)
+        sys.stderr.write(
+            f"quality: warning: vulnerability database from {bundle.date.strftime(TIMESTAMP)} "
+            f"expires on {expires}: {UPDATE_HINT}\n"
+        )
 
 
 def file_digest(path: Path) -> str:
