@@ -63,6 +63,16 @@ def test_a_dispatched_run_on_the_default_branch_checks_an_empty_range(repo, tmp_
     assert resolve(repo, tmp_path, DEFAULT_BRANCH="main")[:2] == (0, f"sha={head}\n")
 
 
+def test_a_push_whose_before_object_is_missing_from_the_clone_compares_against_the_merge_base(repo, tmp_path):
+    fork = git(repo, "rev-parse", "origin/main")
+    assert resolve(repo, tmp_path, PUSH_BEFORE="1" * 40, DEFAULT_BRANCH="main")[:2] == (0, f"sha={fork}\n")
+
+
+def test_a_push_whose_before_object_is_missing_from_the_clone_without_a_default_branch_fails(repo, tmp_path):
+    code, _, stderr = resolve(repo, tmp_path, PUSH_BEFORE="1" * 40)
+    assert (code, "no base for the differential gate" in stderr) == (2, True)
+
+
 def test_a_run_without_any_base_or_default_branch_fails(repo, tmp_path):
     code, _, stderr = resolve(repo, tmp_path)
     assert (code, "no base for the differential gate" in stderr) == (2, True)
