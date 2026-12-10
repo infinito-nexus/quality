@@ -23,9 +23,48 @@ def test_a_port_without_an_env_definition_is_a_finding_in_every_file(target):
     assert port_findings(target, files) == [("Dockerfile", 2), ("Makefile", 1)]
 
 
-def test_a_port_in_one_file_or_only_in_env_files_is_no_finding(target):
-    files = {"Dockerfile": EXPOSED + "HEALTHCHECK CMD wget -qO- http://127.0.0.1:8080/\n", "a.env": "PORT=9000\n", "b.env": "PORT=9000\n"}
+def test_a_port_on_one_line_or_only_in_env_files_is_no_finding(target):
+    files = {"Dockerfile": EXPOSED, "a.env": "PORT=9000\n", "b.env": "PORT=9000\n"}
     assert port_findings(target, files) == []
+
+
+def test_a_port_on_several_lines_of_one_file_is_a_finding_on_each(target):
+    healthcheck = "HEALTHCHECK CMD wget -qO- http://127.0.0.1:8080/\n"
+    served = 'CMD ["serve", "--port", "8080"]\n'
+    files = {"Dockerfile": EXPOSED + healthcheck + served}
+    assert port_findings(target, files) == [("Dockerfile", 2), ("Dockerfile", 3), ("Dockerfile", 4)]
+
+
+HEALTH = "healthcheck: http://127.0.0.1:8080/health\n"
+
+
+def test_roles_of_one_repository_never_match_each_other(target):
+    files = {"Dockerfile": EXPOSED, "roles/a/meta/services.yml": HEALTH, "roles/b/meta/services.yml": HEALTH}
+    assert port_findings(target, files) == []
+
+
+def test_the_files_of_one_role_match_each_other(target):
+    files = {"roles/a/files/Dockerfile": EXPOSED, "roles/a/meta/services.yml": HEALTH, "roles/b/meta/services.yml": HEALTH}
+    assert port_findings(target, files) == [("roles/a/files/Dockerfile", 2), ("roles/a/meta/services.yml", 1)]
+
+
+def test_a_role_meta_main_is_no_config_file(target):
+    files = {"Dockerfile": EXPOSED, "roles/app/meta/main.yml": "description: serves on port 8080\n"}
+    assert port_findings(target, files) == []
+
+
+def test_a_port_in_ansible_role_files_counts(target):
+    files = {
+        "Dockerfile": EXPOSED,
+        "roles/app/meta/services.yml": "healthcheck: http://127.0.0.1:8080/health\n",
+        "roles/app/templates/compose.yml.j2": "url: http://localhost:8080/\n",
+        "roles/app/tasks/main.yml": "url: http://localhost:8080/\n",
+    }
+    assert port_findings(target, files) == [
+        ("Dockerfile", 2),
+        ("roles/app/meta/services.yml", 1),
+        ("roles/app/templates/compose.yml.j2", 1),
+    ]
 
 
 def test_a_line_naming_several_repeated_ports_is_one_finding(target):

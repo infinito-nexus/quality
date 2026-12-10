@@ -64,7 +64,7 @@
       files: *build-files
 - id: clean.duplicate-port
   severity: medium
-  summary: One port number repeats in several config or build files; define it once in an env file and reference it
+  summary: One port number repeats on several lines of config or build files; define it once in an env file, ARG or ENV and reference it
   lens: DRY
   enforcer:
     any:
@@ -79,6 +79,11 @@
         - "*.ini"
         - "*.toml"
         - "*.cfg"
+        - "**/roles/*/defaults/*.yml"
+        - "**/roles/*/vars/*.yml"
+        - "**/roles/*/meta/*.yml"
+        - "!**/roles/*/meta/main.yml"
+        - "**/roles/*/templates/*.j2"
 - id: clean.duplicate-id
   severity: medium
   summary: One user or group id literal repeats in a Dockerfile; define it once with ARG or ENV and reference it
