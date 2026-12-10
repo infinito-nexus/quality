@@ -7,7 +7,7 @@ Args:
         status: every request answers the HTTP "status", with a Basic challenge on 401.
         stall: the request is read and never answered.
         A name without an entry answers 404.
-    argv[2]: PEM certificate the server presents on TCP 443.
+    argv[2]: PEM certificate the server presents on TCP 443 of the container's own address, TLS 1.2 or later.
     argv[3]: PEM key of that certificate.
 
 Returns:
@@ -18,6 +18,7 @@ import http.server
 import json
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -71,6 +72,25 @@ def cgi_headers(head):
     return status, headers
 
 
+def redirect_target(location, target):
+    """
+    Args:
+        location: Base URL of the redirect, from the repository spec.
+        target: The requested path, as the client sent it.
+
+    Returns:
+        location plus target; ValueError when target holds a CR or LF, which would split the response headers.
+    """
+    single = target.replace("\n", "").replace("\r", "")
+    if single != target:
+        raise ValueError(f"request target holds a line break: {target!r}")
+    return location + single
+
+
+def own_address():
+    return socket.gethostbyname(socket.gethostname())
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.answer()
@@ -96,9 +116,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         return spec["status"]
 
-    def answer_redirect(self, spec, _parts):
+    def answer_redirect(self, spec, parts):
+        try:
+            location = redirect_target(spec["location"], self.path)
+        except ValueError:
+            return self.answer_status({"status": 400}, parts)
         self.send_response(302)
-        self.send_header("Location", spec["location"] + self.path)
+        self.send_header("Location", location)
         self.send_header("Content-Length", "0")
         self.end_headers()
         return 302
@@ -149,8 +173,9 @@ def main(spec_file, certificate, key):
     for name, spec in REPOSITORIES.items():
         if spec["answer"] == "repository":
             build(name, spec)
-    server = http.server.ThreadingHTTPServer(("", PORT), Handler)
+    server = http.server.ThreadingHTTPServer((own_address(), PORT), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certificate, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     print("ready", flush=True)
