@@ -60,7 +60,7 @@ Keep the shared bundle one level below a directory, here `/srv/quality/db/bundle
 [Service]
 Type=oneshot
 UMask=0022
-ExecStart=/usr/local/bin/quality db update --db /srv/quality/db/bundle
+ExecStart=/usr/bin/flock /srv/quality/db/update.lock /usr/local/bin/quality db update --db /srv/quality/db/bundle
 Restart=on-failure
 RestartSec=1h
 ```
@@ -76,7 +76,7 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-Enable it with `systemctl --user enable --now quality-db-update.timer`, and run `loginctl enable-linger` once, so the user manager and its timer keep running while the timer's owner is logged out. Cron alternative, with the same absolute path: `0 3 * * * umask 022 && /usr/local/bin/quality db update --db /srv/quality/db/bundle`; cron does not retry, so after a run that a check blocked, run that command again once the check ends.
+Enable it with `systemctl --user enable --now quality-db-update.timer`, and run `loginctl enable-linger` once, so the user manager and its timer keep running while the timer's owner is logged out. Cron alternative, with the same absolute path: `0 3 * * * umask 022 && /usr/bin/flock /srv/quality/db/update.lock /usr/local/bin/quality db update --db /srv/quality/db/bundle`; cron does not retry, so after a run that a check blocked, run that command again once the check ends. Two updates of one bundle must not overlap, since the later one replaces the earlier one's bundle with the licence index it read at its start: run every manual update, `--licenses` included, under the same `flock /srv/quality/db/update.lock`.
 
 ## Image scan
 
