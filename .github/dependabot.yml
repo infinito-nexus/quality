@@ -4,6 +4,7 @@ updates:
   - package-ecosystem: "pip"
     directories:
       - "/"
+      - "/scripts"
       - "/service/web"
       - "/tests/service"
     schedule:

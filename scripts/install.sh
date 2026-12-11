@@ -5,8 +5,9 @@
 #   skills: mirrors every skills/kvb-quality-*/ folder of this checkout into ~/.claude/skills,
 #   ~/.agents/skills and, only when ~/.codex exists, ~/.codex/skills; an installed folder equal
 #   to its source stays untouched, and an installed kvb-quality-* folder without a source is removed
-#   python: installs this checkout with pip install --no-deps into ~/.local/share/kvb-quality/venv
-#   and writes ~/.local/bin/kvb-quality-python, which execs that venv's interpreter
+#   python: installs the hash-pinned runtime dependencies of scripts/requirements.txt, then this
+#   checkout with pip install --no-deps, into ~/.local/share/kvb-quality/venv and writes
+#   ~/.local/bin/kvb-quality-python, which execs that venv's interpreter
 # Exit codes:
 #   0  installed
 #   2  usage error, or no skills/kvb-quality-*/ folder to install
@@ -86,6 +87,8 @@ install_python() {
   if ! "${venv}/bin/python" -c '' 2>/dev/null; then
     python3 -m venv --clear "${venv}"
   fi
+  "${venv}/bin/python" -m pip install --require-hashes --only-binary :all: --no-input --disable-pip-version-check \
+    -r "${repo}/scripts/requirements.txt"
   "${venv}/bin/python" -m pip install --no-deps --no-input --disable-pip-version-check "${repo}"
   content="#!/bin/sh
 exec '${venv}/bin/python' \"\$@\""
