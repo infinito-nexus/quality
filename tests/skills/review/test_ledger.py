@@ -4,7 +4,7 @@ import json
 import pytest
 
 from quality import QualityError
-from quality.agent.ledger import fingerprint
+from quality.agent.ledger import fingerprint, readable
 from tests.skills.review.support import module
 
 ledger = module("ledger")
@@ -36,11 +36,15 @@ def test_a_row_without_context_accepts_no_line_finding():
     assert ledger.kept([item("a.py", LINE)], {"a.py": TEXT}, reviewed) == [True]
 
 
-@pytest.mark.parametrize("raw", [b"x = 1\xe2\x80\xa8y\ndef long():\nz = 2\n", b"x = 1\r\n\r\ndef long():\r\nz = 2\r\n"], ids=["ls", "crlf"])
+@pytest.mark.parametrize(
+    "raw",
+    [b"x = 1\xe2\x80\xa8y\ndef long():\nz = 2\n", b"x = 1\r\n\r\ndef long():\r\nz = 2\r\n", b"x = 1\ry\ndef long():\nz = 2\n"],
+    ids=["ls", "crlf", "lone-cr"],
+)
 def test_an_accept_of_the_read_file_holds_for_the_review_of_its_blob(tmp_path, raw):
     path = tmp_path / "a.py"
     path.write_bytes(raw)
-    reviewed = {(RULE, "a.py", *fingerprint(path.read_text(encoding="utf-8"), LINE))}
+    reviewed = {(RULE, "a.py", *fingerprint(readable(path), LINE))}
     assert ledger.kept([item("a.py", LINE)], {"a.py": raw.decode()}, reviewed) == [False]
 
 

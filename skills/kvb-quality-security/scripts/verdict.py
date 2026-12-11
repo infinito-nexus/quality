@@ -11,6 +11,8 @@ from launch import TIMED
 from ledger import fingerprint
 from staging import located
 
+from quality.agent import ledger as shared
+
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
 SAFE = 100
@@ -110,7 +112,7 @@ def yaml_lines(name: str, tree: Path) -> tuple[str, ...]:
     if not name.lower().endswith(YAML_SUFFIXES) or Path(scratch).is_absolute():
         return ()
     try:
-        return tuple((tree / scratch).read_text(encoding="utf-8", errors="replace").split("\n"))
+        return tuple(shared.text_of(tree / scratch).split("\n"))
     except OSError:
         return ()
 

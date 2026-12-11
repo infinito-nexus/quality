@@ -48,13 +48,25 @@ def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
     return digest(lines[line - 1].strip(EDGE)), digest("\n".join(row.strip(EDGE) for row in around))
 
 
+def text_of(path: Path) -> str:
+    """
+    Returns:
+        The text of path decoded like the review's git blob: UTF-8,
+        undecodable bytes replaced, every line break kept as written.
+
+    Raises:
+        OSError: path cannot be read.
+    """
+    return path.read_bytes().decode("utf-8", errors="replace")
+
+
 def readable(path: Path) -> str:
     """
     Returns:
-        The text of path, empty for an unreadable file.
+        text_of(path), empty for an unreadable file.
     """
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return text_of(path)
     except OSError:
         return ""
 

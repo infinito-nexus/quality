@@ -22,7 +22,7 @@ def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, st
         lines MEDUSA numbers; (None, None) for an unreadable file.
     """
     try:
-        text = (tree / path).read_text(encoding="utf-8", errors="replace")
+        text = shared.text_of(tree / path)
     except OSError:
         return None, None
     return shared.fingerprint(text, line)
