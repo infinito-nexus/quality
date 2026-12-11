@@ -3,7 +3,7 @@ import os
 import signal
 import sys
 
-from quality import QualityError, __version__, printable
+from quality import QualityError, __version__, printable, process
 
 IMAGE_REPORT = "report"
 TERMINATING = (signal.SIGTERM, signal.SIGHUP)
@@ -249,9 +249,11 @@ def terminated(signum: int, _frame) -> None:
         _frame: The interrupted frame, unused.
 
     Raises:
-        SystemExit: Always, with 128 plus the signal number, so every finally
-            block runs and removes its temp dir and tool processes.
+        SystemExit: Always, with 128 plus the signal number, after killing
+            every running tool, so every finally block runs and removes its
+            temp dir and no executor shutdown waits for a worker's tool.
     """
+    process.stop_all()
     raise SystemExit(128 + signum)
 
 
