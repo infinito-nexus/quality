@@ -40,10 +40,11 @@ def port_message(port: int, path: str, row: int, rows: dict, defined: list) -> s
     """
     if defined:
         return f"port {port} is defined in {listed(defined, len(defined))}; reference it from there"
-    lines = [str(other) for other in rows[path] if other != row]
-    files = [other for other in rows if other != path]
-    where = [f"on line{'s' * (len(lines) > 1)} {listed(lines, len(lines))}"] if lines else []
-    where += [f"in {listed(files, len(files))}"] if files else []
+    lines = len(rows[path]) - 1
+    files = len(rows) - 1
+    shown = (str(other) for other in rows[path] if other != row)
+    where = [f"on line{'s' * (lines > 1)} {listed(shown, lines)}"] if lines else []
+    where += [f"in {listed((other for other in rows if other != path), files)}"] if files else []
     return f"port {port} also {' and '.join(where)}; define it once in an env file, ARG or ENV and reference it"
 
 
@@ -64,8 +65,8 @@ def duplicate_ports(item, snapshot) -> list:
     rule = item.binding.rule
     sources = gitignore_spec(require(item.binding.settings, "sources", f"enforcer of {rule.id}"))
     changed = set(item.files)
+    alone = len({unit(path) for path in snapshot.paths()} - {""}) == 1
     paths = build_files(item, snapshot.paths(), {})
-    alone = len({unit(path) for path in paths} - {""}) == 1
     rows = {}
     for port, places in sorted(port_places(snapshot, paths).items()):
         for group in units(places, alone):

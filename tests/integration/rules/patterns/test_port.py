@@ -48,6 +48,11 @@ def test_the_files_of_one_role_match_each_other(target):
     assert port_findings(target, files) == [("roles/a/files/Dockerfile", 2), ("roles/a/meta/services.yml", 1)]
 
 
+def test_a_role_without_config_files_still_counts_as_a_role(target):
+    files = {"Dockerfile": EXPOSED, "roles/a/meta/services.yml": HEALTH, "roles/b/tasks/main.yml": "- debug: msg=b\n"}
+    assert port_findings(target, files) == []
+
+
 def test_a_role_meta_main_is_no_config_file(target):
     files = {"Dockerfile": EXPOSED, "roles/app/meta/main.yml": "description: serves on port 8080\n"}
     assert port_findings(target, files) == []
