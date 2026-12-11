@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = Path("scripts") / "install.sh"
-LOCK = Path("scripts") / "venv-requirements.txt"
+LOCK = Path("scripts") / "requirements.txt"
 ROOTS = (Path(".claude") / "skills", Path(".agents") / "skills")
 CODEX = Path(".codex") / "skills"
 PACKAGE = ("pyproject.toml", "README.md", "LICENSE")

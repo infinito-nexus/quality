@@ -12,6 +12,7 @@ from tests.unit.bots.support import RULES, catalogue, synthetic_rules
 QUALITY_PATHS = [
     ".github/workflows/quality.yml",
     "pyproject.toml",
+    "scripts/requirements.txt",
     "service/compose.yml",
     "service/web/Dockerfile",
     "service/web/Dockerfile.dockerignore",
