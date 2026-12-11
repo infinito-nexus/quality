@@ -1,9 +1,13 @@
 import os
 import signal
 import subprocess
+import threading
 from dataclasses import dataclass
 
 from quality import QualityError
+
+RUNNING = set()
+STOPPING = threading.Event()
 
 
 @dataclass(frozen=True, repr=False)
@@ -26,6 +30,12 @@ def abandon(proc: subprocess.Popen) -> None:
         if stream is not None:
             stream.close()
     proc.wait()
+
+
+def stop_all() -> None:
+    STOPPING.set()
+    for proc in list(RUNNING):
+        kill_group(proc)
 
 
 def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = None) -> Completed:
@@ -57,11 +67,19 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
         )
     except OSError as error:
         raise QualityError(f"{name} could not start: {error.strerror}") from None
+    RUNNING.add(proc)
     try:
+        if STOPPING.is_set():
+            kill_group(proc)
         stdout, stderr = proc.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         abandon(proc)
         raise QualityError(f"{name} exceeded its timeout of {timeout} s and was killed") from None
+    except BaseException:
+        abandon(proc)
+        raise
+    finally:
+        RUNNING.discard(proc)
     if proc.returncode < 0:
         raise QualityError(f"{name} was killed by signal {-proc.returncode}")
     return Completed(proc.returncode, stdout, stderr)
