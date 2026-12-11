@@ -1,7 +1,4 @@
 - rule: clean.folder-items
-  paths: ["."]
-  reason: the root holds the runner package and, by requirement 002 decision 2, the role under ansible/ and the service under service/
-- rule: clean.folder-items
   paths: ["ansible/roles/web-app-cst-quality-check/meta"]
   reason: Infinito.Nexus core fixes one file per topic under a role's meta/ (utils/roles/mapping.py in core), so the folder cannot be split
 - rule: clean.folder-items
