@@ -8,8 +8,8 @@
   paths: ["service/compose.yml", "service/dev/Dockerfile"]
   reason: the state helper of the inspect stack and the dev launcher image both pin docker:29.10.0-cli, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
 - rule: clean.duplicate-port
-  paths: ["service/compose.yml", "service/dev/nginx.conf", "service/web/Dockerfile", "service/nix/Dockerfile", "service/nix/squid.conf"]
-  reason: the hosted service repeats its web port 8080 in the image, the dev proxy and compose, and its egress proxy port 3128 in the nix image and squid.conf; moving each into one env file of the service is its own pull request, tracked in https://github.com/infinito-nexus/quality/issues/62
+  paths: ["ansible/roles/web-app-cst-quality-check/meta/services.yml", "service/compose.yml", "service/dev/nginx.conf", "service/web/Dockerfile", "service/nix/Dockerfile", "service/nix/squid.conf"]
+  reason: the hosted service repeats its web port 8080 in the image, the dev proxy, compose and the healthcheck of its Infinito.Nexus role, and its egress proxy port 3128 in the nix image and squid.conf; moving each into one env file of the service is its own pull request, tracked in https://github.com/infinito-nexus/quality/issues/62
 - rule: coding.implicit-namespace
   paths:
     - ansible/roles/web-app-cst-quality-check/files/python/script.py

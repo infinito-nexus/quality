@@ -1,6 +1,6 @@
 import pytest
 
-from quality.port.checks import port_message
+from quality.port.checks import port_message, unit
 from quality.port.places import line_ports
 
 
@@ -97,6 +97,36 @@ def test_line_ports_names_the_ports_of_a_port_context(line, expected):
     assert line_ports(line) == expected
 
 
-def test_a_message_names_at_most_three_other_files():
-    files = ["a.conf", "b.conf", "c.conf", "d.conf", "e.conf"]
-    assert port_message(80, "a.conf", files, []) == "port 80 also in b.conf, c.conf, d.conf and 1 more; define it once in an env file"
+DEFINE = "define it once in an env file, ARG or ENV and reference it"
+
+
+@pytest.mark.parametrize(
+    ("path", "row", "rows", "expected"),
+    [
+        ("a.conf", 1, {name: [1] for name in ("a.conf", "b.conf", "c.conf", "d.conf", "e.conf")}, "also in b.conf, c.conf, d.conf and 1 more"),
+        ("Dockerfile", 2, {"Dockerfile": [2, 3, 4]}, "also on lines 3, 4"),
+        ("Dockerfile", 2, {"Dockerfile": [2, 3], "x.conf": [1]}, "also on line 3 and in x.conf"),
+    ],
+    ids=["other-files", "same-file", "both"],
+)
+def test_a_message_names_the_other_lines_and_files(path, row, rows, expected):
+    assert port_message(80, path, row, rows, []) == f"port 80 {expected}; {DEFINE}"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("roles/a/meta/services.yml", "roles/a/"),
+        ("ansible/roles/web/templates/compose.yml.j2", "ansible/roles/web/"),
+        ("Dockerfile", ""),
+        ("myroles/a/Dockerfile", ""),
+        ("roles/Dockerfile", ""),
+    ],
+)
+def test_unit_names_the_role_directory_of_a_path(path, expected):
+    assert unit(path) == expected
+
+
+def test_a_message_names_the_env_file_that_defines_the_port():
+    rows = {"app.env": [1], "Dockerfile": [2, 3]}
+    assert port_message(80, "Dockerfile", 2, rows, ["app.env"]) == "port 80 is defined in app.env; reference it from there"
