@@ -1,5 +1,6 @@
 ruff:
   timeout: 120
+  memory_mib: [50, 5]
   exit_codes: [0, 1]
   target_version: py314
   loads:
@@ -8,6 +9,7 @@ ruff:
     - .ruff.toml
 rg:
   timeout: 60
+  memory_mib: [60, 5]
   exit_codes: [0, 1]
   templates: true
   reports_lines: true
@@ -18,11 +20,13 @@ rg:
     - .gitignore
 shellcheck:
   timeout: 120
+  memory_mib: [50, 0]
   exit_codes: [0, 1]
   loads:
     - .shellcheckrc
 actionlint:
   timeout: 60
+  memory_mib: [30, 5]
   exit_codes: [0, 1]
   loads:
     - .github/actionlint.yaml
@@ -30,6 +34,7 @@ actionlint:
     - actionlint.yaml
 ast-grep:
   timeout: 120
+  memory_mib: [50, 5]
   exit_codes: [0, 1]
   stderr_fails: true
   rule_dir: ast-grep
@@ -40,6 +45,7 @@ ast-grep:
     - .gitignore
 lizard:
   timeout: 300
+  memory_mib: [50, 0]
   exit_codes: [0]
   stderr_fails: true
   loads:
@@ -48,6 +54,7 @@ lizard:
     - lizard_languages/__init__.py
 gitleaks:
   timeout: 300
+  memory_mib: [100, 10]
   exit_codes: [0]
   config: |
     [extend]
@@ -57,6 +64,7 @@ gitleaks:
     - .gitleaksignore
 hadolint:
   timeout: 120
+  memory_mib: [50, 5]
   exit_codes: [0]
   stderr_fails: true
   config: |
@@ -66,6 +74,7 @@ hadolint:
     - .hadolint.yml
 semgrep:
   timeout: 600
+  memory_mib: [400, 50]
   exit_codes: [0]
   configs:
     javascript: semgrep/javascript.yml
@@ -78,6 +87,7 @@ semgrep:
     - .semgrep/settings.yml
 jscpd:
   timeout: 600
+  memory_mib: [150, 10]
   exit_codes: [0]
   single_command: true
   whole_snapshot: true
@@ -87,6 +97,7 @@ jscpd:
     - package.json
 trivy:
   timeout: 300
+  memory_mib: [200, 10]
   exit_codes: [0]
   parse_errors: [Walk error, Analysis error, Failed to parse]
   database: true
@@ -100,6 +111,7 @@ trivy:
     - trivy-secret.yaml
 osv-scanner:
   timeout: 300
+  memory_mib: [250, 10]
   exit_codes: [0, 1]
   database: true
   ecosystems: [PyPI, npm, Go, crates.io, RubyGems, Packagist, Debian, Alpine, Ubuntu]
@@ -110,6 +122,7 @@ osv-scanner:
     - osv-scanner.toml
 lint-imports:
   timeout: 300
+  memory_mib: [200, 0]
   exit_codes: [0, 1]
   whole_snapshot: true
   loads:
@@ -118,12 +131,14 @@ lint-imports:
     - pyproject.toml
 depcruise:
   timeout: 300
+  memory_mib: [300, 0]
   exit_codes: [0]
   whole_snapshot: true
   loads:
     - .dependency-cruiser.json
 scancode:
   timeout: 1800
+  memory_mib: [1300, 1500]
   exit_codes: [0, 1]
   license_score: 80
   loads: []

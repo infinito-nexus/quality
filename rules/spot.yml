@@ -12,10 +12,11 @@
           - makefile
           - GNUmakefile
           - "*.mk"
-          - Dockerfile
-          - Containerfile
-          - "Dockerfile.*"
-          - "*.Dockerfile"
+          - &dockerfiles
+            - Dockerfile
+            - Containerfile
+            - "Dockerfile.*"
+            - "*.Dockerfile"
           - "*.env*"
           - env.example
           - compose.yml
@@ -78,3 +79,12 @@
         - "*.ini"
         - "*.toml"
         - "*.cfg"
+- id: clean.duplicate-id
+  severity: medium
+  summary: One user or group id literal repeats in a Dockerfile; define it once with ARG or ENV and reference it
+  lens: DRY
+  enforcer:
+    any:
+      builtin: duplicate-id
+      size_guard: false
+      files: *dockerfiles

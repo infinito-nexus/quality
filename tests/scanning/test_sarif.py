@@ -120,7 +120,7 @@ def everything(_rule) -> bool:
 
 def test_only_the_tools_that_ran_on_a_file_without_failing_count_as_ran(tmp_path):
     snapshot = snapshot_of(tmp_path, {"a.py": "x = 1\n"})
-    collector = Collector(DATA, SimpleNamespace(resources={"threads": 1}))
+    collector = Collector(DATA, SimpleNamespace(resources={"threads": 1, "memory_share": 0.5}))
     bound = {tool for tool, _bound in collector.bound_tools(snapshot, ["a.py"], everything)}
     failing = min(bound - {BUILTIN})
 

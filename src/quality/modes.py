@@ -15,6 +15,7 @@ from quality.adapters.builtin import (
     prefix_groups,
     tree_children,
 )
+from quality.adapters.memory import sized
 from quality.bots.offline import bot_hits
 from quality.environment import open_repository, tool_environment, validated_path
 from quality.fixturecopy import fixture_copies
@@ -221,16 +222,16 @@ def needs_database(data: RuleData, tiers: tuple) -> bool:
 def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle | None:
     if not needs_database(data, tiers):
         return None
-    return db.open_bundle(
-        db.location(options.db, os.environ),
-        data.limit("db_max_age_days"),
-        datetime.now(timezone.utc),
-    )
+    now = datetime.now(timezone.utc)
+    bundle = db.open_bundle(db.location(options.db, os.environ), data.limit("db_max_age_days"), now)
+    db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), now)
+    return bundle
 
 
 def open_session(options: Options, scratch: Path) -> Session:
     rules_dir = locate(options.rules)
     data = load(rules_dir).select(options.selected)
+    threads = sized(options.threads, data.tools, data.limit("memory_share"))
     path_value = validated_path(os.environ)
     repo = open_repository(options.cwd, data.limit("git_timeout"), path_value, os.environ)
     tiers = MODE_TIERS[options.mode]
@@ -246,12 +247,13 @@ def open_session(options: Options, scratch: Path) -> Session:
         "database": bundle,
         "work_dir": scratch,
         "empty_json": empty_json,
-        "threads": options.threads,
+        "threads": threads,
+        "memory_share": data.limit("memory_share"),
         "licenses": index.source(options.db, os.environ),
     }
     runtime = Runtime(
         path_value,
-        {**tool_environment(path_value, home, bundle), **thread_environment(options.threads)},
+        {**tool_environment(path_value, home, bundle), **thread_environment(threads)},
         empty_file,
         Path(repo.root).resolve(),
         options.verbose,

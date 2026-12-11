@@ -23,6 +23,7 @@ from quality.embedded.workflow import (
     workflow_scripts,
 )
 from quality.gate import code_hit, metric_hit
+from quality.ids.checks import BUILTINS as IDS_BUILTINS
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.port.checks import BUILTINS as PORT_BUILTINS
 from quality.ruledata import YAML_LOADER, require
@@ -414,6 +415,7 @@ def syntax(parser):
 BUILTINS = {
     **VERSION_BUILTINS,
     **PORT_BUILTINS,
+    **IDS_BUILTINS,
     "file-lines": file_lines,
     "inline-script": inline_scripts,
     "shell-logic": shell_logic_steps,
