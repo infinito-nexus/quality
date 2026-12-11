@@ -154,3 +154,205 @@ documents:
                 any:
                   - kind: function_definition
                   - kind: class_definition
+  - id: clean.inline-sql/rust
+    languages: [rust]
+    severity: warning
+    message: &inline-sql SQL statement handed to a database call as text; move it into a .sql file or build it with a query builder
+    metadata: &sql-waiver {nocheck_above: true}
+    utils:
+      sql-text:
+        any:
+          - kind: string_literal
+          - kind: raw_string_literal
+        regex: &sql-literal '^[A-Za-z]*#*(?:"""|''''''|["''`])(?s:\s|--[^\n]*\n|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)\b'
+    rule:
+      any:
+        - kind: call_expression
+          all:
+            - has:
+                field: function
+                regex: '(?:^|::|\.)(?:query(?:_as|_scalar|_with|_as_with)?|execute|prepare)(?:::<.*>)?$'
+            - has:
+                field: arguments
+                has:
+                  matches: sql-text
+        - kind: macro_invocation
+          all:
+            - has:
+                field: macro
+                regex: '^(?:sqlx::)?query(?:_as|_scalar)?(?:_unchecked)?$'
+            - has:
+                kind: token_tree
+                has:
+                  matches: sql-text
+  - id: clean.inline-sql/python
+    languages: [python]
+    severity: warning
+    message: *inline-sql
+    metadata: *sql-waiver
+    utils:
+      sql-text:
+        any:
+          - kind: string
+            regex: *sql-literal
+          - kind: concatenated_string
+            has:
+              nthChild: 1
+              kind: string
+              regex: *sql-literal
+    rule:
+      kind: call
+      all:
+        - has:
+            field: function
+            regex: '(?:\.(?:execute|executemany|executescript|mogrify|raw)|(?:^|\.)text)$'
+        - has:
+            field: arguments
+            has:
+              matches: sql-text
+  - id: clean.inline-sql/javascript
+    languages: [javascript, typescript, tsx]
+    severity: warning
+    message: *inline-sql
+    metadata: *sql-waiver
+    utils:
+      sql-text:
+        any:
+          - kind: string
+            regex: *sql-literal
+          - kind: template_string
+            regex: *sql-literal
+          - kind: binary_expression
+            has:
+              field: left
+              any:
+                - kind: string
+                - kind: template_string
+              regex: *sql-literal
+    rule:
+      kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: member_expression
+            has:
+              field: property
+              regex: '^(?:query|execute|raw|prepare|exec)$'
+        - has:
+            field: arguments
+            has:
+              matches: sql-text
+  - id: clean.inline-sql/go
+    languages: [go]
+    severity: warning
+    message: *inline-sql
+    metadata: *sql-waiver
+    utils:
+      sql-text:
+        any:
+          - kind: interpreted_string_literal
+          - kind: raw_string_literal
+        regex: *sql-literal
+    rule:
+      kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: selector_expression
+            has:
+              field: field
+              regex: '^(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Prepare|PrepareContext)$'
+        - has:
+            field: arguments
+            has:
+              matches: sql-text
+  - id: clean.inline-sql/java
+    languages: [java]
+    severity: warning
+    message: *inline-sql
+    metadata: *sql-waiver
+    utils:
+      sql-text:
+        kind: string_literal
+        regex: *sql-literal
+    rule:
+      any:
+        - kind: method_invocation
+          all:
+            - has:
+                field: name
+                regex: &jdbc-calls '^(?:prepareStatement|prepareCall|execute|executeQuery|executeUpdate|executeLargeUpdate|addBatch|createNativeQuery)$'
+            - has:
+                field: arguments
+                has:
+                  matches: sql-text
+        - kind: annotation
+          all:
+            - has:
+                field: name
+                regex: '^Query$'
+            - has:
+                field: arguments
+                has:
+                  stopBy: end
+                  matches: sql-text
+  - id: clean.inline-sql/kotlin
+    languages: [kotlin]
+    severity: warning
+    message: *inline-sql
+    metadata: *sql-waiver
+    utils:
+      sql-text:
+        kind: string_literal
+        regex: *sql-literal
+    rule:
+      any:
+        - kind: call_expression
+          all:
+            - has:
+                kind: navigation_expression
+                has:
+                  kind: navigation_suffix
+                  has:
+                    kind: simple_identifier
+                    regex: *jdbc-calls
+            - has:
+                kind: call_suffix
+                has:
+                  kind: value_arguments
+                  has:
+                    kind: value_argument
+                    has:
+                      matches: sql-text
+        - kind: annotation
+          all:
+            - has:
+                stopBy: end
+                kind: type_identifier
+                regex: '^Query$'
+            - has:
+                stopBy: end
+                matches: sql-text
+  - id: clean.inline-sql/php
+    languages: [php]
+    severity: warning
+    message: *inline-sql
+    metadata: *sql-waiver
+    utils:
+      sql-text:
+        any:
+          - kind: string
+          - kind: encapsed_string
+        regex: *sql-literal
+    rule:
+      kind: member_call_expression
+      all:
+        - has:
+            field: name
+            regex: '^(?:query|prepare|exec)$'
+        - has:
+            field: arguments
+            has:
+              kind: argument
+              has:
+                matches: sql-text

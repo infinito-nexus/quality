@@ -115,6 +115,21 @@
     javascript: *embedded-code
     typescript: *embedded-code
     tsx: *embedded-code
+- id: clean.inline-sql
+  severity: medium
+  summary: SQL statement handed to a database call as text; move it into a .sql file or build it with a query builder
+  lens: SRP
+  architecture: 10
+  enforcer:
+    rust: {tool: ast-grep, language: rust}
+    python: {tool: ast-grep, language: python}
+    javascript: {tool: ast-grep, language: javascript}
+    typescript: {tool: ast-grep, language: typescript}
+    tsx: {tool: ast-grep, language: tsx}
+    go: {tool: ast-grep, language: go}
+    java: {tool: ast-grep, language: java}
+    kotlin: {tool: ast-grep, language: kotlin}
+    php: {tool: ast-grep, language: php}
 - id: clean.complexity
   severity: medium
   summary: Function exceeds the cyclomatic complexity limit
