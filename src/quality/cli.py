@@ -1,10 +1,12 @@
 import argparse
 import os
+import signal
 import sys
 
 from quality import QualityError, __version__, printable
 
 IMAGE_REPORT = "report"
+TERMINATING = (signal.SIGTERM, signal.SIGHUP)
 
 
 def thread_count(text: str) -> int:
@@ -231,6 +233,35 @@ def main(argv: list | None = None) -> int:
 
     Returns:
         0 without findings, 1 with findings, 2 on usage, configuration or tool errors.
+    """
+    previous = {signum: signal.signal(signum, terminated) for signum in TERMINATING}
+    try:
+        return run_main(argv)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def terminated(signum: int, _frame) -> None:
+    """
+    Args:
+        signum: The terminating signal.
+        _frame: The interrupted frame, unused.
+
+    Raises:
+        SystemExit: Always, with 128 plus the signal number, so every finally
+            block runs and removes its temp dir and tool processes.
+    """
+    raise SystemExit(128 + signum)
+
+
+def run_main(argv: list | None) -> int:
+    """
+    Args:
+        argv: Arguments without the program name, or None for sys.argv.
+
+    Returns:
+        The exit code of main.
     """
     args = build_parser().parse_args(argv)
     for stream in (sys.stdout, sys.stderr):

@@ -62,6 +62,9 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
     except subprocess.TimeoutExpired:
         abandon(proc)
         raise QualityError(f"{name} exceeded its timeout of {timeout} s and was killed") from None
+    except BaseException:
+        abandon(proc)
+        raise
     if proc.returncode < 0:
         raise QualityError(f"{name} was killed by signal {-proc.returncode}")
     return Completed(proc.returncode, stdout, stderr)
