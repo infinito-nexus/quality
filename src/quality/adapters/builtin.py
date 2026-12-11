@@ -1,6 +1,7 @@
 import json
 import re
 from collections import Counter
+from fnmatch import fnmatchcase
 
 import yaml
 
@@ -277,11 +278,21 @@ def changed_folders(paths: list) -> list:
 
 def folder_items(rule, children: dict, folders: list) -> list:
     limit = rule.metric["limit"]
-    return [
-        metric_hit(rule, folder, None, len(children[folder]), "")
-        for folder in folders
-        if len(children.get(folder, ())) > limit
-    ]
+    exempt = require(rule.metric, "exempt", f"metric of {rule.id}")
+    sizes = {folder: counted_items(children.get(folder, {}), exempt) for folder in folders}
+    return [metric_hit(rule, folder, None, size, "") for folder, size in sizes.items() if size > limit]
+
+
+def counted_items(items: dict, exempt: list) -> int:
+    """
+    Args:
+        items: The direct items of a folder, name to whether it is a file.
+        exempt: Name patterns of the files a tool requires by name.
+
+    Returns:
+        How many of them count: neither a dotfile nor named by a pattern.
+    """
+    return sum(1 for name in items if not name.startswith(".") and not any(fnmatchcase(name, pattern) for pattern in exempt))
 
 
 def prefix_groups(rule, children: dict, folders: list) -> list:

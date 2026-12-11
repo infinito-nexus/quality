@@ -15,11 +15,50 @@
       builtin: file-lines
 - id: clean.folder-items
   severity: medium
-  summary: Folder exceeds the direct item limit
+  summary: Folder exceeds the direct item limit; dotfiles and files a tool requires by name do not count
   lens: SRP
   architecture: 25
   metric:
     limit: 12
+    exempt:
+      - AGENTS.md
+      - ansible.cfg
+      - Cargo.toml
+      - CHANGELOG.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - compose.yaml
+      - compose.yml
+      - composer.json
+      - Containerfile
+      - CONTRIBUTING.md
+      - COPYING
+      - docker-compose.yaml
+      - docker-compose.yml
+      - Dockerfile
+      - flake.nix
+      - galaxy.yml
+      - Gemfile
+      - go.mod
+      - go.sum
+      - justfile
+      - LICENSE
+      - LICENSE.md
+      - LICENSE.txt
+      - Makefile
+      - MANIFEST.in
+      - mkdocs.yml
+      - NOTICE
+      - package.json
+      - package-lock.json
+      - pyproject.toml
+      - README.md
+      - requirements*.txt
+      - SECURITY.md
+      - setup.cfg
+      - setup.py
+      - tsconfig.json
+      - "*.lock"
   enforcer: folder-items
 - id: clean.prefix-groups
   severity: medium
