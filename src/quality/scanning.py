@@ -7,7 +7,7 @@ from quality.ruledata import gitignore_spec
 from quality.uniqueyaml import load_unique
 
 SCANNING_FILE = ".quality/scanning.yml"
-KNOWN_KEYS = ("tools", "paths")
+KNOWN_KEYS = ("tools", "paths", "docstring_style")
 PATH_KEYS = ("exclude",)
 TOOL_KEYS = ("enabled", "reason")
 
@@ -31,10 +31,13 @@ class Scanning:
     Args:
         tools: Tool name to its Tool entry.
         exclude: Gitignore patterns of paths no tool scans.
+        docstring_style: Name of the docstring style the repository
+            declares, or None.
     """
 
     tools: dict
     exclude: tuple
+    docstring_style: str | None
 
     def tool(self, name: str) -> Tool | None:
         return self.tools.get(name)
@@ -54,7 +57,7 @@ class Scanning:
         return bool(self.exclude) and gitignore_spec(list(self.exclude)).match_file(path)
 
 
-EMPTY = Scanning({}, ())
+EMPTY = Scanning({}, (), None)
 
 
 def parse(data: bytes | None) -> Scanning:
@@ -87,7 +90,29 @@ def parse(data: bytes | None) -> Scanning:
         exclude = []
     if not isinstance(exclude, list) or not all(isinstance(item, str) and item for item in exclude):
         raise QualityError(f"{SCANNING_FILE} paths.exclude must be a list of path patterns")
-    return Scanning({str(name): tool_entry(name, entry) for name, entry in tools.items()}, tuple(exclude))
+    return Scanning(
+        {str(name): tool_entry(name, entry) for name, entry in tools.items()},
+        tuple(exclude),
+        style_name(mapping.get("docstring_style")),
+    )
+
+
+def style_name(value) -> str | None:
+    """
+    Args:
+        value: The loaded `docstring_style`, or None when the file sets none.
+
+    Returns:
+        The trimmed style name, or None.
+
+    Raises:
+        QualityError: The value is no non-empty string.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise QualityError(f"{SCANNING_FILE} docstring_style must be a non-empty style name")
+    return value.strip()
 
 
 def checked_mapping(value, where: str, keys: tuple | None) -> dict:

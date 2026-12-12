@@ -107,9 +107,9 @@ def execute(args: argparse.Namespace) -> int:
 
 def execute_bots(args: argparse.Namespace) -> int:
     if args.command == "export":
-        from quality.bots.export import execute_export
+        from quality.export.command import execute
 
-        return execute_export(args.tool, args.write, args.rules, os.getcwd())
+        return execute(args.tool, args.write, args.rules, os.getcwd())
     from quality.bots.apply import execute_apply
 
     return execute_apply(args.repo, args.write, args.rules, os.environ)
