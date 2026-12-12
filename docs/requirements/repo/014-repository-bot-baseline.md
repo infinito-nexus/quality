@@ -49,25 +49,25 @@ flowchart TD
 
 ### Catalogue
 
-- [ ] `rules/bots.yml` lists the eight bots of decision 1, each with kind (app, file, native), `free_for_public`, source URL, check date, evidence (check-run app slug, file path or API setting) and `required_for` (public or opt-in).
-- [ ] A unit test fails when an entry with `free_for_public: false` is `required_for: public`.
+- [x] `rules/bots.yml` lists the eight bots of decision 1, each with kind (app, file, native), `free_for_public`, source URL, check date, evidence (check-run app slug, file path or API setting) and `required_for` (public or opt-in).
+- [x] A unit test fails when an entry with `free_for_public: false` is `required_for: public`.
 
 ### Offline rules
 
-- [ ] `repo.bots.missing-config` reports a public repository without `.github/dependabot.yml`, `CODEOWNERS` or `.coderabbit.yaml`.
-- [ ] `repo.bots.config-drift` reports a file that differs from `quality export <bot>`.
-- [ ] A tool disabled in `.quality/scanning.yml` with a reason is reported as `not_covered`, not as a finding; an entry without a reason is refused with exit 2.
+- [x] `repo.bots.missing-config` reports a public repository without `.github/dependabot.yml`, `CODEOWNERS` or `.coderabbit.yaml`.
+- [x] `repo.bots.config-drift` reports a file that differs from `quality export <bot>`.
+- [x] A tool disabled in `.quality/scanning.yml` with a reason is reported as `not_covered`, not as a finding; an entry without a reason is refused with exit 2.
 
 ### Online rules
 
-- [ ] `quality check --github` reads the repository visibility; without a token it reports every online rule as `not_covered`.
-- [ ] `repo.bots.missing-evidence` reports a required app with no check run on the newest pull request's head, tested against recorded API responses. Scorecard's workflow runs on push to the default branch, on schedule and on `branch_protection_rule`, never on a pull request, so its `Scorecard analysis` check run is looked up on the default branch's head (`commit: default-branch` in `rules/bots.yml`); the PR review bots and CodeQL stay on the pull request head.
-- [ ] `repo.bots.setting-off` reports vulnerability alerts, Dependabot security updates, secret scanning, push protection or private vulnerability reporting that are off.
+- [x] `quality check --github` reads the repository visibility; without a token it reports every online rule as `not_covered`.
+- [x] `repo.bots.missing-evidence` reports a required app with no check run on the newest pull request's head, tested against recorded API responses. Scorecard's workflow runs on push to the default branch, on schedule and on `branch_protection_rule`, never on a pull request, so its `Scorecard analysis` check run is looked up on the default branch's head (`commit: default-branch` in `rules/bots.yml`); the PR review bots and CodeQL stay on the pull request head.
+- [x] `repo.bots.setting-off` reports vulnerability alerts, Dependabot security updates, secret scanning, push protection or private vulnerability reporting that are off.
 
 ### Apply
 
-- [ ] `quality bots apply --repo <owner/name>` without `--apply` prints the planned API calls and the config pull request and writes nothing.
-- [ ] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
+- [x] `quality bots apply --repo <owner/name>` without `--apply` prints the planned API calls and the config pull request and writes nothing.
+- [x] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
 
 ### Docs
 

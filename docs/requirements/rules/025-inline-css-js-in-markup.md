@@ -45,24 +45,24 @@ flowchart TD
 
 ### Blocks
 
-- [ ] A `.html` file with a `<style>` of 12 logical lines yields one `clean.inline-style` finding; 11 lines yield none.
-- [ ] A `<script>` of one line with 601 characters yields one `clean.inline-script` finding; 600 characters yield none.
-- [ ] Blank and comment-only lines (`/* */`, `//`, `<!-- -->`) do not count as logical lines.
-- [ ] `<script type="application/json">`, `application/ld+json`, `importmap`, `speculationrules` and `<script src=...>` yield no finding at any size.
+- [x] A `.html` file with a `<style>` of 12 logical lines yields one `clean.inline-style` finding; 11 lines yield none.
+- [x] A `<script>` of one line with 601 characters yields one `clean.inline-script` finding; 600 characters yield none.
+- [x] Blank and comment-only lines (`/* */`, `//`, `<!-- -->`) do not count as logical lines.
+- [x] `<script type="application/json">`, `application/ld+json`, `importmap`, `speculationrules` and `<script src=...>` yield no finding at any size.
 - [ ] skills' `orchestrator/templates/index.html.j2` as measured on 2026-12-04 (raw lines: style 543, scripts 189, 103, 11 and 2) yields three findings (the 543-line style, the 189-line and the 103-line script) and none for the 11-line and the 2-line script.
 
 ### Attributes
 
-- [ ] `<button onclick="x()">` yields one `clean.inline-handler` finding.
-- [ ] `style="a:1;b:2;c:3"` yields none; `style="a:1;b:2;c:3;d:4"` yields one `clean.inline-style` finding.
+- [x] `<button onclick="x()">` yields one `clean.inline-handler` finding.
+- [x] `style="a:1;b:2;c:3"` yields none; `style="a:1;b:2;c:3;d:4"` yields one `clean.inline-style` finding.
 
 ### Formats
 
-- [ ] The same hit fixture as `.xhtml`, `.html.j2`, `.html.twig`, `.php`, `.svg`, `.md`, `.vue` and `.svelte` yields the same findings; a `.j2` file without a markup inner suffix yields none.
+- [x] The same hit fixture as `.xhtml`, `.html.j2`, `.html.twig`, `.php`, `.svg`, `.md`, `.vue` and `.svelte` yields the same findings; a `.j2` file without a markup inner suffix yields none.
 
 ### Waivers
 
-- [ ] `nocheck: clean.inline-style -- <reason>` above the `<style>` tag silences exactly that finding.
+- [x] `nocheck: clean.inline-style -- <reason>` above the `<style>` tag silences exactly that finding.
 
 ### Tests
 

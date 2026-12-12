@@ -64,7 +64,7 @@ flowchart TD
 ### Workflow
 
 - [x] `quality.yml` uploads with `github/codeql-action/upload-sarif@<sha>` under `security-events: write` on default-branch pushes and pull requests.
-- [ ] Without code scanning the step prints a notice, keeps the SARIF as an artifact and the job ends green.
+- [x] Without code scanning the step prints a notice, keeps the SARIF as an artifact and the job ends green.
 
 ### Audit
 
