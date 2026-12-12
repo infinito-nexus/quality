@@ -1,5 +1,4 @@
 import csv
-import os
 import shutil
 import sys
 import tempfile
@@ -22,13 +21,13 @@ from quality.adapters import (
     shellcheck,
     trivy,
 )
-from quality.adapters.base import Bound, Skipped, all_files, gap_rule, tagged
+from quality.adapters.base import Bound, Skipped, all_files, chunked, gap_rule, tagged
 from quality.adapters.builtin import run_builtin
 from quality.adapters.memory import memory_budget, side_by_side, tool_need
 from quality.architecture import depcruise, importlinter
 from quality.declared.conventions import switched
 from quality.gate import code_hit
-from quality.process import run
+from quality.process import ToolTimeout, run
 from quality.ruledata import BUILTIN, RuleData, gitignore_spec, require
 
 REGISTRY = {
@@ -113,43 +112,6 @@ class Runtime:
     def log(self, text: str) -> None:
         if self.verbose:
             sys.stderr.write(f"quality: {printable(text)}\n")
-
-
-def chunked(files: list, budget: int) -> list:
-    """
-    Args:
-        files: Paths for one tool.
-        budget: Bytes one command line may hold for paths.
-
-    Returns:
-        Lists of paths in the original order.
-    """
-    return chunked_groups([[path] for path in files], budget)
-
-
-def chunked_groups(groups: list, budget: int) -> list:
-    """
-    Args:
-        groups: Lists of paths that must share one command line.
-        budget: Bytes one command line may hold for paths.
-
-    Returns:
-        Lists of paths in the original order, no group split across two.
-    """
-    chunks = []
-    current = []
-    used = 0
-    for group in groups:
-        size = sum(len(os.fsencode(path)) + 1 for path in group)
-        if current and used + size > budget:
-            chunks.append(current)
-            current = []
-            used = 0
-        current.extend(group)
-        used += size
-    if current:
-        chunks.append(current)
-    return chunks
 
 
 def selector(binding):
@@ -364,6 +326,36 @@ class Collector:
         return path
 
     def run_chunk(self, tool: str, binary: str, command, snapshot) -> list:
+        """
+        Args:
+            tool: Tool name from tools.yml.
+            binary: Its resolved executable.
+            command: One chunk of the adapter's command.
+            snapshot: Snapshot holding the files.
+
+        Returns:
+            The chunk's findings. A chunk past the tool's timeout runs again
+            as two halves with the same timeout, down to single files, so a
+            loaded host costs time but never findings.
+
+        Raises:
+            QualityError: A single file, or a tool that must see its files
+                in one command, still runs past the timeout; the message
+                names that file.
+        """
+        try:
+            return self.staged(tool, binary, command, snapshot)
+        except ToolTimeout as error:
+            files = command.files
+            if len(files) == 1:
+                raise QualityError(f"{error} on {printable(files[0])}") from None
+            if not files or self.data.tool(tool).get("single_command"):
+                raise
+            middle = len(files) // 2
+            first = self.run_chunk(tool, binary, replace(command, files=files[:middle]), snapshot)
+            return first + self.run_chunk(tool, binary, replace(command, files=files[middle:]), snapshot)
+
+    def staged(self, tool: str, binary: str, command, snapshot) -> list:
         """
         Args:
             tool: Tool name from tools.yml.

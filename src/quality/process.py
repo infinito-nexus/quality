@@ -10,6 +10,10 @@ RUNNING = set()
 STOPPING = threading.Event()
 
 
+class ToolTimeout(QualityError):
+    pass
+
+
 @dataclass(frozen=True, repr=False)
 class Completed:
     code: int
@@ -51,7 +55,8 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
         The exit code and both captured streams.
 
     Raises:
-        QualityError: The process could not start, timed out or died from a signal.
+        ToolTimeout: The process ran past its timeout and was killed.
+        QualityError: The process could not start or died from a signal.
     """
     name = os.path.basename(argv[0])
     stdin_mode = subprocess.DEVNULL if stdin is None else subprocess.PIPE
@@ -74,7 +79,7 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
         stdout, stderr = proc.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         abandon(proc)
-        raise QualityError(f"{name} exceeded its timeout of {timeout} s and was killed") from None
+        raise ToolTimeout(f"{name} exceeded its timeout of {timeout} s and was killed") from None
     except BaseException:
         abandon(proc)
         raise

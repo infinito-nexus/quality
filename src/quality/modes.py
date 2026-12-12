@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db
-from quality.adapters import Collector, Runtime, chunked_groups, reads_by_name
-from quality.adapters.base import thread_environment
+from quality.adapters import Collector, Runtime, reads_by_name
+from quality.adapters.base import chunked_groups, thread_environment
 from quality.adapters.builtin import (
     changed_folders,
     folder_items,
