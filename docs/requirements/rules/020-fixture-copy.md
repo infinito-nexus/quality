@@ -47,7 +47,7 @@ flowchart TD
 - [x] `rules/test.yml` holds `test.fixture-copy` with `waivable: false` and a builtin enforcer; `quality check --all --rule test.fixture-copy` runs it.
 - [ ] A JSON file under `tests/` whose string value equals a tracked static file outside `tests/` of at least 3 lines is reported at the line of that value, naming the copied file.
 - [x] The same holds for a YAML value and for a raw test-data file equal to the static file.
-- [x] A copy that differs only in leading or trailing whitespace, such as a missing final newline, is reported.
+- [ ] A copy that differs only in leading or trailing whitespace, such as a missing final newline, is reported.
 - [x] A value equal to a file whose suffix `rules/kinds.yml` lists as a template suffix (such as `.j2`) is not reported.
 - [x] A value equal to a static file of 2 lines is not reported.
 - [x] A value holding a static file plus further text is not reported.
