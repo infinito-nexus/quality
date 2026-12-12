@@ -10,7 +10,7 @@ As a maintainer of any repository that quality checks, I want every single asser
 2. **Presence assertion**: `assertIn`, `assertRegex`, `assertTrue(x in y)`, `assert x in y`, `re.search(...)`/`re.match(...)` used as a condition, and an equality with a value a regex extracted, whose haystack is text read from a named repository path (`read_text`, `open`, `Path.read_text`, also through an attribute set in `setUp`/`setUpClass`) or a string leaf of a repository YAML/JSON/TOML file. An f-string needle counts like a literal one.
 3. **Not a presence haystack**: text under a temporary directory, a file the test wrote itself, and the output of a run (subprocess stdout or stderr, a rendered template, the return value of a called function of the code under test).
 4. **Precondition guard stays clean**: an `assertIn(x, source)` immediately followed by `source.replace(x, ...)` (the mutation-control idiom) is not reported.
-5. **Absence stays clean**: `assertNotIn`, `assertNotRegex` and other purely negative checks are not reported, as in 021 decisions 2 and 7.
+5. **Absence stays clean**: `assertNotIn`, `assertNotRegex` and other purely negative checks are not reported by `test.presence-assertion`, also when the haystack is one named file. This is broader than 021, which exempts only absence scans over an enumerated file set (021 decisions 2 and 7); `test.text-presence` keeps reporting a test that asserts one named file lacks a text, and 021 stays unchanged.
 6. **Coexistence**: `test.text-presence` keeps reporting presence-only tests on their def line; a line inside such a test is not reported twice, so `test.presence-assertion` reports only tests the older rule does not.
 7. **Out of scope**: an `assertEqual` of a loaded config field against a literal inside a mixed test (parked draft decision 5) belongs to `test.value-pinning` and gets its own requirement if wanted.
 8. **Order and hit lists**: lands after 021; before the release the hit lists for core `origin/main`, the IAM line HEAD and the skills main (19 REWRITE rows in Skills' `classification.tsv`) go to Main 2.0, Stage 2.0 and Skills.
@@ -46,9 +46,11 @@ flowchart TD
 - [ ] `rules/test.yml` holds `test.presence-assertion` with severity low and `waivable: false`; a `# nocheck: test.presence-assertion` comment and a `.qualityignore.yml` entry are refused as in 021.
 - [ ] A test that asserts behaviour and then `assertIn('if (entry.held)', (HUB / "page-tree.js").read_text())` gets one finding on the `assertIn` line, none on the behaviour line.
 - [ ] A test that runs a subprocess and asserts `assertIn(f'release {dir}\n', Path('Dockerfile').read_text())` is reported on that line.
-- [ ] `RE.search(Path('Dockerfile').read_text()).group(1) == value` is reported.
+- [ ] `assert RE.search(Path('Dockerfile').read_text()).group(1) == value` is reported.
 - [ ] A haystack read in `setUp` into `self.text` and asserted in the test is reported on the assertion line.
-- [ ] `assertIn(x, source)` directly followed by `source.replace(x, ...)` is not reported.
+- [ ] `assertIn(x, source)` directly followed by `source.replace(x, ...)` whose result is used (assigned or passed on) is not reported.
+- [ ] `assertIn(x, source)` followed by a `source.replace(x, ...)` whose result is discarded is reported, since `source` does not change.
+- [ ] A test file in a language other than Python, such as a JavaScript `assert.match` on a repository file, is not checked: decision 2 lists Python forms only, and another language needs its own requirement.
 - [ ] `assertIn('ok', result.stdout)`, an assertion on a rendered template and one on a file under `tmp_path` are not reported.
 - [ ] `assertNotIn('python -c', text)` on read file text is not reported.
 - [ ] A presence-only test reported by `test.text-presence` gets no `test.presence-assertion` finding.
