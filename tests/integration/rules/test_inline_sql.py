@@ -146,6 +146,80 @@ def test_a_statement_handed_to_a_database_call_is_found_and_a_file_or_builder_is
     assert found == {(name, line) for name, lines in HITS.items() for line in lines}
 
 
+def found_in(target, fixtures):
+    for name, text in fixtures.items():
+        target.write(name, text)
+    target.commit()
+    return set(findings_of_rule(target.check("--all", "--rule", RULE, "--json"), RULE))
+
+
+def test_an_escaped_whitespace_before_the_keyword_is_found_but_a_raw_string_is_not(target):
+    fixtures = {
+        "e.py": 'cursor.execute("\\nSELECT 1")\ncursor.execute(r"\\nSELECT 1")\ncursor.execute("\\nname")\n',
+        "e.js": 'db.query("\\nSELECT 1");\ndb.query("\\nname");\n',
+        "E.java": (
+            "class E {\n"
+            "    void f(Connection c) throws SQLException {\n"
+            '        c.prepareStatement("\\tSELECT 1");\n'
+            '        c.prepareStatement("\\tname");\n'
+            "    }\n"
+            "}\n"
+        ),
+        "e.go": "package db\n\nfunc f() {\n" '\tdb.Query("\\nSELECT 1")\n' "\tdb.Query(`\\nSELECT 1`)\n" "}\n",
+    }
+    assert found_in(target, fixtures) == {("e.py", 1), ("e.js", 1), ("E.java", 3), ("e.go", 4)}
+
+
+def test_an_explicit_literal_concatenation_is_found_and_one_without_a_leading_statement_is_not(target):
+    fixtures = {
+        "c.py": 'cursor.execute("SELECT " + "id " + "1")\ncursor.execute("id " + "SELECT")\n',
+        "c.go": 'package db\n\nfunc f() {\n\tdb.Query("SELECT " + "1")\n\tdb.Query("id " + "SELECT")\n}\n',
+        "C.java": (
+            "class C {\n"
+            "    void f(Connection c) throws SQLException {\n"
+            '        c.execute("SELECT " + "1");\n'
+            '        c.execute("id " + "SELECT");\n'
+            "    }\n"
+            "}\n"
+        ),
+        "C.kt": 'fun f() {\n    c.execute("SELECT " + "1")\n    c.execute("id " + "SELECT")\n}\n',
+        "c.php": '<?php\n$p->query("SELECT " . "1");\n$p->query("id " . "SELECT");\n',
+    }
+    assert found_in(target, fixtures) == {("c.py", 1), ("c.go", 4), ("C.java", 3), ("C.kt", 2), ("c.php", 2)}
+
+
+def test_a_python_query_keyword_argument_is_found_and_an_unrelated_keyword_is_not(target):
+    fixtures = {
+        "k.py": (
+            'cursor.execute(sql="SELECT 1")\n'
+            'cursor.execute(query="SELECT 1")\n'
+            'cursor.execute(statement, params="SELECT 1")\n'
+        ),
+    }
+    assert found_in(target, fixtures) == {("k.py", 1), ("k.py", 2)}
+
+
+def test_a_javascript_concatenation_of_more_than_two_parts_is_found(target):
+    fixtures = {"n.js": 'db.query("SELECT " + "id " + "FROM orders");\ndb.query("id " + "FROM orders" + where);\n'}
+    assert found_in(target, fixtures) == {("n.js", 1)}
+
+
+def test_a_go_bound_value_is_not_a_statement_but_the_query_position_is(target):
+    fixtures = {
+        "b.go": (
+            "package db\n"
+            "\n"
+            "func f(ctx context.Context, db *sql.DB) {\n"
+            '\tdb.Exec(q, "SELECT 1")\n'
+            '\tdb.ExecContext(ctx, "SELECT 1")\n'
+            '\tdb.QueryContext(ctx, q, "SELECT 1")\n'
+            '\tdb.Exec("SELECT 1", 1)\n'
+            "}\n"
+        ),
+    }
+    assert found_in(target, fixtures) == {("b.go", 5), ("b.go", 7)}
+
+
 def test_a_nocheck_above_the_call_silences_exactly_that_call(target):
     target.write(
         "probe.py",

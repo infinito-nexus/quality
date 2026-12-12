@@ -191,15 +191,26 @@ documents:
     message: *inline-sql
     metadata: *sql-waiver
     utils:
+      sql-string:
+        kind: string
+        any:
+          - regex: *sql-literal
+          - regex: &sql-cooked '^[A-QS-Za-qs-z]*(?:"""|''''''|["''`])(?s:\s|\\[nrtf]|--[^\n]*(?:\n|\\n)|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)\b'
       sql-text:
         any:
-          - kind: string
-            regex: *sql-literal
+          - matches: sql-string
           - kind: concatenated_string
             has:
               nthChild: 1
-              kind: string
-              regex: *sql-literal
+              matches: sql-string
+          - kind: binary_operator
+            all:
+              - has:
+                  field: operator
+                  regex: '^\+$'
+              - has:
+                  field: left
+                  matches: sql-text
     rule:
       kind: call
       all:
@@ -209,7 +220,16 @@ documents:
         - has:
             field: arguments
             has:
-              matches: sql-text
+              any:
+                - matches: sql-text
+                - kind: keyword_argument
+                  all:
+                    - has:
+                        field: name
+                        regex: '^(?:sql|query)$'
+                    - has:
+                        field: value
+                        matches: sql-text
   - id: clean.inline-sql/javascript
     languages: [javascript, typescript, tsx]
     severity: warning
@@ -219,16 +239,13 @@ documents:
       sql-text:
         any:
           - kind: string
-            regex: *sql-literal
+            regex: *sql-cooked
           - kind: template_string
-            regex: *sql-literal
+            regex: *sql-cooked
           - kind: binary_expression
             has:
               field: left
-              any:
-                - kind: string
-                - kind: template_string
-              regex: *sql-literal
+              matches: sql-text
     rule:
       kind: call_expression
       all:
@@ -251,21 +268,44 @@ documents:
       sql-text:
         any:
           - kind: interpreted_string_literal
+            regex: *sql-cooked
           - kind: raw_string_literal
-        regex: *sql-literal
+            regex: *sql-literal
+          - kind: binary_expression
+            all:
+              - has:
+                  field: operator
+                  regex: '^\+$'
+              - has:
+                  field: left
+                  matches: sql-text
     rule:
       kind: call_expression
-      all:
-        - has:
-            field: function
-            kind: selector_expression
-            has:
-              field: field
-              regex: '^(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|Prepare|PrepareContext)$'
-        - has:
-            field: arguments
-            has:
-              matches: sql-text
+      any:
+        - all:
+            - has:
+                field: function
+                kind: selector_expression
+                has:
+                  field: field
+                  regex: '^(?:Query|QueryRow|Exec|Prepare)$'
+            - has:
+                field: arguments
+                has:
+                  nthChild: 1
+                  matches: sql-text
+        - all:
+            - has:
+                field: function
+                kind: selector_expression
+                has:
+                  field: field
+                  regex: '^(?:QueryContext|QueryRowContext|ExecContext|PrepareContext)$'
+            - has:
+                field: arguments
+                has:
+                  nthChild: 2
+                  matches: sql-text
   - id: clean.inline-sql/java
     languages: [java]
     severity: warning
@@ -273,8 +313,17 @@ documents:
     metadata: *sql-waiver
     utils:
       sql-text:
-        kind: string_literal
-        regex: *sql-literal
+        any:
+          - kind: string_literal
+            regex: *sql-cooked
+          - kind: binary_expression
+            all:
+              - has:
+                  field: operator
+                  regex: '^\+$'
+              - has:
+                  field: left
+                  matches: sql-text
     rule:
       any:
         - kind: method_invocation
@@ -303,8 +352,13 @@ documents:
     metadata: *sql-waiver
     utils:
       sql-text:
-        kind: string_literal
-        regex: *sql-literal
+        any:
+          - kind: string_literal
+            regex: *sql-literal
+          - kind: additive_expression
+            has:
+              nthChild: 1
+              matches: sql-text
     rule:
       any:
         - kind: call_expression
@@ -342,8 +396,17 @@ documents:
       sql-text:
         any:
           - kind: string
+            regex: *sql-literal
           - kind: encapsed_string
-        regex: *sql-literal
+            regex: *sql-literal
+          - kind: binary_expression
+            all:
+              - has:
+                  field: operator
+                  regex: '^\.$'
+              - has:
+                  field: left
+                  matches: sql-text
     rule:
       kind: member_call_expression
       all:
