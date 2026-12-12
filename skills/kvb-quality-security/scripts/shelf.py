@@ -18,6 +18,7 @@ NOTHING = type(None)
 SHAPE = {
     "severity": (str,), "rule": (str, NOTHING), "path": (str,), "line": (int, NOTHING),
     "sha1": (str, NOTHING), "context": (str, NOTHING),
+    "before": (list,), "after": (list,),
 }
 
 

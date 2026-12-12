@@ -4,7 +4,27 @@ import json
 from . import support
 
 
+def digest(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
 class TestAccepted(support.SecurityCase):
+    def test_a_row_with_a_line_records_its_neighbours_and_survives_inserted_lines(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"a\nb\n{line}\nc\nd\ne\n")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "3", "--reason", "fixture marker"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = json.loads((self.base / "council" / "security-accepted.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((row["before"], row["after"]), ([digest("b"), digest("a")], [digest("c"), digest("d")]))
+        self.write("app.py", f"a\nnew\nb\n{line}\nc\nnew\nd\ne\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
+        self.write("app.py", f"a\nnew\nb\n{line}\nc\nnew\ne\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
+
     def test_accepted_false_positive_leaves_the_score_until_its_line_changes(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.write("app.py", f"print(1)\n{line}\n")
