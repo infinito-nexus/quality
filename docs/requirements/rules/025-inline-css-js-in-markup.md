@@ -45,7 +45,7 @@ flowchart TD
 
 ### Blocks
 
-- [x] A `.html` file with a `<style>` of 12 logical lines yields one `clean.inline-style` finding; 11 lines yield none.
+- [ ] A `.html` file with a `<style>` of 12 logical lines yields one `clean.inline-style` finding; 11 lines yield none.
 - [x] A `<script>` of one line with 601 characters yields one `clean.inline-script` finding; 600 characters yield none.
 - [x] Blank and comment-only lines (`/* */`, `//`, `<!-- -->`) do not count as logical lines.
 - [x] `<script type="application/json">`, `application/ld+json`, `importmap`, `speculationrules` and `<script src=...>` yield no finding at any size.

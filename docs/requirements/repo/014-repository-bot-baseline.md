@@ -67,7 +67,7 @@ flowchart TD
 ### Apply
 
 - [x] `quality bots apply --repo <owner/name>` without `--apply` prints the planned API calls and the config pull request and writes nothing.
-- [x] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
+- [ ] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
 
 ### Docs
 

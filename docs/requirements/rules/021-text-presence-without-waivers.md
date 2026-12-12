@@ -46,7 +46,7 @@ flowchart TD
 
 - [x] A test that walks the repository, collects the lines matching a pattern into a list and fails when the list is not empty is not reported, also where a `None` sentinel or an integer cursor tracks the scan; one whose finding pairs the pattern with an exception text is reported.
 - [x] The same test asserting that every walked file holds the pattern is reported.
-- [x] A test asserting that one named file lacks a text is reported, as today.
+- [ ] A test asserting that one named file lacks a text is reported, as today.
 - [ ] On the DB-HA line at `6eb601ee87`, `tests/lint/repository/test_no_inline_multiline_python.py:126` is not reported, and `tests/lint/ansible/swarm/test_db_instance_model.py:40` and `:80` still are.
 - [ ] `tests/lint/ansible/swarm/test_primary_node_delegate_default.py:82` on `6eb601ee87` is reported (HA Database rewrites it).
 

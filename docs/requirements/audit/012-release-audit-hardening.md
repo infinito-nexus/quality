@@ -49,7 +49,7 @@ flowchart TD
 ### Output path
 
 - [ ] In a namespace without root, an `--out` under a sticky shared directory owned by the overflow uid exits 2 naming the directory, while one under directories its owner alone can write is accepted.
-- [x] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory.
+- [ ] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory.
 
 ### Waves
 
