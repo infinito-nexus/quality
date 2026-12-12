@@ -13,6 +13,7 @@ from tests.skills.score.support import (
     STATE,
     TempCase,
     agent_tree,
+    block_lines,
     environment,
     flags,
     git_env,
@@ -24,7 +25,7 @@ BASE = {
     "fix": "95", "break": "2", "efficiency": "97", "speed": "-", "security": "100", "critical": "0",
     "legal": "100", "legal-blockers": "0", "architecture": "100",
 }
-BLOCK_LINES = 11
+BLOCK_LINES = block_lines()
 
 
 def values(changed: dict[str, str]) -> list[str]:

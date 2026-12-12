@@ -19,6 +19,7 @@ from tests.skills.score.support import (
     SCORE,
     SCRIPTS,
     TempCase,
+    block_lines,
     flags,
     git_env,
     init_repo,
@@ -38,7 +39,7 @@ BASE = {
     "fix": "95", "break": "2", "efficiency": "97", "speed": "-", "security": "100", "critical": "0",
     "legal": "100", "legal-blockers": "0", "architecture": "100",
 }
-BLOCK_LINES = 11
+BLOCK_LINES = block_lines()
 READERS = {"skills/kvb-quality-score/journal.md", "src/quality/agent/state.py"}
 IMPORTERS = {"skills/kvb-quality-score/scripts/score.py", "skills/kvb-quality-score/scripts/backfill.py"}
 TEXT = {".py", ".sh", ".md", ".js", ".j2", ".json", ".yml"}
