@@ -1,4 +1,7 @@
+import bisect
+import heapq
 import re
+from array import array
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -6,9 +9,64 @@ VERSION_SUFFIX = re.compile(r"[0-9.]+$")
 CODE_KIND = "code"
 JINJA_KIND = "jinja"
 TEMPLATE_KIND = "template"
-JINJA_CODE = r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\"'])*?"
-JINJA_TAG = re.compile(r"\{\{" + JINJA_CODE + r"\}\}|\{%" + JINJA_CODE + r"%\}|\{#.*?#\}", re.DOTALL)
+QUOTES = "\"'"
+QUOTE = re.compile(r"(?<!\\)(?P<escapes>\\*+)(?P<quote>[\"'])")
+JINJA_OPENING = re.compile(r"\{(?=[{%#])")
+JINJA_TAGS = {
+    "{{": (re.compile(r"(?=\}\})"), QUOTES),
+    "{%": (re.compile(r"(?=%\})"), QUOTES),
+    "{#": (re.compile(r"(?=#\})"), ""),
+}
+DELIMITER = 2
+OFFSET = "q"
+FAILED = -1
 LINE_CONTENT = re.compile(r"[^\r\n]")
+
+
+class Reach:
+    """
+    Args:
+        text: The text, read once for every scan of it.
+        stop: Pattern whose match start ends a scan.
+        quotes: Characters that open a string, closed by the next equal one.
+        escapes: Whether a backslash inside a string escapes the next
+            character, so a quote after an odd run of backslashes closes
+            nothing.
+    """
+
+    def __init__(self, text: str, stop: re.Pattern, quotes: str, escapes: bool):
+        opened = array(OFFSET)
+        closers = {quote: array(OFFSET) for quote in quotes}
+        for found in QUOTE.finditer(text):
+            if found["quote"] in closers:
+                opened.append(found.start("quote"))
+                if not escapes or len(found["escapes"]) % 2 == 0:
+                    closers[found["quote"]].append(found.start("quote"))
+        self.offsets = array(OFFSET, heapq.merge((found.start() for found in stop.finditer(text)), opened))
+        self.ends = array(OFFSET, [FAILED]) * (len(self.offsets) + 1)
+        for index in range(len(self.offsets) - 1, -1, -1):
+            offset = self.offsets[index]
+            closing = closers.get(text[offset])
+            if closing is None:
+                self.ends[index] = offset
+                continue
+            after = bisect.bisect_right(closing, offset)
+            if after < len(closing):
+                self.ends[index] = self.ends[bisect.bisect_right(self.offsets, closing[after])]
+
+    def end(self, offset: int) -> int | None:
+        """
+        Args:
+            offset: Where a scan starts, outside any string.
+
+        Returns:
+            Offset of the first stop the scan meets outside a string, or
+            None where it meets the end of the text or a string that never
+            closes first. Each call is a lookup, so no text costs a scan per
+            opening.
+        """
+        found = self.ends[bisect.bisect_left(self.offsets, offset)]
+        return None if found == FAILED else found
 
 
 def interpreter_name(word: str) -> str:
@@ -27,7 +85,43 @@ def mask_jinja(text: str) -> str:
         statement tag may hold its closing delimiter. An unclosed tag, or
         one with an unclosed string, stays as it is.
     """
-    return JINJA_TAG.sub(lambda tag: LINE_CONTENT.sub(" ", tag.group()), text)
+    return blank_spans(text, jinja_tags(text))
+
+
+def jinja_tags(text: str) -> list:
+    reaches = {}
+    found = []
+    position = 0
+    for opening in JINJA_OPENING.finditer(text):
+        start = opening.start()
+        if start < position:
+            continue
+        kind = text[start : start + DELIMITER]
+        if kind not in reaches:
+            reaches[kind] = Reach(text, *JINJA_TAGS[kind], escapes=True)
+        end = reaches[kind].end(start + DELIMITER)
+        if end is not None:
+            position = end + DELIMITER
+            found.append((start, position))
+    return found
+
+
+def blank_spans(text: str, spans: list) -> str:
+    """
+    Args:
+        text: Any text.
+        spans: (start, end) offsets in file order, none overlapping.
+
+    Returns:
+        The text with every span blanked to spaces, its line breaks kept.
+    """
+    kept = []
+    position = 0
+    for start, end in spans:
+        kept += [text[position:start], LINE_CONTENT.sub(" ", text[start:end])]
+        position = end
+    kept.append(text[position:])
+    return "".join(kept)
 
 
 @dataclass(frozen=True, eq=False)

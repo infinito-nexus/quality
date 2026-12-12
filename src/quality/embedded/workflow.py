@@ -46,9 +46,11 @@ def workflow_runs(data: bytes) -> list:
         data: Workflow file content.
 
     Returns:
-        (entity, run node, step node, scopes) per `run:` step and job shell,
-        scopes being the nodes of its job and workflow, see step_shell().
-        Each node is visited once per shell its jobs set.
+        (entity, run node, step node, scopes) per `run:` step, scopes being
+        the nodes of its job and workflow, see step_shell(). Each node is
+        visited at most twice: under the first job reaching it whose shell
+        is bash, sh or the runner's, and under the first whose shell is
+        another.
     """
     try:
         root = yaml.compose(data, Loader=yaml.SafeLoader)
@@ -60,17 +62,17 @@ def workflow_runs(data: bytes) -> list:
         if not first_visit(seen, id(node)):
             continue
         scopes = (node, root)
-        shell = step_shell(None, scopes)
+        posix = step_shell(None, scopes) in POSIX_SHELLS
         steps = mapping_value(node, "steps")
-        if steps is not None and first_visit(seen, (id(steps), shell)):
-            found += job_scripts(job, steps, seen, scopes, shell)
+        if steps is not None and first_visit(seen, (id(steps), posix)):
+            found += job_scripts(job, steps, seen, scopes, posix)
     return found
 
 
-def job_scripts(job: str, steps, seen: set, scopes: tuple, shell) -> list:
+def job_scripts(job: str, steps, seen: set, scopes: tuple, posix: bool) -> list:
     found = []
     for index, step in enumerate(sequence_items(steps)):
-        run = mapping_value(step, "run") if first_visit(seen, (id(step), shell)) else None
+        run = mapping_value(step, "run") if first_visit(seen, (id(step), posix)) else None
         if isinstance(run, yaml.ScalarNode):
             label = scalar(mapping_value(step, "id")) or scalar(mapping_value(step, "name"))
             found.append((f"{job}/{label or index}", run, step, scopes))

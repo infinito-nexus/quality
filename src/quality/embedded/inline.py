@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from quality.embedded.markup import (
     SCRIPT,
     STYLE,
@@ -16,6 +18,53 @@ PROSE_KINDS = frozenset({"markdown", "mdx"})
 TEMPLATE_KINDS = frozenset({"markup-template"})
 UNITS = ("lines", "characters")
 STYLE_ATTRIBUTE = "style attribute"
+
+
+@dataclass(frozen=True)
+class Markup:
+    """
+    Args:
+        blocks: (name, line, (lines, characters)) per measured script or
+            style element, see measured() and block_size().
+        styles: (line, declarations) per `style` attribute with a value.
+        handlers: (line, name) per `on*=` event handler attribute.
+    """
+
+    blocks: tuple
+    styles: tuple
+    handlers: tuple
+
+
+def markup_of(snapshot, path: str) -> Markup:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: A markup file.
+
+    Returns:
+        What the markup builtins read of it, parsed once per snapshot.
+    """
+    if path not in snapshot.markup_cache:
+        found = markup_elements(snapshot, path)
+        attributes = [attribute for element in found for attribute in element.attributes]
+        snapshot.markup_cache[path] = Markup(sized_blocks(found), style_declarations(attributes), event_handlers(attributes))
+    return snapshot.markup_cache[path]
+
+
+def sized_blocks(found: list) -> tuple:
+    return tuple((element.name, element.line, block_size(element)) for element in found if measured(element))
+
+
+def style_declarations(attributes: list) -> tuple:
+    return tuple(
+        (attribute.line, declarations(attribute.value))
+        for attribute in attributes
+        if attribute.name == STYLE and attribute.value is not None
+    )
+
+
+def event_handlers(attributes: list) -> tuple:
+    return tuple((attribute.line, attribute.name) for attribute in attributes if handler(attribute))
 
 
 def markup_elements(snapshot, path: str) -> list:
@@ -38,12 +87,12 @@ def markup_elements(snapshot, path: str) -> list:
     return elements(text, structure(text, template, bool(kinds & PROSE_KINDS)))
 
 
-def oversized(rule, found: list, name: str) -> list:
+def oversized(rule, markup: Markup, name: str) -> list:
     """
     Args:
         rule: Rule whose metric sets `limit`, the logical lines, and
             `characters`.
-        found: Elements of one file.
+        markup: What the builtins read of one file.
         name: `script` or `style`.
 
     Returns:
@@ -52,14 +101,14 @@ def oversized(rule, found: list, name: str) -> list:
     """
     limits = (rule.metric["limit"], require(rule.metric, "characters", f"metric of {rule.id}"))
     hits = []
-    for element in found:
-        if element.name == name and measured(element):
+    for element, line, size in markup.blocks:
+        if element == name:
             over = [
                 (value, f"{name} {unit}")
-                for value, limit, unit in zip(block_size(element), limits, UNITS, strict=True)
+                for value, limit, unit in zip(size, limits, UNITS, strict=True)
                 if value > limit
             ]
-            hits += [(element.line, *over[0])] if over else []
+            hits += [(line, *over[0])] if over else []
     return hits
 
 
@@ -85,7 +134,7 @@ def markup_scripts(item, snapshot) -> list:
     rule = item.binding.rule
     hits = []
     for path in item.files:
-        hits += placed(rule, snapshot, path, oversized(rule, markup_elements(snapshot, path), SCRIPT))
+        hits += placed(rule, snapshot, path, oversized(rule, markup_of(snapshot, path), SCRIPT))
     return hits
 
 
@@ -105,15 +154,9 @@ def inline_styles(item, snapshot) -> list:
     most = require(rule.metric, "declarations", f"metric of {rule.id}")
     hits = []
     for path in item.files:
-        found = markup_elements(snapshot, path)
-        counted = [
-            (attribute.line, declarations(attribute.value), STYLE_ATTRIBUTE)
-            for element in found
-            for attribute in element.attributes
-            if attribute.name == STYLE and attribute.value is not None
-        ]
-        crowded = [entry for entry in counted if entry[1] > most]
-        hits += placed(rule, snapshot, path, oversized(rule, found, STYLE) + crowded)
+        markup = markup_of(snapshot, path)
+        crowded = [(line, count, STYLE_ATTRIBUTE) for line, count in markup.styles if count > most]
+        hits += placed(rule, snapshot, path, oversized(rule, markup, STYLE) + crowded)
     return hits
 
 
@@ -129,12 +172,7 @@ def inline_handlers(item, snapshot) -> list:
     rule = item.binding.rule
     hits = []
     for path in item.files:
-        found = [
-            (attribute.line, attribute.name)
-            for element in markup_elements(snapshot, path)
-            for attribute in element.attributes
-            if handler(attribute)
-        ]
+        found = markup_of(snapshot, path).handlers
         taken = {row for row, _ in found}
         hits += [
             code_hit(rule, path, waived_row(snapshot, path, row, rule.id, taken), name, snapshot)
