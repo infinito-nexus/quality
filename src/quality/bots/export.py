@@ -49,22 +49,25 @@ def document_text(document: dict) -> str:
 def dependabot_text(spec: dict, paths: list, where: str) -> str:
     """
     Args:
-        spec: The dependabot export: `interval` and the `ecosystems` in
-            output order, each with its `updates` kind and `manifests`.
+        spec: The dependabot export: `interval`, the `grouped_update_types`
+            a version group takes, and the `ecosystems` in output order, each
+            with its `updates` kind and `manifests`.
         paths: Sorted tracked paths.
         where: The export, for errors.
 
     Returns:
         The dependabot.yml text: security updates only for each ecosystem of
-        kind security, grouped weekly version updates for those of kind
-        version, and only ecosystems the repository holds a manifest of.
+        kind security, grouped version updates of the grouped update types
+        for those of kind version, every other update type in a pull request
+        of its own, and only ecosystems the repository holds a manifest of.
     """
     interval = require(spec, "interval", where)
+    grouped = require(spec, "grouped_update_types", where)
     blocks = []
     for entry in require(spec, "ecosystems", where):
         found = directories(entry, paths, where)
         if found:
-            blocks.append(ecosystem_block(entry, found, interval, where))
+            blocks.append(ecosystem_block(entry, found, (interval, grouped), where))
     if not blocks:
         return "version: 2\n\nupdates: []\n"
     return "version: 2\n\nupdates:\n" + "\n".join(blocks)
@@ -90,7 +93,8 @@ def directories(entry: dict, paths: list, where: str) -> list:
     return sorted({ROOT_DIRECTORY + posixpath.dirname(path) for path in matched})
 
 
-def ecosystem_block(entry: dict, found: list, interval: str, where: str) -> str:
+def ecosystem_block(entry: dict, found: list, schedule: tuple, where: str) -> str:
+    interval, grouped = schedule
     name = require(entry, "name", f"{where} ecosystem")
     updates = require(entry, "updates", f"{where} ecosystem {name}")
     if updates not in UPDATES:
@@ -105,6 +109,8 @@ def ecosystem_block(entry: dict, found: list, interval: str, where: str) -> str:
         lines.append("    open-pull-requests-limit: 0")
     group = f"{name}-security" if updates == SECURITY else name
     lines += ["    groups:", f"      {group}:", f"        applies-to: {updates}-updates", '        patterns: ["*"]']
+    if updates == VERSION:
+        lines.append(f"        update-types: [{', '.join(quoted(kind) for kind in grouped)}]")
     return "\n".join(lines) + "\n"
 
 
