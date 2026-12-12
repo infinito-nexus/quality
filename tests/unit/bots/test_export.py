@@ -46,6 +46,15 @@ def test_dependabot_export_keeps_only_ecosystems_with_a_manifest(tmp_path):
     assert yaml.safe_load(render(loaded, "update-config", ["README.md"])[1]) == {"version": 2, "updates": []}
 
 
+def test_a_version_group_takes_only_the_grouped_update_types_and_a_security_group_none(tmp_path):
+    loaded = load_catalogue(synthetic_rules(tmp_path))
+    document = yaml.safe_load(render(loaded, "update-config", [".github/workflows/ci.yml", "go.mod"])[1])
+    groups = {entry["package-ecosystem"]: entry["groups"] for entry in document["updates"]}
+    assert groups["github-actions"]["github-actions"]["update-types"] == ["patch"]
+    assert "update-types" not in groups["gomod"]["gomod-security"]
+    assert [entry.get("open-pull-requests-limit") for entry in document["updates"]] == [0, None]
+
+
 def test_drift_compares_parsed_yaml():
     text = render(catalogue(), "coderabbit", [])[1]
     assert not drifted(text, b"inheritance: true\nreviews: {auto_review: {drafts: true}}\n")
