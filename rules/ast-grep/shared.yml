@@ -195,7 +195,7 @@ documents:
         kind: string
         any:
           - regex: *sql-literal
-          - regex: &sql-cooked '^[A-QS-Za-qs-z]*(?:"""|''''''|["''`])(?s:\s|\\[nrtf]|--[^\n]*(?:\n|\\n)|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)\b'
+          - regex: &sql-cooked '^[A-QS-Za-qs-z]*(?:"""|''''''|["''`])(?s:\s|\\(?:[nrtfv]|x(?:20|0[9a-dA-D])|u(?:0020|000[9a-dA-D]|\{0*(?:20|[9a-dA-D])\})|U(?:00000020|0000000[9a-dA-D])|0?(?:1[1-5]|40))|--[^\n]*(?:\n|\\n)|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)\b'
       sql-text:
         any:
           - matches: sql-string

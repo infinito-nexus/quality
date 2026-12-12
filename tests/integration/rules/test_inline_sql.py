@@ -170,6 +170,46 @@ def test_an_escaped_whitespace_before_the_keyword_is_found_but_a_raw_string_is_n
     assert found_in(target, fixtures) == {("e.py", 1), ("e.js", 1), ("E.java", 3), ("e.go", 4)}
 
 
+def test_a_numeric_whitespace_escape_before_the_keyword_is_found_but_another_character_is_not(target):
+    fixtures = {
+        "n.py": (
+            'cursor.execute("\\x20SELECT 1")\n'
+            'cursor.execute("\\040SELECT 1")\n'
+            'cursor.execute("\\u0009SELECT 1")\n'
+            'cursor.execute("\\x41SELECT 1")\n'
+            'cursor.execute(r"\\x20SELECT 1")\n'
+        ),
+        "n.js": 'db.query("\\x20SELECT 1");\ndb.query("\\u{20}SELECT 1");\ndb.query("\\x41SELECT 1");\n',
+        "N.java": (
+            "class N {\n"
+            "    void f(Connection c) throws SQLException {\n"
+            '        c.prepareStatement("\\u0020SELECT 1");\n'
+            '        c.prepareStatement("\\40SELECT 1");\n'
+            '        c.prepareStatement("\\u0041SELECT 1");\n'
+            "    }\n"
+            "}\n"
+        ),
+        "n.go": (
+            "package db\n\nfunc f() {\n"
+            '\tdb.Query("\\x20SELECT 1")\n'
+            '\tdb.Query("\\U00000020SELECT 1")\n'
+            "\tdb.Query(`\\x20SELECT 1`)\n"
+            "}\n"
+        ),
+    }
+    assert found_in(target, fixtures) == {
+        ("n.py", 1),
+        ("n.py", 2),
+        ("n.py", 3),
+        ("n.js", 1),
+        ("n.js", 2),
+        ("N.java", 3),
+        ("N.java", 4),
+        ("n.go", 4),
+        ("n.go", 5),
+    }
+
+
 def test_an_explicit_literal_concatenation_is_found_and_one_without_a_leading_statement_is_not(target):
     fixtures = {
         "c.py": 'cursor.execute("SELECT " + "id " + "1")\ncursor.execute("id " + "SELECT")\n',
