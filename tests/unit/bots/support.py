@@ -152,6 +152,7 @@ exports:
   update-config:
     path: .github/dependabot.yml
     interval: daily
+    grouped_update_types: [patch]
     ecosystems:
       - name: pip
         updates: security
