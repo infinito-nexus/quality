@@ -44,16 +44,16 @@ flowchart TD
 ### Scope
 
 - [ ] `docs_only()` is false for a range that changes only `requirements/base.txt`, `constraints/prod.txt`, `.github/copilot-instructions.md`, `.cursor/rules/a.md`, `docs/agents/a.md`, `AGENT.md` or `CLAUDE.local.md`.
-- [ ] With tags `v1.0.0` and `v1.0.1-rc1` on later commits, the default range starts at `v1.0.0`.
+- [x] With tags `v1.0.0` and `v1.0.1-rc1` on later commits, the default range starts at `v1.0.0`.
 
 ### Output path
 
 - [ ] In a namespace without root, an `--out` under a sticky shared directory owned by the overflow uid exits 2 naming the directory, while one under directories its owner alone can write is accepted.
-- [ ] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory.
+- [x] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory.
 
 ### Waves
 
-- [ ] With an unowned file after wave 1, the quick profile runs one coverage wave whose units list only unowned files, and attest passes the reviewed-path gate; a second hunt wave is refused.
+- [x] With an unowned file after wave 1, the quick profile runs one coverage wave whose units list only unowned files, and attest passes the reviewed-path gate; a second hunt wave is refused.
 
 ### Audit run
 

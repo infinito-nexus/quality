@@ -45,18 +45,18 @@ flowchart TD
 
 ### Detection
 
-- [ ] A workflow `run:` holding `bash -lc '` followed by two lines yields one `clean.embedded-code` finding; the same with one line yields none.
-- [ ] A `.sh` file with `python3 - <<'EOF'` and two body lines yields one finding naming `python3`.
-- [ ] A `.sh` file with `bash -c "` and a multi-line body that itself holds `sh -c '` with two lines yields two findings (nesting).
-- [ ] An Ansible task with `ansible.builtin.shell: |` holding `bash -lc` with a two-line body yields one finding; a task without an interpreter call yields none.
-- [ ] A Makefile recipe line `python3 -c "` continued over two lines yields one finding.
-- [ ] A Dockerfile `RUN <<EOF` heredoc whose body starts `python3 - <<PY` with two lines yields one finding.
-- [ ] A Python `subprocess.run(["sh", "-c", "a\nb"])` and a JavaScript `execa("sh", ["-c", "a\nb"])` each yield one finding.
-- [ ] `# nocheck: clean.embedded-code -- <reason>` above the call silences exactly that finding.
+- [x] A workflow `run:` holding `bash -lc '` followed by two lines yields one `clean.embedded-code` finding; the same with one line yields none.
+- [x] A `.sh` file with `python3 - <<'EOF'` and two body lines yields one finding naming `python3`.
+- [x] A `.sh` file with `bash -c "` and a multi-line body that itself holds `sh -c '` with two lines yields two findings (nesting).
+- [x] An Ansible task with `ansible.builtin.shell: |` holding `bash -lc` with a two-line body yields one finding; a task without an interpreter call yields none.
+- [x] A Makefile recipe line `python3 -c "` continued over two lines yields one finding.
+- [x] A Dockerfile `RUN <<EOF` heredoc whose body starts `python3 - <<PY` with two lines yields one finding.
+- [x] A Python `subprocess.run(["sh", "-c", "a\nb"])` and a JavaScript `execa("sh", ["-c", "a\nb"])` each yield one finding.
+- [x] `# nocheck: clean.embedded-code -- <reason>` above the call silences exactly that finding.
 
 ### inline-script beyond workflows
 
-- [ ] An Ansible `shell:` block, a compose `command:` scalar and a Dockerfile `RUN` body of 12 logical lines each yield one `clean.inline-script` finding; 11 lines yield none.
+- [x] An Ansible `shell:` block, a compose `command:` scalar and a Dockerfile `RUN` body of 12 logical lines each yield one `clean.inline-script` finding; 11 lines yield none.
 - [ ] On a read-only core main checkout, `clean.inline-script` reports the same files as core's `test_inline_script_block_size`.
 
 ### Real repositories

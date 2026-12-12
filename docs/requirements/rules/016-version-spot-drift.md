@@ -40,14 +40,14 @@ flowchart TD
 
 ### Catalogue
 
-- [ ] `rules/spot.yml` holds the Playwright pair with the npm source and the image copy pattern; a schema test refuses a pair without source or copy.
+- [x] `rules/spot.yml` holds the Playwright pair with the npm source and the image copy pattern; a schema test refuses a pair without source or copy.
 
 ### Rules
 
-- [ ] On a fixture of gui's drifted state, `version.spot-drift` names Makefile, Dockerfile and env.example with 1.64.1 against 1.65.1.
-- [ ] On the same fixture with equal versions, `version.spot-literal` still reports the three literals.
-- [ ] On a fixture of gui's derived state, neither rule reports anything.
-- [ ] `version.duplicate-literal` reports a version repeated in a Makefile and a workflow, and ignores CHANGELOG.md and lockfiles.
+- [x] On a fixture of gui's drifted state, `version.spot-drift` names Makefile, Dockerfile and env.example with 1.64.1 against 1.65.1.
+- [x] On the same fixture with equal versions, `version.spot-literal` still reports the three literals.
+- [x] On a fixture of gui's derived state, neither rule reports anything.
+- [x] `version.duplicate-literal` reports a version repeated in a Makefile and a workflow, and ignores CHANGELOG.md and lockfiles.
 
 ### Tests
 

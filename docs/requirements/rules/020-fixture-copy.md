@@ -44,20 +44,20 @@ flowchart TD
 
 ### Rule
 
-- [ ] `rules/test.yml` holds `test.fixture-copy` with `waivable: false` and a builtin enforcer; `quality check --all --rule test.fixture-copy` runs it.
-- [ ] A JSON file under `tests/` whose string value equals a tracked static file outside `tests/` of at least 3 lines is reported at the line of that value, naming the copied file.
-- [ ] The same holds for a YAML value and for a raw test-data file equal to the static file.
-- [ ] A copy that differs only in leading or trailing whitespace, such as a missing final newline, is reported.
-- [ ] A value equal to a file whose suffix `rules/kinds.yml` lists as a template suffix (such as `.j2`) is not reported.
-- [ ] A value equal to a static file of 2 lines is not reported.
-- [ ] A value holding a static file plus further text is not reported.
-- [ ] A test-data file equal to another file below `tests/` is not reported.
+- [x] `rules/test.yml` holds `test.fixture-copy` with `waivable: false` and a builtin enforcer; `quality check --all --rule test.fixture-copy` runs it.
+- [x] A JSON file under `tests/` whose string value equals a tracked static file outside `tests/` of at least 3 lines is reported at the line of that value, naming the copied file.
+- [x] The same holds for a YAML value and for a raw test-data file equal to the static file.
+- [x] A copy that differs only in leading or trailing whitespace, such as a missing final newline, is reported.
+- [x] A value equal to a file whose suffix `rules/kinds.yml` lists as a template suffix (such as `.j2`) is not reported.
+- [x] A value equal to a static file of 2 lines is not reported.
+- [x] A value holding a static file plus further text is not reported.
+- [x] A test-data file equal to another file below `tests/` is not reported.
 
 ### Waiver
 
-- [ ] The rule loader in `src/quality/ruledata.py` reads `waivable` as a boolean and refuses any other value; an entry without it stays waivable, so no other rule changes behaviour.
-- [ ] A `.qualityignore.yml` entry for `test.fixture-copy` leaves the finding in place and adds a finding naming the refused entry.
-- [ ] A `# nocheck: test.fixture-copy` comment in a YAML test-data file leaves the finding in place and adds a finding naming the refused comment.
+- [x] The rule loader in `src/quality/ruledata.py` reads `waivable` as a boolean and refuses any other value; an entry without it stays waivable, so no other rule changes behaviour.
+- [x] A `.qualityignore.yml` entry for `test.fixture-copy` leaves the finding in place and adds a finding naming the refused entry.
+- [x] A `# nocheck: test.fixture-copy` comment in a YAML test-data file leaves the finding in place and adds a finding naming the refused comment.
 
 ### Core
 
