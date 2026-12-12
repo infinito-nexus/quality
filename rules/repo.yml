@@ -1,0 +1,62 @@
+- id: repo.tool-config-drift
+  severity: medium
+  summary: Tool config differs from its `quality export`; run the export and commit the file it writes
+  file_level: true
+  enforcer:
+    any:
+      builtin: tool-config-drift
+      test_dirs: [tests]
+      docstring_styles:
+        args-returns:
+          select: [D]
+          ignore: [D100, D101, D102, D103, D104, D105, D106, D107, D200, D203, D204, D205, D212, D213, D215, D400, D401, D404, D406, D407, D408, D409, D413, D415]
+      exports:
+        ruff:
+          file: ruff.toml
+          format: toml
+          select_key: lint.extend-select
+          ignore_key: lint.ignore
+          select: [C901, PLR0913]
+          limits:
+            lint.mccabe.max-complexity: clean.complexity
+            lint.pylint.max-args: clean.parameters
+        prospector:
+          file: .prospector.yaml
+          format: yaml
+          tests_key: ignore-paths
+          ignore_key: pydocstyle.disable
+          limits:
+            mccabe.options.max-complexity: clean.complexity
+            pylint.options.max-args: clean.parameters
+        bandit:
+          file: .bandit.yml
+          format: yaml
+          tests_key: exclude_dirs
+          limits: {}
+        lizard:
+          file: .lizard
+          format: arguments
+          limits:
+            --CCN: clean.complexity
+            --length: clean.function-length
+            --arguments: clean.parameters
+        codacy:
+          file: .codacy.yml
+          format: codacy
+          test_engines: [bandit, prospector]
+          test_pattern: "{folder}/**"
+          covered_engines:
+            duplication: jscpd
+            hadolint: hadolint
+            ruff: ruff
+            semgrep: semgrep
+            shellcheck: shellcheck
+            trivy: trivy
+          ui_steps:
+            - text: "Codacy > Repository > Code patterns > Lizard: set the cyclomatic complexity threshold to {limit}"
+              rule: clean.complexity
+            - text: "Codacy > Repository > Code patterns > Lizard: set the function length threshold to {limit}"
+              rule: clean.function-length
+            - text: "Codacy > Repository > Code patterns > Lizard: set the parameter count threshold to {limit}"
+              rule: clean.parameters
+            - text: "Codacy > Repository > Code patterns > Prospector: switch on Use configuration file"

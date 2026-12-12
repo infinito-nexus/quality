@@ -1,0 +1,122 @@
+import tomllib
+
+import yaml
+
+from quality.export.render import drift_settings, limit_of
+from quality.ruledata import load
+from tests.integration.support import RULES, quality, raw_tool, report
+
+DRIFT = "repo.tool-config-drift"
+SCANNING = ".quality/scanning.yml"
+ARGS_RETURNS = "args-returns"
+PKGMGR_STYLE = '''def merge(left: dict, right: dict) -> dict:
+    """
+    Args:
+        left: Base mapping.
+        right: Mapping whose keys win.
+
+    Returns:
+        The merged mapping.
+    """
+    return {**left, **right}
+
+
+class Holder:
+    """
+    Args:
+        value: Held value.
+    """
+
+    def __init__(self, value):
+        self.value = value
+'''
+LOWERCASE_SUMMARY = 'def run():\n    """run it."""\n    return 1\n'
+
+
+def limit(rule_id: str) -> int:
+    return limit_of(load(RULES), rule_id)
+
+
+def export(target, *args: str):
+    result = quality(target.path, "export", *args)
+    assert result.returncode == 0, result.stderr
+    return result
+
+
+def drift_paths(target) -> list:
+    result = target.check("--all", "--json")
+    return sorted(item["path"] for item in report(result)["findings"] if item["rule"] == DRIFT)
+
+
+def test_ruff_loads_the_export(target):
+    target.write("sample.py", PKGMGR_STYLE)
+    export(target, "ruff", "--write")
+    document = tomllib.loads((target.path / "ruff.toml").read_text(encoding="utf-8"))
+    assert document["lint"]["mccabe"]["max-complexity"] == limit("clean.complexity")
+    result = raw_tool(target.path, "ruff", "check", "--no-cache", "--config", "ruff.toml", "sample.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_args_returns_ruff_export_passes_pkgmgr_docstrings(target):
+    target.write(SCANNING, f"docstring_style: {ARGS_RETURNS}\n")
+    export(target, "ruff", "--write")
+    target.write("sample.py", PKGMGR_STYLE)
+    passed = raw_tool(target.path, "ruff", "check", "--no-cache", "--config", "ruff.toml", "sample.py")
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    target.write("other.py", LOWERCASE_SUMMARY)
+    failed = raw_tool(target.path, "ruff", "check", "--no-cache", "--config", "ruff.toml", "other.py")
+    assert failed.returncode == 1, failed.stderr
+    assert "D403" in failed.stdout
+
+
+def test_lizard_loads_the_exported_arguments(target):
+    target.write("sample.py", PKGMGR_STYLE)
+    arguments = export(target, "lizard").stdout.splitlines()
+    limits = drift_settings(load(RULES))["exports"]["lizard"]["limits"]
+    assert sorted(arguments) == sorted(f"{key}={limit(rule_id)}" for key, rule_id in limits.items())
+    result = raw_tool(target.path, "lizard", *arguments, "sample.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_bandit_and_prospector_exports_are_yaml_mappings(target):
+    for name, file in (("bandit", ".bandit.yml"), ("prospector", ".prospector.yaml")):
+        export(target, name, "--write")
+        assert isinstance(yaml.safe_load((target.path / file).read_text(encoding="utf-8")), dict)
+
+
+def test_codacy_export_prints_the_operator_steps(target):
+    result = export(target, "codacy", "--write")
+    engines = yaml.safe_load((target.path / ".codacy.yml").read_text(encoding="utf-8"))["engines"]
+    assert engines["shellcheck"] == {"enabled": False}
+    steps = [line for line in result.stderr.splitlines() if "operator step" in line]
+    assert any(line.endswith(f"cyclomatic complexity threshold to {limit('clean.complexity')}") for line in steps)
+
+
+def test_opted_out_export_writes_nothing(target):
+    target.write(SCANNING, "tools:\n  codacy: {enabled: false, reason: this repository has no Codacy}\n")
+    result = export(target, "codacy", "--write")
+    assert "this repository has no Codacy" in result.stderr
+    assert not (target.path / ".codacy.yml").exists()
+
+
+def test_scanning_entry_without_reason_exits_2(target):
+    target.write(SCANNING, "tools:\n  codacy: {enabled: false}\n")
+    result = quality(target.path, "export", "codacy")
+    assert result.returncode == 2
+    assert "reason" in result.stderr
+
+
+def test_drift_reports_a_stale_config_until_it_is_exported_again(target):
+    stale = limit("clean.complexity") + 1
+    target.write("ruff.toml", f"[lint.mccabe]\nmax-complexity = {stale}\n")
+    target.write(".lizard", f"--CCN={stale}\n")
+    target.commit()
+    assert drift_paths(target) == [".lizard", "ruff.toml"]
+    export(target, "ruff", "--write")
+    export(target, "lizard", "--write")
+    target.commit()
+    assert drift_paths(target) == []
+    target.write(".codacy.yml", "engines: {}\n")
+    target.write(SCANNING, "tools:\n  codacy: {enabled: false, reason: Codacy is configured in its UI here}\n")
+    target.commit()
+    assert drift_paths(target) == []
