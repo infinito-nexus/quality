@@ -154,7 +154,11 @@ def test_a_row_with_another_context_accepts_no_twin():
     assert ledger.accepted([(RULE, "b.py", SHA, "2" * 40)], reviewed) == [False]
 
 
-@pytest.mark.parametrize("line", ["not json", '{"rule": "x", "path": "a.py"}', "[1, 2]"], ids=["text", "no-sha1", "list"])
+@pytest.mark.parametrize(
+    "line",
+    ["not json", '{"rule": "x", "path": "a.py"}', "[1, 2]", '{"rule": [], "path": "a.py", "sha1": "x"}', '{"rule": "x", "path": "a.py", "sha1": "x", "context": {}}'],
+    ids=["text", "no-sha1", "list", "unhashable-rule", "unhashable-context"],
+)
 def test_a_malformed_row_names_its_source_and_line(line):
     good = f'{{"rule": "{RULE}", "path": "a.py", "sha1": "{SHA}"}}\n\n'
     with pytest.raises(ValueError, match="ledger.jsonl:3: want a JSON row"):

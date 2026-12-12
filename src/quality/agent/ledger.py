@@ -119,6 +119,7 @@ def parse(text: str, source: str) -> set[Key]:
         try:
             row = json.loads(line)
             key = (row["rule"], row["path"], row["sha1"], row.get("context"))
+            hash(key)
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ValueError(f"{source}:{number}: want a JSON row with rule, path and sha1") from None
         keys.add(key + recorded_neighbours(row, key[3], f"{source}:{number}"))
