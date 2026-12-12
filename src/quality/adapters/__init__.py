@@ -358,10 +358,7 @@ class Collector:
     def staged(self, tool: str, binary: str, command, snapshot) -> list:
         """
         Args:
-            tool: Tool name from tools.yml.
-            binary: Its resolved executable.
-            command: One chunk of the adapter's command.
-            snapshot: Snapshot holding the files.
+            tool, binary, command, snapshot: As run_chunk takes them.
 
         Returns:
             The chunk's findings. An adapter with `operands` stages its input
