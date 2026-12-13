@@ -292,7 +292,7 @@ class Collector:
             raise QualityError(f"tool {tool} is allow-listed without an adapter")
         binary = self.runtime.resolve(tool)
         settings = self.tool_settings(tool, snapshot)
-        settings = {**settings, "threads": tool_threads(settings["threads"], len(all_files(bound)))}
+        settings = {**settings, "threads": tool_threads(require(settings, "threads", "runtime"), len(all_files(bound)))}
         hits = []
         commands = REGISTRY[tool].commands(bound, settings, self.config_file(tool, settings))
         for command in commands:
