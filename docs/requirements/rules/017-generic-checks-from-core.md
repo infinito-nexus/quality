@@ -60,9 +60,9 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Foundations
 
-- [ ] `quality check --all` reports a hadolint-free finding of a quality Dockerfile rule in `Dockerfile.j2`, `Dockerfile.ci` and `Containerfile.base` fixtures, and hadolint is never called on a `.j2` file.
+- [x] `quality check --all` reports a hadolint-free finding of a quality Dockerfile rule in `Dockerfile.j2`, `Dockerfile.ci` and `Containerfile.base` fixtures, and hadolint is never called on a `.j2` file.
 - [ ] A repository with `.quality/pins.yml` naming `roles/*/meta/services.yml` and the key `image`/`version` gets `version.*` findings there; without the file only built-in discovery runs.
-- [ ] `.quality/conventions.yml` with `enabled: false` silences every `convention.*` rule, and with `disabled: [<id>]` only that rule.
+- [x] `.quality/conventions.yml` with `enabled: false` silences every `convention.*` rule, and with `disabled: [<id>]` only that rule.
 
 ### Sub-wave 1a: pins, SPOT, security
 
