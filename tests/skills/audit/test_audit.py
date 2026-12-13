@@ -154,6 +154,18 @@ def test_control_and_format_characters_of_a_reason_never_reach_the_accept_comman
 
 
 @needs_node
+def test_unassigned_and_private_use_characters_of_a_reason_are_escaped_in_the_accept_command(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    hostile = rejected_high() | {"reason": "Only a \ue000test\u0378 constant reaches it."}
+    result = audited(target, [hostile], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 0, result.stderr
+    [line] = (target.out / f"accept-{json.loads(result.stdout)['tree']}.txt").read_text(encoding="utf-8").splitlines()
+    assert line.isprintable()
+    command = shlex.split(line)
+    assert command[command.index("--reason") + 1] == "audit: Only a \\ue000test\\u0378 constant reaches it."
+
+
+@needs_node
 def test_a_rejected_seed_with_a_stale_sha1_refuses_the_attestation(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     stale = HIGH | {"sha1": "c" * 40}
