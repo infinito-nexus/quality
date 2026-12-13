@@ -80,11 +80,20 @@ def test_report_schema_accepts_runner_output():
     assert launcher.fits(report(ignored=ignored, nocheck=nocheck), launcher.REPORT)
     assert launcher.fits(report(findings=[{**FINDING, "lens": "SRP"}], architecture=75), launcher.REPORT)
     assert launcher.fits(report(legal=50, legal_blockers=1, legal_unchecked=2), launcher.REPORT)
+    assert launcher.fits(report(findings=[{**FINDING, "related": [RELATED]}, dict(FINDING)]), launcher.REPORT)
+
+
+RELATED = {"path": "b.py", "start": 10, "end": 14}
 
 
 @pytest.mark.parametrize(
     "document",
     [
+        report(findings=[{**FINDING, "related": {}}]),
+        report(findings=[{**FINDING, "related": [{**RELATED, "start": True}]}]),
+        report(findings=[{**FINDING, "related": [{**RELATED, "end": "14"}]}]),
+        report(findings=[{**FINDING, "related": [{"path": "b.py", "start": 10}]}]),
+        report(findings=[{**FINDING, "related": [{**RELATED, "message": "leak"}]}]),
         report(extra=1),
         report(findings=[{"rule": "r"}]),
         report(findings=[{**report()["findings"][0], "line": True}]),
