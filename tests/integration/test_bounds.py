@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,44 @@ def test_tool_timeout_exits_2(target, tmp_path, tool):
     while time.monotonic() < deadline and process_alive(pid):
         time.sleep(0.05)
     assert not process_alive(pid)
+
+
+SCRIPTS = ("a.sh", "b.sh", "c.sh")
+SLOW_CHUNK = """n=0
+for arg in "$@"; do
+  case "$arg" in {match}) n=$((n + 1)) ;; esac
+done
+[ "$n" -gt {limit} ] && exec sleep 600
+exec '{real}' "$@"
+"""
+
+
+def shellcheck_slow_on(target, tmp_path, match: str, limit: int):
+    for name in SCRIPTS:
+        target.write(name, "#!/bin/sh\necho $1\n")
+    target.commit()
+    rules = rules_copy(tmp_path / "rules", target.deep)
+    edit_yaml(rules / "tools.yml", lambda document: document["shellcheck"].update(timeout=5))
+    shims = tmp_path / "shims"
+    write_shim(shims, "shellcheck", SLOW_CHUNK.format(match=match, limit=limit, real=shutil.which("shellcheck")))
+    return target.check("--all", "--json", "--rules", str(rules), path_value=path_with(shims))
+
+
+def test_a_chunk_past_its_timeout_runs_again_in_halves_and_keeps_every_finding(target, tmp_path):
+    result = shellcheck_slow_on(target, tmp_path, "*.sh", 1)
+    assert result.returncode == 1, result.stderr
+    unhindered = target.check("--all", "--json")
+    assert sorted((item["rule"], item["path"]) for item in report(result)["findings"]) == sorted(
+        (item["rule"], item["path"]) for item in report(unhindered)["findings"]
+    )
+    assert {item["path"] for item in report(result)["findings"]} >= set(SCRIPTS)
+
+
+def test_a_single_file_past_its_timeout_fails_closed_naming_it(target, tmp_path):
+    result = shellcheck_slow_on(target, tmp_path, "b.sh", 0)
+    assert result.returncode == 2
+    assert "timeout" in result.stderr
+    assert "b.sh" in result.stderr
 
 
 def process_alive(pid: int) -> bool:
