@@ -24,6 +24,7 @@ class Hit:
     ids: frozenset
     group: tuple
     tool: str = ""
+    side: tuple = ()
 
 
 def code_hit(rule: Rule, path: str, row: int | None, message: str, snapshot) -> Hit:

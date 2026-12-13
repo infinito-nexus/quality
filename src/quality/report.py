@@ -128,12 +128,13 @@ def legal_fields(legal: Legal | None) -> dict:
 def related_of(hit) -> list:
     """
     Args:
-        hit: Internal finding of a group, such as one side of a clone.
+        hit: Internal finding of a group, such as one side of a clone, with
+            its own side, so a file-level rule without a line still knows it.
 
     Returns:
         Path, first and last line of every other side of its group.
     """
-    return [{"path": path, "start": start, "end": end} for path, start, end in hit.group if (path, start) != (hit.path, hit.line)]
+    return [{"path": path, "start": start, "end": end} for path, start, end in hit.group if (path, start, end) != hit.side]
 
 
 def public_finding(hit) -> dict:

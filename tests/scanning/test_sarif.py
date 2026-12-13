@@ -79,7 +79,7 @@ def test_a_result_carries_rule_id_level_and_a_repository_relative_line():
 
 
 def test_a_clone_result_carries_its_other_side_as_a_related_location():
-    clone = replace(hit("clean.clones", "a.py", 3, "jscpd"), group=(("a.py", 3, 7), ("src/b c.py", 10, 14)))
+    clone = replace(hit("clean.clones", "a.py", 3, "jscpd"), group=(("a.py", 3, 7), ("src/b c.py", 10, 14)), side=("a.py", 3, 7))
     runs = tool_runs(outcome([clone, hit(SOFT, "a.py", 1, "ruff")], ("jscpd", "ruff"), ()))
     by_rule = {result["ruleId"]: result for run in runs for result in run["results"]}
     region = {"startLine": 10, "endLine": 14}

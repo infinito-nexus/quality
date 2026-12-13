@@ -133,32 +133,33 @@ def test_public_finding_holds_only_the_allowed_fields():
     assert "CANARY" not in str(finding)
 
 
-def clone_side(path: str, line: int, group: tuple) -> SimpleNamespace:
+def clone_side(side: tuple, group: tuple, line: int | None) -> SimpleNamespace:
     rule = SimpleNamespace(id="clean.clones", severity="medium", summary="Duplicated code block", lens="DRY")
-    return SimpleNamespace(rule=rule, path=path, line=line, value=None, commit=None, message="CANARY", group=group)
+    return SimpleNamespace(rule=rule, path=side[0], line=line, value=None, commit=None, message="CANARY", group=group, side=side)
 
 
 @pytest.mark.parametrize(
-    ("side", "related"),
+    ("side", "line", "related"),
     [
-        (("a.py", 3), [{"path": "b.py", "start": 10, "end": 14}]),
-        (("b.py", 10), [{"path": "a.py", "start": 3, "end": 7}]),
+        (("a.py", 3, 7), 3, [{"path": "b.py", "start": 10, "end": 14}]),
+        (("b.py", 10, 14), 10, [{"path": "a.py", "start": 3, "end": 7}]),
+        (("a.py", 3, 7), None, [{"path": "b.py", "start": 10, "end": 14}]),
     ],
-    ids=["first-side", "second-side"],
+    ids=["first-side", "second-side", "file-level-rule"],
 )
-def test_a_clone_finding_names_only_the_other_side(side: tuple, related: list):
-    finding = public_finding(clone_side(*side, (("a.py", 3, 7), ("b.py", 10, 14))))
+def test_a_clone_finding_names_only_the_other_side(side: tuple, line: int | None, related: list):
+    finding = public_finding(clone_side(side, (("a.py", 3, 7), ("b.py", 10, 14)), line))
     assert finding["related"] == related
     assert "CANARY" not in str(finding)
 
 
 def test_a_clone_inside_one_file_names_its_other_range():
-    finding = public_finding(clone_side("a.py", 20, (("a.py", 3, 7), ("a.py", 20, 24))))
+    finding = public_finding(clone_side(("a.py", 20, 24), (("a.py", 3, 7), ("a.py", 20, 24)), 20))
     assert finding["related"] == [{"path": "a.py", "start": 3, "end": 7}]
 
 
 def test_text_and_json_name_the_related_side():
-    hit = clone_side("a.py", 3, (("a.py", 3, 7), ("b.py", 10, 14)))
+    hit = clone_side(("a.py", 3, 7), (("a.py", 3, 7), ("b.py", 10, 14)), 3)
     text = render_text(outcome([hit], []))
     assert text.splitlines()[0].endswith("(related b.py:10-14)")
     assert json.loads(render_json(outcome([hit], [])))["findings"][0]["related"] == [{"path": "b.py", "start": 10, "end": 14}]
