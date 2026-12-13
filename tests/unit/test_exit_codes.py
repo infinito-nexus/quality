@@ -1,10 +1,12 @@
 import json
+import os
+import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from quality import QualityError, printable
+from quality import QualityError, printable, shell_word
 from quality.adapters.base import chunked, chunked_groups
 from quality.cli import main
 from quality.report import (
@@ -77,6 +79,18 @@ def test_internal_error_prints_only_its_type(monkeypatch, capsys):
 )
 def test_printable_escapes_only_what_a_terminal_would_act_on(raw: str, shown: str):
     assert printable(raw) == shown
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["it's a ü.py", "a\ue000b.py", "a\nb'\\c\x1b[2J", "x\u0378y", "\udcff.py"],
+    ids=["printable", "private-use", "control-quote-backslash", "unassigned", "undecodable-byte"],
+)
+def test_shell_word_is_printable_and_bash_expands_it_to_the_same_bytes(raw: str):
+    word = shell_word(raw)
+    expanded = subprocess.run(["bash", "-c", f"printf %s {word}"], capture_output=True, check=True, env={"LC_ALL": "C"}).stdout
+    assert word.isprintable()
+    assert expanded == os.fsencode(raw)
 
 
 def test_version_exits_0(capsys):
