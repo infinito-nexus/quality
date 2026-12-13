@@ -43,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--threads", metavar="N", type=thread_count)
     check.add_argument("--rule", metavar="ID", action="append")
     check.add_argument("--sarif", metavar="FILE")
+    check.add_argument("--waivers-from", metavar="REF")
     check.add_argument("--audit", metavar="DIR")
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
@@ -130,7 +131,7 @@ def execute_check(args: argparse.Namespace) -> int:
         on_github = checked_hosted(cwd, args.rules, os.environ)
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility, args.waivers_from)
     outcome = check(options)
     if args.github:
         from quality.bots.online import online_outcome
@@ -153,8 +154,10 @@ def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
     Raises:
         QualityError: --sarif comes without --all, whose full scan alone may
             replace a tool's earlier upload, or with --rule, or --audit
-            without --sarif.
+            without --sarif, or --waivers-from without --all.
     """
+    if args.waivers_from is not None and mode != "all":
+        raise QualityError("--waivers-from needs --all: --base already takes hard-rule waivers from the base")
     if args.sarif is not None and mode != "all":
         message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
         raise QualityError(message)
