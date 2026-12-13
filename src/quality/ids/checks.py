@@ -11,16 +11,17 @@ def id_message(number: int, row: int, rows: list) -> str:
     Args:
         number: The repeated user or group id.
         row: Line of the finding.
-        rows: Line of every occurrence of the id in the file.
+        rows: Each distinct line of the id in the file, sorted.
 
     Returns:
         The finding's message, naming the id's other lines, at most SHOWN of
         them, or that it repeats on this line alone.
     """
-    others = sorted(set(rows) - {row})
-    if not others:
+    count = len(rows) - 1
+    if not count:
         return f"id {number} repeats on this line; {DEFINE}"
-    return f"id {number} also on line {listed(map(str, others), len(others))}; {DEFINE}"
+    others = (str(other) for other in rows if other != row)
+    return f"id {number} also on line {listed(others, count)}; {DEFINE}"
 
 
 def row_message(message: str, ids: int) -> str:
@@ -49,8 +50,11 @@ def repeated_rows(numbers: dict) -> dict:
     for number, places in sorted(numbers.items()):
         if len(places) < 2:
             continue
-        for row in sorted(set(places)):
-            rows.setdefault(row, [id_message(number, row, places), 0])[1] += 1
+        lines = sorted(set(places))
+        for row in lines:
+            if row not in rows:
+                rows[row] = [id_message(number, row, lines), 0]
+            rows[row][1] += 1
     return rows
 
 
