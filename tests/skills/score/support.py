@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -28,6 +29,17 @@ NEW_BLOCK = "🎯 Fix: 92 %\n💥 Break: 3 %\n💸 Tokens: 110 %\n⏱️ Velocit
 ESTIMATED_BLOCK = "🎯 Fix: 90 %\n💥 Break: 5 %\n💸 Tokens: new\n⏱️ Velocity: 130 %\n🛡️ Security: ~80 %\n🌡️ Heat: 5\n🧪 Coverage: 70 %\n🏆 Score: 52\n🚦 Gate: ⚠️ tokens new: ask the operator before the commit"
 MALFORMED_BLOCK = "🎯 Fix: 95 %\n💥 Break: 2 %\n🏆 Score: high"
 TRAILER = "Co-Authored-By: Test <test@example.org>"
+
+
+def block_lines() -> int:
+    """
+    Returns:
+        The line count of a message block: the head, one line per metric and per
+        extra but value and gate, the blank line and the gate line.
+    """
+    labels = json.loads(LABELS.read_text(encoding="utf-8"))
+    shown = len(labels["metrics"]) + len([key for key in labels["extras"] if key not in ("value", "gate")])
+    return 1 + shown + 2
 
 
 def environment(council: Path, path: Path) -> dict[str, str]:
