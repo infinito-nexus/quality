@@ -158,6 +158,7 @@ class Pinning(Analyzer):
         func = call.func
         if isinstance(func, ast.Attribute) and func.attr in WRITERS and isinstance(func.value, ast.Name):
             self.env[func.value.id] = (self.taint(func.value) - ORIGINS) | TEMP_ONLY
+            self.memo.clear()
         super().statement_call(call)
 
     def stmt_For(self, node):

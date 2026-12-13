@@ -71,8 +71,28 @@ def mixed(base, literal: bool) -> frozenset:
 
 class Expressions(Calls):
     def taint(self, node) -> frozenset:
+        """
+        Args:
+            node: An expression, or None.
+
+        Returns:
+            Its taint, evaluated once per outermost call: the memo falls on
+            the next binding, which changes what a name holds, and on exit.
+        """
         handler = getattr(self, f"expr_{type(node).__name__}", None)
-        return EMPTY if handler is None or node is None else frozenset(handler(node))
+        if handler is None or node is None:
+            return EMPTY
+        key = id(node)
+        if key in self.memo:
+            return self.memo[key]
+        self.depth += 1
+        try:
+            found = self.memo[key] = frozenset(handler(node))
+        finally:
+            self.depth -= 1
+            if not self.depth:
+                self.memo.clear()
+        return found
 
     def union(self, nodes) -> frozenset:
         return frozenset().union(*(self.taint(node) for node in nodes))
@@ -310,6 +330,7 @@ class Expressions(Calls):
                 tags = found & TAGS or tags
         found = self.union(elements)
         self.env = saved
+        self.memo.clear()
         return frozenset(labels | found | tags)
 
     def expr_ListComp(self, node):
