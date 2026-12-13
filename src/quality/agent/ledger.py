@@ -184,13 +184,13 @@ def accepted(keys: list[Key | None], reviewed: set[Key]) -> list[bool]:
             by the row's before and after hashes.
 
     Returns:
-        A flag per key, True when a row accepts it: a row with before and
-        after of the same rule, path and sha1 when those hashes occur in
-        order within the key's windows, so inserted lines keep it accepted
-        and an edited or removed neighbour brings the finding back; any row
-        with the key's exact context; a row without context only while no
-        other key of the scan shares its rule, path and sha1, so one row
-        never hides a twin.
+        A flag per key, True when a row accepts it: any row with the key's
+        exact context; while no other key of the scan shares its rule, path
+        and sha1, also a row without context, or a row with before and
+        after whose hashes occur in order within the key's windows, so
+        inserted lines keep it accepted and an edited or removed neighbour
+        brings the finding back. A twin sharing those neighbours, or an
+        empty window at a file's edge, never rides on one row.
     """
     shared = Counter(key[:3] for key in keys if key is not None)
     exact = {row[:4] for row in reviewed}
@@ -216,4 +216,4 @@ def match(key: Key, exact: set[Key], alone: bool, around: list[tuple]) -> bool:
     """
     if key[:4] in exact or (alone and (*key[:3], None) in exact):
         return True
-    return len(key) > 4 and any(inside(key[4], before) and inside(key[5], after) for before, after in around)
+    return alone and len(key) > 4 and any(inside(key[4], before) and inside(key[5], after) for before, after in around)
