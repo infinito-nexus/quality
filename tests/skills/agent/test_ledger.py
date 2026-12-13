@@ -89,6 +89,18 @@ def test_a_twin_is_accepted_only_where_its_own_neighbours_match():
     assert ledger.accepted([first, second], reviewed | {row_of(other, 3)}) == [True, True]
 
 
+@pytest.mark.parametrize(
+    ("accepted", "line"),
+    [(SOURCE[:3], 3), (SOURCE, 3)],
+    ids=["edge-of-file", "inside-the-file"],
+)
+def test_a_twin_added_next_to_an_accepted_line_rides_on_no_neighbour_row(accepted, line):
+    grown = accepted[:line] + [accepted[line - 1]] + accepted[line:]
+    keys = [listed(grown, line), listed(grown, line + 1)]
+    assert keys[0][2] == keys[1][2]
+    assert ledger.accepted(keys, {row_of(accepted, line)}) == [False, False]
+
+
 def test_a_row_with_neighbours_never_accepts_another_rule_or_path():
     key = listed(SOURCE, 3)
     row = row_of(SOURCE, 3)
