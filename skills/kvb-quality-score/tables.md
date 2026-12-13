@@ -16,8 +16,8 @@ Every layout prints the same values; gate and exit code stay:
   value, its meaning from `labels.json`, the gate last and the notes below
   the table; no journal row. With `--commits` and more than one commit in
   that range of the current directory's repository, a second table follows:
-  per commit its short sha, subject, fix, break, security, legal and
-  architecture from the last block of its message, `-` where it has none.
+  per commit its short sha, subject, fix, break, security, legal,
+  architecture, branch and history from the last block of its message, `-` where it has none.
   Every pull request body carries it, scored for the whole branch.
 
 On a skill change add `--value <n:n|?>`, the quotient of the 💰 line (`?`

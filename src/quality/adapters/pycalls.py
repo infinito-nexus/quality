@@ -38,6 +38,7 @@ from quality.adapters.pylabels import (
     os_path,
     planting,
     read_data,
+    requesting,
     texts,
     under,
     write_mode,
@@ -113,9 +114,17 @@ class Calls:
         parsed = self.parsed(node) if PARSE_NAME.search(name) else None
         if parsed is not None:
             return parsed
-        if RUN_NAME.search(name) or under(node.func, RUN_MODULES):
+        if RUN_NAME.search(name) or under(node.func, RUN_MODULES) or self.sends(node):
             return self.ran(node, name)
         return self.passthrough(node)
+
+    def sends(self, node) -> bool:
+        """
+        Returns:
+            True where the call is an HTTP request on a receiver that is not
+            parsed data, whose answer is the server's, not a text read.
+        """
+        return requesting(node) and STRUCT not in self.taint(node.func.value)
 
     def ran(self, node, name: str) -> frozenset:
         """

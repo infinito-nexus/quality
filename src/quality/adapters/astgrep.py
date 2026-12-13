@@ -21,6 +21,7 @@ from quality.suppress import (
     DECLARATION_FILE,
     declaration,
     language_patterns,
+    waived_row,
     with_declaration,
 )
 
@@ -28,6 +29,7 @@ CONFIG_NAME = "sgconfig.yml"
 SHARED_FILE = "shared.yml"
 RULE_SEPARATOR = "/"
 INCOMPLETE = "coding.parse-incomplete"
+NOCHECK_ABOVE = "nocheck_above"
 IGNORE_SOURCES = ("hidden", "dot", "exclude", "global", "parent", "vcs")
 FLAGS = [
     "--json=stream",
@@ -301,7 +303,8 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         snapshot: Snapshot holding the files.
 
     Returns:
-        The findings, on the lines reported_rows names. A file the parser
+        The findings, on the lines reported_rows names, or waivable_rows()
+        for a rule that takes its nocheck above the match. A file the parser
         could not read in full, or that is no UTF-8, is recorded in the
         snapshot's `unparsed` for every language; it is a finding only where
         coding.parse-incomplete binds the language.
@@ -316,6 +319,27 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         if prefix(match["ruleId"]) == INCOMPLETE:
             snapshot.unparsed.add(path)
         if owner is not None and rows and path in owner[1] and stands(match, snapshot, path, rows[0]):
+            rows = waivable_rows(match, rows, snapshot, path, owner[0].id)
             hits.extend(code_hit(owner[0], path, row, match["ruleId"], snapshot) for row in rows)
     snapshot.unparsed.update(path for path in command.files if not decodes(snapshot.data(path)))
     return hits
+
+
+def waivable_rows(match: dict, rows: list, snapshot, path: str, rule_id: str) -> list:
+    """
+    Args:
+        match: One ast-grep match.
+        rows: Its reported_rows().
+        snapshot: Snapshot holding the file.
+        path: The file.
+        rule_id: The catalogue rule owning the match.
+
+    Returns:
+        The rows, or for a rule document whose metadata sets nocheck_above,
+        the line above the first one where a nocheck naming the rule stands
+        alone there (waived_row()), since no comment can follow the opening
+        quote of a multi-line string on the match's own line.
+    """
+    if not match.get("metadata", {}).get(NOCHECK_ABOVE):
+        return rows
+    return [waived_row(snapshot, path, rows[0], rule_id, set())]

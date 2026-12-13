@@ -84,10 +84,10 @@ class TestCommitTable(PrTableCase):
         done = self.score(fixture.a, "--commits", f"{fixture.old}..{fixture.plain}")
         short = {sha: fixture.git(fixture.a, "rev-parse", "--short", sha) for sha in (fixture.new, fixture.estimated, fixture.malformed, fixture.plain)}
         rows = {row[0]: row[2:] for row in tables(done.stdout)[1]}
-        self.assertEqual(rows[short[fixture.new]], ["92 %", "3 %", "100 %", MISSING, MISSING])
-        self.assertEqual(rows[short[fixture.estimated]], ["90 %", "5 %", "~80 %", MISSING, MISSING])
-        self.assertEqual(rows[short[fixture.malformed]], ["95 %", "2 %", MISSING, MISSING, MISSING])
-        self.assertEqual(rows[short[fixture.plain]], [MISSING] * 5)
+        self.assertEqual(rows[short[fixture.new]], ["92 %", "3 %", "100 %", MISSING, MISSING, MISSING, MISSING])
+        self.assertEqual(rows[short[fixture.estimated]], ["90 %", "5 %", "~80 %", MISSING, MISSING, MISSING, MISSING])
+        self.assertEqual(rows[short[fixture.malformed]], ["95 %", "2 %", MISSING, MISSING, MISSING, MISSING, MISSING])
+        self.assertEqual(rows[short[fixture.plain]], [MISSING] * 7)
         self.assertEqual(len(rows), 5)
 
     def test_former_labels_legal_architecture_and_a_pipe_in_the_subject(self):
@@ -96,7 +96,7 @@ class TestCommitTable(PrTableCase):
         first = self.commit(repo, "feat: a | b", "Metrics:\n🎯 Fix: 91 %\n💥 Break: 4 %\n💸 Cost: 90 %\n🛡️ Security: ~95 % ¹\n⚖️ Legal: 98 %\n🏛️ Architecture: 100 %\n🏆 Score: 80")
         second = self.commit(repo, "fix: c", "🎯 Fix: 99 %\n💥 Break: 1 %\n🏆 Score: 98")
         done = self.score(repo, "--commits", "HEAD~2..HEAD")
-        self.assertEqual(tables(done.stdout)[1], [[first, "feat: a \\| b", "91 %", "4 %", "~95 %", "98 %", "100 %"], [second, "fix: c", "99 %", "1 %", MISSING, MISSING, MISSING]])
+        self.assertEqual(tables(done.stdout)[1], [[first, "feat: a \\| b", "91 %", "4 %", "~95 %", "98 %", "100 %", MISSING, MISSING], [second, "fix: c", "99 %", "1 %", MISSING, MISSING, MISSING, MISSING, MISSING]])
 
     def test_one_commit_prints_the_overall_table_alone(self):
         repo = self.tmp / "repo"

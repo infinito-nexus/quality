@@ -20,9 +20,13 @@ COPY service/web/quality_web ./quality_web
 COPY ansible/roles/web-app-cst-quality-check/files/python/script.py ./launcher.py
 COPY --from=widget /widget ./quality_web/static/altcha
 COPY --from=catalogs /locale ./quality_web/locale
+ARG QUALITY_WEB_PORT
+RUN test -n "${QUALITY_WEB_PORT}"
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    QUALITY_WEB_ID=65532
+    QUALITY_WEB_ID=65532 \
+    QUALITY_WEB_PORT=${QUALITY_WEB_PORT} \
+    GUNICORN_CMD_ARGS=--bind=0.0.0.0:${QUALITY_WEB_PORT}
 USER ${QUALITY_WEB_ID}:${QUALITY_WEB_ID}
-EXPOSE 8080
-HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD ["python3", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8080/healthz', headers={'X-Real-IP': '127.0.0.1'}), timeout=4)"]
-CMD ["gunicorn", "--workers=1", "--threads=8", "--bind=0.0.0.0:8080", "quality_web:create_app('/etc/quality-web/config.json')"]
+EXPOSE ${QUALITY_WEB_PORT}
+HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD ["python3", "-c", "import os, urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:%s/healthz' % os.environ['QUALITY_WEB_PORT'], headers={'X-Real-IP': '127.0.0.1'}), timeout=4)"]
+CMD ["gunicorn", "--workers=1", "--threads=8", "quality_web:create_app('/etc/quality-web/config.json')"]

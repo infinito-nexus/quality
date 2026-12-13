@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db
-from quality.adapters import Collector, Runtime, chunked_groups, reads_by_name
-from quality.adapters.base import thread_environment
+from quality.adapters import Collector, Runtime, reads_by_name
+from quality.adapters.base import chunked_groups, thread_environment
 from quality.adapters.builtin import (
     changed_folders,
     folder_items,
@@ -52,7 +52,7 @@ from quality.snapshot import (
     materialize,
     refuse_control_names,
 )
-from quality.waivers import finding_notes, suppressed
+from quality.waivers import base_side_entries, finding_notes, hard_waivers, suppressed
 
 FAST = "fast"
 FAST_TIER = (FAST,)
@@ -74,6 +74,7 @@ class Options:
     threads: int | None
     selected: list | None
     visibility: str | None = None
+    waivers: str | None = None
 
 
 def tier_of(rule) -> str:
@@ -396,7 +397,7 @@ def plan_baseline(session: Session, plan: Plan):
     )
 
 
-def check_all(session: Session, _options: Options) -> Outcome:
+def check_all(session: Session, options: Options) -> Outcome:
     head = session.snapshot(session.repo.index_entries(), "head")
     tree = session.repo.index_tree()
     if not head.files and not head.unchecked:
@@ -406,10 +407,11 @@ def check_all(session: Session, _options: Options) -> Outcome:
     hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
     hits += session.structure(head, None, None) + bot_hits(session, head, True)
-    entries = parse_ignore(head.ignore_data(), session.data)
-    soft = entries + folder_entries(head.nocheck_data(), session.data)
+    head_entries = parse_ignore(head.ignore_data(), session.data)
+    soft = head_entries + folder_entries(head.nocheck_data(), session.data)
+    entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
     kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries))
-    refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored])
+    refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
@@ -434,14 +436,6 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     return judged(session, plan, notes)
 
 
-def base_side_entries(session: Session, base: str) -> list:
-    try:
-        blob = session.repo.ignore_blob(base, session.data.limit("blob_max_bytes"))
-        return parse_ignore(blob, session.data)
-    except QualityError:
-        return []
-
-
 def check_base(session: Session, options: Options) -> Outcome:
     repo = session.repo
     base = repo.merge_base(options.ref)
@@ -451,7 +445,7 @@ def check_base(session: Session, options: Options) -> Outcome:
     head = session.snapshot(head_tree, "head")
     head_entries = parse_ignore(head.ignore_data(), session.data)
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
-    base_entries = base_side_entries(session, base)
+    base_entries = base_side_entries(repo, session.data, base)
     notes = (
         session.database_notes()
         + audit_lines(base_entries, head_entries)

@@ -8,7 +8,7 @@ FIELD = "\x00"
 RECORD = "\x1e"
 LOG_FORMAT = "--format=%h%x00%s%x00%B%x1e"
 MISSING = "-"
-COLUMNS = ("fix", "break", "security", "legal", "architecture")
+COLUMNS = ("fix", "break", "security", "legal", "architecture", "branch", "history")
 
 
 class Commit(NamedTuple):

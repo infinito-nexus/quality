@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from quality import QualityError, printable
-from quality.adapters import chunked, chunked_groups
+from quality.adapters.base import chunked, chunked_groups
 from quality.cli import main
 from quality.report import (
     Legal,

@@ -8,6 +8,8 @@
     build:
       context: {{ QUALITY_CHECK_BUILD_DIR }}
       dockerfile: service/web/Dockerfile
+      args:
+        QUALITY_WEB_PORT: "{{ QUALITY_CHECK.ports.internal.http }}"
     {% endif %}
     {{ lookup('compose_only', 'container_name', QUALITY_CHECK.name) }}
     {% if QUALITY_CHECK_PULL_POLICY %}

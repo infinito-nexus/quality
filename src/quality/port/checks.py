@@ -1,6 +1,7 @@
 import re
 from itertools import islice
 
+from quality.declared.ports import PATH, port_sources
 from quality.gate import code_hit
 from quality.port.places import port_places
 from quality.ruledata import gitignore_spec, require
@@ -31,12 +32,12 @@ def port_message(port: int, path: str, row: int, rows: dict, defined: list) -> s
         path: File of the finding.
         row: Line of the finding.
         rows: Each file naming the port, sorted, to its sorted lines there.
-        defined: The env files among them, sorted.
+        defined: The port sources among them, sorted.
 
     Returns:
-        The finding's message: the env files to reference, or else the other
-        lines of the same file and the other files naming the port, at most
-        SHOWN of each named.
+        The finding's message: the port sources to reference, or else the
+        other lines of the same file and the other files naming the port, at
+        most SHOWN of each named.
     """
     if defined:
         return f"port {port} is defined in {listed(defined, len(defined))}; reference it from there"
@@ -53,26 +54,63 @@ def duplicate_ports(item, snapshot) -> list:
     Args:
         item: Bound rule; settings carry the `files` patterns of the config
             and build files and the `sources` patterns of the env files.
-        snapshot: Snapshot of the whole tree or index.
+        snapshot: Snapshot of the whole tree or index; the `sources` of its
+            .quality/ports.yml add the repository's own port sources.
 
     Returns:
         One finding per line of a file of the run that names a port in a port
         context which two or more lines of one unit's config or build files
-        name, in one file or in several, for the lowest such port of the line
-        with the count of the others; a line of an env file is the port's one
-        definition and never a finding.
+        or port sources name, in one file or in several, for the lowest such
+        port of the line with the count of the others; a line of a port
+        source, an env file or a declared one, is the port's one definition
+        and never a finding.
     """
     rule = item.binding.rule
-    sources = gitignore_spec(require(item.binding.settings, "sources", f"enforcer of {rule.id}"))
+    declared = port_sources(snapshot)
+    own = gitignore_spec(declared)
+    sources = (gitignore_spec(require(item.binding.settings, "sources", f"enforcer of {rule.id}")), own)
+    paths = snapshot.paths()
+    files = port_files(item, paths, own)
     changed = set(item.files)
-    alone = len({unit(path) for path in snapshot.paths()} - {""}) == 1
-    paths = build_files(item, snapshot.paths(), {})
+    alone = len({unit(path) for path in paths} - {""}) == 1
     rows = {}
-    for port, places in sorted(port_places(snapshot, paths).items()):
+    for port, places in sorted(port_places(snapshot, files, own).items()):
         for group in units(places, alone):
             for path, row, message in port_rows(port, group, sources, changed):
                 rows.setdefault((path, row), [message, 0])[1] += 1
     return [code_hit(rule, path, row, row_message(*found), snapshot) for (path, row), found in sorted(rows.items())]
+
+
+def port_files(item, paths: list, own) -> list:
+    """
+    Args:
+        item: Bound rule whose `files` patterns name the config and build
+            files.
+        paths: Every file of the snapshot.
+        own: Spec of the sources .quality/ports.yml declares.
+
+    Returns:
+        The config and build files, without .quality/ports.yml, which only
+        selects the rule, then the declared sources outside them and the
+        rule's excludes.
+    """
+    rule = item.binding.rule
+    files = [path for path in build_files(item, paths, {}) if path != PATH]
+    read = set(files)
+    return files + [path for path in paths if path not in read and own.match_file(path) and not rule.excludes(path)]
+
+
+def is_source(path: str, sources) -> bool:
+    """
+    Args:
+        path: A file of the repository.
+        sources: Specs of the port sources, each matched on its own so a
+            declared exclusion never drops an env file.
+
+    Returns:
+        Whether any of them matches the file.
+    """
+    return any(spec.match_file(path) for spec in sources)
 
 
 def unit(path: str) -> str:
@@ -111,22 +149,23 @@ def port_rows(port: int, places: dict, sources, changed: set) -> list:
     Args:
         port: A port number.
         places: Each file naming the port, to its lines there.
-        sources: Spec of the env files that may define a port.
+        sources: Specs of the port sources, the env files and the declared
+            ones, for is_source().
         changed: Files of the run.
 
     Returns:
-        (path, row, message) per line of a changed file outside the env files
-        naming the port, when two or more lines name it, in one file or in
-        several.
+        (path, row, message) per line of a changed file outside the port
+        sources naming the port, when two or more lines name it, in one file
+        or in several.
     """
     rows = {path: sorted(set(places[path])) for path in sorted(places)}
     if sum(len(lines) for lines in rows.values()) < 2:
         return []
-    defined = [path for path in rows if sources.match_file(path)]
+    defined = [path for path in rows if is_source(path, sources)]
     return [
         (path, row, port_message(port, path, row, rows, defined))
         for path in rows
-        if path in changed and not sources.match_file(path)
+        if path in changed and path not in defined
         for row in rows[path]
     ]
 
