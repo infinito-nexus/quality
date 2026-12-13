@@ -1,8 +1,10 @@
 import posixpath
 
+from quality import QualityError
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
 from quality.ignorefile import entry_lines, folder_lines, split_ignored, waived_pairs
+from quality.ignorefile import parse as parse_ignore
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.report import sorted_hits
 from quality.ruledata import (
@@ -15,6 +17,56 @@ from quality.ruledata import (
 from quality.suppress import idle, nocheck_rule, split_nocheck
 
 NOCHECK_BYTES = b"nocheck:"
+
+
+def base_side_entries(repo, data: RuleData, base: str) -> list:
+    """
+    Args:
+        repo: The repository under check.
+        data: Rule data of the run.
+        base: A commit.
+
+    Returns:
+        The `.qualityignore.yml` entries at that commit, none where it holds
+        no readable file.
+    """
+    try:
+        blob = repo.ignore_blob(base, data.limit("blob_max_bytes"))
+        return parse_ignore(blob, data)
+    except QualityError:
+        return []
+
+
+def base_waived(data: RuleData, entry) -> bool:
+    """
+    Args:
+        data: Rule data of the run.
+        entry: A head-side `.qualityignore.yml` entry.
+
+    Returns:
+        Whether it names a rule whose waivers --waivers-from reads from the
+        base side, so the head entry is never consulted and cannot be stale.
+    """
+    return any(rule.waived_from_base() for rule in data.members(entry.rule))
+
+
+def hard_waivers(repo, data: RuleData, ref: str | None, head_entries: list) -> tuple:
+    """
+    Args:
+        repo: The repository under check.
+        data: Rule data of the run.
+        ref: The --waivers-from ref, or None.
+        head_entries: The head side's `.qualityignore.yml` entries.
+
+    Returns:
+        The entries consulted for hard and changed_only rules, the head's
+        without a ref, else those at the merge base with it, and the head
+        entries that are then never consulted.
+    """
+    if ref is None:
+        return head_entries, []
+    base = base_side_entries(repo, data, repo.merge_base(ref))
+    return base, [entry for entry in head_entries if base_waived(data, entry)]
 
 
 def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> list:
