@@ -1,6 +1,7 @@
 import yaml
 
 from quality import QualityError
+from quality.uniqueyaml import load_unique
 
 
 def document(snapshot, path: str) -> dict | None:
@@ -15,14 +16,17 @@ def document(snapshot, path: str) -> dict | None:
 
     Raises:
         QualityError: The file is a link or over the size limit, is no valid
-            YAML, or holds no mapping.
+            YAML, repeats a key of one mapping, or holds no mapping.
     """
     if path in snapshot.irregular or path in snapshot.unchecked:
         raise QualityError(f"{path} must be a regular file under the size limit")
     if path not in snapshot.files:
         return None
     try:
-        loaded = yaml.safe_load(snapshot.data(path))
+        loaded = load_unique(snapshot.data(path))
+    except yaml.constructor.ConstructorError as error:
+        message = f"{path}: {error.problem}"
+        raise QualityError(message) from None
     except yaml.YAMLError:
         message = f"{path} is not valid YAML"
         raise QualityError(message) from None

@@ -1,7 +1,7 @@
 import re
 from itertools import islice
 
-from quality.declared.ports import port_sources
+from quality.declared.ports import PATH, port_sources
 from quality.gate import code_hit
 from quality.port.places import port_places
 from quality.ruledata import gitignore_spec, require
@@ -68,11 +68,9 @@ def duplicate_ports(item, snapshot) -> list:
     rule = item.binding.rule
     declared = port_sources(snapshot)
     own = gitignore_spec(declared)
-    sources = gitignore_spec([require(item.binding.settings, "sources", f"enforcer of {rule.id}"), declared])
+    sources = (gitignore_spec(require(item.binding.settings, "sources", f"enforcer of {rule.id}")), own)
     paths = snapshot.paths()
-    files = build_files(item, paths, {})
-    read = set(files)
-    files += [path for path in paths if path not in read and own.match_file(path) and not rule.excludes(path)]
+    files = port_files(item, paths, own)
     changed = set(item.files)
     alone = len({unit(path) for path in paths} - {""}) == 1
     rows = {}
@@ -81,6 +79,38 @@ def duplicate_ports(item, snapshot) -> list:
             for path, row, message in port_rows(port, group, sources, changed):
                 rows.setdefault((path, row), [message, 0])[1] += 1
     return [code_hit(rule, path, row, row_message(*found), snapshot) for (path, row), found in sorted(rows.items())]
+
+
+def port_files(item, paths: list, own) -> list:
+    """
+    Args:
+        item: Bound rule whose `files` patterns name the config and build
+            files.
+        paths: Every file of the snapshot.
+        own: Spec of the sources .quality/ports.yml declares.
+
+    Returns:
+        The config and build files, without .quality/ports.yml, which only
+        selects the rule, then the declared sources outside them and the
+        rule's excludes.
+    """
+    rule = item.binding.rule
+    files = [path for path in build_files(item, paths, {}) if path != PATH]
+    read = set(files)
+    return files + [path for path in paths if path not in read and own.match_file(path) and not rule.excludes(path)]
+
+
+def is_source(path: str, sources) -> bool:
+    """
+    Args:
+        path: A file of the repository.
+        sources: Specs of the port sources, each matched on its own so a
+            declared exclusion never drops an env file.
+
+    Returns:
+        Whether any of them matches the file.
+    """
+    return any(spec.match_file(path) for spec in sources)
 
 
 def unit(path: str) -> str:
@@ -119,7 +149,8 @@ def port_rows(port: int, places: dict, sources, changed: set) -> list:
     Args:
         port: A port number.
         places: Each file naming the port, to its lines there.
-        sources: Spec of the port sources, env files and declared ones.
+        sources: Specs of the port sources, the env files and the declared
+            ones, for is_source().
         changed: Files of the run.
 
     Returns:
@@ -130,11 +161,11 @@ def port_rows(port: int, places: dict, sources, changed: set) -> list:
     rows = {path: sorted(set(places[path])) for path in sorted(places)}
     if sum(len(lines) for lines in rows.values()) < 2:
         return []
-    defined = [path for path in rows if sources.match_file(path)]
+    defined = [path for path in rows if is_source(path, sources)]
     return [
         (path, row, port_message(port, path, row, rows, defined))
         for path in rows
-        if path in changed and not sources.match_file(path)
+        if path in changed and path not in defined
         for row in rows[path]
     ]
 

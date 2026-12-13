@@ -92,3 +92,25 @@ def test_a_line_naming_several_repeated_ports_is_one_finding(target):
 def test_a_comment_naming_the_port_is_no_place(target):
     files = {"Dockerfile": EXPOSED, "Makefile": "# see http://localhost:8080\n"}
     assert port_findings(target, files) == []
+
+
+def test_a_declared_exclusion_keeps_env_files_as_port_definitions(target):
+    files = {".quality/ports.yml": "sources:\n  - 'config/**'\n  - '!**/*.env'\n", "app.env": "PORT=8080\n", "Dockerfile": EXPOSED}
+    assert port_findings(target, files) == [("Dockerfile", 2)]
+
+
+def stopped(target, declaration: str) -> str:
+    target.write("app.py", "x = 1\n")
+    target.write(".quality/ports.yml", declaration)
+    target.commit()
+    result = target.check("--all", *PORT_RULE)
+    assert result.returncode == 2
+    return result.stderr
+
+
+def test_a_malformed_declaration_stops_the_check_without_any_build_file(target):
+    assert "sources must be a non-empty list" in stopped(target, "sources: []\n")
+
+
+def test_a_declaration_repeating_a_key_stops_the_check(target):
+    assert "duplicate key 'sources'" in stopped(target, "sources: [config/a.yml]\nsources: [config/b.yml]\n")
