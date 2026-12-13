@@ -50,7 +50,8 @@ def dependabot_text(spec: dict, paths: list, where: str) -> str:
     """
     Args:
         spec: The dependabot export: `interval`, the `grouped_update_types`
-            a version group takes, and the `ecosystems` in output order, each
+            a version group takes, the `cooldown_days` every version update
+            waits after a release, and the `ecosystems` in output order, each
             with its `updates` kind and `manifests`.
         paths: Sorted tracked paths.
         where: The export, for errors.
@@ -63,11 +64,12 @@ def dependabot_text(spec: dict, paths: list, where: str) -> str:
     """
     interval = require(spec, "interval", where)
     grouped = require(spec, "grouped_update_types", where)
+    cooldown = require(spec, "cooldown_days", where)
     blocks = []
     for entry in require(spec, "ecosystems", where):
         found = directories(entry, paths, where)
         if found:
-            blocks.append(ecosystem_block(entry, found, (interval, grouped), where))
+            blocks.append(ecosystem_block(entry, found, (interval, grouped, cooldown), where))
     if not blocks:
         return "version: 2\n\nupdates: []\n"
     return "version: 2\n\nupdates:\n" + "\n".join(blocks)
@@ -94,7 +96,7 @@ def directories(entry: dict, paths: list, where: str) -> list:
 
 
 def ecosystem_block(entry: dict, found: list, schedule: tuple, where: str) -> str:
-    interval, grouped = schedule
+    interval, grouped, cooldown = schedule
     name = require(entry, "name", f"{where} ecosystem")
     updates = require(entry, "updates", f"{where} ecosystem {name}")
     if updates not in UPDATES:
@@ -107,6 +109,8 @@ def ecosystem_block(entry: dict, found: list, schedule: tuple, where: str) -> st
     lines += ["    schedule:", f"      interval: {quoted(interval)}"]
     if updates == SECURITY:
         lines.append("    open-pull-requests-limit: 0")
+    else:
+        lines += ["    cooldown:", f"      default-days: {int(cooldown)}"]
     group = f"{name}-security" if updates == SECURITY else name
     lines += ["    groups:", f"      {group}:", f"        applies-to: {updates}-updates", '        patterns: ["*"]']
     if updates == VERSION:

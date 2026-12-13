@@ -9,6 +9,8 @@ updates:
       - "/tests/service"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       pip:
         applies-to: version-updates
@@ -20,6 +22,8 @@ updates:
       - "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         applies-to: version-updates
@@ -31,6 +35,8 @@ updates:
       - "**/*"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       docker:
         applies-to: version-updates
@@ -45,6 +51,8 @@ updates:
       - "**/*.j2"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       docker-compose:
         applies-to: version-updates

@@ -55,6 +55,13 @@ def test_a_version_group_takes_only_the_grouped_update_types_and_a_security_grou
     assert [entry.get("open-pull-requests-limit") for entry in document["updates"]] == [0, None]
 
 
+def test_a_version_update_waits_the_cooldown_days_and_a_security_update_none(tmp_path):
+    loaded = load_catalogue(synthetic_rules(tmp_path))
+    document = yaml.safe_load(render(loaded, "update-config", [".github/workflows/ci.yml", "go.mod"])[1])
+    cooldowns = {entry["package-ecosystem"]: entry.get("cooldown") for entry in document["updates"]}
+    assert cooldowns == {"gomod": None, "github-actions": {"default-days": 3}}
+
+
 def test_drift_compares_parsed_yaml():
     text = render(catalogue(), "coderabbit", [])[1]
     assert not drifted(text, b"inheritance: true\nreviews: {auto_review: {drafts: true}}\n")
