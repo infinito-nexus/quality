@@ -53,10 +53,11 @@ from scope import (
     output_dir,
     put,
     resolved_range,
+    shell_word,
     toplevel,
 )
 
-from quality import printable, shell_word
+from quality import printable
 from quality.agent import ledger as shared
 from quality.agent.state import root as council_root
 
