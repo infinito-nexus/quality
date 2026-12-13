@@ -187,6 +187,9 @@ class Scanner:
         self.starts = [0]
         for line in self.lines[:-1]:
             self.starts.append(self.starts[-1] + len(line) + 1)
+        self.places = {}
+        for place, line in enumerate(self.lines):
+            self.places.setdefault(line.strip(), []).append(place)
         self.words = []
         self.pending = []
         self.bodies = []
@@ -269,10 +272,26 @@ class Scanner:
     def word(self, found) -> None:
         self.add(found.group(), found.start())
 
+    def delimiter_line(self, delimiter: str, first: int) -> int | None:
+        """
+        Args:
+            delimiter: A heredoc's delimiter.
+            first: Index of the heredoc's first line.
+
+        Returns:
+            Index of the first line from first on that holds only the
+            delimiter, or None.
+        """
+        if delimiter not in self.places:
+            return None
+        places = self.places[delimiter]
+        at = bisect.bisect_left(places, first)
+        return places[at] if at < len(places) else None
+
     def read_heredocs(self) -> None:
         first = self.line_of(self.pos)
         for delimiter, caller in self.pending:
-            end = next((place for place in range(first, len(self.lines)) if self.lines[place].strip() == delimiter), None)
+            end = self.delimiter_line(delimiter, first)
             if end is not None:
                 text = "\n".join(self.lines[first:end])
                 line, name = (first - 1, None) if caller is None else (caller[1], caller[0])
