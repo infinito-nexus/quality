@@ -62,6 +62,15 @@ def test_a_version_update_waits_the_cooldown_days_and_a_security_update_none(tmp
     assert cooldowns == {"gomod": None, "github-actions": {"default-days": 3}}
 
 
+@pytest.mark.parametrize("value", ["0", "91", "'7'", "true", "2.5"], ids=["zero", "over-90", "string", "bool", "float"])
+def test_a_cooldown_github_would_refuse_is_an_error_before_anything_is_written(tmp_path, value):
+    rules = synthetic_rules(tmp_path)
+    bots = rules / "bots.yml"
+    bots.write_text(bots.read_text(encoding="utf-8").replace("cooldown_days: 3", f"cooldown_days: {value}"), encoding="utf-8")
+    with pytest.raises(QualityError, match="cooldown_days must be a whole number from 1 to 90"):
+        render(load_catalogue(rules), "update-config", [".github/workflows/ci.yml"])
+
+
 def test_drift_compares_parsed_yaml():
     text = render(catalogue(), "coderabbit", [])[1]
     assert not drifted(text, b"inheritance: true\nreviews: {auto_review: {drafts: true}}\n")
