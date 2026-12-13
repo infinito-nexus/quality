@@ -1,9 +1,10 @@
+import time
 from collections import Counter
 
 import pytest
 
 from quality.adapters import builtin
-from quality.embedded import workflow
+from quality.embedded import inline, workflow
 from quality.embedded.markup import (
     block_size,
     declarations,
@@ -17,6 +18,7 @@ from quality.embedded.recipes import make_recipes, run_bodies
 from quality.embedded.shell import embedded_bodies
 from quality.legal.index import license_of
 from quality.legal.spdx import allowed
+from tests.unit.deep.support import bound_of, snapshot_of
 
 PERMISSIVE = {"MIT", "ISC", "Apache-2.0"}
 WORKFLOW_HEAD = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - name: s\n        run: |\n"
@@ -35,12 +37,14 @@ JAVASCRIPT = 'import { execa } from "execa";\n\nawait execa("sh", ["-c", "a\\nb"
 INTERPRETER_CALLS = ["sh -c", "bash -lc", "dash -c", "zsh -c", "python3 -c", "node -e", "php -r", "perl -e", "ruby -e"]
 JOB = "    runs-on: ubuntu-latest\n    steps:\n      - &step\n        name: s\n        run: echo 1\n"
 REFERENCES = 200
+MEBIBYTE = 1 << 20
+BOUND_SECONDS = 10
 
 
 def counting(calls: Counter, name: str, original):
-    def counted(node):
+    def counted(*arguments):
         calls[name] += 1
-        return original(node)
+        return original(*arguments)
 
     return counted
 
@@ -80,6 +84,15 @@ def test_shared_step_lists_are_scanned_once(scans):
     )
     assert len(workflow.workflow_scripts(document.encode())) == 1
     assert scans["sequence_items"] == 1
+
+
+def test_steps_shared_by_jobs_of_distinct_shells_yield_one_run_each():
+    jobs = "".join(
+        f"  j{index}:\n    defaults:\n      run:\n        shell: shell{index}\n    steps: *steps\n" for index in range(1, REFERENCES)
+    )
+    steps = "".join(f"      - run: echo {index}\n" for index in range(REFERENCES))
+    document = f"on: push\njobs:\n  j0:\n    defaults:\n      run:\n        shell: shell0\n    steps: &steps\n{steps}{jobs}"
+    assert len(workflow.workflow_runs(document.encode())) == REFERENCES
 
 
 def test_invalid_yaml_yields_nothing():
@@ -376,3 +389,36 @@ def test_markdown_code_blocks_and_spans_hold_no_markup():
 def test_a_markdown_code_span_wraps_a_line_but_ends_at_a_blank_line():
     assert bodies("stops with `block: <script> exited\n<code>` first.\n", False, True) == []
     assert bodies("a `b\n\n<script>\nc()\n</script>`\n", False, True) == [("script", 3, (1, 3))]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<a" * (MEBIBYTE // 2),
+        "<" + "a" * MEBIBYTE,
+        '<a "' * (MEBIBYTE // 4),
+        "<a \"'" * (MEBIBYTE // 5),
+        "".join("`" * length + "a" for length in range(1, 1449)),
+    ],
+    ids=["tag-openings", "tag-name", "double-quotes", "mixed-quotes", "backtick-runs"],
+)
+def test_unclosed_tags_and_code_spans_take_linear_time(text):
+    started = time.perf_counter()
+    assert parsed(text, True, True) == []
+    assert time.perf_counter() - started < BOUND_SECONDS
+
+
+def test_the_markup_builtins_parse_a_file_once(tmp_path, monkeypatch):
+    calls = Counter()
+    monkeypatch.setattr(inline, "elements", counting(calls, "elements", inline.elements))
+    snapshot = snapshot_of(tmp_path, {"page.html": '<p style="a:1;b:2;c:3;d:4" onclick="x()">\n'})
+    found = [
+        check(bound_of(rule_id, "builtin", {"page.html": "html"}), snapshot)
+        for check, rule_id in [
+            (inline.markup_scripts, "clean.inline-script"),
+            (inline.inline_styles, "clean.inline-style"),
+            (inline.inline_handlers, "clean.inline-handler"),
+        ]
+    ]
+    assert [len(hits) for hits in found] == [0, 1, 1]
+    assert calls["elements"] == 1
