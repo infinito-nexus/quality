@@ -84,6 +84,29 @@ def test_the_budget_is_a_share_of_the_tightest_cgroup_room_or_the_host(tmp_path,
     assert memory.memory_budget(0.25) == 2048
 
 
+def test_scancode_on_three_files_of_a_64_gb_host_starts_three_processes(tmp_path, monkeypatch):
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(f"MemTotal: {64 << 20} kB\nMemAvailable: {60 << 20} kB\n", encoding="ascii")
+    monkeypatch.setattr(memory, "MEMINFO", meminfo)
+    monkeypatch.setattr(memory, "CGROUPS", tmp_path / "missing")
+    monkeypatch.setattr(memory.os, "cpu_count", lambda: 20)
+    monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
+    threads = memory.sized(None, DATA.tools, 0.5)
+    assert threads > 3
+    binding = next(item for item in DATA.bindings()["scancode"] if "any" in item.kinds)
+    files = ["a.py", "b.py", "c.py"]
+    bound = [Bound(binding, files, {path: frozenset({"any"}) for path in files})]
+    empty_json = tmp_path / "empty.json"
+    empty_json.write_text("{}\n", encoding="utf-8")
+    resources = {"rules_dir": RULES, "database": None, "work_dir": tmp_path, "empty_json": empty_json, "threads": threads}
+    runtime = SimpleNamespace(resources=resources, resolve=lambda tool: tool, empty_file=tmp_path / "empty.yaml", settings=lambda raw: {**raw, **resources})
+    collector = Collector(DATA, runtime)
+    prefixes = []
+    collector.run_chunk = lambda _tool, _binary, command, _snapshot: prefixes.append(command.prefix) or []
+    collector.run_tool("scancode", bound, None)
+    assert prefixes and all(holds(prefix, ["--processes", "3"]) for prefix in prefixes)
+
+
 def test_threads_accepts_one_to_the_host_cores():
     assert thread_count("1") == 1
     assert thread_count(str(os.cpu_count())) == os.cpu_count()
