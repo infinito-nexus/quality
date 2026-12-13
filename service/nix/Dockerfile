@@ -40,5 +40,4 @@ COPY --from=closure /image/ /
 COPY service/nix/squid.conf /etc/squid/squid.conf
 ENV PATH=/bin
 USER 65534:65534
-EXPOSE 3128
 ENTRYPOINT ["squid", "-N", "-f", "/etc/squid/squid.conf"]

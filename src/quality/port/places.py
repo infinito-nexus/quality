@@ -15,6 +15,7 @@ PORT_KEY = re.compile(
     r"[\"']?(?:\s*(?:::=|[:?+]=|[:=,])\s*|\s+)[\"']?(?P<port>\d{2,5})(?![\w.])"
 )
 COMMENT = re.compile(r"(?:^|\s)#.*")
+VALUE = re.compile(r"^\s*(?:-\s+)?[\"']?[\w.-]{1,128}[\"']?\s*[:=]\s*[\"']?(?P<port>\d{2,5})[\"']?\s*$")
 URL_HOST = re.compile(
     r"(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/:@'\"]+"
     r"|(?<![\w.-])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]*\])):(?P<port>\d{2,5})(?![\w.@%~+-])",
@@ -53,11 +54,28 @@ def context_ports(line: str) -> list:
     return [port for port in found if port is not None]
 
 
-def port_places(snapshot, paths: list) -> dict:
+def source_ports(line: str) -> list:
+    """
+    Args:
+        line: One line of a port source the repository declares.
+
+    Returns:
+        The ports of line_ports, plus the number a key assigns as its whole
+        value, such as `http: 8080` under the `ports:` of `meta/services.yml`,
+        sorted; each number 10 to 65535.
+    """
+    value = VALUE.match(COMMENT.sub("", line))
+    assigned = set() if value is None else {int(value.group("port"))}
+    return sorted({port for port in assigned if 0 < port <= HIGHEST} | set(line_ports(line)))
+
+
+def port_places(snapshot, paths: list, declared) -> dict:
     """
     Args:
         snapshot: Snapshot holding the files.
-        paths: Config and build files to read.
+        paths: Config and build files and declared port sources to read.
+        declared: Spec of the port sources the repository declares, whose
+            lines source_ports reads; line_ports reads every other file.
 
     Returns:
         Port number to each file naming it, to its lines there.
@@ -65,7 +83,8 @@ def port_places(snapshot, paths: list) -> dict:
     snapshot.export(paths)
     places = {}
     for path in paths:
+        ports = source_ports if declared.match_file(path) else line_ports
         for row, line in enumerate(snapshot.lines(path), 1):
-            for port in line_ports(line):
+            for port in ports(line):
                 places.setdefault(port, {}).setdefault(path, []).append(row)
     return places

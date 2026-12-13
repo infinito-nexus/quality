@@ -1,4 +1,6 @@
 SHELL := /bin/bash
+include service/web.env
+export QUALITY_WEB_PORT
 INSPECT_COMPOSE := docker compose -f service/compose.yml
 WEB_SECRET := build/web-secret
 DEV_CONFIG := build/dev-config.json
