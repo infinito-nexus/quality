@@ -5,12 +5,24 @@ EXPOSED = "FROM busybox:1.37\nEXPOSE 8080\n"
 LINKED = "URL = http://localhost:8080/health\n"
 
 
+SERVICES = {"meta/services.yml": "ports:\n  internal:\n    http: 8080\n", "Dockerfile": EXPOSED}
+DECLARED = {".quality/ports.yml": "sources:\n  - meta/services.yml\n"}
+
+
 def port_findings(target, files: dict) -> list:
     for path, text in files.items():
         target.write(path, text)
     target.commit()
     document = report(target.check("--all", "--json", *PORT_RULE))
     return sorted((item["path"], item["line"]) for item in document["findings"])
+
+
+def test_a_declared_port_source_defines_the_port_every_other_file_repeats(target):
+    assert port_findings(target, {**DECLARED, **SERVICES}) == [("Dockerfile", 2)]
+
+
+def test_without_declared_sources_a_services_file_defines_no_port(target):
+    assert port_findings(target, SERVICES) == []
 
 
 def test_a_port_defined_in_an_env_file_is_a_finding_everywhere_else(target):
