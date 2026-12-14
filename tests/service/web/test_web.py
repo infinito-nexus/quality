@@ -266,6 +266,19 @@ def test_report_without_digest(tmp_path):
     assert "digest" not in page
 
 
+def test_report_lists_files_that_were_not_fully_parsed(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "notes", "incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    result = {key: [] for key in keys} | {"parse_incomplete": ["gap.ts", "<b>x</b>.js"]}
+    document.update(database=None, result=result, finished=0)
+    (state / "reports" / f"{'e' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'e' * 32}", headers=headers()).get_data(as_text=True)
+    unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
+    assert "<li><code>gap.ts</code> could not be fully parsed, so rules may have missed findings in it.</li>" in unchecked
+    assert "&lt;b&gt;x&lt;/b&gt;.js" in unchecked
+
+
 def test_report_lists_switched_off_tools(tmp_path):
     app, state = build(tmp_path)
     keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
