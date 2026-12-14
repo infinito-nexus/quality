@@ -13,6 +13,11 @@ As the maintainer of many GitHub repositories, I want quality to know which revi
 5. **Two layers** (decision 6141536f, options 1 and 3; option 2, Allstar, dropped 2026-11-29 per decision 1): (a) rule family `repo.bots.*`, offline file rules plus online evidence rules that read check runs and settings with a read-only token; (b) `quality bots apply` switches on through the GitHub API what the API allows (vulnerability alerts, Dependabot security updates, secret scanning with push protection, private vulnerability reporting) and opens one pull request with the generated files. It plans by default (`--dry-run`); a write needs `--apply` and runs only as an operator row outside the sandbox. Rejected: a README checklist set up by hand (drifts per repository); no SaaS bots at all (loses free review coverage on public code).
 6. **Generated configs**: `quality export <coderabbit|dependabot>` writes the files from the catalogue; `repo.bots.config-drift` fails when a repository's file differs. The Dependabot default is weekly version updates for every ecosystem, grouped per ecosystem for minor and patch updates; a major update comes as a pull request of its own, so one major never holds back the auto-merge of a group. Revised 2026-12-12 (decision 54c9254d, "change the rule for all"): the language ecosystems (`pip`, `npm`, `composer`, `gomod`, `cargo`, `bundler`) moved from security updates only to version updates, because security-only froze pinned versions with no advisory (backup-docker-to-local PR 29). Before that, since 2026-11-29, only `docker`, `docker-compose` and `github-actions` had version updates. CODEOWNERS is checked for existence and a default owner, never generated.
 7. **App installation stays manual**: installing a GitHub App needs the operator's click; `quality bots apply` lists each missing installation as an operator step with its install URL.
+8. **Operator label gate** (added 2026-12-14, decisions 5030cb03 and 96886689, after a cross-repository auto-merge audit found same-repository pull requests merging without review in cosmos and horizon): a pull request merges automatically only after the label `operator-approved`, and quality proves that the operator set it from the label event's actor in the issue events API. A workflow that merges without testing for that label on the pull request is a finding. Rejected: auto-merge of any same-repository pull request.
+9. **Workflow ownership** (added 2026-12-14): `CODEOWNERS` has a line that owns `/.github/workflows/` with `@kevinveenbirkenbach`. Code-owner review is not required: the operator is the only code owner, and a required code-owner review would block the operator's own pull requests. Rejected: requiring code-owner review on every repository.
+10. **Environment deployment policy** (added 2026-12-14): every GitHub environment that holds a secret or that a job with `id-token: write` uses has a deployment policy that is not null. A branch release environment gets a branch policy; an environment of a tag-push release gets a tag policy such as `v*.*.*`, because a default-branch-only policy would stop the tag-push release. The quality `pypi` environment got the tag policy `v*.*.*` on 2026-12-14.
+11. **Pinned merge** (added 2026-12-14): every merge call is pinned to the tested head commit, with `gh pr merge --match-head-commit <sha>` or the merge API's `sha`. A merge call without the pin is a finding.
+12. **Severity of 8 to 11** (added 2026-12-14): each breach is a `high` finding and never a separate hard block of `quality check --github`; a setting the token cannot read (HTTP 403) is `not_covered`, never a pass, as in decision 3.
 
 ## Approach
 
@@ -42,7 +47,15 @@ flowchart TD
         C3 -- "🟢 yes" --> CF{"💬 Operator feedback with screenshots of a test PR's bot checks?"}
         CF -- "✏️ changes" --> C1
     end
-    CF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, release, hand-over to Skills"]
+    CF -- "👍 fits" --> E1
+    subgraph E["🔒 E · Auto-merge standard"]
+        E1["📄 repo.bots.workflow-owner, automerge-gate and merge-pin read the files"] --> E2["🌿 repo.bots.environment-policy and the label actor from the API"]
+        E2 --> E3{"🧪 Unit and recorded API tests green?"}
+        E3 -- "🔴 no: fix" --> E1
+        E3 -- "🟢 yes" --> EF{"💬 Operator feedback on the findings of the audited repositories?"}
+        EF -- "✏️ changes" --> E1
+    end
+    EF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, release, hand-over to Skills"]
 ```
 
 ## Acceptance Criteria
@@ -69,12 +82,23 @@ flowchart TD
 - [x] `quality bots apply --repo <owner/name>` without `--apply` prints the planned API calls and the config pull request and writes nothing.
 - [ ] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
 
+### Auto-merge standard
+
+- [ ] `repo.bots.automerge-gate` reports a workflow that merges a pull request (`gh pr merge` or the merge API) without a condition on the label `operator-approved`, tested on fixtures shaped like the cosmos, horizon and backup-docker-to-local workflows; a workflow whose merge step needs the label produces no finding.
+- [ ] The online evidence reports an `operator-approved` label on an open pull request whose label event actor is not the operator, tested against recorded issue events.
+- [ ] `repo.bots.workflow-owner` reports a repository with `.github/workflows/` whose `CODEOWNERS` (root, `.github/` or `docs/`) has no line owning `/.github/workflows/` with `@kevinveenbirkenbach`; a repository without workflows is not reported.
+- [ ] `repo.bots.environment-policy` reports an environment with `deployment_branch_policy: null` that holds a secret or that a job with `id-token: write` uses, tested against recorded API responses.
+- [ ] An environment of a tag-push workflow (`on.push.tags`) with only a branch policy is reported; with a tag policy such as `v*.*.*` it is not.
+- [ ] `repo.bots.merge-pin` reports a merge call without `--match-head-commit` or an API `sha`; a merge pinned to the tested head produces no finding.
+- [ ] The four rules report `high`, asserted by one unit test, and an HTTP 403 on any of their API reads reports `not_covered`.
+
 ### Docs
 
 - [ ] README lists the bot catalogue, `.quality/scanning.yml` and the operator steps, with the check date of each `free_for_public` value.
+- [ ] README lists the auto-merge rules of decisions 8 to 11, the label `operator-approved` and why code-owner review is not required.
 
 ### Tests
 
-- Unit: catalogue schema, the free-for-public guard, the opt-out schema, export drift, the visibility branches.
-- Integration: recorded GitHub API responses for evidence, settings and an apply dry-run.
-- E2E: on the public quality repository, `quality check --github` shows every required bot active, `quality bots apply --dry-run` plans nothing after setup, and the operator checkpoint shows screenshots of a test pull request with the CodeRabbit and CodeQL checks and of the default branch's head commit with the Scorecard check.
+- Unit: catalogue schema, the free-for-public guard, the opt-out schema, export drift, the visibility branches, the four auto-merge rules on workflow, `CODEOWNERS` and environment fixtures, the tag-policy case, the `not_covered` branches.
+- Integration: recorded GitHub API responses for evidence, settings, an apply dry-run, environments, deployment policies and label events.
+- E2E: on the public quality repository, `quality check --github` shows every required bot active, `quality bots apply --dry-run` plans nothing after setup, and the operator checkpoint shows screenshots of a test pull request with the CodeRabbit and CodeQL checks and of the default branch's head commit with the Scorecard check. On the audited repositories, `quality check --github` reports the auto-merge findings of the 2026-12-14 audit that are still open, and quality's own `pypi` environment reports none.
