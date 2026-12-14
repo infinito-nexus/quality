@@ -21,7 +21,15 @@ from quality.adapters import (
     shellcheck,
     trivy,
 )
-from quality.adapters.base import Bound, Skipped, all_files, chunked, gap_rule, tagged
+from quality.adapters.base import (
+    Bound,
+    Skipped,
+    all_files,
+    chunked,
+    gap_rule,
+    tagged,
+    thread_environment,
+)
 from quality.adapters.builtin import run_builtin
 from quality.adapters.memory import memory_budget, side_by_side, tool_need, tool_threads
 from quality.architecture import depcruise, importlinter
@@ -390,10 +398,11 @@ class Collector:
             which run once more with `rescan` set.
         """
         settings = self.data.tool(tool)
+        threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
         result = run(
             invocation.argv,
             str(invocation.cwd),
-            self.runtime.env,
+            {**self.runtime.env, **thread_environment(threads)},
             require(settings, "timeout", f"tools.yml {tool}"),
         )
         self.runtime.log(f"tool {tool}: exit {result.code}, files: {' '.join(command.files)}")

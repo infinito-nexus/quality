@@ -8,8 +8,8 @@ from unittest import mock
 import pytest
 
 from quality import QualityError
-from quality.adapters import REGISTRY, Collector, memory, scancode
-from quality.adapters.base import Bound, thread_environment
+from quality.adapters import REGISTRY, Collector, Invocation, memory, scancode
+from quality.adapters.base import Bound, Command, thread_environment
 from quality.adapters.memory import thread_cap
 from quality.cli import thread_count
 from quality.ruledata import BUILTIN, load
@@ -105,6 +105,29 @@ def test_scancode_on_three_files_of_a_64_gb_host_starts_three_processes(tmp_path
     collector.run_chunk = lambda _tool, _binary, command, _snapshot: prefixes.append(command.prefix) or []
     collector.run_tool("scancode", bound, None)
     assert prefixes and all(holds(prefix, ["--processes", "3"]) for prefix in prefixes)
+
+
+class Ran(Exception):
+    pass
+
+
+@pytest.mark.parametrize(("tool", "kind", "cap", "expected"), [("gitleaks", "any", 20, "3"), ("ruff", "python", 20, "3"), ("gitleaks", "any", 2, "2")])
+def test_a_tool_that_reads_its_cap_from_the_environment_gets_the_cap_its_files_reserved(tool, kind, cap, expected, tmp_path):
+    binding = next(item for item in DATA.bindings()[tool] if kind in item.kinds)
+    files = ["a.py", "b.py", "c.py"]
+    bound = [Bound(binding, files, {path: frozenset({kind}) for path in files})]
+    shared = {"PATH": "/bin", **thread_environment(cap)}
+    collector = Collector(DATA, SimpleNamespace(resources={"threads": cap}, env=shared))
+    seen = {}
+
+    def run(_argv, _cwd, env, _timeout):
+        seen.update(env)
+        raise Ran
+
+    with mock.patch("quality.adapters.run", run), pytest.raises(Ran):
+        collector.execute(tool, Invocation([tool], tmp_path), Command([], files, bound), None)
+    assert seen == {"PATH": "/bin", **thread_environment(int(expected))}
+    assert shared == {"PATH": "/bin", **thread_environment(cap)}
 
 
 def test_threads_accepts_one_to_the_host_cores():
