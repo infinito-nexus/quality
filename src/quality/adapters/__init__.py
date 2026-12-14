@@ -21,9 +21,17 @@ from quality.adapters import (
     shellcheck,
     trivy,
 )
-from quality.adapters.base import Bound, Skipped, all_files, chunked, gap_rule, tagged
+from quality.adapters.base import (
+    Bound,
+    Skipped,
+    all_files,
+    chunked,
+    gap_rule,
+    tagged,
+    thread_environment,
+)
 from quality.adapters.builtin import run_builtin
-from quality.adapters.memory import memory_budget, side_by_side, tool_need
+from quality.adapters.memory import memory_budget, side_by_side, tool_need, tool_threads
 from quality.architecture import depcruise, importlinter
 from quality.declared.conventions import switched
 from quality.gate import code_hit
@@ -240,7 +248,7 @@ class Collector:
         """
         resources = self.runtime.resources
         external = [(tool, bound) for tool, bound in tools if tool != BUILTIN]
-        need = {tool: tool_need(tool, self.data.tool(tool), resources["threads"]) for tool, _bound in external}
+        need = {tool: tool_need(tool, self.data.tool(tool), tool_threads(resources["threads"], len(all_files(bound)))) for tool, bound in external}
         results = side_by_side(external, memory_budget(resources["memory_share"]), need.get, lambda tool, bound: self.attempt(tool, bound, snapshot))
         return [results[tool] if tool in results else self.attempt(tool, bound, snapshot) for tool, bound in tools]
 
@@ -292,6 +300,7 @@ class Collector:
             raise QualityError(f"tool {tool} is allow-listed without an adapter")
         binary = self.runtime.resolve(tool)
         settings = self.tool_settings(tool, snapshot)
+        settings = {**settings, "threads": tool_threads(require(settings, "threads", "runtime"), len(all_files(bound)))}
         hits = []
         commands = REGISTRY[tool].commands(bound, settings, self.config_file(tool, settings))
         for command in commands:
@@ -389,10 +398,11 @@ class Collector:
             which run once more with `rescan` set.
         """
         settings = self.data.tool(tool)
+        threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
         result = run(
             invocation.argv,
             str(invocation.cwd),
-            self.runtime.env,
+            {**self.runtime.env, **thread_environment(threads)},
             require(settings, "timeout", f"tools.yml {tool}"),
         )
         self.runtime.log(f"tool {tool}: exit {result.code}, files: {' '.join(command.files)}")
