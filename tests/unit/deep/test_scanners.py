@@ -406,6 +406,7 @@ def test_jscpd_reads_its_own_report_once_and_names_unreadable_names(tmp_path):
     found = jscpd.parse(b"", command, snapshot)
     assert [(hit.path, hit.line) for hit in found[:2]] == [("a.py", 1), ("b.py", 2)]
     assert [hit.group for hit in found[:2]] == [(("a.py", 1, 1), ("b.py", 2, 2))] * 2
+    assert [hit.side for hit in found[:2]] == [("a.py", 1, 1), ("b.py", 2, 2)]
     assert found[2:] == [Skipped(hostile, "jscpd cannot read a name that is not UTF-8")]
     with pytest.raises(ValueError, match="no report"):
         jscpd.parse(b"", command, snapshot)

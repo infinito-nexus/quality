@@ -91,8 +91,8 @@ def parse(_stdout: bytes, command: Command, snapshot) -> list:
             for side in (clone["firstFile"], clone["secondFile"])
         )
         hits += [
-            replace(code_hit(rule, path, start, clone["format"], snapshot), group=sides)
-            for path, start, _end in sides
+            replace(code_hit(rule, side[0], side[1], clone["format"], snapshot), group=sides, side=side)
+            for side in sides
         ]
     left_out = sorted(set(all_files(command.bound)) - set(command.files))
     return hits + [Skipped(path, "jscpd cannot read a name that is not UTF-8") for path in left_out]

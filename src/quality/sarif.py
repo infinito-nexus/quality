@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from quality import QualityError, __version__
-from quality.report import sorted_hits
+from quality.report import related_of, sorted_hits
 from quality.ruledata import BUILTIN, locate, read_yaml, require
 
 VERSION = "2.1.0"
@@ -81,9 +81,25 @@ def result_of(hit, entry) -> dict:
         "message": {"text": message_of(hit)},
         "locations": [location(hit.path, start_line(hit))],
     }
+    if hit.group:
+        result["relatedLocations"] = [related_location(index, side) for index, side in enumerate(related_of(hit))]
     if entry is not None:
         result["suppressions"] = [{"kind": "external", "justification": entry.reason}]
     return result
+
+
+def related_location(index: int, side: dict) -> dict:
+    """
+    Args:
+        index: Position of the side among the finding's related sides.
+        side: Path, first and last line of one other side of its group.
+
+    Returns:
+        The SARIF related location of that side with its line range.
+    """
+    found = location(side["path"], side["start"])
+    found["physicalLocation"]["region"]["endLine"] = side["end"]
+    return {"id": index, **found}
 
 
 def descriptor(rule_id: str, text: str) -> dict:
