@@ -18,7 +18,7 @@ services:
     command:
       - >-
         mkdir -p /state/spool /state/reports /state/claimed
-        && chown 65532:65532 /state/spool
+        && chown ${QUALITY_WEB_ID:?run the stack through make up}:${QUALITY_WEB_ID:?run the stack through make up} /state/spool
         && chmod 0700 /state/spool /state/claimed
         && chmod 0755 /state/reports
     volumes:
