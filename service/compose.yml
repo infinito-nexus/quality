@@ -58,6 +58,7 @@ services:
       dockerfile: service/web/Dockerfile
       args:
         QUALITY_WEB_PORT: ${QUALITY_WEB_PORT:?run the stack through make up}
+        QUALITY_WEB_ID: ${QUALITY_WEB_ID:?run the stack through make up}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
