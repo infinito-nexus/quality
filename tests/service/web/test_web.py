@@ -313,6 +313,16 @@ def test_report_views_are_limited_per_address(tmp_path):
         assert client.get(f"/r/{'3' * 32}", headers=headers()).status_code == 404
 
 
+def test_report_published_after_the_early_check_still_counts_once(tmp_path, monkeypatch):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=2))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr(app.extensions["quality"]["spool"], "stored", lambda _job_id: False)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [200, 200, 429]
+
+
 def test_report_lists_switched_off_tools(tmp_path):
     app, state = build(tmp_path)
     keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")

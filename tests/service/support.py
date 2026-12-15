@@ -51,18 +51,23 @@ REJECTED_URLS = [
 ]
 
 
+def load_module(name, path):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_launcher():
     """
     Returns:
-        The launcher script imported as the module `launcher`.
+        The launcher script imported as the module `launcher`, after the job_storage module it imports from its own folder.
     """
-    if "launcher" in sys.modules:
-        return sys.modules["launcher"]
-    spec = importlib.util.spec_from_file_location("launcher", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["launcher"] = module
-    spec.loader.exec_module(module)
-    return module
+    load_module("job_storage", SCRIPT.with_name("job_storage.py"))
+    return load_module("launcher", SCRIPT)
 
 
 def ident(number):

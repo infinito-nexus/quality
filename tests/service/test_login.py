@@ -1,4 +1,5 @@
 import time
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -164,3 +165,36 @@ def test_login_flow_table_is_capped_and_expires(tmp_path, monkeypatch):
     flows[oldest]["created"] -= login_module.FLOW_SECONDS + 1
     assert client.get("/account/login", headers=headers(address="203.0.113.20")).status_code == 302
     assert oldest not in flows and len(flows) == 3
+
+
+class StalledLock:
+    def __init__(self, stall):
+        self.stall = stall
+
+    def __enter__(self):
+        stall, self.stall = self.stall, None
+        if stall is not None:
+            stall()
+
+    def __exit__(self, *_exception):
+        return False
+
+
+def test_a_login_that_waited_for_the_lock_expires_with_the_flows_before_it(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    FakeProvider(monkeypatch, app)
+    login = app.extensions["quality"]["login"]
+    clock = [1000.0]
+    monkeypatch.setattr(login_module, "time", SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0]))
+
+    def overtake():
+        clock[0] += 1
+        login.start()
+
+    monkeypatch.setattr(login, "lock", StalledLock(overtake))
+    login.start()
+    clock[0] += login_module.FLOW_SECONDS - 0.5
+    login.start()
+    cutoff = clock[0] - login_module.FLOW_SECONDS
+    assert len(login.flows) == 3
+    assert all(flow["created"] > cutoff for flow in login.flows.values())

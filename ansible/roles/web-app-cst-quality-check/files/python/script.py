@@ -23,6 +23,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from job_storage import CLEAN_ENV, LABEL, JobStorage, unmount
+
 JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
@@ -40,11 +42,9 @@ IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
 NOCHECK = {"path": TEXT, "line": LINE, "rule": TEXT}
 REPORT = {"findings": [FINDING], "ignored": [IGNORED], "nocheck": [NOCHECK], **dict.fromkeys(("architecture", "legal", "legal_blockers", "legal_unchecked"), (int, NOTHING))}
 REPORT.update({"unchecked": "strings", "notes": "strings", "incomplete": "strings", "parse_incomplete": "strings"})
-LABEL = "quality-check.job"
 STEP_USER = "65534:65534"
 TIMEOUT_EXIT = 124
 TOO_LARGE_EXIT = 3
-CLEAN_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 STOP_GRACE_SECONDS = 15
 STALE_TEMPORARY_SECONDS = 3600
 JOB_OVERHEAD_SECONDS, REPORT_SHARE = 180, 2
@@ -176,6 +176,7 @@ class Launcher:
         self.config, self.limits = config, config["limits"]
         self.state, self.database = config["state_dir"], config["database"]
         self.unstored = self.stopping = False
+        self.writer = threading.Lock()
         timeouts = self.limits["timeouts"]
         worst = 2 * timeouts["fetch"] + sum(timeouts[step] for step in ("prepare", "scan", "database")) + 5 * STOP_GRACE_SECONDS + JOB_OVERHEAD_SECONDS
         self.start_by = time.monotonic() + self.limits["run_seconds"] - worst
@@ -206,7 +207,7 @@ class Launcher:
                 self.cli("volume", "rm", "-f", *volumes, timeout=120)
             return
         for name in os.listdir(self.config["jobs_dir"]):
-            self.unmount(os.path.join(self.config["jobs_dir"], name))
+            unmount(os.path.join(self.config["jobs_dir"], name))
 
     def stop(self, *_signal):
         self.stopping = True
@@ -214,12 +215,6 @@ class Launcher:
             self.reap()
         finally:
             os._exit(143)
-
-    def unmount(self, path):
-        if os.path.ismount(path):
-            subprocess.run(["umount", path], env=CLEAN_ENV, check=False)
-        if os.path.isdir(path) and not os.path.islink(path):
-            os.rmdir(path)
 
     def recover(self):
         claimed = self.path("claimed")
@@ -402,10 +397,20 @@ class Launcher:
     def write_report(self, job_id, document):
         if not JOB_ID.match(job_id) or self.stopping:
             return
+        size = len(json.dumps(document, sort_keys=True))
+        if size > self.limits["state_bytes"] // REPORT_SHARE:
+            document = failed("too large")
+            size = len(json.dumps(document, sort_keys=True))
+        with self.writer:
+            self.publish(job_id, document, size)
+
+    def publish(self, job_id, document, size):
         final = self.path("reports", f"{job_id}.json")
+        if os.path.lexists(final):
+            return
         temporary = self.path("reports", f".{job_id}.{threading.get_ident()}.tmp")
         try:
-            self.make_room(len(json.dumps(document, sort_keys=True)))
+            self.make_room(size)
             with open(temporary, "x", encoding="utf-8") as handle:
                 json.dump(document, handle, sort_keys=True)
             os.chmod(temporary, 0o644)
@@ -445,40 +450,6 @@ class Launcher:
             return False
         with open(os.path.join(self.database["dir"], ".updated"), "w", encoding="utf-8"):
             return True
-
-
-class JobStorage:
-    def __init__(self, launcher, job_id, tier):
-        self.launcher, self.job_id, self.tier = launcher, job_id, tier
-        self.mode = launcher.config["job_storage"]
-        self.volume = f"quality-check-job-{job_id}"
-        self.mountpoint = os.path.join(launcher.config["jobs_dir"], job_id)
-
-    def __enter__(self):
-        limits = self.launcher.limits
-        if self.mode == "volume":
-            self.launcher.cli("volume", "create", f"--label={LABEL}={self.job_id}", self.volume, timeout=60)
-            return self
-        os.mkdir(self.mountpoint, 0o700)
-        options = f"size={limits['repo_bytes'][self.tier]},nr_inodes={limits['inodes']},uid=65534,gid=65534,mode=0700,nosuid,nodev,noexec"
-        subprocess.run(["mount", "-t", "tmpfs", "-o", options, "tmpfs", self.mountpoint], env=CLEAN_ENV, check=True)
-        return self
-
-    def __exit__(self, *_exception):
-        if self.mode == "volume":
-            self.launcher.cli("volume", "rm", "-f", self.volume, timeout=120)
-            return
-        self.launcher.unmount(self.mountpoint)
-
-    def mount_flag(self, readonly):
-        source = f"volume,source={self.volume}" if self.mode == "volume" else f"bind,source={self.mountpoint}"
-        return f"--mount=type={source},target=/src{',readonly' if readonly else ''}"
-
-    def full(self):
-        if self.mode == "volume":
-            return False
-        usage = os.statvfs(self.mountpoint)
-        return usage.f_bavail * usage.f_frsize < 1024 * 1024 or usage.f_favail < 16
 
 
 def main(argv):

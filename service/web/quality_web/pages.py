@@ -187,19 +187,26 @@ def coverage(document):
     }
 
 
+def count_report_view():
+    limit = quality()["settings"]["rate_limits"]["report_views_per_ip_hour"]
+    if not quality()["limiter"].allow([("report", request.environ["quality.address"], limit)]):
+        abort(429)
+
+
 @pages.get("/r/<job_id>")
 def report(job_id):
     spool = quality()["spool"]
-    if spool.stored(job_id):
-        limit = quality()["settings"]["rate_limits"]["report_views_per_ip_hour"]
-        if not quality()["limiter"].allow([("report", request.environ["quality.address"], limit)]):
-            abort(429)
+    counted = spool.stored(job_id)
+    if counted:
+        count_report_view()
     state, document = spool.status(job_id)
     if state is None:
         abort(404)
-    if state == "report":
-        return render_template("report.html.j2", report=document, **coverage(document))
-    return render_template("pending.html.j2", state=state)
+    if state != "report":
+        return render_template("pending.html.j2", state=state)
+    if not counted:
+        count_report_view()
+    return render_template("report.html.j2", report=document, **coverage(document))
 
 
 @pages.get("/<any(privacy, terms):page>")

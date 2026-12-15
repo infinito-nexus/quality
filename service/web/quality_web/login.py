@@ -60,8 +60,8 @@ class Login:
             endpoint, state=flow["state"], nonce=flow["nonce"], code_verifier=flow["verifier"]
         )
         flow_id = secrets.token_urlsafe(32)
-        now = time.time()
         with self.lock:
+            now = time.monotonic()
             self.expire_flows(now)
             if len(self.flows) >= MAX_FLOWS:
                 return None

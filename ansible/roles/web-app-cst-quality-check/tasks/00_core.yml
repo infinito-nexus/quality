@@ -38,7 +38,7 @@
     argv: ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/{{ application_id }}.conf"]
   changed_when: quality_check_tmpfiles is changed
 
-- name: "📁 Create config and secret directories of '{{ application_id }}'"
+- name: "📁 Create config, secret and launcher directories of '{{ application_id }}'"
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: directory
@@ -46,6 +46,13 @@
   loop:
     - {path: "{{ QUALITY_CHECK_CONFIG_DIR }}", mode: "0755"}
     - {path: "{{ QUALITY_CHECK_SECRETS_DIR }}", mode: "0700"}
+    - {path: "{{ QUALITY_CHECK_LAUNCHER_DIR }}", mode: "0755"}
+
+- name: "📋 Copy the job storage module beside the launcher of '{{ application_id }}'"
+  ansible.builtin.copy:
+    src: python/job_storage.py
+    dest: "{{ [QUALITY_CHECK_LAUNCHER_DIR, 'job_storage.py'] | path_join }}"
+    mode: "0644"
 
 - name: "⚙️ Write the configuration of '{{ application_id }}'"
   ansible.builtin.copy: # nocheck: stack-host-consumer (compose only: the assert above refuses every other mode, so this host is the stack host)

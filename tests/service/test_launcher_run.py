@@ -448,7 +448,7 @@ def test_report_state_full_keeps_report(harness, monkeypatch):
     monkeypatch.setattr(json, "dump", partly_written)
     (harness.state / "reports" / f"{ident(1)}.json").write_text('{"status": "done", "sentinel": true}', encoding="utf-8")
     (harness.state / "reports" / f"{ident(1)}.running").write_text("", encoding="utf-8")
-    assert harness.run() == 1
+    assert harness.run() == 0
     assert harness.report(1) == {"status": "done", "sentinel": True}
     assert list((harness.state / "reports").iterdir()) == [harness.state / "reports" / f"{ident(1)}.json"]
 
