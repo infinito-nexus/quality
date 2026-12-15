@@ -5,8 +5,9 @@ import pytest
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
+from quality_web import login as login_module
 
-from tests.service.webapp import OIDC, build, headers, session_cookie, text_job
+from tests.service.webapp import BASE, OIDC, build, headers, session_cookie, text_job
 
 ISSUER = OIDC["issuer"]
 KEY = RSAKey.generate_key(2048, parameters={"kid": "test", "alg": "RS256", "use": "sig"})
@@ -138,3 +139,28 @@ def test_login_off_without_oidc(tmp_path):
     client = app.test_client(use_cookies=False)
     assert client.get("/account/login", headers=headers()).status_code == 404
     assert "Log in" not in client.get("/", headers=headers()).get_data(as_text=True)
+
+
+def test_login_start_limited_per_address(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
+    app, _state = build(tmp_path, rate_limits=rates)
+    FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/login", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [302, 302, 429]
+    assert client.get("/account/login", headers=headers(address="203.0.113.8")).status_code == 302
+
+
+def test_login_flow_table_is_capped_and_expires(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    FakeProvider(monkeypatch, app)
+    monkeypatch.setattr(login_module, "MAX_FLOWS", 3)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/login", headers=headers(address=f"203.0.113.{n}")).status_code for n in range(10, 15)]
+    assert statuses == [302, 302, 302, 429, 429]
+    flows = app.extensions["quality"]["login"].flows
+    assert len(flows) == 3
+    oldest = next(iter(flows))
+    flows[oldest]["created"] -= login_module.FLOW_SECONDS + 1
+    assert client.get("/account/login", headers=headers(address="203.0.113.20")).status_code == 302
+    assert oldest not in flows and len(flows) == 3

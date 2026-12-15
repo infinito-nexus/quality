@@ -18,7 +18,9 @@
     "anonymous_per_ip_hour": 30,
     "anonymous_hourly_total": 200,
     "per_host_hour": 20,
-    "registered_per_user_hour": 60
+    "registered_per_user_hour": 60,
+    "login_per_ip_hour": 60,
+    "report_views_per_ip_hour": 600
   },
   "oidc": null,
   "jobs_dir": "/jobs",
@@ -38,6 +40,8 @@
     "report_bytes": 4194304,
     "anonymous_queue": 20,
     "jobs_per_run": 10,
+    "run_seconds": 3600,
+    "state_bytes": 268435456,
     "concurrency": 2,
     "retention_hours": 48,
     "session_hours": 8,

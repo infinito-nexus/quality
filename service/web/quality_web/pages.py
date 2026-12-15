@@ -23,6 +23,8 @@ LOGIN_COOKIE_SECONDS = 600
 LEGAL_LANGUAGES = ("en", "de")
 LEGAL_CONTEXT = ("controller", "limits", "resolvers", "host_log_days")
 TOOL_OFF = "not_covered: tool "
+PARSE_GAP = "parse incomplete: "
+SKIPPED = "unchecked: "
 
 pages = Blueprint("pages", __name__)
 pages.url_defaults(i18n.keep_language)
@@ -161,26 +163,42 @@ def submit_account():
     return enqueue("registered", job)
 
 
-def switched_off(document):
+def tagged(notes, prefix):
+    return [note.removeprefix(prefix) for note in notes if note.startswith(prefix)]
+
+
+def coverage(document):
     """
     Args:
         document: A stored report.
 
     Returns:
-        (tool, reason) per tool the scanned repository's .quality/scanning.yml
-        switched off, read from the scan's tool notes.
+        The template values read from the scan's tool notes: switched_off as (tool, reason) per tool the scanned
+        repository's .quality/scanning.yml switched off, parse_incomplete as the paths a tool read only in part
+        (joined with the report's own list), skipped as "path: reason" of the files a tool skipped.
     """
-    notes = (document.get("result") or {}).get("notes", [])
-    return [note.removeprefix(TOOL_OFF).partition(": ")[::2] for note in notes if note.startswith(TOOL_OFF)]
+    if document["status"] != "done":
+        return {"switched_off": [], "parse_incomplete": [], "skipped": []}
+    result = document["result"]
+    return {
+        "switched_off": [note.partition(": ")[::2] for note in tagged(result["notes"], TOOL_OFF)],
+        "parse_incomplete": sorted({*result["parse_incomplete"], *tagged(result["notes"], PARSE_GAP)}),
+        "skipped": tagged(result["notes"], SKIPPED),
+    }
 
 
 @pages.get("/r/<job_id>")
 def report(job_id):
-    state, document = quality()["spool"].status(job_id)
+    spool = quality()["spool"]
+    if spool.stored(job_id):
+        limit = quality()["settings"]["rate_limits"]["report_views_per_ip_hour"]
+        if not quality()["limiter"].allow([("report", request.environ["quality.address"], limit)]):
+            abort(429)
+    state, document = spool.status(job_id)
     if state is None:
         abort(404)
     if state == "report":
-        return render_template("report.html.j2", report=document, switched_off=switched_off(document))
+        return render_template("report.html.j2", report=document, **coverage(document))
     return render_template("pending.html.j2", state=state)
 
 
@@ -207,7 +225,13 @@ def notices():
 def login():
     if not quality()["login"].available:
         abort(404)
-    flow_id, url = quality()["login"].start()
+    limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
+    if not quality()["limiter"].allow([("login", request.environ["quality.address"], limit)]):
+        abort(429)
+    started = quality()["login"].start()
+    if started is None:
+        abort(429)
+    flow_id, url = started
     response = redirect(url)
     response.set_cookie(
         LOGIN_COOKIE, flow_id, max_age=LOGIN_COOKIE_SECONDS, secure=True, httponly=True, samesite="Lax", path="/"

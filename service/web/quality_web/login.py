@@ -11,6 +11,7 @@ from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
 
 FLOW_SECONDS = 600
+MAX_FLOWS = 10000
 HTTP_TIMEOUT = 10
 CLOCK_LEEWAY = 30
 ID_TOKEN_ALGORITHMS = ["RS256", "ES256", "PS256"]
@@ -50,7 +51,8 @@ class Login:
     def start(self):
         """
         Returns:
-            (flow id for the short-lived login cookie, authorization URL with state, nonce and S256 challenge).
+            (flow id for the short-lived login cookie, authorization URL with state, nonce and S256 challenge),
+            or None while MAX_FLOWS logins wait for their callback.
         """
         flow = {"state": generate_token(32), "nonce": generate_token(32), "verifier": generate_token(64)}
         endpoint = self.discovery()["authorization_endpoint"]
@@ -60,9 +62,22 @@ class Login:
         flow_id = secrets.token_urlsafe(32)
         now = time.time()
         with self.lock:
-            self.flows = {key: value for key, value in self.flows.items() if value["created"] > now - FLOW_SECONDS}
+            self.expire_flows(now)
+            if len(self.flows) >= MAX_FLOWS:
+                return None
             self.flows[flow_id] = {**flow, "created": now}
         return flow_id, url
+
+    def expire_flows(self, now):
+        """
+        Args:
+            now: Current time in seconds.
+        """
+        while self.flows:
+            oldest = next(iter(self.flows))
+            if self.flows[oldest]["created"] > now - FLOW_SECONDS:
+                return
+            del self.flows[oldest]
 
     def finish(self, flow_id, state, code):
         """

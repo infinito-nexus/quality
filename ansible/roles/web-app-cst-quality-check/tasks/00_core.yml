@@ -117,5 +117,5 @@
     RANDOMIZED_DELAY_SEC: "0"
     system_service_timer_enabled: true
     system_service_tpl_on_failure: "{{ SYS_SERVICE_ON_FAILURE_COMPOSE }}"
-    system_service_tpl_timeout_start_sec: "1800"
+    system_service_tpl_timeout_start_sec: "{{ QUALITY_CHECK.limits.run_seconds }}"
     system_service_tpl_exec_start: "{{ system_service_script_exec }} {{ QUALITY_CHECK_LAUNCHER_CONFIG }}"

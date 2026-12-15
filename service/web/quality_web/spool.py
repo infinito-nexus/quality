@@ -42,6 +42,16 @@ class Spool:
             raise SpoolFull from error
         return job_id
 
+    def stored(self, job_id):
+        """
+        Args:
+            job_id: Id from the report link.
+
+        Returns:
+            True when a report file exists for the id, without reading it.
+        """
+        return bool(launcher.JOB_ID.match(job_id)) and os.path.exists(os.path.join(self.reports, f"{job_id}.json"))
+
     def status(self, job_id):
         """
         Args:
