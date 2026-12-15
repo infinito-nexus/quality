@@ -41,7 +41,10 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    - the stored attestation of the same tree, range, upstream, profile and
      budget, once its `run-<tree>` still supports its verdict and counts;
    - a `skipped: docs-only` attestation: a range without seeds whose added,
-     changed, deleted and renamed paths are all documentation. Build inputs
+     changed, deleted and renamed paths are all documentation: images, texts
+     under `docs/`, `doc/` or `documentation/`, and top-level README,
+     CHANGELOG, LICENSE-style files; every other `.md`, `.txt` or `.rst` path
+     and anything under a hidden folder counts as code. Build inputs
      (`requirements*`, `constraints*`, `CMakeLists*`, `.txt` and `.in` files
      whose name holds requirements or constraints or that lie under folders
      named so, and every file a manifest pulls in with `-r` or `-c`), agent
