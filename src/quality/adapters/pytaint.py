@@ -92,6 +92,7 @@ class Expressions(Calls):
             self.depth -= 1
             if not self.depth:
                 self.memo.clear()
+                self.supplied.clear()
         return found
 
     def union(self, nodes) -> frozenset:

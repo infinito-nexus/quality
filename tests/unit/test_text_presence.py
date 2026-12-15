@@ -1,5 +1,6 @@
 import pytest
 
+from quality import QualityError
 from quality.adapters.textpresence import Tests
 from tests.unit.support import def_lines, flagged_by
 
@@ -429,3 +430,9 @@ def test_a_sentinel_or_counter_deciding_a_finding_keeps_its_text(shape):
 def test_an_assertion_requiring_a_text_in_a_file_is_reported(form):
     assert flagged(ASSERTION.format(assertion=ASSERTIONS[form])) == def_lines(HEAD + ASSERTION)
     assert flagged(ASSERTION.format(assertion="assert 'set -x' not in text")) == []
+
+
+def test_an_analysis_that_exhausts_the_recursion_limit_aborts_the_run():
+    deep = "x = " + " + ".join(["'a'"] * 3000) + "\n\n\ndef test_deep():\n    assert 'a' in x\n"
+    with pytest.raises(QualityError, match="tests/test_deep.py"):
+        flagged_by(Tests, "tests/test_deep.py", {"tests/test_deep.py": deep})

@@ -346,15 +346,72 @@ def split_nocheck(hits: list, snapshot) -> tuple:
         unwaivable rules are never suppressed inline, not even by a group
         name, and a finding without a line cannot be.
     """
+    names = {id(hit): None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot) for hit in hits}
+    held = held_back(hits, names)
     kept = []
     applied = {}
     for hit in hits:
-        name = None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot)
-        if name is None:
+        name = names[id(hit)]
+        if name is None or id(hit) in held:
             kept.append(hit)
         else:
             applied[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
     return kept, list(applied.values())
+
+
+def held_back(hits: list, names: dict) -> set:
+    """
+    Args:
+        hits: Findings on the head side.
+        names: id() of each hit to the rule name its own line's nocheck
+            waives it by, or None.
+
+    Returns:
+        The id() of each hit on the last line of a run of two or more
+        consecutive lines of one changed_only rule in one file, every one
+        of which a nocheck would waive: a multi-line gap takes an entry in
+        `.qualityignore.yml`, whose `--base` side a change cannot edit, so a
+        comment on each line of the region does not clear it.
+    """
+    held = set()
+    for lines in lines_by_region(hits).values():
+        for run in consecutive(sorted(lines)):
+            if len(run) > 1 and all(names[id(hit)] is not None for line in run for hit in lines[line]):
+                held.update(id(hit) for hit in lines[run[-1]])
+    return held
+
+
+def lines_by_region(hits: list) -> dict:
+    """
+    Args:
+        hits: Findings on the head side.
+
+    Returns:
+        Per (rule id, path) of a changed_only rule, its line numbers to the
+        hits on each line.
+    """
+    runs = {}
+    for hit in hits:
+        if hit.rule.waived_from_base() and hit.line is not None:
+            runs.setdefault((hit.rule.id, hit.path), {}).setdefault(hit.line, []).append(hit)
+    return runs
+
+
+def consecutive(numbers: list) -> list:
+    """
+    Args:
+        numbers: Sorted distinct line numbers.
+
+    Returns:
+        The runs of numbers each one above the one before.
+    """
+    runs = []
+    for number in numbers:
+        if runs and runs[-1][-1] + 1 == number:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    return runs
 
 
 def suppressor(hit, snapshot) -> str | None:

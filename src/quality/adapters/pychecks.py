@@ -153,6 +153,7 @@ class Analyzer(Expressions):
         self.steps = None
         self.fills = None
         self.memo = {}
+        self.supplied = {}
         self.depth = 0
 
     def record(self, check) -> None:

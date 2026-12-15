@@ -1,6 +1,8 @@
 import ast
 from types import SimpleNamespace
 
+import pytest
+
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pytaint import OTHER
 
@@ -50,3 +52,13 @@ def test_a_binding_between_two_evaluations_is_seen():
     assert tool.taint(name) == frozenset()
     tool.bind(ast.Name(id="x"), frozenset({MARK}))
     assert tool.taint(name) == frozenset({MARK})
+
+
+@pytest.mark.parametrize("depth", [6, 14])
+def test_a_sibling_comprehension_does_not_make_nested_arguments_evaluate_twice(depth):
+    source = "x"
+    for _ in range(depth):
+        source = f"loads({source}, [i for i in y])"
+    Counting.names = 0
+    analyzer({"x": frozenset(), "y": frozenset()}).taint(ast.parse(source, mode="eval").body)
+    assert Counting.names <= 4 * depth + 4

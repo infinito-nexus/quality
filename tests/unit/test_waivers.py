@@ -64,6 +64,27 @@ def test_the_loader_refuses_a_waivable_other_than_a_boolean(value):
 INLINE = 'entrypoint: "a\\nb\\nc"  # nocheck: {name} -- the runner reads this copy\n'
 
 
+GAP = "coding.parse-incomplete"
+GAP_FILE = "gap.ts"
+GAP_LINE = "x( // nocheck: coding.parse-incomplete -- grammar gap\n"
+
+
+@pytest.mark.parametrize(
+    ("lines", "left"),
+    [
+        ([1], []),
+        ([1, 3], []),
+        ([1, 2, 3], [(GAP, GAP_FILE, 3)]),
+        ([1, 2, 4, 5], [(GAP, GAP_FILE, 2), (GAP, GAP_FILE, 5)]),
+    ],
+    ids=["one line", "two separate lines", "a region of three lines", "two regions of two lines"],
+)
+def test_a_nocheck_on_every_line_of_a_gap_region_leaves_its_last_line(tmp_path, lines, left):
+    files = {GAP_FILE: GAP_LINE * 5}
+    found = outcome(tmp_path, files, [hit(GAP, GAP_FILE, line) for line in lines])
+    assert [item for item in found if item[0] == GAP] == left
+
+
 @pytest.mark.parametrize(
     ("name", "rule_id", "expected"),
     [

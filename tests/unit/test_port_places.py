@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from quality import QualityError
@@ -180,6 +182,22 @@ def test_a_repository_declares_its_own_port_sources(tmp_path):
 def test_malformed_port_settings_stop_the_check(tmp_path, text):
     with pytest.raises(QualityError):
         port_sources(snapshot_of(tmp_path, {PATH: text}))
+
+
+@pytest.mark.parametrize("glob", ["*a" * 6 + "*b", "a/**/" * 3 + "b", "x" * 300], ids=["stars", "recursive", "long"])
+def test_a_glob_that_backtracks_on_a_path_stops_the_check(tmp_path, glob):
+    with pytest.raises(QualityError, match="sources glob"):
+        port_sources(snapshot_of(tmp_path, {PATH: f"sources:\n  - '{glob}'\n"}))
+
+
+def test_the_globs_of_a_real_layout_stay_declarable_and_match_fast(tmp_path):
+    globs = ["**/compose*.yml", "roles/*/meta/services.yml", "config/**/*.env", "!**/*.local.env"]
+    snapshot = snapshot_of(tmp_path, {PATH: "sources:\n" + "".join(f"  - '{glob}'\n" for glob in globs)})
+    start = time.perf_counter()
+    spec = gitignore_spec(port_sources(snapshot))
+    assert spec.match_file("roles/web/meta/services.yml")
+    assert not spec.match_file("a" * 200)
+    assert time.perf_counter() - start < 1
 
 
 def test_a_declared_source_places_the_port_a_key_assigns(tmp_path):
