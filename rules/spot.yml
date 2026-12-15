@@ -70,6 +70,10 @@
     any:
       builtin: duplicate-port
       size_guard: false
+      declared_globs:
+        length: 256
+        wildcards: 2
+        recursive: 2
       sources:
         - "*.env*"
         - env.example

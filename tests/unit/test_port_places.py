@@ -6,10 +6,11 @@ from quality import QualityError
 from quality.declared.ports import PATH, port_sources
 from quality.port.checks import port_message, unit
 from quality.port.places import line_ports, port_places, source_ports
-from quality.ruledata import gitignore_spec
-from tests.unit.deep.support import snapshot_of
+from quality.ruledata import BUILTIN, gitignore_spec
+from tests.unit.deep.support import binding, snapshot_of
 
 SERVICES = "ports:\n  internal:\n    http: 8080\n"
+LIMITS = binding("clean.duplicate-port", BUILTIN).settings["declared_globs"]
 
 
 @pytest.mark.parametrize(
@@ -166,12 +167,12 @@ def test_a_key_assigned_number_is_a_port_only_in_a_declared_source():
 
 
 def test_a_repository_without_port_settings_declares_no_source(tmp_path):
-    assert port_sources(snapshot_of(tmp_path, {"meta/services.yml": SERVICES})) == []
+    assert port_sources(snapshot_of(tmp_path, {"meta/services.yml": SERVICES}), LIMITS) == []
 
 
 def test_a_repository_declares_its_own_port_sources(tmp_path):
     snapshot = snapshot_of(tmp_path, {PATH: "sources:\n  - meta/services.yml\n  - roles/*/vars/*.yml\n"})
-    assert port_sources(snapshot) == ["meta/services.yml", "roles/*/vars/*.yml"]
+    assert port_sources(snapshot, LIMITS) == ["meta/services.yml", "roles/*/vars/*.yml"]
 
 
 @pytest.mark.parametrize(
@@ -181,20 +182,27 @@ def test_a_repository_declares_its_own_port_sources(tmp_path):
 )
 def test_malformed_port_settings_stop_the_check(tmp_path, text):
     with pytest.raises(QualityError):
-        port_sources(snapshot_of(tmp_path, {PATH: text}))
+        port_sources(snapshot_of(tmp_path, {PATH: text}), LIMITS)
 
 
 @pytest.mark.parametrize("glob", ["*a" * 6 + "*b", "a/**/" * 3 + "b", "x" * 300], ids=["stars", "recursive", "long"])
 def test_a_glob_that_backtracks_on_a_path_stops_the_check(tmp_path, glob):
     with pytest.raises(QualityError, match="sources glob"):
-        port_sources(snapshot_of(tmp_path, {PATH: f"sources:\n  - '{glob}'\n"}))
+        port_sources(snapshot_of(tmp_path, {PATH: f"sources:\n  - '{glob}'\n"}), LIMITS)
+
+
+@pytest.mark.parametrize("bound", ["length", "wildcards", "recursive"])
+def test_a_missing_glob_bound_stops_the_check(tmp_path, bound):
+    limits = {key: value for key, value in LIMITS.items() if key != bound}
+    with pytest.raises(QualityError, match=bound):
+        port_sources(snapshot_of(tmp_path, {PATH: "sources:\n  - meta/services.yml\n"}), limits)
 
 
 def test_the_globs_of_a_real_layout_stay_declarable_and_match_fast(tmp_path):
     globs = ["**/compose*.yml", "roles/*/meta/services.yml", "config/**/*.env", "!**/*.local.env"]
     snapshot = snapshot_of(tmp_path, {PATH: "sources:\n" + "".join(f"  - '{glob}'\n" for glob in globs)})
     start = time.perf_counter()
-    spec = gitignore_spec(port_sources(snapshot))
+    spec = gitignore_spec(port_sources(snapshot, LIMITS))
     assert spec.match_file("roles/web/meta/services.yml")
     assert not spec.match_file("a" * 200)
     assert time.perf_counter() - start < 1

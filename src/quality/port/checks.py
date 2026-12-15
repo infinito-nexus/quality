@@ -53,7 +53,9 @@ def duplicate_ports(item, snapshot) -> list:
     """
     Args:
         item: Bound rule; settings carry the `files` patterns of the config
-            and build files and the `sources` patterns of the env files.
+            and build files, the `sources` patterns of the env files and
+            the `declared_globs` bounds of the globs .quality/ports.yml
+            lists.
         snapshot: Snapshot of the whole tree or index; the `sources` of its
             .quality/ports.yml add the repository's own port sources.
 
@@ -66,7 +68,7 @@ def duplicate_ports(item, snapshot) -> list:
         and never a finding.
     """
     rule = item.binding.rule
-    declared = port_sources(snapshot)
+    declared = port_sources(snapshot, require(item.binding.settings, "declared_globs", f"enforcer of {rule.id}"))
     own = gitignore_spec(declared)
     sources = (gitignore_spec(require(item.binding.settings, "sources", f"enforcer of {rule.id}")), own)
     paths = snapshot.paths()
