@@ -36,7 +36,7 @@ POSITIONAL = b"\x1f"
 SIMPLE_COMMAND = rb"(?:[^;&|<>]|[<>]&|[<>](?!&)|&>)*"
 PIPED = re.compile(SIMPLE_COMMAND + rb"\|(?!\|)")
 CONTINUED = re.compile(SIMPLE_COMMAND + rb"\\$")
-TRAILING = re.compile(rb"[\s;]*(?:" + heredoc.COMMENT + rb")?$")
+TRAILING = b" \t\n\r\f\v;"
 STARTS = rb"""
     (?P<escape>\\(?:[^\n]|\Z))
     | (?P<ansi>\$')
@@ -205,7 +205,8 @@ def continued(view: bytes) -> bytes:
         That view without a trailing comment or `;`, then a copy of it that
         continues into the next line.
     """
-    code = TRAILING.sub(b"", view, count=1)
+    comment = heredoc.COMMENT_TEXT.search(view)
+    code = (view if comment is None else view[: comment.start()]).rstrip(TRAILING)
     return code + SEPARATOR + code + b" \\"
 
 

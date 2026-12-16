@@ -6,7 +6,7 @@ from quality.embedded.shell import (
     DOUBLE,
     DOUBLE_TOKENS,
     SINGLE,
-    TOKENS,
+    Tokens,
     quote_end,
     substitution_close,
 )
@@ -71,6 +71,7 @@ def substitution_logic(script: str, pos: int, opener: str) -> tuple:
 class Logic:
     def __init__(self, script: str):
         self.script = script
+        self.tokens = Tokens(script)
         self.pos = 0
         self.line = 0
         self.start = True
@@ -78,7 +79,7 @@ class Logic:
 
     def first(self) -> tuple | None:
         while self.pos < len(self.script):
-            token = TOKENS.match(self.script, self.pos)
+            token = self.tokens.match(self.pos)
             self.pos = token.end()
             handler = getattr(self, token.lastgroup, None)
             found = None if handler is None else handler(token.group())
