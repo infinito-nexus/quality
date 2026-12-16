@@ -41,7 +41,8 @@ def test_fetch_argv(harness):
     harness.run()
     fetch = harness.runs()[0]["argv"]
     assert step_of(harness.runs()[0]) == "fetch"
-    assert {"--env=https_proxy=http://10.213.0.2:3128", "--network=quality-check-fetch"} <= set(fetch)
+    settings = harness.config["fetch"]
+    assert {f"--env=https_proxy={settings['proxy']}", f"--network={settings['network']}"} <= set(fetch)
     assert set(launcher.FETCH_ENVIRONMENT) <= set(fetch)
     assert not any(proxy in arg.lower() for arg in fetch for proxy in ("no_proxy", "all_proxy", "http_proxy="))
     assert fetch[fetch.index("-c") + 1] == launcher.FETCH_SCRIPT
