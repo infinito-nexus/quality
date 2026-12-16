@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db
-from quality.adapters import Collector, Runtime, reads_by_name
+from quality.adapters import REGISTRY, Collector, Runtime, reads_by_name
 from quality.adapters.base import chunked_groups, thread_environment
 from quality.adapters.builtin import (
     changed_folders,
@@ -16,6 +16,7 @@ from quality.adapters.builtin import (
     tree_children,
 )
 from quality.adapters.memory import sized
+from quality.adapters.unbundled import reads_worktree, uncovered_notes
 from quality.bots.offline import bot_hits
 from quality.environment import open_repository, tool_environment, validated_path
 from quality.fixturecopy import fixture_copies
@@ -104,19 +105,19 @@ class Session:
                 leaves that side without its findings, and skipped files are not named.
 
         Returns:
-            All findings, unfiltered. Files a tool skipped on the checked side and
-            tools that failed on the base side are added to the notes.
+            All findings, unfiltered. Files a tool skipped and tools missing on the
+            checked side and tools that failed on the base side are added to the notes.
         """
         hits, skipped, failures = self.collector.collect(
             snapshot,
             paths,
-            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)),
+            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)) and not (base_side and reads_worktree(rule, REGISTRY)),
             base_side,
         )
         if base_side:
             lines = [f"base side failed, so every finding of that tool counts as new: {failure}" for failure in failures]
         else:
-            lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped]
+            lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped] + uncovered_notes(snapshot, self.data.bindings())
         self.notes.extend(line for line in dict.fromkeys(lines) if line not in self.notes)
         return hits
 
@@ -411,7 +412,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
     kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries))
-    refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored and entry not in unread])
+    refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():

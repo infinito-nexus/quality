@@ -1,0 +1,178 @@
+import os
+import re
+import tomllib
+from dataclasses import replace
+
+from quality import QualityError
+from quality.adapters.base import Command, all_files
+from quality.gate import Hit, code_hit
+from quality.ruledata import require
+
+CONFIG = "pyproject.toml"
+TABLE = ("tool", "passledger")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\udc80-\udcff]")
+SEPARATOR = re.compile(r"(?::([1-9][0-9]*))?: ")
+PARENT = os.pardir + "/"
+
+
+def applies(bound: list, snapshot) -> bool:
+    """
+    Args:
+        bound: The rule with the root pyproject.toml.
+        snapshot: Snapshot holding it.
+
+    Returns:
+        True when that file is TOML holding a [tool.passledger] table.
+    """
+    try:
+        document = tomllib.loads(snapshot.data(all_files(bound)[0]).decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    return isinstance(document.get(TABLE[0]), dict) and TABLE[1] in document[TABLE[0]]
+
+
+def commands(bound: list, _settings: dict, _config_file) -> list:
+    """
+    Args:
+        bound: The rule with the root pyproject.toml.
+        _settings: Unused tool entry.
+        _config_file: Unused; passledger reads its table itself.
+
+    Returns:
+        One command; in_repository() gives its arguments.
+    """
+    return [Command([], all_files(bound), bound)]
+
+
+def in_repository(root) -> list:
+    """
+    Args:
+        root: The repository root, also the working directory of the run.
+
+    Returns:
+        The arguments of `passledger lint` on the work tree there.
+    """
+    return ["-C", str(root), "lint"]
+
+
+def refuse(result, settings: dict, command: Command) -> None:
+    """
+    Args:
+        result: The finished run.
+        settings: The tool's entry in tools.yml.
+        command: The command that ran.
+
+    Raises:
+        QualityError: passledger exited with its configuration error, naming
+            the rule and the table but never passledger's own text, or exited
+            clean with output or with findings but no output.
+    """
+    code = result.code
+    if code == require(settings, "config_exit", "tools.yml passledger"):
+        rules = ", ".join(sorted({item.binding.rule.id for item in command.bound}))
+        raise QualityError(f"{rules}: passledger refused [tool.passledger] in pyproject.toml; run passledger lint there for its reason")
+    clean = code == require(settings, "clean_exit", "tools.yml passledger")
+    if clean == bool(result.stdout) and code in require(settings, "exit_codes", "tools.yml passledger"):
+        raise QualityError(f"passledger exited {code} with output its contract does not allow")
+
+
+def shown(path: str) -> str:
+    """
+    Args:
+        path: A snapshot path.
+
+    Returns:
+        The path as passledger prints it: every control character and every
+        byte that is no UTF-8 written as `\\xNN`.
+    """
+    return CONTROL.sub(lambda match: f"\\x{ord(match.group()) & 0xFF:02x}", path)
+
+
+def spellings(snapshot) -> dict:
+    """
+    Args:
+        snapshot: Snapshot the findings fall in.
+
+    Returns:
+        Each printed spelling of a snapshot path that names one path only,
+        mapped to that path.
+    """
+    seen = {}
+    for path in snapshot.files:
+        seen.setdefault(shown(path), []).append(path)
+    return {spelling: paths[0] for spelling, paths in seen.items() if len(paths) == 1}
+
+
+def contract_path(path: str) -> bool:
+    plain = bool(path) and not path.startswith("/") and os.path.normpath(path) == path
+    return plain and path != os.pardir and not path.startswith(PARENT)
+
+
+def located(line: str, known: dict) -> tuple:
+    """
+    Args:
+        line: One line passledger printed.
+        known: Printed spellings of the snapshot paths, from spellings().
+
+    Returns:
+        The snapshot path or the printed path, the line number or None, and
+        the message. The first split whose path names a snapshot file wins,
+        so a path holding `: ` stays whole.
+
+    Raises:
+        ValueError: The line is outside `<path>: <message>` and
+            `<path>:<line>: <message>` with a relative path inside the
+            repository, or holds a control character.
+    """
+    if CONTROL.search(line):
+        raise ValueError("unescaped control character")
+    splits = list(SEPARATOR.finditer(line))
+    for match in splits:
+        if line[: match.start()] in known and line[match.end() :]:
+            return known[line[: match.start()]], match.group(1), line[match.end() :]
+    if not splits or not contract_path(line[: splits[0].start()]) or not line[splits[0].end() :]:
+        raise ValueError("line outside the lint contract")
+    return None, splits[0].group(1), line[splits[0].end() :]
+
+
+def finding(rule, line: str, known: dict, snapshot) -> Hit:
+    """
+    Args:
+        rule: test.declares-inputs.
+        line: One line passledger printed.
+        known: Printed spellings of the snapshot paths.
+        snapshot: Snapshot the findings fall in.
+
+    Returns:
+        The finding, outside the differential gate since passledger reads the
+        work tree, whatever side the gate compares: at its line of a
+        snapshot file, or on the whole file for a path the snapshot does not
+        hold, such as an untracked test.
+    """
+    path, row, message = located(line, known)
+    if path is None:
+        printed = line[: SEPARATOR.search(line).start()]
+        return Hit(rule, printed, None, message, "", None, "", None, True, frozenset(), ())
+    return replace(code_hit(rule, path, None if row is None else int(row), message, snapshot), absolute=True)
+
+
+def parse(stdout: bytes, command: Command, snapshot) -> list:
+    """
+    Args:
+        stdout: passledger's lint output, one finding per line.
+        command: The command that produced it.
+        snapshot: Snapshot the findings fall in.
+
+    Returns:
+        One finding per line.
+
+    Raises:
+        ValueError: The output is no UTF-8, does not end in a line break, or
+            holds a line outside the contract.
+    """
+    text = stdout.decode("utf-8")
+    if text and not text.endswith("\n"):
+        raise ValueError("output does not end in a line break")
+    rule = command.bound[0].binding.rule
+    known = spellings(snapshot)
+    return [finding(rule, line, known, snapshot) for line in text.split("\n")[:-1]]

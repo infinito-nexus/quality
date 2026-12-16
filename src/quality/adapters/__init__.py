@@ -14,6 +14,7 @@ from quality.adapters import (
     jscpd,
     lizard,
     osvscanner,
+    passledger,
     rg,
     ruff,
     scancode,
@@ -32,6 +33,8 @@ from quality.adapters.base import (
 )
 from quality.adapters.builtin import run_builtin
 from quality.adapters.memory import memory_budget, side_by_side, tool_need, tool_threads
+from quality.adapters.unbundled import applies, reads_repository, runnable
+from quality.adapters.verdict import check_result
 from quality.architecture import depcruise, importlinter
 from quality.declared.conventions import switched
 from quality.gate import code_hit
@@ -46,6 +49,7 @@ REGISTRY = {
     "jscpd": jscpd,
     "lizard": lizard,
     "osv-scanner": osvscanner,
+    "passledger": passledger,
     "rg": rg,
     "ruff": ruff,
     "scancode": scancode,
@@ -219,7 +223,8 @@ class Collector:
         """
         found = []
         failures = []
-        tools = self.bound_tools(snapshot, paths, switched(snapshot, self.data.rules, predicate))
+        candidates = self.bound_tools(snapshot, paths, switched(snapshot, self.data.rules, predicate))
+        tools = runnable(candidates, self.data, self.runtime, snapshot)
         snapshot.export(self.opened(tools, snapshot))
         for (tool, bound), (hits, error) in zip(tools, self.run_all(tools, snapshot), strict=True):
             if error is not None:
@@ -286,10 +291,10 @@ class Collector:
         result = []
         for tool, bindings in self.data.bindings().items():
             scope = kinds
-            if self.data.tools.get(tool, {}).get("whole_snapshot"):
+            if self.data.tools.get(tool, {}).get("whole_snapshot") or reads_repository(REGISTRY.get(tool)):
                 scope = whole_scope(snapshot, [binding for binding in bindings if predicate(binding.rule)])
             bound = bind_files(self.data, bindings, scope, predicate)
-            if bound:
+            if bound and applies(REGISTRY.get(tool), bound, snapshot):
                 result.append((tool, bound))
         return result
 
@@ -371,9 +376,13 @@ class Collector:
 
         Returns:
             The chunk's findings. An adapter with `operands` stages its input
-            in a work directory, removed afterwards, and the tool runs there.
+            in a work directory, removed afterwards, and the tool runs there;
+            one with `in_repository` runs on the work tree in its root.
         """
         adapter = REGISTRY[tool]
+        if reads_repository(adapter):
+            root = self.runtime.repo_root
+            return self.execute(tool, Invocation([binary, *command.prefix, *adapter.in_repository(root)], root), command, snapshot)
         if not hasattr(adapter, "operands"):
             argv = [binary, *command.prefix, *command.files]
             return self.execute(tool, Invocation(argv, snapshot.root), command, snapshot)
@@ -410,7 +419,7 @@ class Collector:
         gaps = adapter.unparsed(result, command, settings, snapshot) if hasattr(adapter, "unparsed") else []
         if gaps:
             return self.around(tool, command, gaps, snapshot)
-        check_result(tool, result, settings)
+        check_result(adapter, tool, result, settings, command)
         command = replace(command, log=result.stderr)
         try:
             hits = adapter.parse(result.stdout, command, snapshot)
@@ -487,13 +496,3 @@ def one_per_line(hits: list) -> list:
             seen.add(key)
             kept.append(hit)
     return kept
-
-
-def check_result(tool: str, result, settings: dict) -> None:
-    documented = require(settings, "exit_codes", f"tools.yml {tool}")
-    if result.code not in documented:
-        raise QualityError(f"{tool} exited with undocumented code {result.code}")
-    if settings.get("stderr_fails") and result.stderr:
-        raise QualityError(f"{tool} reported an error while exiting {result.code}")
-    if any(marker.encode() in result.stderr for marker in settings.get("parse_errors", [])):
-        raise QualityError(f"{tool} could not parse a file, so it stays unchecked")

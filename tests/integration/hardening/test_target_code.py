@@ -10,6 +10,7 @@ from tests.integration.support import (
     EVERY_KIND_RULES,
     RULES,
     add_rules,
+    bundled_tools,
     path_with,
     quality,
     raw_tool,
@@ -167,7 +168,7 @@ def test_no_target_code_per_tool(target, tmp_path):
 
     result = target.check("--all", "--verbose", "--json")
     assert result.returncode == 1, result.stderr
-    for tool in tools():
+    for tool in bundled_tools():
         assert f"tool {tool}:" in result.stderr
     assert EVERY_KIND_RULES | DEEP_KIND_RULES <= set(rule_ids(result))
     assert sorted(path.name for path in markers.iterdir()) == []

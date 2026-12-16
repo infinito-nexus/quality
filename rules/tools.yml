@@ -136,6 +136,15 @@ depcruise:
   whole_snapshot: true
   loads:
     - .dependency-cruiser.json
+passledger:
+  timeout: 120
+  memory_mib: [80, 0]
+  exit_codes: [0, 1]
+  clean_exit: 0
+  config_exit: 2
+  unbundled: true
+  loads:
+    - pyproject.toml
 scancode:
   timeout: 1800
   memory_mib: [1300, 1500]

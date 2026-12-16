@@ -1,6 +1,7 @@
 import posixpath
 
 from quality import QualityError
+from quality.adapters.unbundled import uncovered_ids
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
 from quality.ignorefile import entry_lines, folder_lines, split_ignored, waived_pairs
@@ -81,7 +82,8 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         One finding per nocheck that waived nothing on its line although
         a rule it names ran on the file, or although no rule it names can
         fire there in any run; none when --rule leaves this check out. A
-        nocheck naming an unwaivable rule is left to refused_waivers().
+        nocheck naming an unwaivable rule is left to refused_waivers(), one
+        naming a rule of a tool the run left uncovered is never judged.
     """
     rule = data.runner_rule(UNUSED_NOCHECK)
     if not data.runs(rule):
@@ -90,13 +92,14 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
     refused = data.unwaivable_ids()
     files = {path: snapshot.kinds_of(path) for path in paths if NOCHECK_BYTES in snapshot.data(path)}
     able = able_ids(data, files)
+    uncovered = uncovered_ids(snapshot, data.bindings())
     return [
         code_hit(rule, path, line, "", snapshot)
         for path in files
         for line, comment in snapshot.comments(path).items()
         if (path, line) not in used
         and nocheck_rule(comment) not in refused
-        and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()))
+        and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()) | uncovered)
     ]
 
 

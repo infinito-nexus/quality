@@ -19,6 +19,13 @@
   waivable: false
   enforcer:
     python: {builtin: value-pinning}
+- id: test.declares-inputs
+  severity: high
+  summary: "passledger lint fails a test or source: declare the test's inputs in covers:, or fix what passledger names"
+  enforcer:
+    passledger-config:
+      tool: passledger
+      files: [/pyproject.toml]
 - id: test.fixture-copy
   severity: medium
   summary: "Test data holds a verbatim copy of a static repository file; read the file itself, or snapshot only rendered output"
