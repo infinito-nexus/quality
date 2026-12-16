@@ -16,6 +16,7 @@ from quality.ruledata import BUILTIN, UNUSED_NOCHECK, load, locate
 from quality.sarif import (
     AUDIT_TOOL,
     SOURCE_ROOT,
+    WORK_TREE_RUN,
     audit_run,
     category,
     document_of,
@@ -285,6 +286,18 @@ def test_an_audit_of_the_scanned_tree_is_written_as_its_own_run(tmp_path):
     target = tmp_path / "out.sarif"
     save(replace(outcome([], ("ruff",), ()), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
     assert driver_names(json.loads(target.read_text(encoding="utf-8"))["runs"])[-1] == AUDIT_TOOL
+
+
+def test_beside_an_audit_only_the_run_of_a_work_tree_tool_is_marked_as_a_work_tree_run(tmp_path):
+    target = tmp_path / "out.sarif"
+    save(replace(outcome([], ("passledger", "ruff"), ()), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    document = json.loads(target.read_text(encoding="utf-8"))
+    properties = {run["tool"]["driver"]["name"]: run.get("properties") for run in document["runs"]}
+    assert properties["passledger"] == WORK_TREE_RUN
+    assert properties["ruff"] is None
+    assert properties[BUILTIN] is None
+    assert properties[AUDIT_TOOL]["tree"] == TREE
+    assert_valid(document)
 
 
 def test_a_folder_not_named_after_a_run_is_refused(tmp_path):

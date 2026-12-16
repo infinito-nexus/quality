@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from tests.integration.hardening.support import F401, canary_script
+from tests.integration.hardening.support import F401, canary_script, python_canary
 from tests.integration.support import (
     DEEP_KIND_RULES,
     EVERY_KIND_RULES,
@@ -20,10 +20,6 @@ from tests.integration.support import (
     write_every_kind,
     write_shim,
 )
-
-
-def python_canary(marker) -> str:
-    return f'import pathlib\n\npathlib.Path("{marker}").write_text("fired")\n'
 
 
 def test_symlink_not_followed(target, tmp_path):

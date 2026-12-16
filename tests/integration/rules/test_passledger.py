@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.integration.hardening.support import python_canary
 from tests.integration.support import (
     edit_yaml,
     findings_of_rule,
@@ -180,6 +181,27 @@ def test_real_passledger_reports_exactly_its_own_lint_line_until_the_directive_g
     committed(target, TABLE + SUITE, "x = 1\n")
     assert lint_lines(target) == []
     assert RULE not in rule_ids(target.check("--all", "--json"))
+
+
+@needs_passledger
+def test_real_passledger_runs_no_code_of_the_target(target, tmp_path):
+    markers = tmp_path / "markers"
+    markers.mkdir()
+    planted = ["conftest.py", "tests/conftest.py", "setup.py", "sitecustomize.py", "passledger/__init__.py", "passledger/__main__.py"]
+    for name in planted:
+        target.write(name, python_canary(markers / name.replace("/", "-")))
+    committed(target, TABLE + SUITE, python_canary(markers / "test"))
+    raw_tool(target.path, "python3", "conftest.py")
+    raw_tool(target.path, "python3", TEST)
+    assert (markers / "conftest.py").exists()
+    assert (markers / "test").exists()
+    for marker in markers.iterdir():
+        marker.unlink()
+
+    result = target.check("--all", "--json", "--verbose")
+    assert result.returncode in (0, 1), result.stderr
+    assert "tool passledger: exit " in result.stderr
+    assert sorted(path.name for path in markers.iterdir()) == []
 
 
 @needs_passledger

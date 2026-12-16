@@ -1,0 +1,2 @@
+passledger==0.2.0 \
+    --hash=sha256:a8548f502bafa935c3e5a4d614e700f3b0fc93c1e3cea26646813ee9471a3a59
