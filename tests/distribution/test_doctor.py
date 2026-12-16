@@ -98,13 +98,15 @@ def test_doctor_lists_an_unbundled_tool_without_a_gap_present_or_not(setup):
     directory, _pins, pins_path, bundle = setup
     unbundled = sorted(set(tools()) - set(bundled_tools()))
     assert unbundled
-    lines, gaps = diagnose(None, str(bundle), {"PATH": str(directory)}, pins_path)
-    assert gaps == []
-    assert [line for line in lines if line.startswith(tuple(unbundled))] == [f"{name}: missing tool, not bundled" for name in unbundled]
+
+    def unbundled_lines():
+        lines, gaps = diagnose(None, str(bundle), {"PATH": str(directory)}, pins_path)
+        assert gaps == []
+        return [line for line in lines if line.startswith(tuple(unbundled))]
+
+    assert unbundled_lines() == [f"{name}: missing tool, not bundled" for name in unbundled]
     shims(directory, {name: "0.2.0" for name in unbundled})
-    lines, gaps = diagnose(None, str(bundle), {"PATH": str(directory)}, pins_path)
-    assert gaps == []
-    assert [line for line in lines if line.startswith(tuple(unbundled))] == [f"{name} 0.2.0 {directory / name}" for name in unbundled]
+    assert unbundled_lines() == [f"{name} 0.2.0 {directory / name}" for name in unbundled]
 
 
 def test_doctor_names_a_manifest_that_is_no_object(setup):
