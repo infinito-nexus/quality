@@ -62,3 +62,16 @@ def test_a_sibling_comprehension_does_not_make_nested_arguments_evaluate_twice(d
     Counting.names = 0
     analyzer({"x": frozenset(), "y": frozenset()}).taint(ast.parse(source, mode="eval").body)
     assert Counting.names <= 4 * depth + 4
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "{'ignored': isinstance((x := data), str), **dict(text=x)}",
+        "[isinstance((x := data), str), *list(x)]",
+    ],
+    ids=["dict unpacking", "list unpacking"],
+)
+def test_an_unpacked_call_sees_a_name_a_walrus_binds_before_it(source):
+    found = analyzer({"x": frozenset(), "data": frozenset({MARK}), "str": frozenset()}).taint(ast.parse(source, mode="eval").body)
+    assert MARK in found

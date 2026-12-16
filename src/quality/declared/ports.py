@@ -8,14 +8,15 @@ PATH = ".quality/ports.yml"
 SOURCES = "sources"
 WILDCARD = re.compile(r"\*+")
 WHERE = "declared_globs of clean.duplicate-port"
+BOUNDS = ("length", "wildcards", "recursive", "star_run", "total")
 
 
 def port_sources(snapshot, limits: dict) -> list:
     """
     Args:
         snapshot: Snapshot of one side.
-        limits: `declared_globs` of the rule: `length`, `wildcards` and
-            `recursive`, the bounds `bounded` holds each glob to.
+        limits: `declared_globs` of the rule: the BOUNDS `bounded` holds
+            each glob to.
 
     Returns:
         The gitignore-style patterns `sources` of .quality/ports.yml lists,
@@ -34,29 +35,40 @@ def port_sources(snapshot, limits: dict) -> list:
     patterns = declared.get(SOURCES)
     if not isinstance(patterns, list) or not patterns or not all(isinstance(item, str) and item for item in patterns):
         raise QualityError(f"{PATH}: {SOURCES} must be a non-empty list of globs")
-    length, wildcards, recursive = (require(limits, key, WHERE) for key in ("length", "wildcards", "recursive"))
+    bounds = {key: require(limits, key, WHERE) for key in BOUNDS}
     for pattern in patterns:
-        if not bounded(pattern, length, wildcards, recursive):
-            raise QualityError(f"{PATH}: {SOURCES} glob {pattern[:length]!r} is too long, or holds more than {wildcards} wildcards in one path segment or {recursive} `**`")
+        if not bounded(pattern, bounds):
+            raise QualityError(
+                f"{PATH}: {SOURCES} glob {pattern[: bounds['length']]!r} is too long, or holds more than {bounds['wildcards']} wildcards in one path segment, "
+                f"{bounds['total']} in all, {bounds['recursive']} `**` or {bounds['star_run']} consecutive `*`"
+            )
     return patterns
 
 
-def bounded(pattern: str, length: int, wildcards: int, recursive: int) -> bool:
+def bounded(pattern: str, bounds: dict) -> bool:
     """
     Args:
         pattern: One glob of `sources`.
-        length: Most characters of the glob.
-        wildcards: Most runs of `*` in one path segment.
-        recursive: Most `**` in the glob.
+        bounds: `length`, the most characters of the glob; `wildcards`, the
+            most runs of `*` in one path segment; `total`, the most runs of
+            `*` in the whole glob, since `**` lets the segments between two of
+            them backtrack together; `recursive`, the most `**`; `star_run`,
+            the most consecutive `*` in a run, since pathspec compiles each
+            star of a longer run into a quantifier of its own.
 
     Returns:
         False where the glob could make the regex pathspec compiles from it
         backtrack badly on a path: it breaks one of the bounds (measured with
-        pathspec 1.0.4: `*a*a*a*a*a*a*b` on 200 characters ran over 20 s).
+        pathspec 1.0.4: `*a*a*a*a*a*a*b` on 200 characters ran over 20 s,
+        `*****a*b` on 100 characters over 4 s, `**/` and eight `*a*a/`
+        segments before `**/*a*b` on 239 characters 12 s, each further
+        segment four times as long).
     """
-    segments = pattern.split("/")
+    runs = WILDCARD.findall(pattern)
     return (
-        len(pattern) <= length
-        and pattern.count("**") <= recursive
-        and all(len(WILDCARD.findall(segment)) <= wildcards for segment in segments)
+        len(pattern) <= bounds["length"]
+        and len(runs) <= bounds["total"]
+        and pattern.count("**") <= bounds["recursive"]
+        and all(len(run) <= bounds["star_run"] for run in runs)
+        and all(len(WILDCARD.findall(segment)) <= bounds["wildcards"] for segment in pattern.split("/"))
     )

@@ -61,16 +61,20 @@ class Calls:
         """
         Returns:
             The taint of the call's arguments, evaluated once per outermost
-            taint(): a comprehension or walrus in a later argument clears the
-            memo, so parsed() and ran() would otherwise evaluate a nested
-            call twice at each level, 2^depth in all.
+            taint() while no binding has changed what a name holds: a
+            comprehension or walrus in a later argument clears the memo, so
+            parsed() and ran() would otherwise evaluate a nested call twice at
+            each level, 2^depth in all; a binding that adds taint to a name
+            makes the cached value stale, as `{**dict(a=x), ...}` read before
+            `(x := data)` evaluates.
         """
         key = id(node)
-        if key in self.supplied:
-            return self.supplied[key]
+        cached = self.supplied.get(key)
+        if cached is not None and cached[0] == self.bound:
+            return cached[1]
         found = self.union([*node.args, *(keyword.value for keyword in node.keywords)])
         if self.depth:
-            self.supplied[key] = found
+            self.supplied[key] = (self.bound, found)
         return found
 
     def passthrough(self, node) -> frozenset:

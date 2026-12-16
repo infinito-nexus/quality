@@ -3,7 +3,7 @@ import time
 import pytest
 
 from quality import QualityError
-from quality.declared.ports import PATH, port_sources
+from quality.declared.ports import BOUNDS, PATH, port_sources
 from quality.port.checks import port_message, unit
 from quality.port.places import line_ports, port_places, source_ports
 from quality.ruledata import BUILTIN, gitignore_spec
@@ -185,13 +185,17 @@ def test_malformed_port_settings_stop_the_check(tmp_path, text):
         port_sources(snapshot_of(tmp_path, {PATH: text}), LIMITS)
 
 
-@pytest.mark.parametrize("glob", ["*a" * 6 + "*b", "a/**/" * 3 + "b", "x" * 300], ids=["stars", "recursive", "long"])
+@pytest.mark.parametrize(
+    "glob",
+    ["*a" * 6 + "*b", "a/**/" * 3 + "b", "x" * 300, "*****a*b", "**/" + "*a*a/" * 8 + "**/*a*b"],
+    ids=["stars", "recursive", "long", "star run", "segments between recursive"],
+)
 def test_a_glob_that_backtracks_on_a_path_stops_the_check(tmp_path, glob):
     with pytest.raises(QualityError, match="sources glob"):
         port_sources(snapshot_of(tmp_path, {PATH: f"sources:\n  - '{glob}'\n"}), LIMITS)
 
 
-@pytest.mark.parametrize("bound", ["length", "wildcards", "recursive"])
+@pytest.mark.parametrize("bound", BOUNDS)
 def test_a_missing_glob_bound_stops_the_check(tmp_path, bound):
     limits = {key: value for key, value in LIMITS.items() if key != bound}
     with pytest.raises(QualityError, match=bound):

@@ -320,7 +320,7 @@ class Expressions(Calls):
         )
 
     def comprehension(self, node, elements) -> frozenset:
-        saved = dict(self.env)
+        saved, supplied, bound = dict(self.env), dict(self.supplied), self.bound
         labels, tags = set(), EMPTY
         for generator in node.generators:
             labels |= self.taint(generator.iter) - TAGS
@@ -330,7 +330,7 @@ class Expressions(Calls):
                 labels |= found - TAGS - ORIGINS
                 tags = found & TAGS or tags
         found = self.union(elements)
-        self.env = saved
+        self.env, self.supplied, self.bound = saved, supplied, bound
         self.memo.clear()
         return frozenset(labels | found | tags)
 
