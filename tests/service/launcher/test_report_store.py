@@ -3,9 +3,7 @@ import contextlib
 import json
 import threading
 
-import pytest
-
-from tests.service.support import REPORT, Harness, ident, load_launcher
+from tests.service.support import REPORT, ident, load_launcher
 
 launcher = load_launcher()
 PAD = "x" * 1000
@@ -17,11 +15,6 @@ def padded(number):
 
 def stored_sizes(harness):
     return {path.name: path.stat().st_size for path in (harness.state / "reports").glob("*.json")}
-
-
-@pytest.fixture
-def harness(tmp_path):
-    return Harness(tmp_path)
 
 
 def test_concurrent_writers_keep_the_report_store_within_its_share(harness, monkeypatch):

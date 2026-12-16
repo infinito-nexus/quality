@@ -74,6 +74,10 @@ def ident(number):
     return f"{number:032x}"
 
 
+def step_of(call):
+    return next(arg for arg in call["argv"] if arg.startswith("--name=")).rsplit("-", 1)[-1]
+
+
 class Harness:
     def __init__(self, tmp_path):
         self.root = tmp_path
