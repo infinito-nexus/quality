@@ -10,6 +10,7 @@
       dockerfile: service/web/Dockerfile
       args:
         QUALITY_WEB_PORT: "{{ QUALITY_CHECK.ports.internal.http }}"
+        QUALITY_WEB_ID: "{{ QUALITY_CHECK_WEB_UID }}"
     {% endif %}
     {{ lookup('compose_only', 'container_name', QUALITY_CHECK.name) }}
     {% if QUALITY_CHECK_PULL_POLICY %}
