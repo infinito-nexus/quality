@@ -3,6 +3,7 @@ import re
 import time
 
 import pytest
+from quality_web.pages import VIEW_BYTES
 
 from tests.service.support import ACCEPTED_URLS, REJECTED_URLS
 from tests.service.webapp import (
@@ -317,10 +318,22 @@ def test_report_published_after_the_early_check_still_counts_once(tmp_path, monk
     app, state = build(tmp_path, **limits(report_views_per_ip_hour=2))
     document = {"status": "failed", "reason": "timeout", "finished": 0}
     (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
-    monkeypatch.setattr(app.extensions["quality"]["spool"], "stored", lambda _job_id: False)
+    monkeypatch.setattr(app.extensions["quality"]["spool"], "stored", lambda _job_id: None)
     client = app.test_client(use_cookies=False)
     statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
     assert statuses == [200, 200, 429]
+
+
+def test_a_large_report_takes_one_more_view_per_full_view_bytes(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=3))
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={key: [] for key in keys} | {"notes": ["n" * 2 * VIEW_BYTES]}, finished=0)
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(2)]
+    assert statuses == [200, 429]
+    assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
 
 
 def test_report_lists_switched_off_tools(tmp_path):

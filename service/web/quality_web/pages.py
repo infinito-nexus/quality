@@ -1,4 +1,5 @@
 import base64
+import json
 from importlib.metadata import version
 from urllib.parse import urlsplit
 
@@ -25,6 +26,7 @@ LEGAL_CONTEXT = ("controller", "limits", "resolvers", "host_log_days")
 TOOL_OFF = "not_covered: tool "
 PARSE_GAP = "parse incomplete: "
 SKIPPED = "unchecked: "
+VIEW_BYTES = 65536
 
 pages = Blueprint("pages", __name__)
 pages.url_defaults(i18n.keep_language)
@@ -187,25 +189,30 @@ def coverage(document):
     }
 
 
-def count_report_view():
+def count_report_view(size):
+    """
+    Args:
+        size: Bytes of the stored report; every full VIEW_BYTES of it counts as one more view.
+    """
     limit = quality()["settings"]["rate_limits"]["report_views_per_ip_hour"]
-    if not quality()["limiter"].allow([("report", request.environ["quality.address"], limit)]):
+    cost = 1 + size // VIEW_BYTES
+    if not quality()["limiter"].allow_cost([("report", request.environ["quality.address"], limit)], cost):
         abort(429)
 
 
 @pages.get("/r/<job_id>")
 def report(job_id):
     spool = quality()["spool"]
-    counted = spool.stored(job_id)
-    if counted:
-        count_report_view()
+    size = spool.stored(job_id)
+    if size is not None:
+        count_report_view(size)
     state, document = spool.status(job_id)
     if state is None:
         abort(404)
     if state != "report":
         return render_template("pending.html.j2", state=state)
-    if not counted:
-        count_report_view()
+    if size is None:
+        count_report_view(len(json.dumps(document)))
     return render_template("report.html.j2", report=document, **coverage(document))
 
 

@@ -431,13 +431,13 @@ class Launcher:
             size: Bytes of the report about to be stored.
         """
         stored = [(e.stat(follow_symlinks=False), e.path) for e in os.scandir(self.path("reports")) if e.name.endswith(".json") and REPORT_FILE.match(e.name)]
-        used = sum(info.st_size for info, _path in stored)
+        used, held = sum(info.st_size for info, _path in stored), len(stored)
         for info, path in sorted(stored, key=lambda item: item[0].st_mtime):
-            if used + size <= self.limits["state_bytes"] // REPORT_SHARE:
+            if used + size <= self.limits["state_bytes"] // REPORT_SHARE and held < self.limits["state_inodes"] // REPORT_SHARE:
                 return
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
-            used -= info.st_size
+            used, held = used - info.st_size, held - 1
 
     def update_database(self):
         age = self.database_age()

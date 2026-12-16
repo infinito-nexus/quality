@@ -1,7 +1,9 @@
 import base64
 import contextlib
 import json
+import os
 import threading
+import time
 
 from tests.service.support import REPORT, ident, load_launcher
 
@@ -61,3 +63,16 @@ def test_report_over_the_store_share_is_stored_as_too_large(harness):
     harness.run()
     assert harness.report(1)["reason"] == "too large"
     assert set(stored_sizes(harness)) == {f"{ident(number)}.json" for number in (1, 11, 12)}
+
+
+def test_small_reports_evict_the_oldest_once_they_hold_the_store_share_of_inodes(harness):
+    held = harness.state / "reports"
+    for number, age in ((11, 300), (12, 200), (13, 100)):
+        path = held / f"{ident(number)}.json"
+        path.write_text("{}", encoding="utf-8")
+        os.utime(path, (time.time() - age, time.time() - age))
+    harness.config["limits"]["state_inodes"] = 3 * launcher.REPORT_SHARE
+    harness.submit(1, {"kind": "text", "language": "python", "content": base64.b64encode(b"import os\n").decode()})
+    harness.run()
+    assert harness.report(1)["status"] == "done"
+    assert set(stored_sizes(harness)) == {f"{ident(number)}.json" for number in (1, 12, 13)}

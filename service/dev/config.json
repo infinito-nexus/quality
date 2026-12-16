@@ -42,6 +42,7 @@
     "jobs_per_run": 10,
     "run_seconds": 3600,
     "state_bytes": 268435456,
+    "state_inodes": 20000,
     "concurrency": 2,
     "retention_hours": 48,
     "session_hours": 8,

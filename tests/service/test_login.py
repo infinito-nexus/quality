@@ -1,4 +1,5 @@
 import time
+from collections import Counter
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -6,6 +7,7 @@ import pytest
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
+from quality_web import access
 from quality_web import login as login_module
 
 from tests.service.webapp import BASE, OIDC, build, headers, session_cookie, text_job
@@ -198,3 +200,25 @@ def test_a_login_that_waited_for_the_lock_expires_with_the_flows_before_it(tmp_p
     cutoff = clock[0] - login_module.FLOW_SECONDS
     assert len(login.flows) == 3
     assert all(flow["created"] > cutoff for flow in login.flows.values())
+
+
+class Unscannable(Counter):
+    def items(self):
+        raise AssertionError("the limiter walked every bucket")
+
+    def __iter__(self):
+        raise AssertionError("the limiter walked every bucket")
+
+
+def test_logins_from_many_addresses_count_without_walking_every_bucket(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    FakeProvider(monkeypatch, app)
+    monkeypatch.setattr(access, "time", SimpleNamespace(time=lambda: 7200.5, strftime=time.strftime, gmtime=time.gmtime))
+    client = app.test_client(use_cookies=False)
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    limiter = app.extensions["quality"]["limiter"]
+    limiter.counts = Unscannable(limiter.counts)
+    addresses = [f"203.0.113.{n}" for n in range(10, 20)] + ["203.0.113.10"]
+    statuses = [client.get("/account/login", headers=headers(address=address)).status_code for address in addresses]
+    assert statuses == [302] * 10 + [429]

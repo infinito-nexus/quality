@@ -48,9 +48,14 @@ class Spool:
             job_id: Id from the report link.
 
         Returns:
-            True when a report file exists for the id, without reading it.
+            The size in bytes of the report file for the id, without reading it, or None when there is none.
         """
-        return bool(launcher.JOB_ID.match(job_id)) and os.path.exists(os.path.join(self.reports, f"{job_id}.json"))
+        if not launcher.JOB_ID.match(job_id):
+            return None
+        try:
+            return os.stat(os.path.join(self.reports, f"{job_id}.json")).st_size
+        except FileNotFoundError:
+            return None
 
     def status(self, job_id):
         """
