@@ -75,7 +75,8 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         data: Rule data of the run.
         snapshot: Snapshot holding the files.
         paths: Files of this run.
-        applied: NocheckLine records of the nochecks that waived a finding.
+        applied: NocheckLine records of the nochecks that named a finding
+            of their line, applied or withheld.
 
     Returns:
         One finding per nocheck that waived nothing on its line although
@@ -191,23 +192,26 @@ def finding_note(hit) -> str | None:
     return None
 
 
-def suppressed(data: RuleData, snapshot, paths: list, hits: list, entries: tuple) -> tuple:
+def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple) -> tuple:
     """
     Args:
         data: Rule data of the run.
         snapshot: Snapshot the findings came from.
         paths: Files of this run.
         hits: Its findings.
-        entries: The soft and the hard `.qualityignore.yml` entries.
+        waivers: The soft and the hard `.qualityignore.yml` entries, then
+            the `added` argument of split_nocheck().
 
     Returns:
         The findings left, the unused nochecks and refused waivers, the
         applied ignore entries, the applied nocheck lines, and per finding
         or generated finding an ignore entry waived the finding and that
-        entry.
+        entry. A nocheck withheld from a changed_only finding is not also
+        an unused one.
     """
+    *entries, added = waivers
     kept, ignored = split_ignored(hits, *entries)
-    kept, nocheck = split_nocheck(kept, snapshot)
-    generated = unused_nochecks(data, snapshot, paths, nocheck) + refused_waivers(data, snapshot, paths)
+    kept, nocheck, withheld = split_nocheck(kept, snapshot, added)
+    generated = unused_nochecks(data, snapshot, paths, nocheck + withheld) + refused_waivers(data, snapshot, paths)
     unused, waived = split_ignored(generated, *entries)
     return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck, waived_pairs(hits + generated, *entries)

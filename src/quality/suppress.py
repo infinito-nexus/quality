@@ -335,83 +335,54 @@ def idle(name: str | None, ran: set, able: set) -> bool:
     return all(rule_id in ran for rule_id in able if rule_matches(rule_id, name))
 
 
-def split_nocheck(hits: list, snapshot) -> tuple:
+def split_nocheck(hits: list, snapshot, added) -> tuple:
     """
     Args:
         hits: Findings on the head side.
         snapshot: Snapshot the findings came from.
+        added: Called with findings, returns per changed file the line
+            numbers the change under review adds; None where no change is
+            under review, as under `--all`.
 
     Returns:
-        The remaining findings and the applied NocheckLine records. Hard and
-        unwaivable rules are never suppressed inline, not even by a group
-        name, and a finding without a line cannot be.
+        The remaining findings, the applied NocheckLine records and those of
+        the nochecks withheld. Hard and unwaivable rules are never suppressed
+        inline, not even by a group name, and a finding without a line
+        cannot be. A nocheck of a changed_only rule is withheld on a line the
+        change adds: like the rule's `.qualityignore.yml` entries, it counts
+        only where the base side already holds it.
     """
     names = {id(hit): None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot) for hit in hits}
-    held = held_back(hits, names)
+    held = head_side(hits, names, added)
     kept = []
     applied = {}
+    withheld = {}
     for hit in hits:
         name = names[id(hit)]
         if name is None or id(hit) in held:
             kept.append(hit)
-        else:
-            applied[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
-    return kept, list(applied.values())
+        if name is not None:
+            (withheld if id(hit) in held else applied)[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
+    return kept, list(applied.values()), list(withheld.values())
 
 
-def held_back(hits: list, names: dict) -> set:
+def head_side(hits: list, names: dict, added) -> set:
     """
     Args:
         hits: Findings on the head side.
         names: id() of each hit to the rule name its own line's nocheck
             waives it by, or None.
+        added: As for split_nocheck().
 
     Returns:
-        The id() of each hit on the last line of a run of two or more
-        consecutive lines of one changed_only rule in one file, every one
-        of which a nocheck would waive: a multi-line gap takes an entry in
-        `.qualityignore.yml`, whose `--base` side a change cannot edit, so a
-        comment on each line of the region does not clear it.
+        The id() of each hit of a changed_only rule whose nocheck stands on
+        a line the change adds, so the base side does not hold it.
     """
-    held = set()
-    for lines in lines_by_region(hits).values():
-        for run in consecutive(sorted(lines)):
-            if len(run) > 1 and all(names[id(hit)] is not None for line in run for hit in lines[line]):
-                held.update(id(hit) for hit in lines[run[-1]])
-    return held
-
-
-def lines_by_region(hits: list) -> dict:
-    """
-    Args:
-        hits: Findings on the head side.
-
-    Returns:
-        Per (rule id, path) of a changed_only rule, its line numbers to the
-        hits on each line.
-    """
-    runs = {}
-    for hit in hits:
-        if hit.rule.waived_from_base() and hit.line is not None:
-            runs.setdefault((hit.rule.id, hit.path), {}).setdefault(hit.line, []).append(hit)
-    return runs
-
-
-def consecutive(numbers: list) -> list:
-    """
-    Args:
-        numbers: Sorted distinct line numbers.
-
-    Returns:
-        The runs of numbers each one above the one before.
-    """
-    runs = []
-    for number in numbers:
-        if runs and runs[-1][-1] + 1 == number:
-            runs[-1].append(number)
-        else:
-            runs.append([number])
-    return runs
+    gaps = [hit for hit in hits if names[id(hit)] is not None and hit.rule.waived_from_base()]
+    if added is None or not gaps:
+        return set()
+    lines = added(gaps)
+    return {id(hit) for hit in gaps if hit.path in lines and hit.line in lines[hit.path]}
 
 
 def suppressor(hit, snapshot) -> str | None:

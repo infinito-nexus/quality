@@ -15,6 +15,7 @@ CODE_FLAGS = {
     "perl": re.compile(r"-[A-Za-z]*[eE]"),
     "ruby": re.compile(r"-[A-Za-z]*e"),
 }
+FLAGS = tuple({id(flag): flag for flag in CODE_FLAGS.values()}.values())
 VALUE_OPTION = re.compile(r"[-+][A-Za-z]*[oOXW]|--require")
 IGNORED = frozenset({"comment", "blank"})
 PRINTERS = frozenset({"echo", "printf", "print", ":"})
@@ -168,30 +169,10 @@ def is_option(word: str) -> bool:
     return word[:1] in ("-", "+")
 
 
-def interpreter_at(words: list) -> int | None:
-    """
-    Args:
-        words: The words of one command up to a body, PLACEHOLDER for a
-            word that is no plain text.
-
-    Returns:
-        The place of the interpreter the words after it hand their options
-        to, or None, also when a printer such as `echo` starts the command.
-    """
-    if not words or PurePosixPath(words[0]).name in PRINTERS:
-        return None
-    place = len(words) - 1
-    while place is not None and place >= 0:
-        if interpreter_name(words[place]) in CODE_FLAGS:
-            return place
-        place = hop(words, place)
-    return None
-
-
 def hop(words: list, place: int) -> int | None:
     """
     Args:
-        words: As for interpreter_at().
+        words: As for interpreters_before().
         place: Place of a word that is no interpreter.
 
     Returns:
@@ -208,26 +189,40 @@ def hop(words: list, place: int) -> int | None:
 def interpreters_before(words: list) -> list:
     """
     Args:
-        words: As for interpreter_at(), no printer first.
+        words: The words of one command up to a body, PLACEHOLDER for a
+            word that is no plain text, no printer first.
 
     Returns:
-        Per place the interpreter_at() result of the words up to and
-        including it, in one pass.
+        Per place the place of the interpreter the words up to and including
+        it hand their options to, or None, in one pass.
     """
     found = []
-    for place, word in enumerate(words):
-        if interpreter_name(word) in CODE_FLAGS:
-            found.append(place)
-            continue
-        back = hop(words, place)
-        found.append(None if back is None or back < 0 else found[back])
+    for place in range(len(words)):
+        found.append(caller_at(words, found, place))
     return found
+
+
+def caller_at(words: list, found: list, place: int) -> int | None:
+    """
+    Args:
+        words: As for interpreters_before().
+        found: The interpreters_before() result of the words before place.
+        place: Place of the word to judge.
+
+    Returns:
+        The interpreters_before() result at place, read from the word, the
+        one before it and found alone.
+    """
+    if interpreter_name(words[place]) in CODE_FLAGS:
+        return place
+    back = hop(words, place)
+    return None if back is None or back < 0 else found[back]
 
 
 def flags_after(words: list, flag: re.Pattern) -> list:
     """
     Args:
-        words: As for interpreter_at().
+        words: As for interpreters_before().
         flag: The code flag to look for.
 
     Returns:
@@ -238,24 +233,6 @@ def flags_after(words: list, flag: re.Pattern) -> list:
     for place in range(len(words) - 1, -1, -1):
         first[place] = place if flag.fullmatch(words[place]) else first[place + 1]
     return first
-
-
-def code_call(words: list, fed: bool) -> int | None:
-    """
-    Args:
-        words: As for interpreter_at().
-        fed: Whether the body reaches the interpreter on stdin, as a heredoc
-            or here-string, so no code flag is needed.
-
-    Returns:
-        The place of the interpreter that runs the next word or stdin as
-        code, or None.
-    """
-    place = interpreter_at(words)
-    if place is None:
-        return None
-    flag = CODE_FLAGS[interpreter_name(words[place])]
-    return place if fed or any(flag.fullmatch(word) for word in words[place + 1 :]) else None
 
 
 class Scanner:
@@ -294,18 +271,40 @@ class Scanner:
     def clear_words(self) -> None:
         self.words = []
         self.texts = []
+        self.callers = []
+        self.flagged = {}
 
     def call(self, fed: bool) -> tuple | None:
-        place = code_call(self.texts, fed)
-        return None if place is None else self.words[place]
+        """
+        Args:
+            fed: Whether the body reaches the interpreter on stdin, as a
+                heredoc or here-string, so no code flag is needed.
+
+        Returns:
+            The (word, line) of the interpreter that runs the next word or
+            stdin as code, or None, also when a printer such as `echo`
+            starts the command; read from the state add() carries, so a
+            line of many words costs no rescan per body.
+        """
+        if not self.texts or PurePosixPath(self.texts[0]).name in PRINTERS:
+            return None
+        place = self.callers[-1]
+        if place is None:
+            return None
+        flag = id(CODE_FLAGS[interpreter_name(self.texts[place])])
+        return self.words[place] if fed or (flag in self.flagged and self.flagged[flag] > place) else None
 
     def add(self, word: str, pos: int) -> None:
         self.here_string = False
         if self.redirecting:
             self.redirecting = False
             return
+        place = len(self.texts)
         self.words.append((word, self.line_of(pos)))
         self.texts.append(word)
+        self.callers.append(caller_at(self.texts, self.callers, place))
+        if is_option(word):
+            self.flagged.update((id(flag), place) for flag in FLAGS if flag.fullmatch(word))
 
     def newline(self, _found) -> None:
         self.clear_words()
