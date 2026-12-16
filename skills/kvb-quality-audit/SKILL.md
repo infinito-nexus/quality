@@ -43,7 +43,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    - a `skipped: docs-only` attestation: a range without seeds whose added,
      changed, deleted and renamed paths are all documentation: images, texts
      under `docs/`, `doc/` or `documentation/`, and top-level README,
-     CHANGELOG, LICENSE-style files; every other `.md`, `.txt` or `.rst` path
+     CHANGELOG, LICENSE-style files with a `.md`, `.txt` or `.rst` suffix
+     (an extensionless `LICENSE` counts as code); every other `.md`, `.txt`
+     or `.rst` path
      and anything under a hidden folder counts as code. Build inputs
      (`requirements*`, `constraints*`, `CMakeLists*`, `.txt` and `.in` files
      whose name holds requirements or constraints or that lie under folders
