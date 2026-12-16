@@ -1,5 +1,5 @@
 - id: legal.license-declared
-  severity: medium
+  severity: high
   summary: No licence file, or a manifest licence field or SPDX header that names another licence than the nearest licence file
   legal: 25
   enforcer:
