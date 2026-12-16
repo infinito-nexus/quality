@@ -21,9 +21,9 @@ COPY ansible/roles/web-app-cst-quality-check/files/python/script.py ./launcher.p
 COPY --from=widget /widget ./quality_web/static/altcha
 COPY --from=catalogs /locale ./quality_web/locale
 ARG QUALITY_WEB_PORT
-RUN test -n "${QUALITY_WEB_PORT}"
+ARG QUALITY_WEB_ID
+RUN test -n "${QUALITY_WEB_PORT}" && test -n "${QUALITY_WEB_ID}"
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    QUALITY_WEB_ID=65532 \
     QUALITY_WEB_PORT=${QUALITY_WEB_PORT} \
     GUNICORN_CMD_ARGS=--bind=0.0.0.0:${QUALITY_WEB_PORT}
 USER ${QUALITY_WEB_ID}:${QUALITY_WEB_ID}

@@ -34,7 +34,14 @@
     let
       squid = assert lib.versions.major pkgs.squid.version == "7"; pkgs.squid;
     in pkgs.buildEnv { name = "quality-proxy"; paths = [ squid ]; };
-    licences = pkg: map (licence: licence.spdxId or licence.fullName) (lib.toList pkg.meta.license);
+    licenceName = licence:
+      let type = licence.licenseType or "simple";
+      in if type == "simple" then licence.spdxId or licence.fullName
+      else if type == "compound" then "(${lib.concatStringsSep " ${licence.operator} " (map licenceName licence.licenses)})"
+      else if type == "exception" then "${licenceName licence.license} WITH ${licenceName licence.exception}"
+      else if type == "plus" then "${licenceName licence.license}+"
+      else throw "licence type ${type} has no name rule";
+    licences = pkg: map licenceName (lib.toList pkg.meta.license);
     pinOf = name: pkg: {
       package = pkg.pname;
       inherit (pkg) version;
