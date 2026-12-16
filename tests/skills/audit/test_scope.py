@@ -85,13 +85,21 @@ def test_a_write_lands_private_in_the_checked_out_dir(scope, tmp_path):
         "dev-requirements.txt",
         "test-requirements.txt",
         "pip-constraints.in",
+        ".github/prompts/release.prompt.md",
+        ".github/chatmodes/a.chatmode.md",
+        ".clinerules/a.md",
+        ".opencode/agent/x.md",
+        "CONVENTIONS.md",
+        "packages.txt",
+        "scripts/packages.txt",
+        "src/NOTES.rst",
     ],
 )
 def test_manifests_and_agent_instructions_are_no_documentation(scope, name):
     assert scope.documentation(name, frozenset()) is False
 
 
-@pytest.mark.parametrize("name", ["docs/requirements/scan/013-results.md", "README.md", "docs/guide.txt"])
+@pytest.mark.parametrize("name", ["docs/requirements/scan/013-results.md", "README.md", "docs/guide.txt", "CHANGELOG.md", "docs/img/a.png"])
 def test_plain_documents_stay_documentation(scope, name):
     assert scope.documentation(name, frozenset()) is True
 
