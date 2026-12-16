@@ -34,6 +34,7 @@ URL_TEXT = re.compile(r"^https://[^\s?#@\\%]{1,2040}$")
 URL_PATH = re.compile(r"^/[A-Za-z0-9._~/-]+$")
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TIERS = ("member", "registered", "anonymous")
+ANONYMOUS = str(TIERS.index("anonymous"))
 EXTENSIONS = {"python": "py", "javascript": "js", "typescript": "ts", "shell": "sh", "php": "php", "go": "go", "rust": "rs", "java": "java", "ruby": "rb", "yaml": "yml"}
 LANGUAGES = {**{name: f"snippet.{ext}" for name, ext in EXTENSIONS.items()}, "dockerfile": "Dockerfile"}
 TEXT, LINE, NOTHING, OPTIONAL = (str,), (int, type(None)), type(None), frozenset({"related"})
@@ -99,6 +100,21 @@ def safe_name(name):
 
 def job_file_name(tier, job_id):
     return f"{TIERS.index(tier)}-{job_id}.json"
+
+
+def anonymous_queued(spool):
+    return sum(1 for name in os.listdir(spool) if JOB_FILE.match(name) and name[0] == ANONYMOUS)
+
+
+def start_reserve(timeouts):
+    """
+    Args:
+        timeouts: Seconds per step, the launcher's limits.timeouts.
+
+    Returns:
+        Seconds a job started now may still need: two fetch attempts, every other step, the stop graces and the job overhead.
+    """
+    return 2 * timeouts["fetch"] + sum(timeouts[step] for step in ("prepare", "scan", "database")) + 5 * STOP_GRACE_SECONDS + JOB_OVERHEAD_SECONDS
 
 
 def parse_job(raw, upload_bytes):
@@ -177,9 +193,10 @@ class Launcher:
         self.state, self.database = config["state_dir"], config["database"]
         self.unstored = self.stopping = False
         self.writer = threading.Lock()
-        timeouts = self.limits["timeouts"]
-        worst = 2 * timeouts["fetch"] + sum(timeouts[step] for step in ("prepare", "scan", "database")) + 5 * STOP_GRACE_SECONDS + JOB_OVERHEAD_SECONDS
-        self.start_by = time.monotonic() + self.limits["run_seconds"] - worst
+        reserve = start_reserve(self.limits["timeouts"])
+        if self.limits["run_seconds"] <= reserve:
+            raise SystemExit(f"launcher: limits.run_seconds {self.limits['run_seconds']} leaves no start window, it must exceed the {reserve} s a started job may need")
+        self.start_by = time.monotonic() + self.limits["run_seconds"] - reserve
 
     def path(self, *parts):
         return os.path.join(self.state, *parts)
@@ -224,7 +241,8 @@ class Launcher:
             discard(claimed, name)
         for entry in os.scandir(self.path("reports")):
             if (match := REPORT_FILE.match(entry.name)) and match.group(2) == "running":
-                self.write_report(match.group(1), failed("interrupted"))
+                if not any(os.path.lexists(self.path("spool", job_file_name(tier, match.group(1)))) for tier in TIERS):
+                    self.write_report(match.group(1), failed("interrupted"))
                 discard(self.path("reports"), entry.name)
             elif entry.name.startswith("."):
                 os.unlink(entry.path)
@@ -272,8 +290,7 @@ class Launcher:
 
     def run_job(self, name):
         if time.monotonic() > self.start_by:
-            os.rename(self.path("claimed", name), self.path("spool", name))
-            return discard(self.path("reports"), f"{name[2:34]}.running")
+            return self.defer(name)
         tier, job_id = TIERS[int(name[0])], name[2:34]
         try:
             if not os.path.lexists(self.path("reports", f"{job_id}.json")):
@@ -284,6 +301,17 @@ class Launcher:
             discard(self.path("claimed"), name)
             if not self.stopping:
                 discard(self.path("reports"), f"{job_id}.running")
+
+    def defer(self, name):
+        job_id = name[2:34]
+        with self.writer:
+            requeued = name[0] != ANONYMOUS or anonymous_queued(self.path("spool")) < self.limits["anonymous_queue"]
+            if requeued:
+                os.rename(self.path("claimed", name), self.path("spool", name))
+        if not requeued:
+            self.write_report(job_id, failed("queue full"))
+            discard(self.path("claimed"), name)
+        discard(self.path("reports"), f"{job_id}.running")
 
     def outcome(self, name, tier, job_id):
         try:
@@ -410,7 +438,8 @@ class Launcher:
             return
         temporary = self.path("reports", f".{job_id}.{threading.get_ident()}.tmp")
         try:
-            self.make_room(size)
+            if not self.has_room(size):
+                document = failed("report storage full")
             with open(temporary, "x", encoding="utf-8") as handle:
                 json.dump(document, handle, sort_keys=True)
             os.chmod(temporary, 0o644)
@@ -425,19 +454,16 @@ class Launcher:
         finally:
             discard(*os.path.split(temporary))
 
-    def make_room(self, size):
+    def has_room(self, size):
         """
         Args:
             size: Bytes of the report about to be stored.
+
+        Returns:
+            True when the stored reports plus this one stay within the store's share of state_bytes and state_inodes.
         """
-        stored = [(e.stat(follow_symlinks=False), e.path) for e in os.scandir(self.path("reports")) if e.name.endswith(".json") and REPORT_FILE.match(e.name)]
-        used, held = sum(info.st_size for info, _path in stored), len(stored)
-        for info, path in sorted(stored, key=lambda item: item[0].st_mtime):
-            if used + size <= self.limits["state_bytes"] // REPORT_SHARE and held < self.limits["state_inodes"] // REPORT_SHARE:
-                return
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(path)
-            used, held = used - info.st_size, held - 1
+        stored = [entry.stat(follow_symlinks=False).st_size for entry in os.scandir(self.path("reports")) if entry.name.endswith(".json") and REPORT_FILE.match(entry.name)]
+        return sum(stored) + size <= self.limits["state_bytes"] // REPORT_SHARE and len(stored) < self.limits["state_inodes"] // REPORT_SHARE
 
     def update_database(self):
         age = self.database_age()

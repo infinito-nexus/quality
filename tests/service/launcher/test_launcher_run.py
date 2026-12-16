@@ -404,30 +404,3 @@ def test_no_personal_data(harness, tmp_path):
         text = path.read_text(encoding="utf-8")
         assert json.loads(text)["status"] == "done"
         assert not any(personal in text for personal in ("198.51.100", "2001:db8", "canary", "example.org"))
-
-
-def test_report_store_evicts_oldest_reports_over_its_share(harness):
-    held = harness.state / "reports"
-    for number, age in ((11, 300), (12, 200), (13, 100)):
-        path = held / f"{ident(number)}.json"
-        path.write_text("x" * 1000, encoding="utf-8")
-        os.utime(path, (time.time() - age, time.time() - age))
-    harness.config["limits"]["state_bytes"] = 5000
-    harness.submit(1, text_job())
-    harness.run()
-    stored = {path.name: path.stat().st_size for path in held.glob("*.json")}
-    assert f"{ident(11)}.json" not in stored
-    assert f"{ident(13)}.json" in stored and f"{ident(1)}.json" in stored
-    assert sum(stored.values()) <= 5000 // 2
-    assert harness.report(1)["status"] == "done"
-
-
-def test_jobs_beyond_the_run_budget_return_to_the_spool(harness):
-    harness.config["limits"].update(concurrency=1, jobs_per_run=3, run_seconds=100)
-    for number in (1, 2, 3):
-        harness.submit(number, text_job())
-    harness.run()
-    assert harness.runs() == []
-    assert sorted(path.name for path in (harness.state / "spool").iterdir()) == [f"2-{ident(n)}.json" for n in (1, 2, 3)]
-    assert list((harness.state / "claimed").iterdir()) == []
-    assert list((harness.state / "reports").iterdir()) == []

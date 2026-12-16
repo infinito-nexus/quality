@@ -24,6 +24,7 @@ REPORT = {
     "legal_blockers": None,
     "legal_unchecked": None,
 }
+TEXT_JOB = {"kind": "text", "language": "python", "content": "aW1wb3J0IG9zCg=="}
 ACCEPTED_URLS = ["https://example.org/a/b", "https://git.example.co.uk/owner/repo.git", "https://example.org:443/a"]
 REJECTED_URLS = [
     "http://example.org/a/b",

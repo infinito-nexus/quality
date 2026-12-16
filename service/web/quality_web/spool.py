@@ -17,8 +17,7 @@ class Spool:
         self.reports = os.path.join(settings["state_dir"], "reports")
 
     def anonymous_queued(self):
-        prefix = f"{launcher.TIERS.index('anonymous')}-"
-        return sum(1 for name in os.listdir(self.spool) if name.startswith(prefix))
+        return launcher.anonymous_queued(self.spool)
 
     def submit(self, tier, job):
         """
