@@ -9,6 +9,9 @@ from pathlib import Path
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
+IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
+DOC_FOLDERS = frozenset({"docs", "doc", "documentation"})
+DOC_NAMES = frozenset({"readme", "changelog", "changes", "history", "license", "licence", "notice", "authors", "contributing", "security", "code_of_conduct"})
 BUILD_INPUTS = ("requirements", "constraints", "cmakelists")
 MANIFEST_WORDS = ("requirements", "constraints")
 INCLUDE = re.compile(r"^\s*(?:-[rc]\s*|--(?:requirement|constraint)(?:=|\s+))(\S+)", re.MULTILINE)
@@ -272,7 +275,11 @@ def documentation(name: str, inputs: frozenset) -> bool:
         inputs: The paths dependency manifests pull in.
 
     Returns:
-        True for a documentation file. Never for a build input (a file whose
+        True for a documentation file: an image, a text under a docs, doc or
+        documentation folder, or a top-level README, CHANGELOG, LICENSE,
+        NOTICE, AUTHORS, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, CHANGES or
+        HISTORY text. Every other .md, .txt or .rst path is not, nor is
+        anything under a hidden folder or with a hidden name. Never for a build input (a file whose
         name starts with requirements, constraints or CMakeLists, a .txt or
         .in file whose name holds requirements or constraints or that lies
         under a folder named so, or a file a manifest pulls in), an agent
@@ -285,7 +292,24 @@ def documentation(name: str, inputs: frozenset) -> bool:
     folders = {part.lower() for part in path.parts[:-1]}
     build_input = manifest(name) or name in inputs
     instruction = lowered.startswith(INSTRUCTIONS) or lowered.endswith(".instructions.md")
-    return path.suffix.lower() in DOCS and not build_input and not instruction and not AGENT_DIRS & folders
+    return listed(path, folders) and not build_input and not instruction and not AGENT_DIRS & folders
+
+
+def listed(path: Path, folders: set) -> bool:
+    """
+    Args:
+        path: A path the range touches.
+        folders: The lower-cased folder names above it.
+
+    Returns:
+        True when the path is a documentation type in a documentation place:
+        an image, a text under a docs folder or a named top-level text, and
+        nothing hidden.
+    """
+    suffix = path.suffix.lower()
+    top_level = len(path.parts) == 1 and path.stem.lower() in DOC_NAMES
+    kept = suffix in IMAGES or bool(DOC_FOLDERS & folders) or top_level
+    return suffix in DOCS and kept and not any(part.startswith(".") for part in path.parts)
 
 
 def docs_only(root: Path, plan: dict) -> bool:
