@@ -1,5 +1,6 @@
 import os
 import re
+import stat
 import tomllib
 from dataclasses import replace
 
@@ -13,6 +14,7 @@ TABLE = ("tool", "passledger")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\udc80-\udcff]")
 SEPARATOR = re.compile(r"(?::([1-9][0-9]*))?: ")
 PARENT = os.pardir + "/"
+READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 def applies(bound: list, snapshot) -> bool:
@@ -116,8 +118,8 @@ def located(line: str, known: dict) -> tuple:
 
     Returns:
         The snapshot path or the printed path, the line number or None, and
-        the message. The first split whose path names a snapshot file wins,
-        so a path holding `: ` stays whole.
+        the message. The longest path naming a snapshot file wins, so a path
+        holding `: ` stays whole even beside a file named like its start.
 
     Raises:
         ValueError: The line is outside `<path>: <message>` and
@@ -127,7 +129,7 @@ def located(line: str, known: dict) -> tuple:
     if CONTROL.search(line):
         raise ValueError("unescaped control character")
     splits = list(SEPARATOR.finditer(line))
-    for match in splits:
+    for match in reversed(splits):
         if line[: match.start()] in known and line[match.end() :]:
             return known[line[: match.start()]], match.group(1), line[match.end() :]
     if not splits or not contract_path(line[: splits[0].start()]) or not line[splits[0].end() :]:
@@ -146,14 +148,37 @@ def finding(rule, line: str, known: dict, snapshot) -> Hit:
     Returns:
         The finding, outside the differential gate since passledger reads the
         work tree, whatever side the gate compares: at its line of a
-        snapshot file, or on the whole file for a path the snapshot does not
-        hold, such as an untracked test.
+        snapshot file the work tree holds unchanged, or on the whole file
+        for any other path, such as an untracked test or one edited since
+        the snapshot, whose lines and waivers the snapshot does not hold.
     """
     path, row, message = located(line, known)
     if path is None:
         printed = line[: SEPARATOR.search(line).start()]
         return Hit(rule, printed, None, message, "", None, "", None, True, frozenset(), ())
-    return replace(code_hit(rule, path, None if row is None else int(row), message, snapshot), absolute=True)
+    row = None if row is None or not unchanged(path, snapshot) else int(row)
+    return replace(code_hit(rule, path, row, message, snapshot), absolute=True)
+
+
+def unchanged(path: str, snapshot) -> bool:
+    """
+    Args:
+        path: A snapshot file passledger reported a line of.
+        snapshot: Snapshot holding it; the root of its repository is the
+            work tree passledger read.
+
+    Returns:
+        True when the work tree holds that file as a regular file, no link,
+        with the snapshot's bytes, so its lines are the snapshot's.
+    """
+    expected = snapshot.data(path)
+    try:
+        descriptor = os.open(os.path.join(snapshot.repo.root, path), READ_FLAGS)
+    except OSError:
+        return False
+    with open(descriptor, "rb") as stream:
+        info = os.fstat(descriptor)
+        return stat.S_ISREG(info.st_mode) and info.st_size == len(expected) and stream.read(len(expected) + 1) == expected
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:

@@ -140,6 +140,7 @@ passledger:
   timeout: 120
   memory_mib: [80, 0]
   exit_codes: [0, 1]
+  stderr_fails: true
   clean_exit: 0
   config_exit: 2
   unbundled: true

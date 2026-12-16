@@ -5,6 +5,7 @@ import pytest
 from quality import QualityError
 from quality.adapters import passledger
 from quality.adapters.base import Command
+from quality.adapters.verdict import check_result
 from tests.unit.deep.support import DATA, bound_of, snapshot_of
 
 RULE = "test.declares-inputs"
@@ -21,6 +22,7 @@ def command() -> Command:
 
 def parsed(tmp_path, files: dict, stdout: bytes) -> list:
     snapshot = snapshot_of(tmp_path, files)
+    snapshot.repo = SimpleNamespace(root=str(tmp_path))
     found = command()
     return [(hit.path, hit.line, hit.message, hit.absolute, hit.rule is found.bound[0].binding.rule) for hit in passledger.parse(stdout, found, snapshot)]
 
@@ -47,10 +49,33 @@ def test_an_escaped_path_maps_back_to_the_snapshot_file(tmp_path, name, printed)
     assert parsed(tmp_path, {name: LINES}, stdout) == [(name, 2, "names covers: but is no directive", True, True)]
 
 
-def test_a_path_holding_a_colon_and_space_stays_whole(tmp_path):
-    assert parsed(tmp_path, {"tests/a: b.py": LINES}, b"tests/a: b.py:2: covers: x matches no file\n") == [
-        ("tests/a: b.py", 2, "covers: x matches no file", True, True)
+def test_a_path_holding_a_colon_and_space_stays_whole_beside_a_file_named_like_its_start(tmp_path):
+    assert parsed(tmp_path, {"tests/a.py": LINES, "tests/a.py: b.py": LINES}, b"tests/a.py: b.py:2: covers: x matches no file\n") == [
+        ("tests/a.py: b.py", 2, "covers: x matches no file", True, True)
     ]
+
+
+def edited(work, name: str) -> None:
+    (work / name).write_text("x = 0\n" + LINES, encoding="utf-8")
+
+
+def removed(work, name: str) -> None:
+    (work / name).unlink()
+
+
+def linked(work, name: str) -> None:
+    (work / name).unlink()
+    (work / name).symlink_to(work / SOURCE)
+
+
+@pytest.mark.parametrize("change", [edited, removed, linked], ids=["edited", "removed", "symlink"])
+def test_a_line_in_a_file_the_work_tree_changed_lands_on_the_whole_file(tmp_path, change):
+    snapshot = snapshot_of(tmp_path / "index", {TEST: LINES, SOURCE: LINES})
+    snapshot_of(tmp_path / "work", {TEST: LINES, SOURCE: LINES})
+    change(tmp_path / "work", TEST)
+    snapshot.repo = SimpleNamespace(root=str(tmp_path / "work"))
+    stdout = b"tests/test_a.py:3: covers: x matches no file\nsrc/b.py:2: covers: y matches no file\n"
+    assert [(hit.path, hit.line) for hit in passledger.parse(stdout, command(), snapshot)] == [(TEST, None), (SOURCE, 2)]
 
 
 def test_a_path_outside_the_snapshot_becomes_a_whole_file_finding(tmp_path):
@@ -112,6 +137,13 @@ def test_the_configuration_exit_names_the_rule_but_never_passledgers_text():
 def test_output_that_contradicts_the_exit_code_fails(code, stdout):
     with pytest.raises(QualityError, match=f"passledger exited {code} with output its contract does not allow"):
         passledger.refuse(result(code, stdout, b""), SETTINGS, command())
+
+
+@pytest.mark.parametrize(("code", "stdout"), [(0, b""), (1, b"src/b.py: no mirrored test\n")], ids=["clean", "findings"])
+def test_stderr_beside_a_lint_exit_is_a_tool_failure(code, stdout):
+    assert check_result(passledger, "passledger", result(code, stdout, b""), SETTINGS, command()) is None
+    with pytest.raises(QualityError, match=f"passledger reported an error while exiting {code}"):
+        check_result(passledger, "passledger", result(code, stdout, b"Traceback\n"), SETTINGS, command())
 
 
 @pytest.mark.parametrize(("code", "stdout"), [(0, b""), (1, b"src/b.py: no mirrored test\n"), (3, b"")], ids=["clean", "findings", "undocumented"])

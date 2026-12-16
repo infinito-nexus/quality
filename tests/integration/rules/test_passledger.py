@@ -52,10 +52,11 @@ def fake(directory, body: str, log=None) -> str:
     return path_with(directory)
 
 
-def test_a_repository_without_the_table_gets_no_result(target, tmp_path):
+def test_a_repository_without_the_table_on_the_checked_side_gets_no_result(target, tmp_path):
     marker = tmp_path / "ran"
     path = fake(tmp_path / "shims", f'touch "{marker}"\necho "{SOURCE}: no mirrored test"\nexit 1')
     committed(target, "[tool.ruff]\nline-length = 100\n", PLAIN)
+    target.write("pyproject.toml", TABLE)
     result = target.check("--all", "--json", "--verbose", path_value=path)
     assert RULE not in rule_ids(result)
     assert not [note for note in report(result)["notes"] if RULE in note]
@@ -127,8 +128,10 @@ def test_exit_2_is_a_configuration_error_naming_the_rule_but_not_passledgers_tex
         f'echo "{SOURCE}: {CANARY}"\nexit 0',
         f"echo {CANARY} >&2\nexit 3",
         f"echo {CANARY} >&2\nkill -KILL $$",
+        f"echo {CANARY} >&2\nexit 0",
+        f'echo "{SOURCE}: no mirrored test"\necho {CANARY} >&2\nexit 1',
     ],
-    ids=["line-outside-contract", "findings-without-output", "output-beside-clean", "undocumented-exit", "signal"],
+    ids=["line-outside-contract", "findings-without-output", "output-beside-clean", "undocumented-exit", "signal", "stderr-beside-clean", "stderr-beside-findings"],
 )
 def test_a_tool_failure_is_never_a_pass(target, tmp_path, body):
     committed(target, TABLE, PLAIN)
@@ -153,6 +156,14 @@ def test_a_nocheck_on_the_reported_line_waives_that_finding_only(target, tmp_pat
     result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", lines))
     assert findings_of_rule(result, RULE) == [(TEST, 2)]
     assert report(result)["nocheck"] == [{"path": TEST, "line": 3, "rule": RULE}]
+
+
+def test_an_index_nocheck_never_waives_a_finding_in_a_file_the_work_tree_changed(target, tmp_path):
+    committed(target, TABLE, f"x = 1\n{WAIVED_LINE}")
+    target.write(TEST, f"\nx = 1\n{WAIVED_LINE}")
+    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", f'echo "{TEST}:2: covers: a matches no file"\nexit 1'))
+    assert findings_of_rule(result, RULE) == [(TEST, None)]
+    assert report(result)["nocheck"] == []
 
 
 def lint_lines(target) -> list:
