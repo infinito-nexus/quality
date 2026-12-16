@@ -37,7 +37,6 @@ Exit codes:
 import argparse
 import hashlib
 import json
-import shlex
 import shutil
 import subprocess
 import sys
@@ -54,6 +53,7 @@ from scope import (
     output_dir,
     put,
     resolved_range,
+    shell_word,
     toplevel,
 )
 
@@ -401,10 +401,10 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
         if problem is not None:
             raise Usage(f"security.py accept would refuse {seed['fingerprint']}: {problem}")
         reason = plain(item["reason"])[:REASON_CHARS]
-        flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", f"audit: {reason}"]
+        flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", printable(f"audit: {reason}")]
         if seed["line"] is not None:
             flags += ["--line", str(seed["line"])]
-        commands.append(shlex.join(["env", council, str(ACCEPT), "accept", "--repo", str(root), *flags]))
+        commands.append(" ".join(map(shell_word, ["env", council, str(ACCEPT), "accept", "--repo", str(root), *flags])))
         rows.append({key: seed[key] for key in ("rule", "path", "line", "sha1")})
     return rows, commands
 

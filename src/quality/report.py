@@ -125,6 +125,18 @@ def legal_fields(legal: Legal | None) -> dict:
     return dict(zip(LEGAL_KEYS, values, strict=True))
 
 
+def related_of(hit) -> list:
+    """
+    Args:
+        hit: Internal finding of a group, such as one side of a clone, with
+            its own side, so a file-level rule without a line still knows it.
+
+    Returns:
+        Path, first and last line of every other side of its group.
+    """
+    return [{"path": path, "start": start, "end": end} for path, start, end in hit.group if (path, start, end) != hit.side]
+
+
 def public_finding(hit) -> dict:
     """
     Args:
@@ -133,9 +145,9 @@ def public_finding(hit) -> dict:
     Returns:
         The only form of a finding that leaves the runner: exactly rule, path,
         line, severity, summary, value, commit and lens, the principle the rule
-        checks or None.
+        checks or None, plus `related` for a finding of a group.
     """
-    return {
+    found = {
         "rule": hit.rule.id,
         "path": hit.path,
         "line": hit.line,
@@ -145,6 +157,9 @@ def public_finding(hit) -> dict:
         "commit": hit.commit,
         "lens": hit.rule.lens,
     }
+    if hit.group:
+        found["related"] = related_of(hit)
+    return found
 
 
 def exit_code(outcome: Outcome) -> int:
@@ -188,7 +203,9 @@ def text_line(hit) -> str:
     value = "" if item["value"] is None else f" (value {item['value']})"
     commit = "" if item["commit"] is None else f" (commit {item['commit']})"
     lens = "" if item["lens"] is None else f" (lens {item['lens']})"
-    return f"{location}: {item['rule']} [{item['severity']}] {item['summary']}{value}{commit}{lens}"
+    sides = ", ".join(f"{side['path']}:{side['start']}-{side['end']}" for side in related_of(hit))
+    related = f" (related {sides})" if sides else ""
+    return f"{location}: {item['rule']} [{item['severity']}] {item['summary']}{value}{commit}{lens}{related}"
 
 
 def render_text(outcome: Outcome) -> str:

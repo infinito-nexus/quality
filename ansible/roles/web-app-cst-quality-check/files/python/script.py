@@ -35,9 +35,9 @@ TIERS = ("member", "registered", "anonymous")
 EXTENSIONS = {"python": "py", "javascript": "js", "typescript": "ts", "shell": "sh", "php": "php"}
 EXTENSIONS.update({"go": "go", "rust": "rs", "java": "java", "ruby": "rb", "yaml": "yml"})
 LANGUAGES = {**{name: f"snippet.{ext}" for name, ext in EXTENSIONS.items()}, "dockerfile": "Dockerfile"}
-TEXT, LINE, NOTHING = (str,), (int, type(None)), type(None)
+TEXT, LINE, NOTHING, OPTIONAL = (str,), (int, type(None)), type(None), frozenset({"related"})
 FINDING = {"rule": TEXT, "path": TEXT, "line": LINE, "summary": TEXT, "commit": (str, NOTHING)}
-FINDING.update({"severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING)})
+FINDING.update({"severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING), "related": [{"path": TEXT, "start": (int,), "end": (int,)}]})
 IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
 NOCHECK = {"path": TEXT, "line": LINE, "rule": TEXT}
 REPORT = {"findings": [FINDING], "ignored": [IGNORED], "nocheck": [NOCHECK], **dict.fromkeys(("architecture", "legal", "legal_blockers", "legal_unchecked"), (int, NOTHING))}
@@ -134,7 +134,7 @@ def fits(value, kind):
     """
     Args:
         value: Parsed JSON value of the scan step.
-        kind: "strings", a one-item list, a key map, a set of allowed strings, or a tuple of exact types.
+        kind: "strings", a one-item list, a key map whose OPTIONAL keys may be missing, a set of allowed strings, or a tuple of exact types.
 
     Returns:
         True when value has exactly that shape; bool never counts as a number.
@@ -151,8 +151,8 @@ def fits(value, kind):
 
 
 def fits_map(value, kind):
-    shaped = isinstance(value, dict) and set(value) == set(kind)
-    return shaped and all(fits(value[key], inner) for key, inner in kind.items())
+    shaped = isinstance(value, dict) and set(kind) - OPTIONAL <= set(value) <= set(kind)
+    return shaped and all(fits(value[key], kind[key]) for key in value)
 
 
 def failed(reason):

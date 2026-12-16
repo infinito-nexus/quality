@@ -15,6 +15,7 @@ from quality.report import Outcome
 from quality.ruledata import BUILTIN, UNUSED_NOCHECK, load, locate
 from quality.sarif import (
     AUDIT_TOOL,
+    SOURCE_ROOT,
     audit_run,
     category,
     document_of,
@@ -75,6 +76,17 @@ def test_a_result_carries_rule_id_level_and_a_repository_relative_line():
     assert location["artifactLocation"]["uri"] == "src/my%20file.py"
     assert location["region"] == {"startLine": 7}
     assert [rule["id"] for rule in runs[-1]["tool"]["driver"]["rules"]] == [SOFT]
+
+
+def test_a_clone_result_carries_its_other_side_as_a_related_location():
+    clone = replace(hit("clean.clones", "a.py", 3, "jscpd"), group=(("a.py", 3, 7), ("src/b c.py", 10, 14)), side=("a.py", 3, 7))
+    runs = tool_runs(outcome([clone, hit(SOFT, "a.py", 1, "ruff")], ("jscpd", "ruff"), ()))
+    by_rule = {result["ruleId"]: result for run in runs for result in run["results"]}
+    region = {"startLine": 10, "endLine": 14}
+    artifact = {"uri": "src/b%20c.py", "uriBaseId": SOURCE_ROOT}
+    assert by_rule["clean.clones"]["relatedLocations"] == [{"id": 0, "physicalLocation": {"artifactLocation": artifact, "region": region}}]
+    assert "relatedLocations" not in by_rule[SOFT]
+    assert_valid(document_of(runs))
 
 
 def test_a_file_level_finding_points_at_its_first_line():

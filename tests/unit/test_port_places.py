@@ -1,7 +1,13 @@
 import pytest
 
+from quality import QualityError
+from quality.declared.ports import PATH, port_sources
 from quality.port.checks import port_message, unit
-from quality.port.places import line_ports
+from quality.port.places import line_ports, port_places, source_ports
+from quality.ruledata import gitignore_spec
+from tests.unit.deep.support import snapshot_of
+
+SERVICES = "ports:\n  internal:\n    http: 8080\n"
 
 
 @pytest.mark.parametrize(
@@ -130,3 +136,56 @@ def test_unit_names_the_role_directory_of_a_path(path, expected):
 def test_a_message_names_the_env_file_that_defines_the_port():
     rows = {"app.env": [1], "Dockerfile": [2, 3]}
     assert port_message(80, "Dockerfile", 2, rows, ["app.env"]) == "port 80 is defined in app.env; reference it from there"
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("    http: 8080", [8080]),
+        ("pids_limit: 64 # tasks", [64]),
+        ("  'web': \"8081\"", [8081]),
+        ("PORT=8082", [8082]),
+        ("url: http://app:8083/x", [8083]),
+        ("  - 8084", []),
+        ("version: 1.2", []),
+        ("http: 99999", []),
+        ("# http: 8085", []),
+    ],
+    ids=["nested-key", "trailing-comment", "quoted", "env-key", "url", "bare-item", "decimal", "out-of-range", "comment"],
+)
+def test_a_declared_source_also_reads_a_number_a_key_assigns(line, read):
+    assert source_ports(line) == read
+    assert set(line_ports(line)) <= set(read)
+
+
+def test_a_key_assigned_number_is_a_port_only_in_a_declared_source():
+    assert line_ports("    http: 8080") == []
+    assert source_ports("    http: 8080") == [8080]
+
+
+def test_a_repository_without_port_settings_declares_no_source(tmp_path):
+    assert port_sources(snapshot_of(tmp_path, {"meta/services.yml": SERVICES})) == []
+
+
+def test_a_repository_declares_its_own_port_sources(tmp_path):
+    snapshot = snapshot_of(tmp_path, {PATH: "sources:\n  - meta/services.yml\n  - roles/*/vars/*.yml\n"})
+    assert port_sources(snapshot) == ["meta/services.yml", "roles/*/vars/*.yml"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["sources: meta/services.yml\n", "sources: []\n", "sources:\n  - ''\n", "{}\n", "sources: [a]\nfiles: [b]\n"],
+    ids=["scalar", "empty", "empty-glob", "missing", "unknown-key"],
+)
+def test_malformed_port_settings_stop_the_check(tmp_path, text):
+    with pytest.raises(QualityError):
+        port_sources(snapshot_of(tmp_path, {PATH: text}))
+
+
+def test_a_declared_source_places_the_port_a_key_assigns(tmp_path):
+    files = {"meta/services.yml": SERVICES, "Dockerfile": "EXPOSE 8080\n"}
+    snapshot = snapshot_of(tmp_path, files)
+    declared = port_places(snapshot, sorted(files), gitignore_spec(["meta/services.yml"]))
+    undeclared = port_places(snapshot, sorted(files), gitignore_spec([]))
+    assert declared == {8080: {"Dockerfile": [1], "meta/services.yml": [3]}}
+    assert undeclared == {8080: {"Dockerfile": [1]}}

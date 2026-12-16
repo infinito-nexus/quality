@@ -142,6 +142,7 @@ exports:
     path: .github/dependabot.yml
     interval: weekly
     grouped_update_types: [minor, patch]
+    cooldown_days: 7
     ecosystems:
       - name: pip
         updates: version

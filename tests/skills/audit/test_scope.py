@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,18 @@ def scope():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["it's a ü.py", "a\ue000b.py", "a\nb'\\c\x1b[2J", "x\u0378y", "\udcff.py"],
+    ids=["printable", "private-use", "control-quote-backslash", "unassigned", "undecodable-byte"],
+)
+def test_a_shell_word_is_printable_and_bash_expands_it_to_the_same_bytes(scope, raw):
+    word = scope.shell_word(raw)
+    expanded = subprocess.run(["bash", "-c", f"printf %s {word}"], capture_output=True, check=True, env={"LC_ALL": "C"}).stdout
+    assert word.isprintable()
+    assert expanded == os.fsencode(raw)
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,145 @@
+import sys
+import time
+
+import pytest
+
+from quality.embedded.logic import logic_lines
+from quality.embedded.shell import Scanner, argv_findings
+from quality.embedded.workflow import shell_runs
+from quality.shellview import continued
+
+GROWTH_LIMIT = 6
+TIMED_GROWTH_LIMIT = 8
+CPU_FLOOR = 0.005
+
+
+def lines_run(call) -> int:
+    """
+    Args:
+        call: Function to run.
+
+    Returns:
+        How many lines of the quality package it ran, counted by a tracer, so
+        the figure does not depend on the speed of the host.
+    """
+    count = 0
+
+    def local(frame, event, _arg):
+        nonlocal count
+        count += event == "line"
+        return local
+
+    def trace(frame, _event, _arg):
+        return local if "/quality/" in frame.f_code.co_filename else None
+
+    sys.settrace(trace)
+    try:
+        call()
+    finally:
+        sys.settrace(None)
+    return count
+
+
+def cpu_seconds(call) -> float:
+    """
+    Args:
+        call: Function to run.
+
+    Returns:
+        The least CPU time of three runs.
+    """
+    least = None
+    for _ in range(3):
+        start = time.process_time()
+        call()
+        spent = time.process_time() - start
+        least = spent if least is None or spent < least else least
+    return least
+
+
+def test_a_long_run_of_semicolons_or_blanks_before_the_last_character_is_trimmed_in_linear_time():
+    for run in (b";", b" "):
+        small = cpu_seconds(lambda: continued(b"bash -c \"" + run * 5000 + b"x"))
+        large = cpu_seconds(lambda: continued(b"bash -c \"" + run * 20000 + b"x"))
+        assert large < max(small, CPU_FLOOR) * TIMED_GROWTH_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("view", "code"),
+    [
+        (b"a ; ;  ", b"a"),
+        (b"a ;# note", b"a"),
+        (b"a (#note", b"a ("),
+        (b"a#b ;", b"a#b"),
+        (b"", b""),
+    ],
+)
+def test_continued_drops_the_trailing_comment_and_separators(view, code):
+    assert continued(view) == continued(code)
+    assert continued(view).startswith(code)
+
+
+def test_many_quotes_on_one_line_are_scanned_in_linear_time():
+    small = lines_run(lambda: Scanner(" ".join(['""'] * 500)).scan())
+    assert lines_run(lambda: Scanner(" ".join(['""'] * 2000)).scan()) < small * GROWTH_LIMIT
+
+
+def test_many_unclosed_braced_parameters_on_one_line_are_scanned_in_linear_time():
+    small = cpu_seconds(lambda: Scanner("${" * 5000).scan())
+    assert cpu_seconds(lambda: Scanner("${" * 20000).scan()) < max(small, CPU_FLOOR) * TIMED_GROWTH_LIMIT
+
+
+def test_a_braced_parameter_closed_on_a_later_line_is_not_one_and_a_closed_one_is():
+    open_text = 'x=${a\nsh -c "echo $b"\n}\n'
+    closed_text = 'x=${a} sh -c "echo $b"\n'
+    assert [body.text for body in Scanner(open_text).scan()] == ["echo $b"]
+    assert [body.text for body in Scanner(closed_text).scan()] == ["echo $b"]
+
+
+def test_an_argument_list_of_many_options_is_scanned_in_linear_time():
+    small = lines_run(lambda: argv_findings(["x"] + ["-a"] * 500, 1))
+    assert lines_run(lambda: argv_findings(["x"] + ["-a"] * 2000, 1)) < small * GROWTH_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["sh", "-x", "-c", "a | b"], "sh"),
+        (["env", "-S", "bash", "-c", "a | b"], "bash"),
+        (["python", "-W", "ignore", "-c", "print(1)"], "python"),
+        (["sh", "-x", "a | b"], None),
+        (["echo", "sh", "-c", "a | b"], None),
+        (["sh", "-c", None], None),
+    ],
+)
+def test_an_argument_list_hands_its_word_after_the_code_flag_to_the_interpreter(argv, expected):
+    found = argv_findings(argv, 7)
+    assert [name for _, name, _ in found][:1] == ([] if expected is None else [expected])
+
+
+def workflow(size: int) -> bytes:
+    root = "".join(f"k{index}: 1\n" for index in range(size))
+    return f"{root}jobs:\n  a:\n    steps:\n{'      - run: make | cat\n' * size}".encode()
+
+
+def test_a_workflow_of_many_root_keys_and_steps_is_resolved_in_linear_time():
+    small = lines_run(lambda: shell_runs(workflow(250)))
+    assert lines_run(lambda: shell_runs(workflow(1000))) < small * GROWTH_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("root", "job", "step", "expected"),
+    [
+        ("pwsh", None, None, []),
+        ("pwsh", "bash", None, ["|"]),
+        (None, "pwsh", "bash", ["|"]),
+        ("bash", "pwsh", None, []),
+    ],
+)
+def test_the_step_shell_beats_the_job_default_and_that_the_workflow_default(root, job, step, expected):
+    top = "" if root is None else f"defaults:\n  run:\n    shell: {root}\n"
+    own = "" if job is None else f"    defaults:\n      run:\n        shell: {job}\n"
+    mine = "" if step is None else f"        shell: {step}\n"
+    data = f"on: push\n{top}jobs:\n  a:\n{own}    steps:\n      - name: x\n{mine}        run: make | cat\n".encode()
+    lines = logic_lines(shell_runs(data))
+    assert [kind for _, kind in lines] == expected

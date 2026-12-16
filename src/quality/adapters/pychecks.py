@@ -152,6 +152,8 @@ class Analyzer(Expressions):
         self.reset = None
         self.steps = None
         self.fills = None
+        self.memo = {}
+        self.depth = 0
 
     def record(self, check) -> None:
         self.checks.append(frozenset(check))
@@ -206,6 +208,7 @@ class Analyzer(Expressions):
         return found | (self.implicit() - TAGS)
 
     def bind(self, target, taint) -> None:
+        self.memo.clear()
         if isinstance(target, ast.Name):
             self.env[target.id] = self.env.get(target.id, frozenset()) | taint
         elif isinstance(target, (ast.Tuple, ast.List)):
