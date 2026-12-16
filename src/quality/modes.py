@@ -318,7 +318,7 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
         Every rule runs, hard ones included.
     """
     hits = session.collect(snapshot, paths, None, True)
-    unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries))[1]
+    unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
     return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
 
 
@@ -350,7 +350,8 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     hits += session.oversized(plan.head, oversize) + session.binary_code(plan.head)
     hits += session.structure(plan.head, plan_folders(plan), changed) + bot_hits(session, plan.head, True)
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
-    kept, unused, ignored, nocheck, _waived = suppressed(session.data, plan.head, paths, hits, (plan.soft_entries, plan.hard_entries))
+    waivers = (plan.soft_entries, plan.hard_entries, lambda gaps: added_lines(session, plan, gaps))
+    kept, unused, ignored, nocheck, _waived = suppressed(session.data, plan.head, paths, hits, waivers)
     kept += unused
     findings = [hit for hit in kept if ungated(hit)]
     soft = [hit for hit in kept if not ungated(hit)]
@@ -410,7 +411,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     head_entries = parse_ignore(head.ignore_data(), session.data)
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
-    kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries))
+    kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
     refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)

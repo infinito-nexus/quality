@@ -1,9 +1,13 @@
+import ast
+
 import pytest
 
+from quality import QualityError
 from quality.adapters.textpresence import Tests
 from tests.unit.support import def_lines, flagged_by
 
 PATH = "tests/test_lint.py"
+DEEP = "x = " + " + ".join(["'a'"] * 3000) + "\n\n\ndef test_deep():\n    assert 'a' in x\n"
 HEAD = (
     "import os\nimport re\nimport unittest\nfrom pathlib import Path\n\nimport pytest\n\n"
     "from tools.files import project_files\n\n"
@@ -429,3 +433,26 @@ def test_a_sentinel_or_counter_deciding_a_finding_keeps_its_text(shape):
 def test_an_assertion_requiring_a_text_in_a_file_is_reported(form):
     assert flagged(ASSERTION.format(assertion=ASSERTIONS[form])) == def_lines(HEAD + ASSERTION)
     assert flagged(ASSERTION.format(assertion="assert 'set -x' not in text")) == []
+
+
+def parses(source: str) -> bool:
+    try:
+        ast.parse(source)
+    except (RecursionError, SyntaxError, MemoryError):
+        return False
+    return True
+
+
+@pytest.mark.skipif(not parses(DEEP), reason="this interpreter's parser rejects the expression before the analysis runs")
+def test_an_analysis_that_exhausts_the_recursion_limit_aborts_the_run():
+    with pytest.raises(QualityError, match="tests/test_deep.py"):
+        flagged_by(Tests, "tests/test_deep.py", {"tests/test_deep.py": DEEP})
+
+
+def test_a_recursion_error_in_the_analysis_names_the_test_and_aborts(monkeypatch):
+    def exhausted(*_args):
+        raise RecursionError
+
+    monkeypatch.setattr(Tests, "hit", exhausted)
+    with pytest.raises(QualityError, match="tests/test_deep.py: test_deep nests too deep to analyse"):
+        flagged_by(Tests, "tests/test_deep.py", {"tests/test_deep.py": "def test_deep():\n    assert 'a' in 'abc'\n"})
