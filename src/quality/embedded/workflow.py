@@ -47,7 +47,7 @@ def workflow_runs(data: bytes) -> list:
 
     Returns:
         (entity, run node, step node, scopes) per `run:` step, scopes being
-        the nodes of its job and workflow, see step_shell(). Each node is
+        the defaults.run.shell of its job and workflow, see step_shell(). Each node is
         visited at most twice: under the first job reaching it whose shell
         is bash, sh or the runner's, and under the first whose shell is
         another.
@@ -58,10 +58,11 @@ def workflow_runs(data: bytes) -> list:
         return []
     found = []
     seen = set()
+    root_shell = default_shell(root)
     for job, node in mapping_items(mapping_value(root, "jobs")):
         if not first_visit(seen, id(node)):
             continue
-        scopes = (node, root)
+        scopes = (default_shell(node), root_shell)
         posix = step_shell(None, scopes) in POSIX_SHELLS
         steps = mapping_value(node, "steps")
         if steps is not None and first_visit(seen, (id(steps), posix)):
@@ -79,11 +80,22 @@ def job_scripts(job: str, steps, seen: set, scopes: tuple, posix: bool) -> list:
     return found
 
 
+def default_shell(scope) -> str | None:
+    """
+    Args:
+        scope: Node of a job or of the workflow.
+
+    Returns:
+        Its defaults.run.shell, None where it sets none.
+    """
+    return scalar(mapping_value(mapping_value(mapping_value(scope, "defaults"), "run"), "shell"))
+
+
 def step_shell(step, scopes: tuple):
     """
     Args:
         step: Node of one workflow step.
-        scopes: Nodes of its job and its workflow, whose defaults.run.shell
+        scopes: The default_shell() of its job and of its workflow, which
             applies where the step sets no shell.
 
     Returns:
@@ -91,8 +103,7 @@ def step_shell(step, scopes: tuple):
         `bash -e {0}`; None where none is set, so the runner's own runs it,
         or where an expression picks it, so the step is still read.
     """
-    defaults = [mapping_value(mapping_value(mapping_value(scope, "defaults"), "run"), "shell") for scope in scopes]
-    named = [value for value in map(scalar, [mapping_value(step, "shell"), *defaults]) if value and value.split()]
+    named = [value for value in [scalar(mapping_value(step, "shell")), *scopes] if value and value.split()]
     program = named[0].split()[0] if named else None
     if program is None or "${{" in program:
         return None
