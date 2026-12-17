@@ -27,7 +27,7 @@ SOURCE = "src/b.py"
 WAIVED_LINE = f"x = 3  # nocheck: {RULE} -- the fixture waives this line\n"
 CANARY = "QUALITYSHIMCANARY"
 PASSLEDGER = shutil.which("passledger")
-needs_passledger = pytest.mark.skipif(PASSLEDGER is None, reason="needs passledger 0.2.0 on PATH: quality does not bundle it, pip install passledger")
+needs_passledger = pytest.mark.skipif(PASSLEDGER is None, reason="needs passledger 0.3.0 on PATH: quality does not bundle it, pip install passledger")
 LINT_LINE = re.compile(r"(?P<path>.+?)(?::(?P<line>[1-9][0-9]*))?: (?P<message>.+)")
 
 
