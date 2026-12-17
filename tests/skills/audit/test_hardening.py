@@ -4,6 +4,7 @@ import shutil
 
 import pytest
 
+from quality.agent.ledger import digest
 from tests.skills.audit.support import (
     HIGH,
     SEEDED,
@@ -13,6 +14,7 @@ from tests.skills.audit.support import (
     prepare_with_report,
     record,
     rejected_seed_audit,
+    seed_print,
 )
 
 
@@ -143,13 +145,27 @@ def test_a_medusa_report_of_another_tree_is_refused(target):
     assert "was not taken at HEAD" in result.stderr
 
 
-def test_a_medusa_report_in_the_work_tree_is_refused(target):
+def test_a_seed_on_a_line_that_is_no_valid_utf8_is_kept(target):
+    (target.repo / "app.py").write_bytes(b"print(1)\ntoken = '\xff'\n")
+    target.git("add", "-A")
+    target.git("commit", "-q", "-m", "latin")
+    seed = HIGH | {"sha1": digest("token = '�'")}
+    result = target.prepare(findings=[seed])
+    assert result.returncode == 0, result.stderr
+    assert [item["fingerprint"] for item in json.loads(result.stdout)["seeds"]] == [seed_print(seed)]
+
+
+def test_a_medusa_report_in_the_work_tree_is_refused_and_empties_the_accept_commands(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    tree = json.loads(target.prepare().stdout)["tree"]
+    commands = target.out / f"accept-{tree}.txt"
+    commands.write_text("touch planted\n", encoding="utf-8")
     report = target.repo / "build" / "medusa.json"
     report.parent.mkdir()
     result = prepare_with_report(target, report)
     assert result.returncode == 2
     assert "lies in the work tree" in result.stderr
+    assert commands.read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.parametrize("unsigned", [(), ("-a", "-m", "v1.1.0")], ids=["lightweight", "annotated"])

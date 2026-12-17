@@ -23,6 +23,17 @@ def git(root: Path, *args: str) -> str:
     return result.stdout
 
 
+def blob(root: Path, commit: str, path: str) -> bytes:
+    """
+    Returns:
+        The bytes of path at commit, undecoded.
+    """
+    result = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, check=False)
+    if result.returncode != 0:
+        raise Usage(f"git show {commit}:{path} exited {result.returncode}")
+    return result.stdout
+
+
 def toplevel(repo: str) -> Path:
     return Path(git(Path(repo), "rev-parse", "--show-toplevel").strip())
 

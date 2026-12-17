@@ -41,6 +41,7 @@ Exit codes:
 import argparse
 import contextlib
 import hashlib
+import io
 import json
 import sys
 import unicodedata
@@ -51,6 +52,7 @@ from docscope import docs_only
 from rundir import SEVERITIES, VERDICTS, judged, started
 from scope import (
     Usage,
+    blob,
     changed,
     deleted,
     git,
@@ -136,9 +138,10 @@ def taken(report: Path, root: Path, end: str, seed: dict) -> None:
         another repository, range or checkout never seeds this audit.
     """
     try:
-        text = git(root, "show", f"{end}:{seed['path']}")
-    except (Usage, UnicodeDecodeError):
-        text = ""
+        data = blob(root, end, seed["path"])
+    except Usage:
+        data = b""
+    text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors="replace").read()
     problem = shared.refusal(text, seed["path"], seed["line"], seed["sha1"])
     if problem is not None:
         raise Usage(f"--medusa {report} was not taken at {end}: {problem}")
@@ -157,13 +160,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
     root = toplevel(args.repo)
     folder = output_dir(root, args.out)
     report = Path(args.medusa).resolve()
-    for place, name in ((folder, "--out"), (root, "the work tree of --repo")):
-        if report.is_relative_to(place):
-            raise Usage(f"--medusa {report} lies in {name}, which the audit agents write")
     start, end = resolved_range(root, args.range)
-    files = changed(root, start, end)
-    if not files:
-        raise Usage(f"{start}..{end} changes no file")
     plan = {
         "tree": git(root, "rev-parse", f"{end}^{{tree}}").strip(),
         "range": f"{start}..{end}",
@@ -171,12 +168,17 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "profile": args.profile,
         "budget": args.budget,
         "out": str(folder),
-        "files": files,
-        "deleted": deleted(root, start, end),
         "skill": str(UPSTREAM / "SKILL.md"),
     }
     with refusing(folder, plan):
-        plan["seeds"] = seeds(report, root, end, files)
+        for place, name in ((folder, "--out"), (root, "the work tree of --repo")):
+            if report.is_relative_to(place):
+                raise Usage(f"--medusa {report} lies in {name}, which the audit agents write")
+        plan["files"] = changed(root, start, end)
+        if not plan["files"]:
+            raise Usage(f"{start}..{end} changes no file")
+        plan["deleted"] = deleted(root, start, end)
+        plan["seeds"] = seeds(report, root, end, plan["files"])
     return root, folder, plan
 
 
