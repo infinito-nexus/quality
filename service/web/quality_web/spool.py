@@ -17,8 +17,7 @@ class Spool:
         self.reports = os.path.join(settings["state_dir"], "reports")
 
     def anonymous_queued(self):
-        prefix = f"{launcher.TIERS.index('anonymous')}-"
-        return sum(1 for name in os.listdir(self.spool) if name.startswith(prefix))
+        return launcher.anonymous_queued(self.spool)
 
     def submit(self, tier, job):
         """
@@ -41,6 +40,21 @@ class Spool:
                 os.unlink(temporary)
             raise SpoolFull from error
         return job_id
+
+    def stored(self, job_id):
+        """
+        Args:
+            job_id: Id from the report link.
+
+        Returns:
+            The size in bytes of the report file for the id, without reading it, or None when there is none.
+        """
+        if not launcher.JOB_ID.match(job_id):
+            return None
+        try:
+            return os.stat(os.path.join(self.reports, f"{job_id}.json")).st_size
+        except FileNotFoundError:
+            return None
 
     def status(self, job_id):
         """

@@ -3,6 +3,7 @@ import re
 import time
 
 import pytest
+from quality_web.pages import VIEW_BYTES
 
 from tests.service.support import ACCEPTED_URLS, REJECTED_URLS
 from tests.service.webapp import (
@@ -25,6 +26,8 @@ def limits(**values):
         "anonymous_hourly_total": 100,
         "per_host_hour": 100,
         "registered_per_user_hour": 100,
+        "login_per_ip_hour": 100,
+        "report_views_per_ip_hour": 100,
     }
     return {"rate_limits": {**base, **values}}
 
@@ -277,6 +280,60 @@ def test_report_lists_files_that_were_not_fully_parsed(tmp_path):
     unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
     assert "<li><code>gap.ts</code> could not be fully parsed, so rules may have missed findings in it.</li>" in unchecked
     assert "&lt;b&gt;x&lt;/b&gt;.js" in unchecked
+
+
+def test_report_lists_files_a_tool_read_only_in_part(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete")
+    notes = ["parse incomplete: lock/<b>big</b>.lock", "unchecked: src/a.py: scancode timed out", "vulnerability database: 2026-12-06 abc"]
+    result = {key: [] for key in keys} | {"notes": notes, "parse_incomplete": ["gap.ts", "lock/<b>big</b>.lock"]}
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result=result, finished=0)
+    (state / "reports" / f"{'f' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'f' * 32}", headers=headers()).get_data(as_text=True)
+    unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
+    assert unchecked.count("&lt;b&gt;big&lt;/b&gt;.lock") == 1
+    assert "<li><code>gap.ts</code> could not be fully parsed" in unchecked
+    assert "<li><code>src/a.py: scancode timed out</code></li>" in unchecked
+    assert "vulnerability database" not in unchecked
+
+
+def test_report_views_are_limited_per_address(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=2))
+    keys = ("findings", "ignored", "nocheck", "unchecked", "notes", "incomplete", "parse_incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={key: [] for key in keys}, finished=0)
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    (state / "reports" / f"{'2' * 32}.running").write_text("", encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [200, 200, 429]
+    assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
+    for _ in range(5):
+        assert client.get(f"/r/{'2' * 32}", headers=headers()).status_code == 200
+        assert client.get(f"/r/{'3' * 32}", headers=headers()).status_code == 404
+
+
+def test_report_published_after_the_early_check_still_counts_once(tmp_path, monkeypatch):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=2))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr(app.extensions["quality"]["spool"], "stored", lambda _job_id: None)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [200, 200, 429]
+
+
+def test_a_large_report_takes_one_more_view_per_full_view_bytes(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=3))
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={key: [] for key in keys} | {"notes": ["n" * 2 * VIEW_BYTES]}, finished=0)
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(2)]
+    assert statuses == [200, 429]
+    assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
 
 
 def test_report_lists_switched_off_tools(tmp_path):

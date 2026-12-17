@@ -18,6 +18,7 @@ COPY service/web/requirements.txt ./
 RUN pip install --no-cache-dir --no-compile --root-user-action=ignore -r requirements.txt
 COPY service/web/quality_web ./quality_web
 COPY ansible/roles/web-app-cst-quality-check/files/python/script.py ./launcher.py
+COPY ansible/roles/web-app-cst-quality-check/files/python/job_storage.py ./job_storage.py
 COPY --from=widget /widget ./quality_web/static/altcha
 COPY --from=catalogs /locale ./quality_web/locale
 ARG QUALITY_WEB_PORT
