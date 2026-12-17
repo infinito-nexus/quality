@@ -52,6 +52,10 @@ def worded(items: list) -> bool:
     return any((isinstance(item, ast.Constant) and isinstance(item.value, str) and not trivial(item)) or (isinstance(item, ast.JoinedStr) and worded(item.values)) for item in items)
 
 
+def named_value(values: list, taints: list) -> bool:
+    return any(isinstance(item, ast.FormattedValue) and NAMED in found and not texts(found) for item, found in zip(values, taints))
+
+
 def mixed(base, literal: bool) -> frozenset:
     """
     Args:
@@ -155,15 +159,11 @@ class Expressions(Calls):
         return self.union((node.test, node.body, node.orelse))
 
     def expr_JoinedStr(self, node):
-        first = node.values[0] if node.values else None
-        base = self.taint(first.value) if isinstance(first, ast.FormattedValue) else EMPTY
+        taints = [self.taint(item) for item in node.values]
+        base = taints[0] if node.values and isinstance(node.values[0], ast.FormattedValue) else EMPTY
         lines = [item for item in node.values[1:] if isinstance(item, ast.Constant) and "\n" in str(item.value)]
-        named = any(lines and isinstance(item, ast.FormattedValue) and self.named(item.value) for item in node.values[1:])
-        return (self.union(node.values) - {PUNCTUATION}) | mixed(base, worded(lines) or named)
-
-    def named(self, node) -> bool:
-        found = self.taint(node)
-        return NAMED in found and not texts(found)
+        named = bool(lines) and named_value(node.values[1:], taints[1:])
+        return (frozenset().union(*taints) - {PUNCTUATION}) | mixed(base, worded(lines) or named)
 
     def expr_FormattedValue(self, node):
         return self.taint(node.value)
@@ -183,12 +183,14 @@ class Expressions(Calls):
     expr_Set = expr_Tuple
 
     def expr_List(self, node):
-        base = self.union([item for item in node.elts if isinstance(item, ast.Starred)])
-        return self.union(node.elts) | mixed(base, worded(node.elts))
+        taints = [self.taint(item) for item in node.elts]
+        base = frozenset().union(*(found for item, found in zip(node.elts, taints) if isinstance(item, ast.Starred)))
+        return frozenset().union(*taints) | mixed(base, worded(node.elts))
 
     def expr_Dict(self, node):
-        base = self.union([value for key, value in zip(node.keys, node.values) if key is None])
-        return self.union([*node.keys, *node.values]) | mixed(base, worded(node.values))
+        pairs = [(key, self.taint(key), self.taint(value)) for key, value in zip(node.keys, node.values)]
+        base = frozenset().union(*(found for key, _, found in pairs if key is None))
+        return frozenset().union(*(taint for _, first, second in pairs for taint in (first, second))) | mixed(base, worded(node.values))
 
     def expr_NamedExpr(self, node):
         found = self.taint(node.value)
