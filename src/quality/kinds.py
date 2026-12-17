@@ -5,7 +5,7 @@ from array import array
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-VERSION_SUFFIX = re.compile(r"[0-9.]+$")
+VERSION_SUFFIX = "0123456789."
 CODE_KIND = "code"
 JINJA_KIND = "jinja"
 TEMPLATE_KIND = "template"
@@ -70,7 +70,15 @@ class Reach:
 
 
 def interpreter_name(word: str) -> str:
-    return VERSION_SUFFIX.sub("", PurePosixPath(word.removeprefix("-S")).name)
+    """
+    Args:
+        word: A command word, such as `/usr/bin/python3.12` or `-Sbash`.
+
+    Returns:
+        Its base name without the trailing digits and dots of a version, in
+        time linear in the word.
+    """
+    return PurePosixPath(word.removeprefix("-S")).name.rstrip(VERSION_SUFFIX)
 
 
 def mask_jinja(text: str) -> str:

@@ -1,8 +1,10 @@
 import bisect
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import PurePosixPath
 
+from quality.embedded.tokens import DOUBLE, Closes, Tokens
 from quality.kinds import interpreter_name
 
 SHELLS = frozenset({"sh", "bash", "dash", "zsh"})
@@ -20,64 +22,8 @@ VALUE_OPTION = re.compile(r"[-+][A-Za-z]*[oOXW]|--require")
 IGNORED = frozenset({"comment", "blank"})
 PRINTERS = frozenset({"echo", "printf", "print", ":"})
 PLACEHOLDER = "\x00"
-SINGLE = "'"
-DOUBLE = '"'
-ANSI = "$'"
-TOKEN_PATTERN = r"""(?x)
-    (?P<newline>\n)
-    | (?P<escape>\\.)
-    | (?P<comment>(?<![^\s;&|()<>])\#[^\n]*)
-    | (?P<herestring><<<)
-    | (?P<heredoc><<-?)
-    | (?P<quote>\$'|'|")
-    | (?P<parameter>BRACED\$\w+)
-    | (?P<subst>\$\(|`)
-    | (?P<redirect>[<>]&?)
-    | (?P<operator>[;&|(){}])
-    | (?P<blank>[^\S\n]+)
-    | (?P<word>[^\s\\'"`;&|(){}<>\#$]+|[$\#\\])
-    """
-TOKENS = re.compile(TOKEN_PATTERN.replace("BRACED", r"\$\{[^}\n]*\}|"), re.S)
-UNBRACED_TOKENS = re.compile(TOKEN_PATTERN.replace("BRACED", ""), re.S)
 DELIMITER = re.compile(r"""[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"]+))""")
-QUOTE_ENDS = {SINGLE: re.compile(r"[^']*'"), ANSI: re.compile(r"(?:[^'\\]|\\.)*'", re.S)}
-DOUBLE_TOKENS = re.compile(r'\\.|\$\(|`|"', re.S)
-SUBST_TOKENS = re.compile(r"""\\.|'|"|\$\(|\(|\)""", re.S)
-BACKTICK_END = re.compile(r"(?:[^`\\]|\\.)*`", re.S)
 DOUBLE_ESCAPE = re.compile(r'\\([\\"$`])')
-
-
-class Tokens:
-    def __init__(self, text: str):
-        self.text = text
-        self.brace = -1
-        self.newline = -1
-
-    def match(self, pos: int) -> re.Match:
-        """
-        Args:
-            pos: Position to read a token at; never lower than in an earlier
-                call, so the next `}` and newline are looked up once.
-
-        Returns:
-            The match of TOKENS, read without the braced parameter where no
-            `}` closes it on its line, so a line of `${` is not rescanned at
-            every `$`.
-        """
-        if self.text.startswith("${", pos) and not self.closes(pos + 2):
-            return UNBRACED_TOKENS.match(self.text, pos)
-        return TOKENS.match(self.text, pos)
-
-    def closes(self, pos: int) -> bool:
-        if self.brace < pos:
-            self.brace = self.find("}", pos)
-        if self.newline < pos:
-            self.newline = self.find("\n", pos)
-        return self.brace < self.newline
-
-    def find(self, mark: str, pos: int) -> int:
-        found = self.text.find(mark, pos)
-        return len(self.text) + 1 if found < 0 else found
 
 
 @dataclass(frozen=True)
@@ -86,83 +32,36 @@ class Body:
     Args:
         line: Line of the interpreter word, counted from 0 in the scanned text.
         name: That word, or None for a heredoc fed to no interpreter.
-        text: The body as the interpreter reads it.
         start: Line the body starts on, counted as `line` is.
+        source: The Scanner holding the body's lines: the scanned text's own
+            for a heredoc, one of the body alone for a quote, so a nested
+            body is read from the lines indexed once.
+        first: Index of the body's first line in source.
+        last: Index of the line after its last one in source.
     """
 
     line: int
     name: str | None
-    text: str
     start: int
+    source: "Scanner"
+    first: int
+    last: int
 
+    @property
+    def text(self) -> str:
+        """
+        Returns:
+            The body as the interpreter reads it.
+        """
+        return "\n".join(self.source.lines[self.first : self.last])
 
-def quote_end(text: str, start: int, quote: str) -> int:
-    """
-    Args:
-        text: Shell text.
-        start: Position right after an opening quote.
-        quote: That quote: `'`, `"` or `$'`.
-
-    Returns:
-        The position after its closing quote, or the end of the text.
-    """
-    if quote == DOUBLE:
-        return double_end(text, start)
-    found = QUOTE_ENDS[quote].match(text, start)
-    return len(text) if found is None else found.end()
-
-
-def double_end(text: str, pos: int) -> int:
-    found = DOUBLE_TOKENS.search(text, pos)
-    while found is not None and found.group() != DOUBLE:
-        mark = found.group()
-        pos = substitution_end(text, found.end(), mark) if mark in ("$(", "`") else found.end()
-        found = DOUBLE_TOKENS.search(text, pos)
-    return len(text) if found is None else found.end()
-
-
-def substitution_end(text: str, pos: int, opener: str) -> int:
-    """
-    Args:
-        text: Shell text.
-        pos: Position right after `$(` or a backtick.
-        opener: That opener.
-
-    Returns:
-        The position after what closes it, quotes and nested parentheses
-        skipped, or the end of the text.
-    """
-    close = substitution_close(text, pos, opener)
-    return len(text) if close is None else close + 1
-
-
-def substitution_close(text: str, pos: int, opener: str) -> int | None:
-    """
-    Args:
-        text: Shell text.
-        pos: Position right after `$(` or a backtick.
-        opener: That opener.
-
-    Returns:
-        The position of what closes it, quotes and nested parentheses
-        skipped, or None when the text ends first.
-    """
-    if opener == "`":
-        found = BACKTICK_END.match(text, pos)
-        return None if found is None else found.end() - 1
-    depth = 1
-    while depth:
-        found = SUBST_TOKENS.search(text, pos)
-        if found is None:
-            return None
-        mark, pos = found.group(), found.end()
-        if mark in (SINGLE, DOUBLE):
-            pos = quote_end(text, pos, mark)
-        elif mark in ("$(", "("):
-            depth += 1
-        elif mark == ")":
-            depth -= 1
-    return pos - 1
+    def filled(self) -> int:
+        """
+        Returns:
+            How many of its lines are not blank, read from the counts of
+            source, so no body is split again.
+        """
+        return self.source.filled[self.last] - self.source.filled[self.first]
 
 
 def is_option(word: str) -> bool:
@@ -186,11 +85,12 @@ def hop(words: list, place: int) -> int | None:
     return None
 
 
-def interpreters_before(words: list) -> list:
+def interpreters_before(words: list, names: list) -> list:
     """
     Args:
         words: The words of one command up to a body, PLACEHOLDER for a
             word that is no plain text, no printer first.
+        names: interpreter_name() of each word.
 
     Returns:
         Per place the place of the interpreter the words up to and including
@@ -198,14 +98,15 @@ def interpreters_before(words: list) -> list:
     """
     found = []
     for place in range(len(words)):
-        found.append(caller_at(words, found, place))
+        found.append(caller_at(words, names, found, place))
     return found
 
 
-def caller_at(words: list, found: list, place: int) -> int | None:
+def caller_at(words: list, names: list, found: list, place: int) -> int | None:
     """
     Args:
         words: As for interpreters_before().
+        names: As for interpreters_before().
         found: The interpreters_before() result of the words before place.
         place: Place of the word to judge.
 
@@ -213,7 +114,7 @@ def caller_at(words: list, found: list, place: int) -> int | None:
         The interpreters_before() result at place, read from the word, the
         one before it and found alone.
     """
-    if interpreter_name(words[place]) in CODE_FLAGS:
+    if names[place] in CODE_FLAGS:
         return place
     back = hop(words, place)
     return None if back is None or back < 0 else found[back]
@@ -245,20 +146,41 @@ class Scanner:
         self.places = {}
         for place, line in enumerate(self.lines):
             self.places.setdefault(line.strip(), []).append(place)
-        self.clear_words()
-        self.pending = []
-        self.bodies = []
-        self.here_string = False
-        self.redirecting = False
-        self.pos = 0
-        self.tokens = Tokens(text)
+        self.closes = Closes(text)
+
+    @cached_property
+    def filled(self) -> list:
+        found = [0]
+        for line in self.lines:
+            found.append(found[-1] + bool(line.strip()))
+        return found
 
     def scan(self) -> list:
         """
         Returns:
             Every Body of the text in order of the scan, nested ones not.
         """
-        while self.pos < len(self.text):
+        return self.part(0, len(self.lines))
+
+    def part(self, first: int, last: int) -> list:
+        """
+        Args:
+            first: Index of the first line to scan.
+            last: Index of the line after the last one.
+
+        Returns:
+            Every Body of those lines in order of the scan, nested ones not,
+            as a scan of their text alone finds them, lines counted in the
+            whole text.
+        """
+        self.clear_words()
+        self.pending, self.bodies = [], []
+        self.here_string = self.redirecting = False
+        self.last = last
+        self.pos = self.starts[first]
+        self.stop = self.starts[last] - 1 if last < len(self.lines) else len(self.text)
+        self.tokens = Tokens(self.text, self.pos, self.stop)
+        while self.pos < self.stop:
             found = self.tokens.match(self.pos)
             self.pos = found.end()
             if found.lastgroup not in IGNORED:
@@ -271,8 +193,10 @@ class Scanner:
     def clear_words(self) -> None:
         self.words = []
         self.texts = []
+        self.names = []
         self.callers = []
         self.flagged = {}
+        self.printed = False
 
     def call(self, fed: bool) -> tuple | None:
         """
@@ -284,14 +208,14 @@ class Scanner:
             The (word, line) of the interpreter that runs the next word or
             stdin as code, or None, also when a printer such as `echo`
             starts the command; read from the state add() carries, so a
-            line of many words costs no rescan per body.
+            line of many words, or of long ones, costs no rescan per body.
         """
-        if not self.texts or PurePosixPath(self.texts[0]).name in PRINTERS:
+        if not self.texts or self.printed:
             return None
         place = self.callers[-1]
         if place is None:
             return None
-        flag = id(CODE_FLAGS[interpreter_name(self.texts[place])])
+        flag = id(CODE_FLAGS[self.names[place]])
         return self.words[place] if fed or (flag in self.flagged and self.flagged[flag] > place) else None
 
     def add(self, word: str, pos: int) -> None:
@@ -300,9 +224,12 @@ class Scanner:
             self.redirecting = False
             return
         place = len(self.texts)
+        if not place:
+            self.printed = PurePosixPath(word).name in PRINTERS
         self.words.append((word, self.line_of(pos)))
         self.texts.append(word)
-        self.callers.append(caller_at(self.texts, self.callers, place))
+        self.names.append(interpreter_name(word))
+        self.callers.append(caller_at(self.texts, self.names, self.callers, place))
         if is_option(word):
             self.flagged.update((id(flag), place) for flag in FLAGS if flag.fullmatch(word))
 
@@ -320,7 +247,7 @@ class Scanner:
         self.here_string = True
 
     def heredoc(self, _found) -> None:
-        word = DELIMITER.match(self.text, self.pos)
+        word = DELIMITER.match(self.text, self.pos, self.stop)
         if word is None:
             return
         self.pos = word.end()
@@ -329,14 +256,14 @@ class Scanner:
 
     def quote(self, found) -> None:
         opener = found.group()
-        end = quote_end(self.text, found.end(), opener)
+        end = self.closes.quote_end(found.end(), opener, self.stop)
         closed = end - 1 if end > found.end() and self.text[end - 1] == opener[-1] else end
         self.pos = end
         caller = self.call(self.here_string)
         if caller is not None:
             raw = self.text[found.end() : closed]
-            text = DOUBLE_ESCAPE.sub(r"\1", raw) if opener == DOUBLE else raw
-            self.bodies.append(Body(caller[1], caller[0], text, self.line_of(found.end())))
+            source = Scanner(DOUBLE_ESCAPE.sub(r"\1", raw) if opener == DOUBLE else raw)
+            self.bodies.append(Body(caller[1], caller[0], self.line_of(found.end()), source, 0, len(source.lines)))
         self.add(PLACEHOLDER, found.start())
 
     def parameter(self, found) -> None:
@@ -362,26 +289,25 @@ class Scanner:
             first: Index of the heredoc's first line.
 
         Returns:
-            Index of the first line from first on that holds only the
-            delimiter, or None.
+            Index of the first line from first on, before the end of the
+            part scanned, that holds only the delimiter, or None.
         """
         if delimiter not in self.places:
             return None
         places = self.places[delimiter]
         at = bisect.bisect_left(places, first)
-        return places[at] if at < len(places) else None
+        return places[at] if at < len(places) and places[at] < self.last else None
 
     def read_heredocs(self) -> None:
         first = self.line_of(self.pos)
         for delimiter, caller in self.pending:
             end = self.delimiter_line(delimiter, first)
             if end is not None:
-                text = "\n".join(self.lines[first:end])
                 line, name = (first - 1, None) if caller is None else (caller[1], caller[0])
-                self.bodies.append(Body(line, name, text, first))
+                self.bodies.append(Body(line, name, first, self, first, end))
                 first = end + 1
         self.pending = []
-        self.pos = self.starts[first] if first < len(self.starts) else len(self.text)
+        self.pos = self.starts[first] if first < self.last else self.stop
 
 
 def body_lines(text: str) -> int:
@@ -404,14 +330,32 @@ def embedded_bodies(text: str, first: int, stride: int) -> list:
         (line, interpreter, lines) per body handed to an interpreter as
         text, nested ones included, each body of a shell or of a heredoc fed
         to no interpreter scanned once more; `lines` counts its non-blank
-        lines.
+        lines. A nested heredoc is read from the lines of the text around
+        it, split and indexed once.
+    """
+    source = Scanner(text)
+    return nested_bodies(source, 0, len(source.lines), first, stride)
+
+
+def nested_bodies(source: Scanner, first: int, last: int, line: int, stride: int) -> list:
+    """
+    Args:
+        source: Scanner of the text.
+        first: Index of the first line of source to read.
+        last: Index of the line after the last one.
+        line: File line of the first line of source.
+        stride: As for embedded_bodies().
+
+    Returns:
+        embedded_bodies() of those lines.
     """
     found = []
-    for body in Scanner(text).scan():
+    for body in source.part(first, last):
         if body.name is not None:
-            found.append((first + body.line * stride, PurePosixPath(body.name).name, body_lines(body.text)))
+            found.append((line + body.line * stride, PurePosixPath(body.name).name, body.filled()))
         if runs_shell(body.name):
-            found += embedded_bodies(body.text, first + body.start * stride, stride)
+            shift = 0 if body.source is source else body.start * stride
+            found += nested_bodies(body.source, body.first, body.last, line + shift, stride)
     return found
 
 
@@ -447,15 +391,17 @@ def first_code_word(argv: list, words: list) -> tuple | None:
 
     Returns:
         (place, caller) of the first string item after an interpreter's code
-        flag and the place of that interpreter, or None.
+        flag and the place of that interpreter, or None; each word's
+        interpreter name is read once.
     """
-    callers = interpreters_before(words)
+    names = [interpreter_name(word) for word in words]
+    callers = interpreters_before(words, names)
     flagged = {}
     for place in range(1, len(words)):
         caller = callers[place - 1]
         if caller is None or argv[place] is None:
             continue
-        flag = CODE_FLAGS[interpreter_name(words[caller])]
+        flag = CODE_FLAGS[names[caller]]
         if id(flag) not in flagged:
             flagged[id(flag)] = flags_after(words, flag)
         if flagged[id(flag)][caller + 1] < place:
