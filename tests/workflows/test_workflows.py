@@ -291,7 +291,7 @@ def test_the_tag_is_verified_against_the_signers_of_the_default_branch():
     *_, fetch, step = jobs[verifier_of(jobs)]["steps"]
     ref, path = step["env"]["SIGNERS"].rsplit(":", 1)
     assert ROOT / path == SIGNERS_FILE and SIGNERS_FILE.is_file()
-    assert ref.startswith("origin/") and contexts(ref) and contexts(ref) <= {DEFAULT_BRANCH}
+    assert ref.startswith("refs/remotes/origin/") and contexts(ref) and contexts(ref) <= {DEFAULT_BRANCH}
     gate_ref, gate_path = fetch["env"]["GATE"].rsplit(":", 1)
     assert gate_ref == ref and (ROOT / gate_path).is_file()
     fetched = words(fetch["run"])

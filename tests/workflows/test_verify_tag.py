@@ -1,11 +1,15 @@
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.workflows.support import load, verifier_of
+
 SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "release" / "verify-tag.sh"
+EXPRESSION = re.compile(r"\$\{\{[^}]*\}\}")
 pytestmark = pytest.mark.skipif(not (shutil.which("gpg") and shutil.which("git")), reason="needs gpg and git")
 
 
@@ -84,3 +88,16 @@ def test_a_listed_signers_tag_on_another_commit_than_the_build_is_refused(repo: 
     tag(repo, "v1.0.4", repo["trusted"], "trusted", True)
     run(["git", "commit", "-q", "--allow-empty", "-m", "after the tag"], repo["work"], repo["base"])
     assert gate(repo, "v1.0.4").returncode != 0
+
+
+def test_a_tag_named_like_the_default_branch_never_supplies_the_gate_or_signers(repo: dict):
+    work, base = repo["work"], repo["base"]
+    branch = run(["git", "rev-parse", "HEAD"], work, base).stdout.strip()
+    run(["git", "update-ref", "refs/remotes/origin/main", branch], work, base)
+    run(["git", "commit", "-q", "--allow-empty", "-m", "shadow"], work, base)
+    run(["git", "tag", "origin/main"], work, base)
+    jobs = load("release.yml")["jobs"]
+    *_, fetch, step = jobs[verifier_of(jobs)]["steps"]
+    for value in (fetch["env"]["GATE"], step["env"]["SIGNERS"]):
+        ref = EXPRESSION.sub("main", value).rsplit(":", 1)[0]
+        assert run(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], work, base).stdout.strip() == branch
