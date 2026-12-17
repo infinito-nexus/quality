@@ -6,7 +6,8 @@ import yaml
 
 from quality import QualityError
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
-from quality.ruledata import RuleData, gitignore_spec
+from quality.linearglob import glob_spec
+from quality.ruledata import RuleData
 from quality.suppress import rule_matches
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
@@ -119,7 +120,7 @@ def parse_entry(raw: object, position: int, data: RuleData) -> IgnoreEntry:
     reason = text_field(raw, "reason", position)
     check_hard(rule, paths, position, data)
     check_literal(rule, paths, position, data)
-    return IgnoreEntry(rule, paths, reason, gitignore_spec(paths) if paths else None, IGNORE_FILE)
+    return IgnoreEntry(rule, paths, reason, glob_spec(list(paths)) if paths else None, IGNORE_FILE)
 
 
 def parse(content: bytes | None, data: RuleData) -> list:
