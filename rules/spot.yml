@@ -71,6 +71,7 @@
       builtin: duplicate-port
       size_guard: false
       declared_globs:
+        count: 256
         length: 256
         wildcards: 2
         recursive: 2

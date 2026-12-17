@@ -203,4 +203,4 @@
     python:
       tool: rg
       pcre2: true
-      pattern: '(?<![\w\])}"''])\[[ \t]*["'']timeout["''](?![^\]]*["'']--foreground["''])'
+      pattern: '(?<![\w\])}"''])\[[ \t]*["'']timeout["''](?![^\[\]]*["'']--foreground["''])'
