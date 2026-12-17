@@ -33,12 +33,15 @@
     "proxy": "http://10.213.0.2:3128",
     "user_agent": "quality-check local inspection"
   },
-  "database": {"dir": "/db", "update_hours": null, "max_age_hours": 168},
+  "database": {"dir": "/db", "update_hours": null, "max_age_hours": 168, "manifest_bytes": 65536},
   "limits": {
     "upload_bytes": 1048576,
     "job_bytes": 1500000,
     "report_bytes": 4194304,
+    "report_renders": 2,
     "anonymous_queue": 20,
+    "registered_queue": 20,
+    "anonymous_report_percent": 50,
     "jobs_per_run": 10,
     "run_seconds": 3600,
     "state_bytes": 268435456,

@@ -136,7 +136,7 @@ def submit_anonymous():
     if settings["access"]["captcha"] and not quality()["captcha"].verify(request.form.get("altcha")):
         abort(403)
     job = read_job()
-    if quality()["spool"].anonymous_queued() >= settings["limits"]["anonymous_queue"]:
+    if quality()["spool"].queued("anonymous") >= settings["limits"]["anonymous_queue"]:
         abort(429)
     limits = settings["rate_limits"]
     checks = [
@@ -159,8 +159,11 @@ def submit_account():
     job = read_job()
     if user["member"]:
         return enqueue("member", job)
-    limit = quality()["settings"]["rate_limits"]["registered_per_user_hour"]
-    if not quality()["limiter"].allow([("user", user["name"], limit)]):
+    settings = quality()["settings"]
+    if quality()["spool"].queued("registered") >= settings["limits"]["registered_queue"]:
+        abort(429)
+    limit = settings["rate_limits"]["registered_per_user_hour"]
+    if not quality()["limiter"].allow([("user", user["subject"], limit)]):
         abort(429)
     return enqueue("registered", job)
 
@@ -202,7 +205,24 @@ def count_report_view(size):
 
 @pages.get("/r/<job_id>")
 def report(job_id):
-    spool = quality()["spool"]
+    renders = quality()["renders"]
+    if not renders.acquire(blocking=False):
+        abort(429)
+    try:
+        return show_report(quality()["spool"], job_id)
+    finally:
+        renders.release()
+
+
+def show_report(spool, job_id):
+    """
+    Args:
+        spool: The app's Spool.
+        job_id: Id from the report link.
+
+    Returns:
+        The report or pending page; runs only while the caller holds one of the limits.report_renders slots.
+    """
     size = spool.stored(job_id)
     if size is not None:
         count_report_view(size)
@@ -242,10 +262,7 @@ def login():
     limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
     if not quality()["limiter"].allow([("login", request.environ["quality.address"], limit)]):
         abort(429)
-    started = quality()["login"].start()
-    if started is None:
-        abort(429)
-    flow_id, url = started
+    flow_id, url = quality()["login"].start()
     response = redirect(url)
     response.set_cookie(
         LOGIN_COOKIE, flow_id, max_age=LOGIN_COOKIE_SECONDS, secure=True, httponly=True, samesite="Lax", path="/"

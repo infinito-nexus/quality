@@ -105,4 +105,5 @@ QUALITY_CHECK_LAUNCHER:
     dir: "{{ QUALITY_CHECK_DATABASE_DIR }}"
     update_hours: "{{ QUALITY_CHECK.database.update_hours }}"
     max_age_hours: "{{ QUALITY_CHECK.database.max_age_hours }}"
+    manifest_bytes: "{{ QUALITY_CHECK.database.manifest_bytes }}"
   limits: "{{ QUALITY_CHECK_LIMITS }}"

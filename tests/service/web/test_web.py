@@ -1,5 +1,7 @@
+import importlib
 import json
 import re
+import threading
 import time
 
 import pytest
@@ -142,6 +144,17 @@ def test_anonymous_queue_cap(tmp_path):
     assert client.post("/submit", data=text_job(), headers=headers("198.51.100.1")).status_code == 303
     assert client.post("/submit", data=text_job(), headers=headers("198.51.100.2")).status_code == 429
     cookie = session_cookie(login(app, member=True))
+    assert client.post("/account/submit", data=text_job(), headers=headers(**cookie)).status_code == 303
+
+
+def test_registered_queue_cap(tmp_path):
+    app, _state = build(tmp_path)
+    app.extensions["quality"]["settings"]["limits"]["registered_queue"] = 1
+    client = app.test_client(use_cookies=False)
+    registered = [session_cookie(login(app, name=name)) for name in ("alice", "bob")]
+    codes = [client.post("/account/submit", data=text_job(), headers=headers(**cookie)).status_code for cookie in registered]
+    assert codes == [303, 429]
+    cookie = session_cookie(login(app, name="carol", member=True))
     assert client.post("/account/submit", data=text_job(), headers=headers(**cookie)).status_code == 303
 
 
@@ -334,6 +347,50 @@ def test_a_large_report_takes_one_more_view_per_full_view_bytes(tmp_path):
     statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(2)]
     assert statuses == [200, 429]
     assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
+
+
+class HeldRenders:
+    def __init__(self, held):
+        self.held = held
+        self.active = self.peak = 0
+        self.changed = threading.Condition()
+        self.release = threading.Event()
+
+    def render(self, *_template, **_values):
+        with self.changed:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            self.changed.notify_all()
+            hold = self.active <= self.held
+        if hold:
+            self.release.wait(10)
+        with self.changed:
+            self.active -= 1
+        return "rendered"
+
+
+def test_report_renders_beyond_the_cap_are_refused_while_the_others_run(tmp_path, monkeypatch):
+    app, state = build(tmp_path)
+    cap = app.extensions["quality"]["settings"]["limits"]["report_renders"]
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    renders = HeldRenders(cap)
+    monkeypatch.setattr(importlib.import_module("quality_web.pages"), "render_template", renders.render)
+    statuses = []
+
+    def view():
+        statuses.append(app.test_client(use_cookies=False).get(f"/r/{'1' * 32}", headers=headers()).status_code)
+
+    workers = [threading.Thread(target=view) for _ in range(cap)]
+    for worker in workers:
+        worker.start()
+    with renders.changed:
+        assert renders.changed.wait_for(lambda: renders.active == cap, timeout=10)
+    extra = app.test_client(use_cookies=False).get(f"/r/{'1' * 32}", headers=headers()).status_code
+    renders.release.set()
+    for worker in workers:
+        worker.join()
+    assert (extra, renders.peak, statuses) == (429, cap, [200] * cap)
 
 
 def test_report_lists_switched_off_tools(tmp_path):

@@ -324,6 +324,40 @@ def test_report_names_bundle_with_updates_off(harness):
     assert harness.report(1)["database"] == {"updated": "2026-11-01T00:00:00Z", "digest": BUNDLE_DIGEST}
 
 
+def symlinked(path, target):
+    path.symlink_to(target)
+
+
+def hard_linked(path, target):
+    os.link(target, path)
+
+
+@pytest.mark.parametrize("plant", [symlinked, hard_linked])
+def test_db_update_never_writes_through_a_planted_stamp(harness, tmp_path, plant):
+    database(harness, 30)
+    stamp = harness.root / "db" / ".updated"
+    stamp.unlink()
+    target = tmp_path / "host-file"
+    target.write_text("canary-host-file", encoding="utf-8")
+    os.utime(target, (0, 0))
+    plant(stamp, target)
+    assert harness.run() == 1
+    assert target.read_text(encoding="utf-8") == "canary-host-file"
+    assert target.stat().st_mtime == 0
+
+
+def test_report_never_reads_a_manifest_through_a_link(harness, tmp_path):
+    bundle(harness)
+    manifest = harness.root / "db" / "bundle" / "manifest.json"
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"date": "canary-outside", "digest": BUNDLE_DIGEST}), encoding="utf-8")
+    manifest.unlink()
+    manifest.symlink_to(outside)
+    harness.submit(1, text_job())
+    harness.run()
+    assert harness.report(1)["reason"] == "not checked"
+
+
 def test_steps_keep_no_container_log(harness):
     database(harness, 30)
     harness.submit(1, {"kind": "url", "url": "https://example.org/a/b"})
