@@ -22,9 +22,26 @@ def changed_lines(changes: list, diff: Callable, hits: list, budget: int) -> dic
         nor keeps a nocheck the base side lacks.
     """
     current = {change.path: change for change in changes if change.status != "deleted"}
-    held = sorted(({hit.path for hit in hits} | {side[0] for hit in hits for side in hit.group}) & current.keys())
-    groups = [[path, current[path].old_path] if current[path].old_path not in ("", path) else [path] for path in held]
+    held = held_paths(current, hits)
     added = {}
-    for chunk in chunked_groups(groups, budget):
+    for chunk in chunked_groups([path_group(current[path]) for path in held], budget):
         added |= diff(chunk)
     return {**{path: ALL_LINES for path in held if current[path].old_oid != current[path].oid}, **added}
+
+
+def held_paths(current: dict, hits: list) -> list:
+    """
+    Args:
+        current: Change records by path, deleted files left out.
+        hits: Findings whose lines the caller weighs.
+
+    Returns:
+        The sorted paths of `current` that hold one of those findings or one
+        half of their pairs.
+    """
+    named = {hit.path for hit in hits} | {side[0] for hit in hits for side in hit.group}
+    return sorted(named & current.keys())
+
+
+def path_group(change) -> list:
+    return [change.path, change.old_path] if change.old_path not in ("", change.path) else [change.path]

@@ -210,6 +210,7 @@
       tool: rg
       comment_only: true
       declared_pragmas: true
+      pattern_steps: '@pattern-steps'
       pattern: '@pragma'
     dockerfile: *pragma-text
     python: {tool: ast-grep, language: python}

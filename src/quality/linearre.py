@@ -3,7 +3,6 @@ import re
 from re import _compiler, _parser
 from re import _constants as sre
 
-MAX_STEPS = 1000
 CHARACTERS = (sre.LITERAL, sre.NOT_LITERAL, sre.ANY, sre.IN)
 REPEATS = (sre.MAX_REPEAT, sre.MIN_REPEAT)
 
@@ -12,18 +11,19 @@ class Unsupported(ValueError):
     pass
 
 
-def searches(pattern: str, text: str) -> bool:
+def searches(pattern: str, text: str, cap: int) -> bool:
     """
     Args:
-        pattern: A regex program() accepts.
+        pattern: A regex program() accepts under the cap.
         text: The text searched.
+        cap: Most steps the pattern may expand to, as program() takes it.
 
     Returns:
         Whether re.search(pattern, text) finds a match, decided by stepping
         every thread at once, so the time is linear in the text's length
         whatever the pattern's nesting.
     """
-    steps = program(pattern)
+    steps = program(pattern, cap)
     final = len(steps) - 1
     threads = []
     for index in range(len(text) + 1):
@@ -57,10 +57,12 @@ def closure(steps: tuple, starts: list, text: str, index: int) -> set:
 
 
 @functools.cache
-def program(pattern: str) -> tuple:
+def program(pattern: str, cap: int) -> tuple:
     """
     Args:
         pattern: A regex string.
+        cap: Most steps the pattern may expand to: `pattern_steps` of
+            comments.yml.
 
     Returns:
         Its steps: `char` and `assert` steps holding a one-item compiled
@@ -69,14 +71,14 @@ def program(pattern: str) -> tuple:
     Raises:
         Unsupported: The pattern does not compile, uses a construct Rust's
             regex crate lacks, such as a backreference or a look-around, or
-            expands to more than MAX_STEPS steps.
+            expands to more than cap steps.
     """
     try:
         parsed = _parser.parse(pattern, 0)
     except re.error as error:
         raise Unsupported(f"does not compile: {error}") from error
-    if size(parsed) > MAX_STEPS:
-        raise Unsupported(f"expands to more than {MAX_STEPS} steps")
+    if size(parsed) > cap:
+        raise Unsupported(f"expands to more than {cap} steps")
     steps = []
     emit(parsed, parsed.state, parsed.state.flags, steps)
     steps.append(("match", None))

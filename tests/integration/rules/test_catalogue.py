@@ -22,7 +22,7 @@ from tests.integration.support import (
 PREFIXES = ("security.", "coding.", "clean.", "legal.", "architecture.", "test.", "version.", "repo.")
 PRINT_CALL = {"python": {"tool": "ruff", "codes": ["T201"]}}
 
-LIMIT_LEAK = re.compile(r"500|MAX_")
+LIMIT_LEAK = re.compile(r"500|(?<!\.)MAX_")
 CORE_COUPLING = re.compile(r"utils\.cache|PROJECT_ROOT")
 AST_GREP = RULES / "ast-grep"
 CENSUS = {

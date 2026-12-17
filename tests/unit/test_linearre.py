@@ -3,11 +3,14 @@ import re
 
 import pytest
 
-from quality import linearre
+from quality import QualityError, linearre
 from quality.adapters import rg
-from quality.suppress import DECLARATION_FILE
-from tests.unit.deep.support import snapshot_of
+from quality.suppress import DECLARATION_FILE, PATTERN_STEPS
+from tests.unit.deep.support import DATA, snapshot_of
 
+SETTINGS = next(rule for rule in DATA.rules if rule.id == "clean.tool-pragma").enforcer["dockerfile"]
+CAP = SETTINGS[PATTERN_STEPS]
+WHERE = "enforcer of clean.tool-pragma"
 BACKTRACKING = "(a|a)+$"
 PATTERNS = [
     r"noqa:\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*",
@@ -31,7 +34,23 @@ TEXTS = ["", "a", "ab", "abc", "aab", "a\nb", "foo bar", "xfoo", "NoQa: E501, W1
 
 @pytest.mark.parametrize(("pattern", "text"), list(itertools.product(PATTERNS, TEXTS)))
 def test_the_linear_search_finds_what_re_search_finds(pattern, text):
-    assert linearre.searches(pattern, text) is (re.search(pattern, text) is not None)
+    assert linearre.searches(pattern, text, CAP) is (re.search(pattern, text) is not None)
+
+
+def declared(root, pattern: str):
+    return snapshot_of(root, {"Dockerfile": "FROM scratch\n", DECLARATION_FILE: f"pragmas_allowed: ['{pattern}']\n"})
+
+
+def test_an_allowed_pragma_past_the_configured_cap_is_refused(tmp_path):
+    at_cap, past_cap = "a" * CAP, "a" * (CAP + 1)
+    assert rg.allowed_pragmas(SETTINGS, declared(tmp_path / "at", at_cap), WHERE) == [(at_cap, CAP)]
+    with pytest.raises(QualityError, match=f"expands to more than {CAP} steps"):
+        rg.allowed_pragmas(SETTINGS, declared(tmp_path / "past", past_cap), WHERE)
+
+
+def test_declared_pragmas_without_a_cap_name_the_missing_key(tmp_path):
+    with pytest.raises(QualityError, match=f"{WHERE} is missing key 'pattern_steps'"):
+        rg.allowed_pragmas({"declared_pragmas": True}, declared(tmp_path, "noqa"), WHERE)
 
 
 class Counted:
@@ -61,7 +80,7 @@ def excuse_tests(root, monkeypatch, count: int) -> int:
     linearre.program.cache_clear()
     files = {"Dockerfile": f"FROM scratch\n# @pragma {'a' * count}!\n", DECLARATION_FILE: f"pragmas_allowed: ['{BACKTRACKING}']\n"}
     snapshot = snapshot_of(root / str(count), files)
-    allowed = rg.allowed_pragmas({"declared_pragmas": True}, snapshot)
+    allowed = rg.allowed_pragmas(SETTINGS, snapshot, WHERE)
     assert rg.excused(allowed, snapshot, "Dockerfile", 2) is False
     linearre.program.cache_clear()
     return len(calls)
