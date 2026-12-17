@@ -1,9 +1,13 @@
 # nocheck: mirrored-unit-test (its tests live in this role's own repository under tests/service, which core cannot mirror); nocheck: clean.comment -- the marker before this one is core's lint directive
+import contextlib
+import errno
 import os
+import stat
 import subprocess
 
 LABEL = "quality-check.job"
 CLEAN_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def unmount(path):
@@ -11,6 +15,91 @@ def unmount(path):
         subprocess.run(["umount", path], env=CLEAN_ENV, check=False)
     if os.path.isdir(path) and not os.path.islink(path):
         os.rmdir(path)
+
+
+def open_beneath(root, names, flags):
+    """
+    Args:
+        root: Directory a less trusted uid owns and writes to.
+        names: Path of the file below root, as its names.
+        flags: os.open flags for the file; O_NOFOLLOW and O_NONBLOCK are always added.
+
+    Returns:
+        A descriptor of a regular file with a single link, reached through directory descriptors without following a link.
+
+    Raises:
+        OSError: A name is a link or missing, or the file is no regular file with a single link.
+    """
+    directory = os.open(root, DIRECTORY_FLAGS)
+    try:
+        for name in names[:-1]:
+            inner = os.open(name, DIRECTORY_FLAGS, dir_fd=directory)
+            os.close(directory)
+            directory = inner
+        handle = os.open(names[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=directory)
+    finally:
+        os.close(directory)
+    status = os.fstat(handle)
+    if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+        os.close(handle)
+        raise OSError(errno.EPERM, f"{names[-1]} is no regular file with a single link")
+    return handle
+
+
+def read_beneath(root, names, limit):
+    """
+    Args:
+        root: Directory a less trusted uid owns and writes to.
+        names: Path of the file below root, as its names.
+        limit: Most bytes the file may hold.
+
+    Returns:
+        The file's bytes, or None when a name does not exist.
+
+    Raises:
+        OSError: open_beneath refuses the file, or it holds more than limit bytes.
+    """
+    try:
+        handle = open_beneath(root, names, os.O_RDONLY)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(handle, "rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise OSError(errno.EFBIG, f"{names[-1]} holds more than {limit} bytes")
+    return data
+
+
+def touch_beneath(root, name):
+    """
+    Args:
+        root: Directory a less trusted uid owns and writes to.
+        name: File directly below root.
+
+    Returns:
+        True once the file is a regular file with a single link and a fresh modification time, False when open_beneath refuses it.
+    """
+    try:
+        handle = open_beneath(root, (name,), os.O_WRONLY | os.O_CREAT)
+    except OSError:
+        return False
+    try:
+        os.utime(handle)
+    finally:
+        os.close(handle)
+    return True
+
+
+def regular_mtime(path):
+    """
+    Returns:
+        The modification time of path when it is a regular file itself, not a link, else None.
+    """
+    with contextlib.suppress(FileNotFoundError):
+        status = os.lstat(path)
+        if stat.S_ISREG(status.st_mode):
+            return status.st_mtime
+    return None
 
 
 class JobStorage:

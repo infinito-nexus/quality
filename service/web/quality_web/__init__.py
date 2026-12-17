@@ -1,3 +1,5 @@
+import threading
+
 from flask import Flask, abort, render_template, request
 from jinja2 import ChoiceLoader, FileSystemLoader, PrefixLoader
 
@@ -41,6 +43,7 @@ def create_app(config_path):
         "captcha": Captcha(settings),
         "login": Login(settings),
         "spool": Spool(settings),
+        "renders": threading.BoundedSemaphore(settings["limits"]["report_renders"]),
         "languages": i18n.load(i18n.LOCALE),
     }
     legal = PrefixLoader({"legal": FileSystemLoader(settings["legal_dir"])})

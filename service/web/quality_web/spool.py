@@ -16,8 +16,8 @@ class Spool:
         self.spool = os.path.join(settings["state_dir"], "spool")
         self.reports = os.path.join(settings["state_dir"], "reports")
 
-    def anonymous_queued(self):
-        return launcher.anonymous_queued(self.spool)
+    def queued(self, tier):
+        return launcher.queued(self.spool, tier)
 
     def submit(self, tier, job):
         """
