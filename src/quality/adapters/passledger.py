@@ -2,7 +2,7 @@ import os
 import re
 import stat
 import tomllib
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from quality import QualityError
 from quality.adapters.base import Command, all_files
@@ -90,19 +90,26 @@ def shown(path: str) -> str:
     return CONTROL.sub(lambda match: f"\\x{ord(match.group()) & 0xFF:02x}", path)
 
 
-def spellings(snapshot) -> dict:
+@dataclass(frozen=True)
+class Spellings:
+    paths: dict
+    longest: int
+
+
+def spellings(snapshot) -> Spellings:
     """
     Args:
         snapshot: Snapshot the findings fall in.
 
     Returns:
         Each printed spelling of a snapshot path that names one path only,
-        mapped to that path.
+        mapped to that path, and the length of the longest of them.
     """
     seen = {}
     for path in snapshot.files:
         seen.setdefault(shown(path), []).append(path)
-    return {spelling: paths[0] for spelling, paths in seen.items() if len(paths) == 1}
+    unique = {spelling: paths[0] for spelling, paths in seen.items() if len(paths) == 1}
+    return Spellings(unique, max([0, *map(len, unique)]))
 
 
 def contract_path(path: str) -> bool:
@@ -116,23 +123,26 @@ def readings(line: str) -> list:
         line: One line passledger printed.
 
     Returns:
-        Every (path, line number or None, message) the line can mean: one
-        per `: ` with the path before it, a `:<n>` suffix included, and one
-        more per `:<n>: ` with the path before the number; longest path first.
+        Every (path end, line number or None, message start) offset triple
+        the line can mean: one per `: ` with the path before it, a `:<n>`
+        suffix included, and one more per `:<n>: ` with the path before the
+        number; longest path first. No path or message is copied, so a line
+        with many separators costs memory linear in its length.
     """
     found = []
     for match in SEPARATOR.finditer(line):
-        found.append((line[: match.end() - 2], None, line[match.end() :]))
+        found.append((match.end() - 2, None, match.end()))
         if match.group(1) is not None:
-            found.append((line[: match.start()], match.group(1), line[match.end() :]))
-    return sorted(found, key=lambda reading: -len(reading[0]))
+            found.append((match.start(), match.group(1), match.end()))
+    return sorted(found, key=lambda reading: -reading[0])
 
 
-def located(line: str, known: dict) -> tuple:
+def located(line: str, known: Spellings) -> tuple:
     """
     Args:
         line: One line passledger printed.
-        known: Printed spellings of the snapshot paths, from spellings().
+        known: Printed spellings of the snapshot paths, from spellings();
+            only a path no longer than the longest of them is looked up.
 
     Returns:
         The snapshot path or the printed path, the line number or None, and
@@ -147,16 +157,16 @@ def located(line: str, known: dict) -> tuple:
     """
     if CONTROL.search(line):
         raise ValueError("unescaped control character")
-    for path, row, message in readings(line):
-        if path in known and message:
-            return known[path], row, message
+    for end, row, start in readings(line):
+        if end <= known.longest and start < len(line) and line[:end] in known.paths:
+            return known.paths[line[:end]], row, line[start:]
     first = SEPARATOR.search(line)
     if first is None or not contract_path(line[: first.start()]) or not line[first.end() :]:
         raise ValueError("line outside the lint contract")
     return None, first.group(1), line[first.end() :]
 
 
-def finding(rule, line: str, known: dict, snapshot, same: dict) -> Hit:
+def finding(rule, line: str, known: Spellings, snapshot, same: dict) -> Hit:
     """
     Args:
         rule: test.declares-inputs.

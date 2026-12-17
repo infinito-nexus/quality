@@ -159,6 +159,15 @@ def test_a_nocheck_on_the_reported_line_waives_that_finding_only(target, tmp_pat
     assert report(result)["nocheck"] == [{"path": TEST, "line": 3, "rule": RULE}]
 
 
+def test_a_base_nocheck_of_the_rule_is_never_judged_unused_where_the_base_side_skips_passledger(target, tmp_path):
+    committed(target, TABLE, f"x = 1\nx = 2\n{WAIVED_LINE}")
+    target.git("checkout", "-q", "-b", "feature")
+    target.write(TEST, f"x = 1\nx = 2\n{WAIVED_LINE}x = 4\n")
+    target.commit()
+    result = target.check("--base", "main", "--json", path_value=fake(tmp_path / "shims", "exit 0"))
+    assert findings_of_rule(result, UNUSED) == [(TEST, 3)]
+
+
 def test_an_index_nocheck_never_waives_a_finding_in_a_file_the_work_tree_changed(target, tmp_path):
     committed(target, TABLE, f"x = 1\n{WAIVED_LINE}")
     target.write(TEST, f"\nx = 1\n{WAIVED_LINE}")
@@ -219,6 +228,29 @@ def test_real_passledger_never_runs_the_fsmonitor_of_the_targets_git_config(targ
     result = target.check("--all", "--json", "--verbose")
     assert "tool passledger: exit 0" in result.stderr
     assert not marker.exists()
+
+
+@needs_passledger
+def test_real_passledger_never_runs_a_filter_of_the_targets_git_config_on_an_untracked_or_modified_file(target, tmp_path):
+    markers = {driver: tmp_path / f"fired-{driver}" for driver in ("clean", "process")}
+    target.write(".gitattributes", f"src/new.py filter=clean\n{SOURCE} filter=process\n")
+    committed(target, TABLE + SUITE, "x = 1\n")
+    for driver, marker in markers.items():
+        script = tmp_path / f"{driver}.sh"
+        script.write_text(canary_script(marker), encoding="utf-8")
+        script.chmod(0o755)
+        target.git("config", f"filter.{driver}.{driver}", str(script))
+    target.write("src/new.py", "y = 1\n")
+    target.write(SOURCE, "x = 2\n")
+    raw_tool(target.path, PASSLEDGER, "lint")
+    assert sorted(path.name for path in tmp_path.glob("fired-*")) == ["fired-clean", "fired-process"]
+    for marker in markers.values():
+        marker.unlink()
+
+    result = target.check("--all", "--json", "--verbose")
+    assert result.returncode in (0, 1), result.stderr
+    assert "tool passledger: exit " in result.stderr
+    assert sorted(path.name for path in tmp_path.glob("fired-*")) == []
 
 
 @needs_passledger

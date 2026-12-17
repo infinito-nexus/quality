@@ -32,6 +32,20 @@ def reads_worktree(rule, registry: dict) -> bool:
     return any(reads_repository(registry.get(settings.get("tool"))) for settings in enforcer.values())
 
 
+def worktree_tools(bindings: dict, registry: dict) -> dict:
+    """
+    Args:
+        bindings: Tool name to its rule bindings.
+        registry: Tool name to its adapter module.
+
+    Returns:
+        Each bound tool that reads the work tree, mapped to the reason a
+        side of the differential gate other than the checked one leaves it
+        out, for a snapshot's `uncovered`.
+    """
+    return {tool: f"{tool} reads the work tree" for tool in bindings if reads_repository(registry.get(tool))}
+
+
 def applies(adapter, bound: list, snapshot) -> bool:
     """
     Args:

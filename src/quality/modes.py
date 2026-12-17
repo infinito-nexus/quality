@@ -16,7 +16,7 @@ from quality.adapters.builtin import (
     tree_children,
 )
 from quality.adapters.memory import sized
-from quality.adapters.unbundled import reads_worktree, uncovered_notes
+from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
 from quality.bots.offline import bot_hits
 from quality.environment import (
     git_hardening,
@@ -112,6 +112,8 @@ class Session:
         Returns:
             All findings, unfiltered. Files a tool skipped and tools missing on the
             checked side and tools that failed on the base side are added to the notes.
+            The base side leaves out every tool reading the work tree and records it
+            as uncovered, so no nocheck naming its rules is judged unused there.
         """
         hits, skipped, failures = self.collector.collect(
             snapshot,
@@ -120,6 +122,7 @@ class Session:
             base_side,
         )
         if base_side:
+            snapshot.uncovered.update(worktree_tools(self.data.bindings(), REGISTRY))
             lines = [f"base side failed, so every finding of that tool counts as new: {failure}" for failure in failures]
         else:
             lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped] + uncovered_notes(snapshot, self.data.bindings())
@@ -453,11 +456,7 @@ def check_base(session: Session, options: Options) -> Outcome:
     head_entries = parse_ignore(head.ignore_data(), session.data)
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
     base_entries = base_side_entries(repo, session.data, base)
-    notes = (
-        session.database_notes()
-        + audit_lines(base_entries, head_entries)
-        + session.pending_notes(ALL_TIERS)
-    )
+    notes = session.database_notes() + audit_lines(base_entries, head_entries) + session.pending_notes(ALL_TIERS)
 
     def diff(parent: str) -> list:
         return repo.range_changes(parent, "HEAD")

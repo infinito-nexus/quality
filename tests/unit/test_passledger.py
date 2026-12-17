@@ -1,3 +1,4 @@
+import tracemalloc
 from types import SimpleNamespace
 
 import pytest
@@ -63,6 +64,20 @@ def test_a_file_named_like_a_numbered_line_of_another_stays_whole(tmp_path):
         (numbered, 3, "covers: x matches no file", True, True),
         (TEST, 2, "covers: y", True, True),
     ]
+
+
+def test_a_line_of_many_separators_costs_memory_linear_in_its_length(tmp_path):
+    line = "x: " * 8000 + "end"
+    snapshot = snapshot_of(tmp_path, {TEST: LINES})
+    snapshot.repo = SimpleNamespace(root=str(tmp_path))
+    tracemalloc.start()
+    try:
+        hits = passledger.parse(f"{line}\n".encode(), command(), snapshot)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert [(hit.path, hit.message) for hit in hits] == [("x", line[3:])]
+    assert peak < 100 * len(line)
 
 
 def test_each_reported_file_is_compared_with_the_work_tree_once(tmp_path, monkeypatch):
