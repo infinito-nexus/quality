@@ -84,6 +84,27 @@ def test_many_quotes_on_one_line_are_scanned_in_linear_time():
     assert lines_run(lambda: Scanner(" ".join(['""'] * 2000)).scan()) < small * GROWTH_LIMIT
 
 
+@pytest.mark.parametrize("command", ["x", "bash"])
+def test_many_quoted_option_values_on_one_line_are_scanned_in_linear_time(command):
+    small = lines_run(lambda: Scanner(command + ' -o ""' * 250).scan())
+    assert lines_run(lambda: Scanner(command + ' -o ""' * 1000).scan()) < small * GROWTH_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('bash -o "" -o "" -c "a | b"', [("bash", "a | b")]),
+        ('x -o "" bash -o "" -c "a | b"', [("bash", "a | b")]),
+        ('bash -o "" -o "" "a | b"', []),
+        ('echo bash -c "a | b"', []),
+        ('python -c "" sh -c "a | b"', [("python", ""), ("sh", "a | b")]),
+        ("bash -o x <<<'a | b'", [("bash", "a | b")]),
+    ],
+)
+def test_a_quote_after_option_values_goes_to_the_interpreter_holding_the_code_flag(text, expected):
+    assert [(body.name, body.text) for body in Scanner(text).scan()] == expected
+
+
 def test_many_unclosed_braced_parameters_on_one_line_are_scanned_in_linear_time():
     small = cpu_seconds(lambda: Scanner("${" * 5000).scan())
     assert cpu_seconds(lambda: Scanner("${" * 20000).scan()) < max(small, CPU_FLOOR) * TIMED_GROWTH_LIMIT
@@ -119,7 +140,8 @@ def test_an_argument_list_hands_its_word_after_the_code_flag_to_the_interpreter(
 
 def workflow(size: int) -> bytes:
     root = "".join(f"k{index}: 1\n" for index in range(size))
-    return f"{root}jobs:\n  a:\n    steps:\n{'      - run: make | cat\n' * size}".encode()
+    steps = "      - run: make | cat\n" * size
+    return f"{root}jobs:\n  a:\n    steps:\n{steps}".encode()
 
 
 def test_a_workflow_of_many_root_keys_and_steps_is_resolved_in_linear_time():

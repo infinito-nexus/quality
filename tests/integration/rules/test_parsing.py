@@ -55,23 +55,22 @@ def test_unreadable_changed_file_is_a_finding(target, mode):
     target.advance(mode)
     result = target.judge(mode, "--json")
     assert result.returncode == 1
-    assert sorted({path for path, _ in findings_of_rule(result, "coding.parse-incomplete")}) == sorted(EVASIONS)
-    assert ("gap.ts", 1) in [(item["path"], item["line"]) for item in report(result)["nocheck"]]
+    assert sorted({path for path, _ in findings_of_rule(result, "coding.parse-incomplete")}) == sorted([*EVASIONS, "gap.ts"])
+    assert ("gap.ts", 1) not in [(item["path"], item["line"]) for item in report(result)["nocheck"]]
     target.commit()
     whole = target.check("--all", "--json")
     assert findings_of_rule(whole, "coding.parse-incomplete") == []
     assert report(whole)["parse_incomplete"] == sorted([*EVASIONS, "gap.ts", "old.js"])
 
 
-def test_nocheck_waives_one_line_of_an_unreadable_region(target, mode):
+HIDE_HEAD = "export function run( { // nocheck: coding.parse-incomplete -- grammar gap\n" + "".join(f"  step{n}();\n" for n in range(30))
+HIDE_TAIL = "  debugger;\n  try { a(); } catch (e) {}\n}\n"
+
+
+def test_a_base_side_nocheck_waives_one_line_of_an_unreadable_region(target, mode):
+    target.write("hide.js", HIDE_HEAD + "}\n")
     target.start_feature(mode)
-    body = "".join(f"  step{n}();\n" for n in range(30))
-    target.write(
-        "hide.js",
-        "export function run( { // nocheck: coding.parse-incomplete -- grammar gap\n"
-        + body
-        + "  debugger;\n  try { a(); } catch (e) {}\n}\n",
-    )
+    target.write("hide.js", HIDE_HEAD + HIDE_TAIL)
     target.advance(mode)
     result = target.judge(mode, "--json")
     assert result.returncode == 1
@@ -79,6 +78,17 @@ def test_nocheck_waives_one_line_of_an_unreadable_region(target, mode):
     assert 1 not in lines
     assert {32, 33} <= set(lines)
     assert [(item["path"], item["line"]) for item in report(result)["nocheck"]] == [("hide.js", 1)]
+
+
+def test_a_nocheck_the_change_adds_waives_no_line_of_an_unreadable_region(target, mode):
+    target.start_feature(mode)
+    target.write("hide.js", HIDE_HEAD + HIDE_TAIL)
+    target.advance(mode)
+    result = target.judge(mode, "--json")
+    assert result.returncode == 1
+    assert {1, 32, 33} <= {line for _, line in findings_of_rule(result, "coding.parse-incomplete")}
+    assert report(result)["nocheck"] == []
+    assert findings_of_rule(result, "clean.unused-nocheck") == []
 
 
 def test_missing_token_spans_its_top_level_item(target, mode):
@@ -91,7 +101,9 @@ def test_missing_token_spans_its_top_level_item(target, mode):
     result = target.judge(mode, "--json")
     assert result.returncode == 1
     assert findings_of_rule(result, "coding.parse-incomplete") == [
+        ("item.c", 4),
         ("item.c", 5),
+        ("item.js", 3),
         ("item.js", 4),
         ("item.js", 5),
         ("plain.js", 1),

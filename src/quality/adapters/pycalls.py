@@ -58,7 +58,24 @@ def written(node) -> frozenset:
 
 class Calls:
     def arguments(self, node) -> frozenset:
-        return self.union([*node.args, *(keyword.value for keyword in node.keywords)])
+        """
+        Returns:
+            The taint of the call's arguments, evaluated once per outermost
+            taint() while no binding has changed what a name holds: a
+            comprehension or walrus in a later argument clears the memo, so
+            parsed() and ran() would otherwise evaluate a nested call twice at
+            each level, 2^depth in all; a binding that adds taint to a name
+            makes the cached value stale, as `{**dict(a=x), ...}` read before
+            `(x := data)` evaluates.
+        """
+        key = id(node)
+        cached = self.supplied.get(key)
+        if cached is not None and cached[0] == self.bound:
+            return cached[1]
+        found = self.union([*node.args, *(keyword.value for keyword in node.keywords)])
+        if self.depth:
+            self.supplied[key] = (self.bound, found)
+        return found
 
     def passthrough(self, node) -> frozenset:
         receiver = self.taint(node.func.value) if isinstance(node.func, ast.Attribute) else EMPTY
