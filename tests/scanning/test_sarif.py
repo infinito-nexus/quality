@@ -10,12 +10,13 @@ from quality import QualityError
 from quality.adapters import Collector
 from quality.cli import main
 from quality.gate import Hit
-from quality.ignorefile import parse, waived_pairs
+from quality.ignorefile import parse
 from quality.report import Outcome
 from quality.ruledata import BUILTIN, UNUSED_NOCHECK, load, locate
 from quality.sarif import (
     AUDIT_TOOL,
     SOURCE_ROOT,
+    WORK_TREE_RUN,
     audit_run,
     category,
     document_of,
@@ -43,8 +44,8 @@ def hit(rule_id: str, path: str, line: int | None, tool: str) -> Hit:
     return Hit(rule_named(rule_id), path, line, "", "", None, "", None, False, frozenset(), (), tool)
 
 
-def outcome(findings: list, ran: tuple, waived: tuple) -> Outcome:
-    return Outcome(findings, [], [], [], [], [], [], None, None, None, ran, waived)
+def outcome(findings: list, ran: tuple) -> Outcome:
+    return Outcome(findings, [], [], [], [], [], [], None, None, None, ran)
 
 
 def snapshot_of(root: Path, files: dict) -> Snapshot:
@@ -59,7 +60,7 @@ def driver_names(runs: list) -> list:
 
 def test_every_tool_that_ran_gets_its_own_run_named_by_its_tools_yml_key():
     findings = [hit(SOFT, "a.py", 3, "ruff"), hit(SOFT, "b.py", 1, "ruff"), hit("clean.folder-items", "pkg", None, "")]
-    runs = tool_runs(outcome(findings, ("gitleaks", "ruff"), ()))
+    runs = tool_runs(outcome(findings, ("gitleaks", "ruff")))
     assert driver_names(runs) == [BUILTIN, "gitleaks", "ruff"]
     assert [run["automationDetails"]["id"] for run in runs] == [category(BUILTIN), "quality/gitleaks/", "quality/ruff/"]
     assert [len(run["results"]) for run in runs] == [1, 0, 2]
@@ -68,7 +69,7 @@ def test_every_tool_that_ran_gets_its_own_run_named_by_its_tools_yml_key():
 
 
 def test_a_result_carries_rule_id_level_and_a_repository_relative_line():
-    runs = tool_runs(outcome([hit(SOFT, "src/my file.py", 7, "ruff")], ("ruff",), ()))
+    runs = tool_runs(outcome([hit(SOFT, "src/my file.py", 7, "ruff")], ("ruff",)))
     result = runs[-1]["results"][0]
     assert result["ruleId"] == SOFT
     assert result["level"] == level_of(rule_named(SOFT).severity)
@@ -80,7 +81,7 @@ def test_a_result_carries_rule_id_level_and_a_repository_relative_line():
 
 def test_a_clone_result_carries_its_other_side_as_a_related_location():
     clone = replace(hit("clean.clones", "a.py", 3, "jscpd"), group=(("a.py", 3, 7), ("src/b c.py", 10, 14)), side=("a.py", 3, 7))
-    runs = tool_runs(outcome([clone, hit(SOFT, "a.py", 1, "ruff")], ("jscpd", "ruff"), ()))
+    runs = tool_runs(outcome([clone, hit(SOFT, "a.py", 1, "ruff")], ("jscpd", "ruff")))
     by_rule = {result["ruleId"]: result for run in runs for result in run["results"]}
     region = {"startLine": 10, "endLine": 14}
     artifact = {"uri": "src/b%20c.py", "uriBaseId": SOURCE_ROOT}
@@ -90,7 +91,7 @@ def test_a_clone_result_carries_its_other_side_as_a_related_location():
 
 
 def test_a_file_level_finding_points_at_its_first_line():
-    runs = tool_runs(outcome([hit("clean.folder-items", "pkg", None, "")], (), ()))
+    runs = tool_runs(outcome([hit("clean.folder-items", "pkg", None, "")], ()))
     assert runs[0]["results"][0]["locations"][0]["physicalLocation"]["region"] == {"startLine": 1}
 
 
@@ -107,23 +108,14 @@ def test_an_unknown_severity_is_refused():
         level_of("warning")
 
 
-def test_a_waived_finding_stays_visible_as_an_external_suppression():
-    waived = hit(SOFT, "a.py", 2, "ruff")
-    entries = parse(f"- rule: {SOFT}\n  paths: [a.py]\n  reason: vendored file\n".encode(), DATA)
-    pairs = tuple(waived_pairs([waived, hit(SOFT, "b.py", 2, "ruff")], entries, entries))
-    assert [pair[0] for pair in pairs] == [waived]
-    result = tool_runs(outcome([], ("ruff",), pairs))[-1]["results"][0]
-    assert result["suppressions"] == [{"kind": "external", "justification": "vendored file"}]
-    assert_valid(document_of(tool_runs(outcome([], ("ruff",), pairs))))
-
-
-def test_an_unused_nocheck_an_ignore_entry_waives_is_paired_with_that_entry(tmp_path):
+def test_an_unused_nocheck_an_ignore_entry_waives_is_not_reported_and_counts_the_entry_as_applied(tmp_path):
     snapshot = snapshot_of(tmp_path, {"a.py": f"x = 1  # nocheck: {SOFT} -- kept for the fixture\n"})
     snapshot.ran["a.py"] = {SOFT}
     unused = DATA.runner_rule(UNUSED_NOCHECK).id
     entries = parse(f"- rule: {unused}\n  paths: [a.py]\n  reason: generated file\n".encode(), DATA)
-    pairs = suppressed(DATA, snapshot, ["a.py"], [], (entries, entries, None))[4]
-    assert [(hit.rule.id, hit.path, entry.reason) for hit, entry in pairs] == [(unused, "a.py", "generated file")]
+    _kept, reported, applied, _nocheck = suppressed(DATA, snapshot, ["a.py"], [], (entries, entries, None))
+    assert reported == []
+    assert [(entry.rule, entry.reason) for entry in applied] == [(unused, "generated file")]
 
 
 def everything(_rule) -> bool:
@@ -145,11 +137,11 @@ def test_only_the_tools_that_ran_on_a_file_without_failing_count_as_ran(tmp_path
     collector.collect(snapshot, ["a.py"], everything, True)
     assert snapshot.tools == bound - {failing}
     assert DATA.bindings().keys() - bound
-    assert driver_names(tool_runs(outcome([], tuple(sorted(snapshot.tools)), ()))) == sorted(snapshot.tools | {BUILTIN})
+    assert driver_names(tool_runs(outcome([], tuple(sorted(snapshot.tools))))) == sorted(snapshot.tools | {BUILTIN})
 
 
 def test_more_runs_than_github_accepts_name_the_limit():
-    runs = tool_runs(outcome([], tuple(f"tool-{index}" for index in range(LIMITS["sarif_max_runs"])), ()))
+    runs = tool_runs(outcome([], tuple(f"tool-{index}" for index in range(LIMITS["sarif_max_runs"]))))
     with pytest.raises(QualityError, match="sarif_max_runs"):
         encoded_document(runs, LIMITS)
 
@@ -157,23 +149,23 @@ def test_more_runs_than_github_accepts_name_the_limit():
 def test_more_results_in_one_run_than_github_accepts_name_the_limit():
     findings = [hit(SOFT, "a.py", line, "ruff") for line in range(1, 4)]
     with pytest.raises(QualityError, match="sarif_max_results"):
-        encoded_document(tool_runs(outcome(findings, ("ruff",), ())), {**LIMITS, "sarif_max_results": 2})
+        encoded_document(tool_runs(outcome(findings, ("ruff",))), {**LIMITS, "sarif_max_results": 2})
 
 
 def test_a_file_over_the_gzip_limit_names_the_limit():
-    runs = tool_runs(outcome([hit(SOFT, "a.py", 1, "ruff")], ("ruff",), ()))
+    runs = tool_runs(outcome([hit(SOFT, "a.py", 1, "ruff")], ("ruff",)))
     with pytest.raises(QualityError, match="sarif_max_gzip_bytes"):
         encoded_document(runs, {**LIMITS, "sarif_max_gzip_bytes": 64})
 
 
 def test_two_runs_of_one_tool_and_category_are_refused():
-    runs = tool_runs(outcome([], ("ruff",), ()))
+    runs = tool_runs(outcome([], ("ruff",)))
     with pytest.raises(QualityError, match="share tool ruff"):
         encoded_document([*runs, runs[-1]], LIMITS)
 
 
 def test_a_document_within_the_limits_is_gzip_sized_and_valid():
-    encoded = encoded_document(tool_runs(outcome([hit(SOFT, "a.py", 1, "ruff")], ("ruff",), ())), LIMITS)
+    encoded = encoded_document(tool_runs(outcome([hit(SOFT, "a.py", 1, "ruff")], ("ruff",))), LIMITS)
     assert len(gzip.compress(encoded)) <= LIMITS["sarif_max_gzip_bytes"]
     assert_valid(json.loads(encoded))
 
@@ -194,7 +186,7 @@ def test_sarif_refuses_a_rule_filter(tmp_path, capsys):
 def test_an_unwritable_sarif_destination_is_a_quality_error(tmp_path):
     target = tmp_path / "missing" / "out.sarif"
     with pytest.raises(QualityError, match=r"out\.sarif could not be written \(.+\)"):
-        save(outcome([], ("ruff",), ()), str(target), None, str(RULES))
+        save(outcome([], ("ruff",)), str(target), None, str(RULES))
     assert not target.exists()
 
 
@@ -267,7 +259,7 @@ def test_an_empty_findings_array_is_an_audit_run_without_results(tmp_path):
 def test_an_audit_of_another_tree_than_the_scan_is_refused_and_nothing_written(tmp_path, tree):
     target = tmp_path / "out.sarif"
     with pytest.raises(QualityError, match="attests another tree"):
-        save(replace(outcome([], ("ruff",), ()), tree=tree), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+        save(replace(outcome([], ("ruff",)), tree=tree), str(target), str(audit_folder(tmp_path, [])), str(RULES))
     assert not target.exists()
 
 
@@ -277,14 +269,26 @@ def test_an_audit_attesting_no_tree_is_refused_when_the_scanned_tree_is_unknown(
     attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     with pytest.raises(QualityError, match="attests another tree"):
-        save(replace(outcome([], ("ruff",), ()), tree=None), str(target), str(folder), str(RULES))
+        save(replace(outcome([], ("ruff",)), tree=None), str(target), str(folder), str(RULES))
     assert not target.exists()
 
 
 def test_an_audit_of_the_scanned_tree_is_written_as_its_own_run(tmp_path):
     target = tmp_path / "out.sarif"
-    save(replace(outcome([], ("ruff",), ()), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    save(replace(outcome([], ("ruff",)), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
     assert driver_names(json.loads(target.read_text(encoding="utf-8"))["runs"])[-1] == AUDIT_TOOL
+
+
+def test_beside_an_audit_only_the_run_of_a_work_tree_tool_is_marked_as_a_work_tree_run(tmp_path):
+    target = tmp_path / "out.sarif"
+    save(replace(outcome([], ("passledger", "ruff")), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    document = json.loads(target.read_text(encoding="utf-8"))
+    properties = {run["tool"]["driver"]["name"]: run.get("properties") for run in document["runs"]}
+    assert properties["passledger"] == WORK_TREE_RUN
+    assert properties["ruff"] is None
+    assert properties[BUILTIN] is None
+    assert properties[AUDIT_TOOL]["tree"] == TREE
+    assert_valid(document)
 
 
 def test_a_folder_not_named_after_a_run_is_refused(tmp_path):
@@ -294,4 +298,4 @@ def test_a_folder_not_named_after_a_run_is_refused(tmp_path):
 
 def test_a_finding_tagged_with_a_tool_lands_in_that_tools_run():
     tagged = replace(hit(SOFT, "a.py", 1, ""), tool="ruff")
-    assert driver_names(tool_runs(outcome([tagged], (), ()))) == [BUILTIN, "ruff"]
+    assert driver_names(tool_runs(outcome([tagged], ()))) == [BUILTIN, "ruff"]

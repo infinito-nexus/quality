@@ -56,7 +56,7 @@ def outcome_under(snapshot, files: dict, hits: list, added) -> tuple:
     """
     entries = parse(files[".qualityignore.yml"].encode(), DATA) if ".qualityignore.yml" in files else []
     folders = folder_entries({"tests": files["tests/.nocheck"].encode()}, DATA) if "tests/.nocheck" in files else []
-    kept, generated, _ignored, _nocheck, _pairs = suppressed(DATA, snapshot, list(files), hits, (entries + folders, entries, added))
+    kept, generated, _ignored, _nocheck = suppressed(DATA, snapshot, list(files), hits, (entries + folders, entries, added))
     return sorted((item.rule.id, item.path, item.line) for item in kept + generated)
 
 

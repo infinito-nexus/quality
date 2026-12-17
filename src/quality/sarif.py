@@ -5,6 +5,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from quality import QualityError, __version__
+from quality.adapters import REGISTRY
+from quality.adapters.unbundled import reads_repository
 from quality.report import related_of, sorted_hits
 from quality.ruledata import BUILTIN, locate, read_yaml, require
 
@@ -27,6 +29,7 @@ AUDIT_RULES = {
 UNVALIDATED_LEVEL = "warning"
 SINK = "sink"
 AUDIT_FAILURES = (OSError, ValueError, LookupError, TypeError)
+WORK_TREE_RUN = {"input": "worktree"}
 
 
 def category(tool: str) -> str:
@@ -64,16 +67,14 @@ def message_of(hit) -> str:
     return hit.rule.summary if hit.value is None else f"{hit.rule.summary} (value {hit.value})"
 
 
-def result_of(hit, entry) -> dict:
+def result_of(hit) -> dict:
     """
     Args:
         hit: A finding.
-        entry: The ignore entry that waives it, or None.
 
     Returns:
         The SARIF result: rule id, level, the rule's summary and the
-        finding's place; a waived finding carries an external suppression
-        whose justification is the entry's reason.
+        finding's place.
     """
     result = {
         "ruleId": hit.rule.id,
@@ -83,8 +84,6 @@ def result_of(hit, entry) -> dict:
     }
     if hit.group:
         result["relatedLocations"] = [related_location(index, side) for index, side in enumerate(related_of(hit))]
-    if entry is not None:
-        result["suppressions"] = [{"kind": "external", "justification": entry.reason}]
     return result
 
 
@@ -108,7 +107,10 @@ def descriptor(rule_id: str, text: str) -> dict:
 
 def run_of(tool: str, results: list, rules: list) -> dict:
     driver = {"name": tool, "version": __version__, "informationUri": INFORMATION_URI, "rules": rules}
-    return {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+    run = {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+    if reads_repository(REGISTRY.get(tool)):
+        run["properties"] = dict(WORK_TREE_RUN)
+    return run
 
 
 def run_name(hit) -> str:
@@ -122,19 +124,19 @@ def tool_runs(outcome) -> list:
 
     Returns:
         One run per tool that ran and one for the runner's own checks, in
-        name order, each holding its findings and its waived findings but
-        those of changed_only rules, which --all does not report.
+        name order, each holding its open findings. A waived finding is
+        left out, since code scanning keeps a suppressed result open as an
+        alert. The run of a tool that lints the work tree instead of the
+        index carries WORK_TREE_RUN in `properties`, so it never claims the
+        tree an audit run attests.
     """
-    pairs = [(hit, None) for hit in sorted_hits(outcome.findings)]
-    waived = [pair for pair in outcome.waived if not pair[0].rule.changed_only]
-    pairs += sorted(waived, key=lambda pair: (pair[0].path, start_line(pair[0]), pair[0].rule.id))
     grouped = {tool: [] for tool in (*outcome.ran, BUILTIN)}
-    for hit, entry in pairs:
-        grouped.setdefault(run_name(hit), []).append((hit, entry))
+    for hit in sorted_hits(outcome.findings):
+        grouped.setdefault(run_name(hit), []).append(hit)
     runs = []
-    for tool, items in sorted(grouped.items()):
-        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit, _entry in items}
-        runs.append(run_of(tool, [result_of(hit, entry) for hit, entry in items], [rules[key] for key in sorted(rules)]))
+    for tool, hits in sorted(grouped.items()):
+        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit in hits}
+        runs.append(run_of(tool, [result_of(hit) for hit in hits], [rules[key] for key in sorted(rules)]))
     return runs
 
 

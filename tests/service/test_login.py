@@ -63,6 +63,7 @@ def claims(flow_nonce, **changes):
         "nonce": flow_nonce,
         "exp": now + 300,
         "iat": now,
+        "sub": "subject-alice",
         "preferred_username": "alice",
         "groups": [],
     }
@@ -83,7 +84,7 @@ def provider(tmp_path, monkeypatch):
 def test_token_checks(provider):
     app, state, fake = provider
     client = app.test_client(use_cookies=False)
-    for wrong in ({"iss": "https://evil.example"}, {"aud": "other"}, {"nonce": "other"}, {"exp": 1}):
+    for wrong in ({"iss": "https://evil.example"}, {"aud": "other"}, {"nonce": "other"}, {"exp": 1}, {"sub": None}):
         flow, login_state, nonce = start(client)
         fake.claims = claims(nonce, **wrong)
         assert callback(client, flow, login_state).status_code == 403
@@ -93,9 +94,10 @@ def test_token_checks(provider):
     response = client.post("/account/submit", data=text_job(), headers=headers(**session_cookie(member_session)))
     assert response.status_code == 303
     flow, login_state, nonce = start(client)
-    fake.claims = claims(nonce, preferred_username="bob", groups=[OIDC["member_group"].lstrip("/")])
+    fake.claims = claims(nonce, sub="subject-bob", preferred_username="bob", groups=[OIDC["member_group"].lstrip("/")])
     registered, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
-    assert app.extensions["quality"]["login"].identity(registered) == {"name": "bob", "member": False}
+    identity = app.extensions["quality"]["login"].identity(registered)
+    assert identity == {"name": "bob", "subject": "subject-bob", "member": False}
     tiers = sorted(path.name[0] for path in (state / "spool").iterdir())
     assert tiers == ["0"]
 
@@ -154,52 +156,50 @@ def test_login_start_limited_per_address(tmp_path, monkeypatch):
     assert client.get("/account/login", headers=headers(address="203.0.113.8")).status_code == 302
 
 
-def test_login_flow_table_is_capped_and_expires(tmp_path, monkeypatch):
-    app, _state = build(tmp_path)
-    FakeProvider(monkeypatch, app)
-    monkeypatch.setattr(login_module, "MAX_FLOWS", 3)
-    client = app.test_client(use_cookies=False)
-    statuses = [client.get("/account/login", headers=headers(address=f"203.0.113.{n}")).status_code for n in range(10, 15)]
-    assert statuses == [302, 302, 302, 429, 429]
-    flows = app.extensions["quality"]["login"].flows
-    assert len(flows) == 3
-    oldest = next(iter(flows))
-    flows[oldest]["created"] -= login_module.FLOW_SECONDS + 1
-    assert client.get("/account/login", headers=headers(address="203.0.113.20")).status_code == 302
-    assert oldest not in flows and len(flows) == 3
-
-
-class StalledLock:
-    def __init__(self, stall):
-        self.stall = stall
-
-    def __enter__(self):
-        stall, self.stall = self.stall, None
-        if stall is not None:
-            stall()
-
-    def __exit__(self, *_exception):
-        return False
-
-
-def test_a_login_that_waited_for_the_lock_expires_with_the_flows_before_it(tmp_path, monkeypatch):
-    app, _state = build(tmp_path)
-    FakeProvider(monkeypatch, app)
+def test_ten_thousand_waiting_logins_refuse_no_further_sign_in(provider):
+    app, _state, fake = provider
     login = app.extensions["quality"]["login"]
-    clock = [1000.0]
-    monkeypatch.setattr(login_module, "time", SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0]))
-
-    def overtake():
-        clock[0] += 1
+    for _ in range(10000):
         login.start()
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    assert callback(client, flow, login_state).status_code == 302
 
-    monkeypatch.setattr(login, "lock", StalledLock(overtake))
-    login.start()
-    clock[0] += login_module.FLOW_SECONDS - 0.5
-    login.start()
-    cutoff = clock[0] - login_module.FLOW_SECONDS
-    assert len(login.flows) == 3
-    assert all(flow["created"] > cutoff for flow in login.flows.values())
+
+def test_login_flow_older_than_its_lifetime_is_refused(provider, monkeypatch):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    later = time.time() + login_module.FLOW_SECONDS + 1
+    monkeypatch.setattr(login_module, "time", SimpleNamespace(time=lambda: later))
+    assert callback(client, flow, login_state).status_code == 403
+
+
+def test_login_flow_with_a_forged_signature_is_refused(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    payload, _dot, signature = flow.partition(".")
+    assert callback(client, f"{payload}.{'0' * len(signature)}", login_state).status_code == 403
+    assert callback(client, flow, login_state).status_code == 302
+
+
+def test_registered_quota_follows_the_subject_across_a_renamed_account(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "registered_per_user_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    statuses = []
+    for name in ("carol", "carol-renamed"):
+        flow, login_state, nonce = start(client)
+        fake.claims = claims(nonce, sub="subject-carol", preferred_username=name)
+        session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
+        response = client.post("/account/submit", data=text_job(), headers=headers(**session_cookie(session)))
+        statuses.append(response.status_code)
+    assert statuses == [303, 429]
 
 
 class Unscannable(Counter):

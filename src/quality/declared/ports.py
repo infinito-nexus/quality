@@ -8,15 +8,16 @@ PATH = ".quality/ports.yml"
 SOURCES = "sources"
 WILDCARD = re.compile(r"\*+")
 WHERE = "declared_globs of clean.duplicate-port"
-BOUNDS = ("length", "wildcards", "recursive", "star_run", "total")
+BOUNDS = ("count", "length", "wildcards", "recursive", "star_run", "total")
 
 
 def port_sources(snapshot, limits: dict) -> list:
     """
     Args:
         snapshot: Snapshot of one side.
-        limits: `declared_globs` of the rule: the BOUNDS `bounded` holds
-            each glob to.
+        limits: `declared_globs` of the rule: `count`, the most globs
+            `sources` lists, and the other BOUNDS `bounded` holds each glob
+            to.
 
     Returns:
         The gitignore-style patterns `sources` of .quality/ports.yml lists,
@@ -25,8 +26,9 @@ def port_sources(snapshot, limits: dict) -> list:
 
     Raises:
         QualityError: The file holds another key, or `sources` is missing or
-            no non-empty list of non-empty strings, or a glob breaks a bound
-            of `limits`, or `limits` misses one.
+            no non-empty list of non-empty strings, or it lists more globs
+            than `count`, or a glob breaks a bound of `limits`, or `limits`
+            misses one.
     """
     declared = document(snapshot, PATH)
     if declared is None:
@@ -35,14 +37,29 @@ def port_sources(snapshot, limits: dict) -> list:
     patterns = declared.get(SOURCES)
     if not isinstance(patterns, list) or not patterns or not all(isinstance(item, str) and item for item in patterns):
         raise QualityError(f"{PATH}: {SOURCES} must be a non-empty list of globs")
-    bounds = {key: require(limits, key, WHERE) for key in BOUNDS}
+    within_bounds(patterns, {key: require(limits, key, WHERE) for key in BOUNDS})
+    return patterns
+
+
+def within_bounds(patterns: list, bounds: dict) -> None:
+    """
+    Args:
+        patterns: The globs of `sources`.
+        bounds: Every key of BOUNDS: `count`, the most globs, and the bounds
+            `bounded` holds each glob to.
+
+    Raises:
+        QualityError: There are more globs than `count`, or a glob breaks a
+            bound.
+    """
+    if len(patterns) > bounds["count"]:
+        raise QualityError(f"{PATH}: {SOURCES} lists {len(patterns)} globs, more than the {bounds['count']} allowed")
     for pattern in patterns:
         if not bounded(pattern, bounds):
             raise QualityError(
                 f"{PATH}: {SOURCES} glob {pattern[: bounds['length']]!r} is too long, or holds more than {bounds['wildcards']} wildcards in one path segment, "
                 f"{bounds['total']} in all, {bounds['recursive']} `**` or {bounds['star_run']} consecutive `*`"
             )
-    return patterns
 
 
 def bounded(pattern: str, bounds: dict) -> bool:

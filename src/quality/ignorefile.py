@@ -5,8 +5,9 @@ from dataclasses import dataclass
 import yaml
 
 from quality import QualityError
+from quality.linearglob import glob_spec
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
-from quality.ruledata import RuleData, gitignore_spec
+from quality.ruledata import RuleData
 from quality.suppress import rule_matches
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
@@ -119,7 +120,7 @@ def parse_entry(raw: object, position: int, data: RuleData) -> IgnoreEntry:
     reason = text_field(raw, "reason", position)
     check_hard(rule, paths, position, data)
     check_literal(rule, paths, position, data)
-    return IgnoreEntry(rule, paths, reason, gitignore_spec(paths) if paths else None, IGNORE_FILE)
+    return IgnoreEntry(rule, paths, reason, glob_spec(list(paths)) if paths else None, IGNORE_FILE)
 
 
 def parse(content: bytes | None, data: RuleData) -> list:
@@ -274,20 +275,6 @@ def waiver_of(hit, soft_entries: list, hard_entries: list) -> IgnoreEntry | None
     """
     entries = hard_entries if hit.rule.waived_from_base() else soft_entries
     return next((item for item in entries if item.waives(hit)), None)
-
-
-def waived_pairs(hits: list, soft_entries: list, hard_entries: list) -> list:
-    """
-    Args:
-        hits: Findings before any entry applied.
-        soft_entries: Entries consulted for the other rules.
-        hard_entries: Entries consulted for hard and changed_only rules.
-
-    Returns:
-        Per waived finding the finding and the entry that waives it.
-    """
-    pairs = [(hit, waiver_of(hit, soft_entries, hard_entries)) for hit in hits]
-    return [(hit, entry) for hit, entry in pairs if entry is not None]
 
 
 def refuse_stale(stale: list) -> None:

@@ -36,6 +36,7 @@ SEPARATOR = re.compile(r"[_-]")
 CONTINUATION = "\\"
 SCRIPT_KEYS = frozenset({"run", "shell", "command", "script", "raw", "win_shell", "cmd", "entrypoint"})
 ARGV_KEY = "argv"
+RECORDED = "recorded"
 MODULE_PREFIX = re.compile(r"(?:ansible\.(?:builtin|legacy|windows)|community\.\w+)\.")
 
 
@@ -147,11 +148,12 @@ def walk_scripts(node, labels: tuple, seen: set, found: list) -> None:
         return
     if isinstance(node, yaml.SequenceNode):
         for index, item in enumerate(node.value):
-            walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
+            if item not in seen:
+                walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
     for name, value in mapping_items(node):
         key = script_key(name)
         script = key is not None and isinstance(value, (yaml.ScalarNode, yaml.SequenceNode))
-        if script and all(value is not entry[2] for entry in found):
+        if script and first_visit(seen, (RECORDED, value)):
             found.append(((*labels, name), key, value))
         walk_scripts(value, (*labels, name), seen, found)
 

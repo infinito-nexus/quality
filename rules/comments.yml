@@ -117,6 +117,8 @@ directives:
     languages: [go]
     marker: '//'
     spellings: ['\+build\s+\S.*']
+  - tool: passledger
+    spellings: ['covers:\s*\S.*']
 headings:
   rust: '//[/!]'
 sections: ['Args', 'Arguments', 'Params', 'Parameters', 'Returns', 'Yields', 'Raises', 'Throws', 'Attributes', 'Inputs?', 'Outputs?', 'Exit codes', 'Environment', 'Errors', 'Panics', 'Safety']

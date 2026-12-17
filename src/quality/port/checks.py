@@ -3,6 +3,7 @@ from itertools import islice
 
 from quality.declared.ports import PATH, port_sources
 from quality.gate import code_hit
+from quality.linearglob import glob_spec
 from quality.port.places import port_places
 from quality.ruledata import gitignore_spec, require
 from quality.version.checks import build_files
@@ -69,7 +70,7 @@ def duplicate_ports(item, snapshot) -> list:
     """
     rule = item.binding.rule
     declared = port_sources(snapshot, require(item.binding.settings, "declared_globs", f"enforcer of {rule.id}"))
-    own = gitignore_spec(declared)
+    own = glob_spec(declared)
     sources = (gitignore_spec(require(item.binding.settings, "sources", f"enforcer of {rule.id}")), own)
     paths = snapshot.paths()
     files = port_files(item, paths, own)

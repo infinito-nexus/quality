@@ -200,6 +200,16 @@ def tools() -> dict:
     return yaml.safe_load((RULES / "tools.yml").read_text(encoding="utf-8"))
 
 
+def bundled_tools() -> dict:
+    """
+    Returns:
+        The tools of tools.yml the flake pins and every test host carries:
+        all but those marked `unbundled`, which come from PATH or not at all.
+    """
+    catalogue = tools()
+    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled")}
+
+
 def rule_for(code: str) -> str:
     for rule in catalogue():
         enforcer = rule["enforcer"]
@@ -302,7 +312,7 @@ def path_with(directory: Path) -> str:
 
 def path_without(directory: Path, missing: str) -> str:
     directory.mkdir()
-    for name in ("git", *tools()):
+    for name in ("git", *bundled_tools()):
         if name != missing:
             (directory / name).symlink_to(shutil.which(name))
     return str(directory)

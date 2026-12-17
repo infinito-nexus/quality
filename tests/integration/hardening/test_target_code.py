@@ -4,12 +4,13 @@ import subprocess
 
 import pytest
 
-from tests.integration.hardening.support import F401, canary_script
+from tests.integration.hardening.support import F401, canary_script, python_canary
 from tests.integration.support import (
     DEEP_KIND_RULES,
     EVERY_KIND_RULES,
     RULES,
     add_rules,
+    bundled_tools,
     path_with,
     quality,
     raw_tool,
@@ -19,10 +20,6 @@ from tests.integration.support import (
     write_every_kind,
     write_shim,
 )
-
-
-def python_canary(marker) -> str:
-    return f'import pathlib\n\npathlib.Path("{marker}").write_text("fired")\n'
 
 
 def test_symlink_not_followed(target, tmp_path):
@@ -167,7 +164,7 @@ def test_no_target_code_per_tool(target, tmp_path):
 
     result = target.check("--all", "--verbose", "--json")
     assert result.returncode == 1, result.stderr
-    for tool in tools():
+    for tool in bundled_tools():
         assert f"tool {tool}:" in result.stderr
     assert EVERY_KIND_RULES | DEEP_KIND_RULES <= set(rule_ids(result))
     assert sorted(path.name for path in markers.iterdir()) == []

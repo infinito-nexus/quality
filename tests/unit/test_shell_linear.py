@@ -3,14 +3,17 @@ import time
 
 import pytest
 
-from quality.embedded.logic import logic_lines
-from quality.embedded.shell import Scanner, argv_findings
+from quality.embedded import shell
+from quality.embedded.logic import logic_lines, shell_logic
+from quality.embedded.shell import Scanner, argv_findings, embedded_bodies
 from quality.embedded.workflow import shell_runs
 from quality.shellview import continued
 
 GROWTH_LIMIT = 6
+LEVEL_GROWTH_LIMIT = 1.5
 TIMED_GROWTH_LIMIT = 8
 CPU_FLOOR = 0.005
+LONG_WORD = "/" + "x" * 10000 + "/sh"
 
 
 def lines_run(call) -> int:
@@ -136,6 +139,65 @@ def test_an_argument_list_of_many_options_is_scanned_in_linear_time():
 def test_an_argument_list_hands_its_word_after_the_code_flag_to_the_interpreter(argv, expected):
     found = argv_findings(argv, 7)
     assert [name for _, name, _ in found][:1] == ([] if expected is None else [expected])
+
+
+def counted(function, sizes: list):
+    """
+    Args:
+        function: Function of one word.
+        sizes: Gets the length of every word it is called with.
+
+    Returns:
+        The function, counting.
+    """
+
+    def call(word):
+        sizes.append(len(word))
+        return function(word)
+
+    return call
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda count: Scanner(LONG_WORD + " <<a" * count).scan(),
+        lambda count: Scanner(LONG_WORD + "/cat" + ' ""' * count).scan(),
+        lambda count: argv_findings([LONG_WORD] + ["-x"] * count + ["-c", "a"], 1),
+    ],
+    ids=["heredocs", "quotes", "argv"],
+)
+def test_a_long_command_word_is_parsed_once_whatever_follows_it(monkeypatch, read):
+    sizes = []
+    monkeypatch.setattr(shell, "interpreter_name", counted(shell.interpreter_name, sizes))
+    monkeypatch.setattr(shell, "PurePosixPath", counted(shell.PurePosixPath, sizes))
+    read(10)
+    small = sum(sizes)
+    sizes.clear()
+    read(1000)
+    assert sum(sizes) < small * LEVEL_GROWTH_LIMIT
+
+
+def nested_heredocs(depth: int, body: int) -> str:
+    opening = "".join(f"cat <<A{level}\n" for level in range(depth))
+    closing = "".join(f"A{level}\n" for level in reversed(range(depth)))
+    return opening + "x\n" * body + closing
+
+
+def test_nested_heredoc_bodies_are_not_indexed_again_at_every_level():
+    small = lines_run(lambda: embedded_bodies(nested_heredocs(10, 2000), 1, 1))
+    assert lines_run(lambda: embedded_bodies(nested_heredocs(40, 2000), 1, 1)) < small * LEVEL_GROWTH_LIMIT
+
+
+def test_a_run_of_parentheses_in_command_position_is_scanned_in_linear_time():
+    small = lines_run(lambda: shell_logic("(" * 500))
+    assert lines_run(lambda: shell_logic("(" * 2000)) < small * GROWTH_LIMIT
+
+
+@pytest.mark.parametrize("opener", ["$(", '"$('])
+def test_nested_unclosed_substitutions_scan_the_text_after_them_once(opener):
+    small = lines_run(lambda: shell_logic(opener * 25 + "()" * 1000))
+    assert lines_run(lambda: shell_logic(opener * 100 + "()" * 1000)) < small * LEVEL_GROWTH_LIMIT
 
 
 def workflow(size: int) -> bytes:

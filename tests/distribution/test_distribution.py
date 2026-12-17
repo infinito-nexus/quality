@@ -15,6 +15,7 @@ from tests.distribution.support import (
     SYSTEMS,
     built,
     bundled_names,
+    bundled_tools,
     clean_env,
     flake_ref,
     image_contents,
@@ -25,7 +26,6 @@ from tests.distribution.support import (
     pin_violations,
     repository_texts,
     tool_names,
-    tools,
 )
 
 IMAGE_LIMIT = 1 << 30
@@ -128,7 +128,7 @@ def test_every_package_evaluates_for_both_platforms():
     paths = json.loads(result.stdout)
     assert sorted(paths) == sorted(SYSTEMS)
     for system in SYSTEMS:
-        assert sorted(paths[system]) == sorted([*PACKAGES, *tools()]), system
+        assert sorted(paths[system]) == sorted([*PACKAGES, *bundled_tools()]), system
 
 
 @needs_nix
@@ -139,14 +139,14 @@ def test_every_bundled_tool_is_a_package_of_its_own(system):
     result = nix("eval", "--json", f"{flake_ref(ROOT)}#packages.{system}", "--apply", expression)
     assert result.returncode == 0, result.stderr
     paths = json.loads(result.stdout)
-    assert {name: pins[name]["path"] for name in tools()} == {name: f"{paths[name]}/bin/{name}" for name in tools()}
+    assert {name: pins[name]["path"] for name in bundled_tools()} == {name: f"{paths[name]}/bin/{name}" for name in bundled_tools()}
 
 
 @needs_nix
 @pytest.mark.parametrize("system", SYSTEMS)
 def test_pins_name_git_and_every_tool(system):
     pins = nix_json(ROOT, f"packages.{system}.default.passthru.pins")
-    assert sorted(pins) == sorted(["git", *tools()])
+    assert sorted(pins) == sorted(["git", *bundled_tools()])
     for name, pin in pins.items():
         assert pin["path"].startswith("/nix/store/") and pin["path"].endswith(f"/bin/{name}"), name
         assert pin["version"] and pin["licences"], name

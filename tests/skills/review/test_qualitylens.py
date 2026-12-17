@@ -2,13 +2,16 @@ from types import SimpleNamespace
 
 import pytest
 
+from quality.adapters.unbundled import uncovered_notes
 from quality.gate import Hit
+from quality.optout import not_covered_notes
 from quality.report import Legal
 from quality.ruledata import load, locate
 from tests.skills.review.support import module
 
 qualitylens = module("qualitylens")
 options = module("options")
+document = module("document")
 
 DATA = load(locate(None))
 SECRET_TOOL_TEXT = "tool text that stays in memory"
@@ -62,6 +65,17 @@ def test_a_finding_carries_its_tier_blob_and_commit_but_never_the_tool_text():
     assert (current["lens"], current["tier"], current["blob"], current["commit"]) == ("quality", "fast", "1" * 40, None)
     assert (history["blob"], history["commit"]) == ("2" * 40, "c" * 40)
     assert SECRET_TOOL_TEXT not in current["message"] + history["message"]
+
+
+def test_a_rule_whose_unbundled_tool_is_missing_is_skipped_apart_from_a_clean_check():
+    missing = uncovered_notes(SimpleNamespace(uncovered={"passledger": "passledger not on PATH"}), DATA.bindings())
+    notes = [*missing, *not_covered_notes({"gitleaks": "vendored secrets"}), "vulnerability database: 2026-12-06 abc"]
+    outcome = SimpleNamespace(incomplete=[], legal=None, notes=notes)
+    results = qualitylens.lens_results(outcome, [], "quality")
+    review = document.assemble(results)
+    assert review["ran"] == ["quality", "legal", "architecture"]
+    assert review["skipped"] == [{"lens": "test.declares-inputs", "reason": "passledger not on PATH"}]
+    assert document.exit_code(results) == 0
 
 
 def test_scores_count_the_findings_left_and_mark_unchecked_licences():

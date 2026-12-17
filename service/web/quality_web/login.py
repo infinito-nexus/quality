@@ -1,3 +1,7 @@
+import base64
+import hashlib
+import hmac
+import json
 import secrets
 import threading
 import time
@@ -11,7 +15,7 @@ from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
 
 FLOW_SECONDS = 600
-MAX_FLOWS = 10000
+FLOW_KEY_LABEL = b"quality-check login flow"
 HTTP_TIMEOUT = 10
 CLOCK_LEEWAY = 30
 ID_TOKEN_ALGORITHMS = ["RS256", "ES256", "PS256"]
@@ -21,8 +25,8 @@ class Login:
     def __init__(self, settings):
         self.oidc = settings["oidc"]
         self.session_seconds = settings["limits"]["session_hours"] * 3600
+        self.flow_key = hmac.new(settings["secret"], FLOW_KEY_LABEL, hashlib.sha256).digest()
         self.lock = threading.Lock()
-        self.flows = {}
         self.sessions = {}
         self.metadata = None
 
@@ -51,58 +55,58 @@ class Login:
     def start(self):
         """
         Returns:
-            (flow id for the short-lived login cookie, authorization URL with state, nonce and S256 challenge),
-            or None while MAX_FLOWS logins wait for their callback.
+            (signed flow for the short-lived login cookie, authorization URL with state, nonce and S256 challenge).
+            The server keeps nothing per started login, so no number of started logins refuses the next one.
         """
         flow = {"state": generate_token(32), "nonce": generate_token(32), "verifier": generate_token(64)}
         endpoint = self.discovery()["authorization_endpoint"]
         url, _state = self.client().create_authorization_url(
             endpoint, state=flow["state"], nonce=flow["nonce"], code_verifier=flow["verifier"]
         )
-        flow_id = secrets.token_urlsafe(32)
-        with self.lock:
-            now = time.monotonic()
-            self.expire_flows(now)
-            if len(self.flows) >= MAX_FLOWS:
-                return None
-            self.flows[flow_id] = {**flow, "created": now}
-        return flow_id, url
+        payload = base64.urlsafe_b64encode(json.dumps({**flow, "created": time.time()}).encode()).decode()
+        return f"{payload}.{self.signature(payload)}", url
 
-    def expire_flows(self, now):
+    def signature(self, payload):
+        return hmac.new(self.flow_key, payload.encode(), hashlib.sha256).hexdigest()
+
+    def unseal(self, sealed):
         """
         Args:
-            now: Current time in seconds.
-        """
-        while self.flows:
-            oldest = next(iter(self.flows))
-            if self.flows[oldest]["created"] > now - FLOW_SECONDS:
-                return
-            del self.flows[oldest]
+            sealed: Value of the login cookie, or None.
 
-    def finish(self, flow_id, state, code):
+        Returns:
+            The flow start() signed, or None when the value is missing, forged or older than FLOW_SECONDS.
+        """
+        payload, _dot, signature = (sealed or "").partition(".")
+        if not hmac.compare_digest(signature.encode(), self.signature(payload).encode()):
+            return None
+        flow = json.loads(base64.urlsafe_b64decode(payload))
+        return flow if flow["created"] > time.time() - FLOW_SECONDS else None
+
+    def finish(self, sealed, state, code):
         """
         Args:
-            flow_id: Value of the login cookie, or None.
+            sealed: Value of the login cookie, or None.
             state: State parameter of the callback, or None.
             code: Authorization code of the callback, or None.
 
         Returns:
             A new session token, or None when the flow, the state or the ID token does not check out.
         """
-        with self.lock:
-            flow = self.flows.pop(flow_id or "", None)
+        flow = self.unseal(sealed)
         if flow is None or not state or not code or not secrets.compare_digest(state, flow["state"]):
             return None
         endpoint = self.discovery()["token_endpoint"]
         token = self.client().fetch_token(endpoint, code=code, code_verifier=flow["verifier"])
         claims = self.claims(token.get("id_token"), flow["nonce"])
-        if claims is None or not isinstance(claims.get("preferred_username"), str):
+        if claims is None or not all(isinstance(claims.get(key), str) for key in ("sub", "preferred_username")):
             return None
         groups = claims.get(self.oidc["group_claim"]) or []
         member = isinstance(groups, list) and self.oidc["member_group"] in groups
         session = secrets.token_urlsafe(32)
+        record = {"name": claims["preferred_username"], "subject": claims["sub"], "member": member}
         with self.lock:
-            self.sessions[session] = {"name": claims["preferred_username"], "member": member, "created": time.time()}
+            self.sessions[session] = {**record, "created": time.time()}
         return session
 
     def claims(self, id_token, nonce):
@@ -134,14 +138,14 @@ class Login:
             token: Value of the session cookie, or None.
 
         Returns:
-            {"name", "member"} of a live session, or None.
+            {"name", "subject", "member"} of a live session, subject being the ID token's sub claim, or None.
         """
         with self.lock:
             session = self.sessions.get(token or "")
             if session is not None and session["created"] < time.time() - self.session_seconds:
                 del self.sessions[token]
                 session = None
-        return None if session is None else {"name": session["name"], "member": session["member"]}
+        return None if session is None else {key: session[key] for key in ("name", "subject", "member")}
 
     def logout(self, token):
         with self.lock:

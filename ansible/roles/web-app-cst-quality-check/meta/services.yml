@@ -16,7 +16,7 @@ sso: # nocheck: login-methods  Reason: the app runs its own OIDC code flow with 
     clients:
       web: quality-check
   profile:
-    none_needed: "user name and member flag are held in memory per session; no editable profile fields"
+    none_needed: "user ID, user name and member flag are held in memory per session; no editable profile fields"
   backchannel:
     logout: "no, native OIDC without a back-channel logout endpoint: /account/logout ends the session front-channel through the Keycloak end-session endpoint"
     endpoint: "-"
@@ -129,11 +129,15 @@ quality-check:
   database:
     update_hours: 24
     max_age_hours: 168
+    manifest_bytes: 65536
   limits:
     upload_bytes: 1048576
     job_bytes: 1500000
     report_bytes: 4194304
+    report_renders: 2
     anonymous_queue: 20
+    registered_queue: 20
+    anonymous_report_percent: 50
     jobs_per_run: 10
     run_seconds: 3600
     concurrency: 2
