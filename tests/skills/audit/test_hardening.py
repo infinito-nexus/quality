@@ -9,8 +9,9 @@ from tests.skills.audit.support import (
     audited,
     ledger,
     needs_node,
+    prepare_with_report,
     record,
-    rejected_high,
+    rejected_seed_audit,
 )
 
 
@@ -53,11 +54,7 @@ def test_reuse_runs_the_counter_gates_attest_runs(target, planted, message):
 
 @needs_node
 def test_a_refused_reuse_leaves_no_earlier_accept_command(target):
-    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
-    assert result.returncode == 0, result.stderr
-    document = json.loads(result.stdout)
-    commands = target.out / f"accept-{document['tree']}.txt"
+    document, commands = rejected_seed_audit(target)
     assert commands.read_text(encoding="utf-8")
     (target.out / f"attestation-{document['tree']}.json").write_text(json.dumps(document | {"verdict": "blocked"}), encoding="utf-8")
     refused = target.prepare(findings=[HIGH])
@@ -102,8 +99,7 @@ def test_a_medusa_report_in_the_work_tree_is_refused(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     report = target.repo / "build" / "medusa.json"
     report.parent.mkdir()
-    report.write_text(json.dumps({"security": 100, "findings": []}), encoding="utf-8")
-    result = target.run("prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(report))
+    result = prepare_with_report(target, report)
     assert result.returncode == 2
     assert "lies in the work tree" in result.stderr
 

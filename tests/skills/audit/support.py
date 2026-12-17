@@ -178,3 +178,21 @@ def audited(target: Target, records: list, units: list, findings: list | None = 
 
 def rejected_high() -> dict:
     return record("rejected", seed_print(HIGH))
+
+
+def rejected_seed_audit(target: Target) -> tuple[dict, Path]:
+    """
+    Returns:
+        The attestation of a passing audit whose one high seed was rejected,
+        and the file holding its accept commands.
+    """
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 0, result.stderr
+    document = json.loads(result.stdout)
+    return document, target.out / f"accept-{document['tree']}.txt"
+
+
+def prepare_with_report(target: Target, report: Path) -> subprocess.CompletedProcess:
+    report.write_text(json.dumps({"security": 100, "findings": []}), encoding="utf-8")
+    return target.run("prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(report))

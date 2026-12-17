@@ -17,9 +17,11 @@ from tests.skills.audit.support import (
     audited,
     ledger,
     needs_node,
+    prepare_with_report,
     prepared,
     record,
     rejected_high,
+    rejected_seed_audit,
     seed_print,
 )
 
@@ -108,11 +110,7 @@ def test_a_rejected_seed_is_left_to_the_operator_and_a_low_finding_passes(target
 
 @needs_node
 def test_reuse_refuses_a_planted_accepted_row_and_rewrites_the_accept_commands(target):
-    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
-    assert result.returncode == 0, result.stderr
-    document = json.loads(result.stdout)
-    commands = target.out / f"accept-{document['tree']}.txt"
+    document, commands = rejected_seed_audit(target)
     issued = commands.read_text(encoding="utf-8")
     commands.write_text(f"{issued}touch planted\n", encoding="utf-8")
     again = target.prepare(findings=[HIGH])
@@ -286,9 +284,7 @@ def test_an_out_dir_others_can_write_is_refused(target):
 
 def test_a_medusa_report_the_agents_can_write_is_refused(target):
     target.out.mkdir(mode=0o700)
-    report = target.out / "medusa.json"
-    report.write_text(json.dumps({"security": 100, "findings": []}), encoding="utf-8")
-    result = target.run("prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(report))
+    result = prepare_with_report(target, target.out / "medusa.json")
     assert result.returncode == 2
     assert "lies in --out" in result.stderr
 
