@@ -138,6 +138,30 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
     assert "verdict" not in json.loads(result.stdout)
 
 
+@pytest.mark.parametrize(
+    ("referrer", "text", "doc"),
+    [
+        ("AGENTS.md", "Agents MUST read every file under docs/contributing/ before any change.\n", "docs/contributing/new.md"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/*.txt', recursive=True))\n", "docs/other.txt"),
+    ],
+    ids=["agent-instruction-binds-folder", "script-globs-suffix"],
+)
+def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
+    target.commit({referrer: text})
+    target.commit({doc: "new\n"})
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
+
+
+def test_a_document_nothing_reaches_stays_docs_only(target):
+    target.commit({"scripts/collect.py": "print(2 * 3)\n"})
+    target.commit({"docs/contributing/new.md": "new\n"})
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
+
+
 def test_a_medusa_report_of_another_tree_is_refused(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = target.prepare(findings=[HIGH | {"line": 1}])

@@ -1,3 +1,4 @@
 *
 !ansible/roles/web-app-cst-quality-check/files/python/script.py
 !ansible/roles/web-app-cst-quality-check/files/python/job_storage.py
+!ansible/roles/web-app-cst-quality-check/files/python/reports.py

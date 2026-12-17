@@ -17,8 +17,13 @@ from joserfc.jwk import KeySet
 FLOW_SECONDS = 600
 FLOW_KEY_LABEL = b"quality-check login flow"
 HTTP_TIMEOUT = 10
+DISCOVERY_RETRY_SECONDS = 30
 CLOCK_LEEWAY = 30
 ID_TOKEN_ALGORITHMS = ["RS256", "ES256", "PS256"]
+
+
+class DiscoveryUnavailable(RuntimeError):
+    pass
 
 
 class Login:
@@ -29,6 +34,8 @@ class Login:
         self.lock = threading.Lock()
         self.sessions = {}
         self.metadata = None
+        self.discovering = threading.Lock()
+        self.discovery_failure = None
 
     @property
     def available(self):
@@ -40,9 +47,29 @@ class Login:
         return response.json()
 
     def discovery(self):
-        if self.metadata is None:
-            self.metadata = self.fetch(f"{self.oidc['issuer']}/.well-known/openid-configuration")
-        return self.metadata
+        """
+        Returns:
+            The issuer's metadata, fetched once; at most one thread fetches at a time.
+
+        Raises:
+            DiscoveryUnavailable: A fetch is running in another thread, or the last one failed less than DISCOVERY_RETRY_SECONDS ago.
+        """
+        if self.metadata is not None:
+            return self.metadata
+        if not self.discovering.acquire(blocking=False):
+            raise DiscoveryUnavailable("discovery fetch in progress")
+        try:
+            failure = self.discovery_failure
+            if failure is not None and time.monotonic() < failure:
+                raise DiscoveryUnavailable("discovery failed recently")
+            try:
+                self.metadata = self.fetch(f"{self.oidc['issuer']}/.well-known/openid-configuration")
+            except Exception:
+                self.discovery_failure = time.monotonic() + DISCOVERY_RETRY_SECONDS
+                raise
+            return self.metadata
+        finally:
+            self.discovering.release()
 
     def client(self):
         return OAuth2Session(
@@ -148,7 +175,15 @@ class Login:
         return None if session is None else {key: session[key] for key in ("name", "subject", "member")}
 
     def logout(self, token):
+        """
+        Args:
+            token: Value of the session cookie, or None.
+
+        Returns:
+            The IdP's end-session URL when its metadata is already cached, else the post-logout redirect; never fetches.
+        """
         with self.lock:
             self.sessions.pop(token or "", None)
         query = urlencode({"client_id": self.oidc["client_id"], "post_logout_redirect_uri": self.oidc["logout_redirect"]})
-        return f"{self.discovery()['end_session_endpoint']}?{query}"
+        endpoint = (self.metadata or {}).get("end_session_endpoint")
+        return f"{endpoint}?{query}" if endpoint else self.oidc["logout_redirect"]

@@ -8,7 +8,7 @@ from quality.embedded.tokens import DOUBLE, Closes, Tokens
 from quality.kinds import interpreter_name
 
 SHELLS = frozenset({"sh", "bash", "dash", "zsh"})
-SHELL_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+SHELL_FLAG = re.compile(r"-[abd-zA-Z]*c[A-Za-z]*")
 CODE_FLAGS = {
     **dict.fromkeys(SHELLS, SHELL_FLAG),
     "python": re.compile(r"-[A-Za-z]*c"),

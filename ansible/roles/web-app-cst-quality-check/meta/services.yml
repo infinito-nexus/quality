@@ -137,7 +137,10 @@ quality-check:
     report_renders: 2
     anonymous_queue: 20
     registered_queue: 20
-    anonymous_report_percent: 50
+    report_percent:
+      member: 30
+      registered: 20
+      anonymous: 50
     jobs_per_run: 10
     run_seconds: 3600
     concurrency: 2

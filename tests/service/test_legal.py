@@ -295,7 +295,7 @@ def test_privacy_log_claims_match_the_code(tmp_path):
     assert [directive for directive in logs if not discarded(*directive)] == []
     assert STACK_INCLUDE in [task.get("include_role") for task in read_yaml(ROLE / "tasks" / "00_core.yml")]
     assert vhost_templates() == {SERVER_CONF}
-    assert "--log-driver=none" in load_launcher().Launcher(BASE).sandbox("probe", "none")
+    assert "--log-driver=none" in load_launcher().Launcher({**BASE, "state_dir": str(tmp_path / "state")}).sandbox("probe", "none")
     app, _state = build(tmp_path, **LEGAL)
     for language, claims in LOG_CLAIMS.items():
         page = page_of(app, f"/privacy?lang={language}")

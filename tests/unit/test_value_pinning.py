@@ -1,5 +1,6 @@
 import pytest
 
+from quality.adapters import pymodules, valuepinning
 from quality.adapters.valuepinning import Pins
 from tests.unit.support import def_lines, flagged_by
 
@@ -259,3 +260,23 @@ def test_only_the_pinning_side_of_a_case_is_reported(case):
     pinning, control = CASES[case]
     assert flagged(pinning) == def_lines(HEAD + pinning)
     assert flagged(control) == []
+
+
+def test_a_pinned_collection_of_module_constants_resolves_each_name_in_constant_work(monkeypatch):
+    names = 200
+    constants = "".join(f"C{number}= 'v{number}'\n" for number in range(names))
+    pinned = ", ".join(f"C{number}" for number in range(names))
+    source = "import json\nfrom pathlib import Path\n\n" + constants
+    source += f"\n\ndef test_pin():\n    data = json.loads(Path('data.json').read_text())\n    assert data == [{pinned}]\n"
+    steps = []
+    real = pymodules.assigned_names
+
+    def counted(node):
+        steps.append(node)
+        return real(node)
+
+    monkeypatch.setattr(pymodules, "assigned_names", counted)
+    monkeypatch.setattr(valuepinning, "assigned_names", counted)
+    path = "tests/test_many.py"
+    assert flagged_by(Pins, path, {path: source})
+    assert len(steps) <= 8 * names

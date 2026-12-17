@@ -60,9 +60,12 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      whose name holds requirements or constraints or that lie under folders
      named so, every file a manifest pulls in with `-r` or `-c`, and every
      path, folder or glob a Dockerfile or Containerfile copies in with
-     `COPY` or `ADD`), a file whose path or base name a non-documentation
-     file of either range end holds (code reading it at run time, a CI
-     step, `tox.ini`, `pyproject.toml`), agent
+     `COPY` or `ADD`), a file whose path or base name, or as a whole word
+     the name of a folder above it, a non-documentation file of either
+     range end holds (code reading it at run time, a CI step, `tox.ini`,
+     `pyproject.toml`, an `AGENTS.md` that binds every file under
+     `docs/contributing/`), a file a glob in such a file matches (`*` also
+     crosses `/`, a leading `**/` also matches the top level), agent
      instructions (`SKILL*`, `AGENT*`, `CLAUDE*`, `GEMINI*`, `CONVENTIONS*`,
      `copilot-instructions*`, `*.instructions.md`, `*.prompt.md`,
      `*.chatmode.md`) and anything

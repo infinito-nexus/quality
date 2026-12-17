@@ -1,8 +1,13 @@
+import re
+from types import SimpleNamespace
+
 import pytest
 
+from quality import snapshot as snapshot_module
 from quality.adapters import yamlkeys
 from quality.adapters.yamlkeys import repeated_rows
 from quality.embedded.workflow import first_visit
+from quality.snapshot import Snapshot
 
 LAUGHS = "a: &a [x, x, x, x, x, x, x, x, x, x]\n" + "".join(
     f"{chr(98 + level)}: &{chr(98 + level)} [{', '.join([f'*{chr(97 + level)}'] * 10)}]\n" for level in range(9)
@@ -71,3 +76,21 @@ def test_aliases_are_walked_once(monkeypatch):
     monkeypatch.setattr(yamlkeys, "first_visit", counted)
     assert repeated_rows(LAUGHS.encode()) == []
     assert len(visits) <= EDGE_BOUND
+
+
+def test_repeats_on_one_line_compute_the_source_key_once(monkeypatch, tmp_path):
+    repeats = 400
+    (tmp_path / "a.yml").write_text("{" + ", ".join(["k: 1"] * (repeats + 1)) + "}\n")
+    scans = []
+
+    class Counting:
+        def sub(self, replacement, text):
+            scans.append(len(text))
+            return re.sub(r"\s+", replacement, text)
+
+    monkeypatch.setattr(snapshot_module, "BLANKS", Counting())
+    held = Snapshot(tmp_path, {"a.yml": None}, [], set(), None, set(), {}, None, {})
+    item = SimpleNamespace(binding=SimpleNamespace(rule=SimpleNamespace(file_level=False)), files=["a.yml"])
+    hits = yamlkeys.duplicate_keys(item, held)
+    assert len(hits) == repeats
+    assert len(scans) <= 1

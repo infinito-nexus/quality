@@ -1,6 +1,6 @@
 import ast
 
-from quality.adapters.pybookkeeping import none_test, refills, sentinels
+from quality.adapters.pybookkeeping import Body, none_test, refills, sentinels
 from quality.adapters.pycalls import Calls
 from quality.adapters.pylabels import (
     CARRIED,
@@ -233,6 +233,11 @@ class Expressions(Calls):
             self.listed = sequences(self.root or [])
         return isinstance(node, SEQUENCE_NODES) or ast.unparse(node) in self.listed
 
+    def index(self) -> Body:
+        if self.indexed is None:
+            self.indexed = Body(self.root or [])
+        return self.indexed
+
     def sentinel(self, side, empty, operator) -> bool:
         """
         Args:
@@ -249,7 +254,7 @@ class Expressions(Calls):
             return False
         if self.reset is None:
             self.reset = sentinels(self.root or [])
-        return side.id in self.reset and refills(self.fills, side.id, self.root or [])
+        return side.id in self.reset and refills(self.fills, side.id, self.index())
 
     def comparison(self, left, operator, right) -> frozenset:
         if empty_literal(right) or empty_literal(left):
@@ -295,7 +300,27 @@ class Expressions(Calls):
             `str(sso.get('flavor') or '').strip()`, so the comparison checks
             that value, not a text.
         """
-        return any(isinstance(item, ast.Call) and is_name(item.func, ("str",)) and item.args and STRUCT in self.taint(item.args[0]) for item in ast.walk(node))
+        return any(isinstance(item, ast.Call) and is_name(item.func, ("str",)) and item.args and self.structured(item) for item in ast.walk(node))
+
+    def structured(self, call) -> bool:
+        """
+        Args:
+            call: A `str(...)` call with an argument.
+
+        Returns:
+            True where its first argument holds parsed data, evaluated once
+            per outermost taint() while no binding has changed what a name
+            holds, as arguments() does, so nested calls are not evaluated
+            again by every enclosing comparison.
+        """
+        key = ("str", id(call))
+        cached = self.supplied.get(key)
+        if cached is not None and cached[0] == self.bound:
+            return cached[1]
+        found = STRUCT in self.taint(call.args[0])
+        if self.depth:
+            self.supplied[key] = (self.bound, found)
+        return found
 
     def one_sided(self, sides, equality: bool, found) -> frozenset:
         """

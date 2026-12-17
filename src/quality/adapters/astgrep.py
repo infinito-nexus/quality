@@ -8,6 +8,7 @@ from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
 from quality.gate import code_hit
+from quality.linearre import searches
 from quality.ruledata import (
     COMMENTS,
     NOCHECK_NAMES,
@@ -21,6 +22,7 @@ from quality.suppress import (
     COMMENTS_FILE,
     DECLARATION_FILE,
     PATTERN_STEPS,
+    STEPS,
     declaration,
     language_patterns,
     waived_row,
@@ -234,7 +236,14 @@ def pattern_rows(text: str, pattern: str, first: int) -> list:
     Returns:
         The line of every match of the pattern in the text, in order.
     """
-    return sorted({first + text[: found.start()].count("\n") for found in re.finditer(pattern, text)})
+    rows = set()
+    line = first
+    done = 0
+    for found in re.finditer(pattern, text):
+        line += text.count("\n", done, found.start())
+        done = found.start()
+        rows.add(line)
+    return sorted(rows)
 
 
 def broken(snapshot, path: str, above: dict, row: int) -> bool:
@@ -253,7 +262,7 @@ def broken(snapshot, path: str, above: dict, row: int) -> bool:
     start = above["range"]["start"]
     if not BLANK.fullmatch(lines[start["line"]][: start["column"]]):
         return True
-    return any(BLANK.fullmatch(lines[index]) for index in range(above["range"]["end"]["line"] + 1, row - 1))
+    return snapshot.next_blank(path, above["range"]["end"]["line"] + 1) < row - 1
 
 
 def placed(entry: dict, match: dict, lines: list) -> bool:
@@ -267,7 +276,10 @@ def placed(entry: dict, match: dict, lines: list) -> bool:
     Returns:
         True where the comment is that directive at its place.
     """
-    if not re.fullmatch(entry["pattern"], match["text"]):
+    if STEPS in entry:
+        if not searches(entry["pattern"], match["text"], entry[STEPS]):
+            return False
+    elif not re.fullmatch(entry["pattern"], match["text"]):
         return False
     start = match["range"]["start"]
     if entry["position"] == "trailing":

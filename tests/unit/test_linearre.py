@@ -81,7 +81,7 @@ def excuse_tests(root, monkeypatch, count: int) -> int:
     files = {"Dockerfile": f"FROM scratch\n# @pragma {'a' * count}!\n", DECLARATION_FILE: f"pragmas_allowed: ['{BACKTRACKING}']\n"}
     snapshot = snapshot_of(root / str(count), files)
     allowed = rg.allowed_pragmas(SETTINGS, snapshot, WHERE)
-    assert rg.excused(allowed, snapshot, "Dockerfile", 2) is False
+    assert rg.excused(allowed, snapshot, "Dockerfile", 2, SETTINGS["pragma_work"]) is False
     linearre.program.cache_clear()
     return len(calls)
 
@@ -90,3 +90,48 @@ def test_a_backtracking_allowed_pragma_costs_tests_linear_in_the_comment(tmp_pat
     short, long = excuse_tests(tmp_path, monkeypatch, 40), excuse_tests(tmp_path, monkeypatch, 80)
     assert long <= 2 * short
     assert short <= 10 * (len("# @pragma ") + 40 + 2)
+
+
+class Reads(bytes):
+    work = 0
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            Reads.work += len(super().__getitem__(index))
+        return super().__getitem__(index)
+
+    def count(self, sub, *span):
+        Reads.work += len(self[slice(*span, None)]) if span else len(self)
+        return super().count(sub, *span)
+
+
+def test_match_rows_reads_a_line_of_many_matches_once(monkeypatch):
+    size = 400
+    line = ("x" * 5 + "\n") * 3 + "-" * size
+    monkeypatch.setattr(rg, "reported_bytes", lambda field: Reads(field["text"].encode()))
+    data = {"lines": {"text": line}, "line_number": 7, "submatches": [{"start": start} for start in range(len(line) - size, len(line))]}
+    Reads.work = 0
+    assert rg.match_rows(data) == [10]
+    assert Reads.work <= 4 * len(line)
+
+
+def test_match_rows_names_each_line_a_match_starts_on():
+    data = {"lines": {"text": "a\nbb\nc"}, "line_number": 3, "submatches": [{"start": 5}, {"start": 0}, {"start": 3}]}
+    assert rg.match_rows(data) == [3, 4, 5]
+    assert rg.match_rows({"lines": {"text": "a"}, "line_number": 3, "submatches": []}) == [3]
+
+
+def test_a_comment_too_long_for_the_allowed_pragmas_is_refused_before_any_step_runs(tmp_path, monkeypatch):
+    calls = []
+    real = linearre.single
+    monkeypatch.setattr(linearre, "single", lambda *args: Counted(real(*args), calls))
+    linearre.program.cache_clear()
+    optional = "(" + "a?" * 300 + ")"
+    files = {"Dockerfile": f"FROM scratch\n# @pragma {'a' * 4000}!\n", DECLARATION_FILE: f"pragmas_allowed: {[optional] * 10}\n"}
+    snapshot = snapshot_of(tmp_path, files)
+    allowed = rg.allowed_pragmas(SETTINGS, snapshot, WHERE)
+    calls.clear()
+    with pytest.raises(QualityError, match="exceed pragma_work"):
+        rg.excused(allowed, snapshot, "Dockerfile", 2, SETTINGS["pragma_work"])
+    assert calls == []
+    linearre.program.cache_clear()

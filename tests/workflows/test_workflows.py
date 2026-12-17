@@ -274,6 +274,14 @@ def test_publish_uses_trusted_publishing_behind_an_environment():
     assert not any("password" in step.get("with", {}) for step in publish["steps"])
 
 
+def test_every_job_that_can_publish_waits_for_the_protected_environment():
+    jobs = load("release.yml")["jobs"]
+    protected = {name for name, job in jobs.items() if job.get("environment")}
+    writers = {name for name, job in jobs.items() if "write" in (job.get("permissions") or {}).values()}
+    assert protected and writers
+    assert [name for name in writers if not ({name} | ancestors(jobs, name)) & protected] == []
+
+
 def test_tag_signature_is_verified_before_anything_ships():
     workflow = load("release.yml")
     on = triggers(workflow)

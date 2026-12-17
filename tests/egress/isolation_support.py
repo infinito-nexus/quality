@@ -295,6 +295,7 @@ class Bench:
         flags += ["--mount", f"type=bind,source={self.jobs},target={self.jobs},bind-propagation=rshared"]
         flags += ["--mount", f"type=bind,source={self.db},target={self.db}", "-v", f"{config}:{LAUNCHER_CONFIG}:ro"]
         flags += ["-v", f"{SCRIPT}:/launcher.py:ro", "-v", f"{SCRIPT.with_name('job_storage.py')}:/job_storage.py:ro"]
+        flags += ["-v", f"{SCRIPT.with_name('reports.py')}:/reports.py:ro"]
         flags += [*self.flags, "--entrypoint=python3"]
         container = docker("run", *flags, LAUNCHER_IMAGE, "/launcher.py", LAUNCHER_CONFIG)
         self.launchers.append(container)

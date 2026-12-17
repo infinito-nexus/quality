@@ -48,11 +48,14 @@
     - {path: "{{ QUALITY_CHECK_SECRETS_DIR }}", mode: "0700"}
     - {path: "{{ QUALITY_CHECK_LAUNCHER_DIR }}", mode: "0755"}
 
-- name: "📋 Copy the job storage module beside the launcher of '{{ application_id }}'"
+- name: "📋 Copy the modules beside the launcher of '{{ application_id }}'"
   ansible.builtin.copy:
-    src: python/job_storage.py
-    dest: "{{ [QUALITY_CHECK_LAUNCHER_DIR, 'job_storage.py'] | path_join }}"
+    src: "python/{{ item }}"
+    dest: "{{ [QUALITY_CHECK_LAUNCHER_DIR, item] | path_join }}"
     mode: "0644"
+  loop:
+    - job_storage.py
+    - reports.py
 
 - name: "⚙️ Write the configuration of '{{ application_id }}'"
   ansible.builtin.copy: # nocheck: stack-host-consumer (compose only: the assert above refuses every other mode, so this host is the stack host)

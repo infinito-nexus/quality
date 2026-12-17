@@ -3,8 +3,9 @@ import ast
 import pytest
 
 from quality import QualityError
+from quality.adapters.pymodules import Index
 from quality.adapters.textpresence import Tests
-from tests.unit.support import def_lines, flagged_by
+from tests.unit.support import Files, def_lines, flagged_by
 
 PATH = "tests/test_lint.py"
 DEEP = "x = " + " + ".join(["'a'"] * 3000) + "\n\n\ndef test_deep():\n    assert 'a' in x\n"
@@ -456,3 +457,26 @@ def test_a_recursion_error_in_the_analysis_names_the_test_and_aborts(monkeypatch
     monkeypatch.setattr(Tests, "hit", exhausted)
     with pytest.raises(QualityError, match="tests/test_deep.py: test_deep nests too deep to analyse"):
         flagged_by(Tests, "tests/test_deep.py", {"tests/test_deep.py": "def test_deep():\n    assert 'a' in 'abc'\n"})
+
+
+class Analysing(Tests):
+    def __init__(self, index):
+        super().__init__(index)
+        self.analyses = 0
+
+    def analysed(self, scope, function, signature):
+        self.analyses += 1
+        return super().analysed(scope, function, signature)
+
+
+def test_helpers_calling_the_next_one_many_times_are_analysed_a_bounded_number_of_times():
+    helpers, fan = 8, 6
+    parts = []
+    for number in range(1, helpers + 1):
+        calls = [f"    f{number + 1}()"] * fan if number < helpers else ["    pass"]
+        parts.append(f"def f{number}():\n" + "\n".join(calls) + "\n")
+    parts.append("def test_fanout():\n    f1()\n")
+    path = "tests/test_fanout.py"
+    program = Analysing(Index(Files({path: "\n".join(parts)})))
+    program.flagged(path)
+    assert program.analyses <= 3 * helpers

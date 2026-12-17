@@ -14,6 +14,7 @@
   paths:
     - ansible/roles/web-app-cst-quality-check/files/python/script.py
     - ansible/roles/web-app-cst-quality-check/files/python/job_storage.py
+    - ansible/roles/web-app-cst-quality-check/files/python/reports.py
     - service/verify/extra_vars.py
     - .github/update/inputs.py
     - .github/ort/pin.py

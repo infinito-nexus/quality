@@ -241,6 +241,17 @@ def show_report(spool, job_id):
     size = spool.stored(job_id)
     if size is not None:
         count_report_view(size)
+    stamp = spool.stamp(job_id)
+    if size is None and stamp is not None:
+        size = stamp[2]
+        count_report_view(size)
+    if stamp is None:
+        return build_page(spool, job_id, size)
+    key = (job_id, stamp, g.language, json.dumps(current_user(), sort_keys=True))
+    return quality()["pages"].page(key, lambda: build_page(spool, job_id, size))
+
+
+def build_page(spool, job_id, size):
     state, document = spool.status(job_id)
     if state is None:
         abort(404)
@@ -304,6 +315,9 @@ def callback():
 def logout():
     if not quality()["login"].available:
         abort(404)
+    limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
+    if not quality()["limiter"].allow([("login", request.environ["quality.address"], limit)]):
+        abort(429)
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response
