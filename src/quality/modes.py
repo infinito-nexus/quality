@@ -8,7 +8,7 @@ from pathlib import Path
 
 from quality import QualityError, db
 from quality.adapters import Collector, Runtime, reads_by_name
-from quality.adapters.base import chunked_groups, thread_environment
+from quality.adapters.base import thread_environment
 from quality.adapters.builtin import (
     changed_folders,
     folder_items,
@@ -17,6 +17,7 @@ from quality.adapters.builtin import (
 )
 from quality.adapters.memory import sized
 from quality.bots.offline import bot_hits
+from quality.changedlines import changed_lines
 from quality.environment import open_repository, tool_environment, validated_path
 from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
@@ -368,20 +369,14 @@ def added_lines(session: Session, plan: Plan, hits: list) -> dict:
     Args:
         session: The running check.
         plan: The plan whose `added` diffs one list of paths.
-        hits: Soft findings the gate orders.
+        hits: Soft findings the gate orders, or the findings whose nocheck
+            the head side may not hold.
 
     Returns:
-        Per changed file holding one of those findings or one half of their
-        pairs the line numbers the change adds. The old side of a rename
-        shares its command line, so git pairs the two.
+        changed_lines() of the plan's changes, a file the patch leaves out
+        counting as added on every line.
     """
-    olds = {change.path: change.old_path for change in plan.changes if change.status != "deleted"}
-    held = {hit.path for hit in hits} | {side[0] for hit in hits for side in hit.group}
-    groups = [[path, olds[path]] if olds[path] and olds[path] != path else [path] for path in sorted(held & olds.keys())]
-    added = {}
-    for chunk in chunked_groups(groups, session.data.limit("argv_max_bytes")):
-        added |= plan.added(chunk)
-    return added
+    return changed_lines(plan.changes, plan.added, hits, session.data.limit("argv_max_bytes"))
 
 
 def touched_paths(plan: Plan) -> list:

@@ -7,6 +7,7 @@ from typing import NoReturn
 import yaml
 
 from quality import QualityError
+from quality.linearre import Unsupported, program
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -30,6 +31,14 @@ def compiled(pattern: object, key: str) -> str:
         re.compile(pattern)
     except re.error as error:
         refuse(key, f"holds a regex that does not compile: {error}")
+    return pattern
+
+
+def linear(pattern: str, key: str) -> str:
+    try:
+        program(pattern)
+    except Unsupported as error:
+        refuse(key, f"holds a regex without a linear-time match: {error}")
     return pattern
 
 
@@ -79,8 +88,10 @@ def declaration(data: bytes | None, languages: set | None) -> dict:
 
     Raises:
         QualityError: The file is not YAML, has an unknown key, a group
-            without spellings or with an unknown language, or a regex that
-            does not compile.
+            without spellings or with an unknown language, a regex that
+            does not compile, or an allowed pragma regex that
+            linearre.program() refuses, since linearre.searches() matches
+            those on the comments themselves.
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}
@@ -88,7 +99,8 @@ def declaration(data: bytes | None, languages: set | None) -> dict:
     groups = raw.get(DIRECTIVES, [])
     if not isinstance(groups, list):
         refuse(DIRECTIVES, "must be a list of groups")
-    allowed = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
+    declared = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
+    allowed = [linear(pattern, PRAGMAS_ALLOWED) for pattern in declared]
     return {
         DIRECTIVES: [declared_group(group, position, languages) for position, group in enumerate(groups)],
         PRAGMAS_ALLOWED: allowed,

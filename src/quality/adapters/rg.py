@@ -5,6 +5,7 @@ import re
 
 from quality.adapters.base import Command, known_path, thread_args
 from quality.gate import code_hit
+from quality.linearre import searches
 from quality.ruledata import require
 from quality.shellview import code_view
 from quality.suppress import DECLARATION_FILE, PRAGMAS_ALLOWED, declaration
@@ -113,7 +114,7 @@ def allowed_pragmas(settings: dict, snapshot) -> list:
 
 def excused(allowed: list, snapshot, path: str, row: int) -> bool:
     comment = snapshot.comment(path, row)
-    return comment is not None and any(re.search(pattern, comment) for pattern in allowed)
+    return comment is not None and any(searches(pattern, comment) for pattern in allowed)
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:

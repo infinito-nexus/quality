@@ -52,6 +52,21 @@ def test_a_malformed_declaration_is_refused(content):
 
 
 @pytest.mark.parametrize(
+    "pattern",
+    ["noqa(?=:)", "(n)oqa:\\1", "noqa:\\s*+E", "(?>noqa)", "(?<=# )noqa", "noqa:E{1001}"],
+    ids=["look-ahead", "backreference", "possessive", "atomic group", "look-behind", "too many steps"],
+)
+def test_an_allowed_pragma_without_a_linear_time_match_is_refused(pattern):
+    with pytest.raises(QualityError, match=r"^\.quality/comments\.yml: pragmas_allowed holds a regex without a linear-time match"):
+        declaration(f"pragmas_allowed: ['{pattern}']\n".encode(), None)
+
+
+def test_the_documented_allowed_pragma_is_accepted():
+    pattern = "noqa:\\s*[A-Z]+\\d+(?:,\\s*[A-Z]+\\d+)*"
+    assert declaration(f"pragmas_allowed: ['{pattern}']\n".encode(), None)["pragmas_allowed"] == [pattern]
+
+
+@pytest.mark.parametrize(
     ("comment", "expected"),
     [
         ("# nocheck: coding.x -- because", "coding.x"),

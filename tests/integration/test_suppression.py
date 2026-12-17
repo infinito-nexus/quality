@@ -1,3 +1,5 @@
+import pytest
+
 from tests.integration.support import report, rule_for, rule_ids, rules_without_pending
 
 F401 = rule_for("F401")
@@ -325,6 +327,25 @@ def test_a_separator_line_break_fails_closed_under_any_nocheck(target, mode):
     assert {path: line for path, items in found.items() for rule, line in items if rule == LINE_BREAK} == dict.fromkeys(
         SEPARATED, 1
     )
+
+
+WAIVED_GAP = "".join(f"{line} // nocheck: {PARSE_GAP} -- gap\n" for line in GAP_SOURCE.splitlines())
+
+
+@pytest.mark.parametrize(
+    ("name", "attributes"),
+    [("café.js", ""), ('q"x.js', ""), ("gap.js", "*.js -diff\n"), ("gap.js", "")],
+    ids=["non-ASCII name", "quoted name", "diff attribute", "plain control"],
+)
+def test_a_nocheck_of_a_changed_only_rule_on_an_added_file_counts_whatever_git_prints_for_it(target, mode, name, attributes):
+    target.write("seed.py", "x = 1\n")
+    target.start_feature(mode)
+    target.write(name, WAIVED_GAP)
+    target.write(".gitattributes", attributes)
+    target.advance(mode)
+    result = target.judge(mode, "--json")
+    assert PARSE_GAP in [rule for rule, _ in found_by_path(result).get(name, [])]
+    assert [item for item in report(result)["nocheck"] if item["rule"] == PARSE_GAP] == []
 
 
 def test_crlf_lines_count_as_lf_lines_and_a_lone_cr_is_a_finding(target):
