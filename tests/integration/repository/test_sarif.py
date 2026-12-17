@@ -58,15 +58,17 @@ def test_a_full_scan_writes_one_valid_run_per_tool(target, tmp_path):
     assert all(result["locations"][0]["physicalLocation"]["region"]["startLine"] >= 1 for result in results)
 
 
-def test_a_waived_finding_is_uploaded_as_suppressed(target, tmp_path):
+def test_a_waived_finding_is_left_out_of_the_upload(target, tmp_path):
     target.write("pkg/__init__.py", "")
     target.write("pkg/code.py", "import os\n")
+    target.write("pkg/other.py", "import os\n")
     target.write(".qualityignore.yml", f"- rule: {WAIVED}\n  paths: [pkg/code.py]\n  reason: kept for the fixture\n")
     target.commit()
     findings, document = scanned(target, tmp_path)
-    assert WAIVED not in [item["rule"] for item in findings["findings"]]
-    waived = [result for result in runs_by_name(document)["ruff"]["results"] if result["ruleId"] == WAIVED]
-    assert [result["suppressions"] for result in waived] == [[{"kind": "external", "justification": "kept for the fixture"}]]
+    results = runs_by_name(document)["ruff"]["results"]
+    uploaded = [result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for result in results if result["ruleId"] == WAIVED]
+    assert uploaded == ["pkg/other.py"]
+    assert all("suppressions" not in result for result in results)
     assert_valid(document)
 
 

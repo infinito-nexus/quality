@@ -3,7 +3,7 @@ import posixpath
 from quality import QualityError
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
-from quality.ignorefile import entry_lines, folder_lines, split_ignored, waived_pairs
+from quality.ignorefile import entry_lines, folder_lines, split_ignored
 from quality.ignorefile import parse as parse_ignore
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.report import sorted_hits
@@ -204,14 +204,12 @@ def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple
 
     Returns:
         The findings left, the unused nochecks and refused waivers, the
-        applied ignore entries, the applied nocheck lines, and per finding
-        or generated finding an ignore entry waived the finding and that
-        entry. A nocheck withheld from a changed_only finding is not also
-        an unused one.
+        applied ignore entries and the applied nocheck lines. A nocheck
+        withheld from a changed_only finding is not also an unused one.
     """
     *entries, added = waivers
     kept, ignored = split_ignored(hits, *entries)
     kept, nocheck, withheld = split_nocheck(kept, snapshot, added)
     generated = unused_nochecks(data, snapshot, paths, nocheck + withheld) + refused_waivers(data, snapshot, paths)
     unused, waived = split_ignored(generated, *entries)
-    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck, waived_pairs(hits + generated, *entries)
+    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck
