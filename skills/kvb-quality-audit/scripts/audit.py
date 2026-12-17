@@ -39,10 +39,12 @@ Exit codes:
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import sys
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 
 from docscope import docs_only
@@ -162,7 +164,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
     files = changed(root, start, end)
     if not files:
         raise Usage(f"{start}..{end} changes no file")
-    return root, folder, {
+    plan = {
         "tree": git(root, "rev-parse", f"{end}^{{tree}}").strip(),
         "range": f"{start}..{end}",
         "upstream": lock["commit"],
@@ -171,9 +173,29 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "out": str(folder),
         "files": files,
         "deleted": deleted(root, start, end),
-        "seeds": seeds(report, root, end, files),
         "skill": str(UPSTREAM / "SKILL.md"),
     }
+    with refusing(folder, plan):
+        plan["seeds"] = seeds(report, root, end, files)
+    return root, folder, plan
+
+
+@contextlib.contextmanager
+def refusing(folder: Path, plan: dict) -> Iterator[None]:
+    """
+    Args:
+        folder: The output directory.
+        plan: The derived plan, its tree known.
+
+    Raises:
+        The Usage of the block, once accept-<tree>.txt is emptied: a refused
+        reuse or attest leaves no accept command of an earlier run behind.
+    """
+    try:
+        yield
+    except Usage:
+        handed(folder, plan, [])
+        raise
 
 
 def attestation(plan: dict, verdict: str, run: dict) -> dict:
@@ -291,7 +313,8 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
 
 def prepare(args: argparse.Namespace) -> int:
     root, folder, plan = planned(args)
-    document = reused(root, folder, plan)
+    with refusing(folder, plan):
+        document = reused(root, folder, plan)
     if document is not None:
         return emitted(document)
     if docs_only(root, plan):
@@ -367,18 +390,19 @@ def handed(folder: Path, plan: dict, commands: list[str]) -> None:
 def attest(args: argparse.Namespace) -> int:
     root, folder, plan = planned(args)
     handed(folder, plan, [])
-    within(args.invocations, plan["budget"])
-    verdict, derived, commands = supported(root, folder, plan)
-    handed(folder, plan, commands)
-    if commands:
-        print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
-    run = {
-        "invocations": args.invocations,
-        **derived,
-        "tokens": args.tokens,
-        "minutes": args.minutes,
-    }
-    return written(folder, attestation(plan, verdict, run))
+    with refusing(folder, plan):
+        within(args.invocations, plan["budget"])
+        verdict, derived, commands = supported(root, folder, plan)
+        handed(folder, plan, commands)
+        run = {
+            "invocations": args.invocations,
+            **derived,
+            "tokens": args.tokens,
+            "minutes": args.minutes,
+        }
+        code = written(folder, attestation(plan, verdict, run))
+    print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
+    return code
 
 
 def count(text: str) -> int:

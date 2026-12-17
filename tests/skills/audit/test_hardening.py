@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 
 import pytest
@@ -60,6 +61,42 @@ def test_a_refused_reuse_leaves_no_earlier_accept_command(target):
     refused = target.prepare(findings=[HIGH])
     assert refused.returncode == 2
     assert commands.read_text(encoding="utf-8") == ""
+
+
+def malformed_attestation(target):
+    [stored] = target.out.glob("attestation-*.json")
+    stored.write_text("{", encoding="utf-8")
+    return target.prepare(findings=[HIGH])
+
+
+def failed_seed_check(target):
+    return target.attest("3", findings=[HIGH | {"line": 1}])
+
+
+def refused_attestation_write(target):
+    [stored] = target.out.glob("attestation-*.json")
+    os.link(stored, target.out.parent / "second-link.json")
+    return target.attest("3", findings=[HIGH])
+
+
+@needs_node
+@pytest.mark.parametrize("refusal", [malformed_attestation, failed_seed_check, refused_attestation_write], ids=["malformed-attestation", "seed-check", "late-write"])
+def test_every_refused_reuse_or_attest_empties_the_accept_commands(target, refusal):
+    _document, commands = rejected_seed_audit(target)
+    assert commands.read_text(encoding="utf-8")
+    refused = refusal(target)
+    assert refused.returncode == 2, refused.stderr
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("image", ["Dockerfile.png", "requirements-graph.png"])
+def test_an_image_named_like_a_build_input_never_stops_the_plan(target, image):
+    (target.repo / "docs").mkdir()
+    (target.repo / "docs" / image).write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff")
+    target.commit({"app.py": "print(2)\n"})
+    result = target.prepare()
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
 
 
 @pytest.mark.parametrize(

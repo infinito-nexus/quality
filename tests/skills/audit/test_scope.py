@@ -27,6 +27,12 @@ def docs(scope, monkeypatch):
     return loaded("audit_docscope", SCRIPTS / "docscope.py")
 
 
+@pytest.fixture
+def rundir(scope, monkeypatch):
+    monkeypatch.setitem(sys.modules, "scope", scope)
+    return loaded("audit_rundir", SCRIPTS / "rundir.py")
+
+
 @pytest.mark.parametrize(
     "raw",
     ["it's a ü.py", "a\ue000b.py", "a\nb'\\c\x1b[2J", "x\u0378y", "\udcff.py"],
@@ -161,6 +167,28 @@ def test_manifest_includes_resolve_against_the_manifest_folder(scope, docs, tmp_
     scope.git(repo, "init", "-q", "-b", "main")
     committed(scope, repo, "deps")
     assert docs.included(repo, ("HEAD",)) == frozenset(pulled)
+
+
+@pytest.mark.parametrize(
+    ("line", "pulled"),
+    [
+        ('COPY --chmod=644 ["docs/*.txt", "/app/"]', {"docs/*.txt"}),
+        ('ADD --chown=app:app --link ["docs/pins.txt", "/app/"]', {"docs/pins.txt"}),
+        ('COPY --from=build --chmod=644 ["docs/*.txt", "/app/"]', set()),
+    ],
+    ids=["copy", "add", "other-stage"],
+)
+def test_options_before_a_json_source_list_are_parsed_apart(docs, line, pulled):
+    assert docs.copied("Dockerfile", f"FROM python:3\n{line}\n") == pulled
+
+
+def test_an_artifact_past_the_validator_limit_is_refused_before_it_is_read(scope, rundir, tmp_path):
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    with (run / "findings.json").open("wb") as stream:
+        stream.truncate(rundir.INPUT_BYTES + 1)
+    with pytest.raises(scope.Usage, match="bytes"):
+        rundir.contents(run, ("findings.json",))
 
 
 def test_nested_includes_and_linked_manifests_are_followed(scope, docs, tmp_path):

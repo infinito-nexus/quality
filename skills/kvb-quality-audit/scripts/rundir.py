@@ -23,6 +23,7 @@ HUNT_WAVE = 1
 COVERAGE_WAVE = 2
 REASON_CHARS = 200
 LISTED = 5
+INPUT_BYTES = 5 * 1024 * 1024
 
 
 def listed(names: list) -> str:
@@ -62,14 +63,27 @@ def contents(run: Path, names: tuple[str, ...]) -> dict[str, bytes]:
 
 
 def read_at(directory: int, run: Path, name: str) -> bytes:
+    """
+    Returns:
+        The bytes of name, read without following a link and only once its
+        descriptor shows a regular file of at most INPUT_BYTES, the limit
+        the upstream validators apply; a file that grows or shrinks while
+        read is refused, so nothing past the limit is ever allocated.
+    """
     try:
         handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     except OSError as error:
         raise Usage(f"{run / name} cannot be read as a file of its own, no link followed ({error.strerror})") from None
     with os.fdopen(handle, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
+        status = os.fstat(handle)
+        if not stat.S_ISREG(status.st_mode):
             raise Usage(f"{run / name} is no regular file")
-        return stream.read()
+        if status.st_size > INPUT_BYTES:
+            raise Usage(f"{run / name} holds {status.st_size} bytes, more than the {INPUT_BYTES} the validators accept")
+        data = stream.read(status.st_size + 1)
+    if len(data) != status.st_size:
+        raise Usage(f"{run / name} changed size while read: remove it and audit again")
+    return data
 
 
 def bound(run: Path) -> object:

@@ -16,6 +16,7 @@ MANIFEST_WORDS = ("requirements", "constraints")
 INCLUDE = re.compile(r"^\s*(?:-[rc]\s*|--(?:requirement|constraint)(?:=|\s+))(\S+)", re.MULTILINE)
 CONTINUED = re.compile(r"\\\r?\n")
 COPY = re.compile(r"^\s*(?:COPY|ADD)\s+(.+)$", re.IGNORECASE | re.MULTILINE)
+OPTIONS = re.compile(r"(?:--\S+\s+)*")
 CONTAINER_FILES = ("dockerfile", "containerfile")
 LINK_MODE = "120000"
 INSTRUCTIONS = ("skill", "agent", "claude", "gemini", "copilot-instructions", "conventions")
@@ -29,6 +30,8 @@ def manifest(name: str) -> bool:
     path = Path(name)
     lowered = path.name.lower()
     folders = [part.lower() for part in path.parts[:-1]]
+    if path.suffix.lower() in IMAGES:
+        return False
     if lowered.startswith(BUILD_INPUTS):
         return True
     in_folder = any(part.startswith(BUILD_INPUTS) for part in folders)
@@ -37,6 +40,8 @@ def manifest(name: str) -> bool:
 
 def container_file(name: str) -> bool:
     lowered = posixpath.basename(name).lower()
+    if posixpath.splitext(lowered)[1] in IMAGES:
+        return False
     return lowered.startswith(CONTAINER_FILES) or lowered.endswith(tuple(f".{kind}" for kind in CONTAINER_FILES))
 
 
@@ -91,10 +96,20 @@ def copied(name: str, text: str) -> set:
 
 
 def sources(line: str) -> list[str]:
+    """
+    Args:
+        line: The arguments of one COPY or ADD instruction.
+
+    Returns:
+        Its leading --options, then its sources and destination, read as a
+        JSON list when one follows the options, else split on whitespace.
+    """
     stripped = line.strip()
-    if stripped.startswith("["):
+    options = OPTIONS.match(stripped).group()
+    rest = stripped[len(options):]
+    if rest.startswith("["):
         try:
-            return [str(word) for word in json.loads(stripped)]
+            return options.split() + [str(word) for word in json.loads(rest)]
         except ValueError:
             return stripped.split()
     return stripped.split()
