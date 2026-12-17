@@ -21,6 +21,7 @@ from quality_web.spool import SpoolFull
 SESSION_COOKIE = "__Host-quality-session"
 LOGIN_COOKIE = "__Host-quality-login"
 LOGIN_COOKIE_SECONDS = 600
+NOT_COVERED = "not_covered: "
 LEGAL_LANGUAGES = ("en", "de")
 LEGAL_CONTEXT = ("controller", "limits", "resolvers", "host_log_days")
 TOOL_OFF = "not_covered: tool "
@@ -49,6 +50,20 @@ def sweep_memory():
 @pages.app_context_processor
 def page_context():
     return {"user": current_user(), "login_available": quality()["login"].available}
+
+
+@pages.app_template_filter("uncovered_rules")
+def uncovered_rules(notes):
+    """
+    Args:
+        notes: The notes of a finished scan.
+
+    Returns:
+        (rule, reason) per rule a not_covered note names, such as one whose unbundled tool is not on PATH; the
+        tools the repository switched off stay with the exclusions.
+    """
+    found = [note.removeprefix(NOT_COVERED) for note in notes if note.startswith(NOT_COVERED) and not note.startswith(TOOL_OFF)]
+    return [note.partition(": ")[::2] for note in found]
 
 
 def form_context(tier):

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db
-from quality.adapters import Collector, Runtime, reads_by_name
+from quality.adapters import REGISTRY, Collector, Runtime, reads_by_name
 from quality.adapters.base import chunked_groups, thread_environment
 from quality.adapters.builtin import (
     changed_folders,
@@ -16,8 +16,14 @@ from quality.adapters.builtin import (
     tree_children,
 )
 from quality.adapters.memory import sized
+from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
 from quality.bots.offline import bot_hits
-from quality.environment import open_repository, tool_environment, validated_path
+from quality.environment import (
+    git_hardening,
+    open_repository,
+    tool_environment,
+    validated_path,
+)
 from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
@@ -104,19 +110,22 @@ class Session:
                 leaves that side without its findings, and skipped files are not named.
 
         Returns:
-            All findings, unfiltered. Files a tool skipped on the checked side and
-            tools that failed on the base side are added to the notes.
+            All findings, unfiltered. Files a tool skipped and tools missing on the
+            checked side and tools that failed on the base side are added to the notes.
+            The base side leaves out every tool reading the work tree and records it
+            as uncovered, so no nocheck naming its rules is judged unused there.
         """
         hits, skipped, failures = self.collector.collect(
             snapshot,
             paths,
-            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)),
+            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)) and not (base_side and reads_worktree(rule, REGISTRY)),
             base_side,
         )
         if base_side:
+            snapshot.uncovered.update(worktree_tools(self.data.bindings(), REGISTRY))
             lines = [f"base side failed, so every finding of that tool counts as new: {failure}" for failure in failures]
         else:
-            lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped]
+            lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped] + uncovered_notes(snapshot, self.data.bindings())
         self.notes.extend(line for line in dict.fromkeys(lines) if line not in self.notes)
         return hits
 
@@ -254,7 +263,7 @@ def open_session(options: Options, scratch: Path) -> Session:
     }
     runtime = Runtime(
         path_value,
-        {**tool_environment(path_value, home, bundle), **thread_environment(threads)},
+        {**tool_environment(path_value, home, bundle), **git_hardening(repo.env), **thread_environment(threads)},
         empty_file,
         Path(repo.root).resolve(),
         options.verbose,
@@ -412,7 +421,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
     kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
-    refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored and entry not in unread])
+    refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
@@ -447,11 +456,7 @@ def check_base(session: Session, options: Options) -> Outcome:
     head_entries = parse_ignore(head.ignore_data(), session.data)
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
     base_entries = base_side_entries(repo, session.data, base)
-    notes = (
-        session.database_notes()
-        + audit_lines(base_entries, head_entries)
-        + session.pending_notes(ALL_TIERS)
-    )
+    notes = session.database_notes() + audit_lines(base_entries, head_entries) + session.pending_notes(ALL_TIERS)
 
     def diff(parent: str) -> list:
         return repo.range_changes(parent, "HEAD")

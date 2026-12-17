@@ -13,6 +13,7 @@ from tests.integration.support import (
     RULES,
     Target,
     branchy,
+    bundled_tools,
     edit_yaml,
     git,
     launcher_argv,
@@ -22,7 +23,6 @@ from tests.integration.support import (
     rule_for,
     rule_ids,
     rules_copy,
-    tools,
     write_every_kind,
     write_shim,
 )
@@ -34,7 +34,7 @@ OVERSIZED = "security.oversized-code"
 UNVERIFIED = "security.unverified-download"
 TOOL_NAMES = [
     pytest.param(tool, marks=pytest.mark.deep) if tool in DEEP_TOOLS else tool
-    for tool in sorted(tools())
+    for tool in sorted(bundled_tools())
 ]
 CANARY = "QUALITYSHIMCANARY"
 

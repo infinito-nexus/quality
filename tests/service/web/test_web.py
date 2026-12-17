@@ -409,6 +409,21 @@ def test_report_lists_switched_off_tools(tmp_path):
     assert "repo.bots" not in exclusions
 
 
+def test_report_lists_rules_a_missing_tool_left_unchecked(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
+    notes = ["not_covered: test.declares-inputs: <b>passledger</b> not on PATH", "not_covered: tool gitleaks: off"]
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={**{key: [] for key in keys}, "notes": notes}, finished=0)
+    (state / "reports" / f"{'f' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'f' * 32}", headers=headers()).get_data(as_text=True)
+    unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
+    assert unchecked.count("<li>") == 1
+    assert "<code>test.declares-inputs</code>" in unchecked
+    assert "&lt;b&gt;passledger&lt;/b&gt; not on PATH" in unchecked
+    assert "gitleaks" not in unchecked
+
+
 def test_every_template_escapes(tmp_path):
     app, _state = build(tmp_path)
     environment = app.jinja_env

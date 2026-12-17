@@ -5,6 +5,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from quality import QualityError, __version__
+from quality.adapters import REGISTRY
+from quality.adapters.unbundled import reads_repository
 from quality.report import related_of, sorted_hits
 from quality.ruledata import BUILTIN, locate, read_yaml, require
 
@@ -27,6 +29,7 @@ AUDIT_RULES = {
 UNVALIDATED_LEVEL = "warning"
 SINK = "sink"
 AUDIT_FAILURES = (OSError, ValueError, LookupError, TypeError)
+WORK_TREE_RUN = {"input": "worktree"}
 
 
 def category(tool: str) -> str:
@@ -104,7 +107,10 @@ def descriptor(rule_id: str, text: str) -> dict:
 
 def run_of(tool: str, results: list, rules: list) -> dict:
     driver = {"name": tool, "version": __version__, "informationUri": INFORMATION_URI, "rules": rules}
-    return {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+    run = {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+    if reads_repository(REGISTRY.get(tool)):
+        run["properties"] = dict(WORK_TREE_RUN)
+    return run
 
 
 def run_name(hit) -> str:
@@ -120,7 +126,9 @@ def tool_runs(outcome) -> list:
         One run per tool that ran and one for the runner's own checks, in
         name order, each holding its open findings. A waived finding is
         left out, since code scanning keeps a suppressed result open as an
-        alert.
+        alert. The run of a tool that lints the work tree instead of the
+        index carries WORK_TREE_RUN in `properties`, so it never claims the
+        tree an audit run attests.
     """
     grouped = {tool: [] for tool in (*outcome.ran, BUILTIN)}
     for hit in sorted_hits(outcome.findings):

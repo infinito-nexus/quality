@@ -81,10 +81,12 @@ def checked_entries(data: RuleData, entries: list, disabled: dict) -> list:
         disabled: Tools the repository switched off, with their reasons.
 
     Returns:
-        The entries whose rules all ran: --rule kept them and a tool still
-        enabled enforces at least one of them, so an unused one is stale.
-        An entry naming a rule that refuses waivers is left out: the
-        refused-waiver check reports it instead; a group name stays in.
+        The entries whose rules all ran: --rule kept them and none of them
+        is enforced by switched-off or missing tools only, so an unused one
+        is stale. A group with one such member is left out, since the
+        finding it waives may be that member's. An entry naming a rule that
+        refuses waivers is left out: the refused-waiver check reports it
+        instead; a group name stays in.
     """
     quiet = silenced(data, disabled)
     refused = data.unwaivable_ids()
@@ -92,7 +94,7 @@ def checked_entries(data: RuleData, entries: list, disabled: dict) -> list:
     for entry in entries:
         members = data.members(entry.rule)
         selected = all(map(data.runs, members))
-        enforced = not all(member.id in quiet for member in members)
+        enforced = not any(member.id in quiet for member in members)
         if selected and enforced and entry.rule not in refused:
             checked.append(entry)
     return checked

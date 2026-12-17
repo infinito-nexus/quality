@@ -39,6 +39,9 @@ base and keeps findings in the files the change adds or modifies; a scan
 `security.py` cannot score (its exit 4) is skipped with its problem.
 `break_risk` and `confidence` are judgements: they stay `null`, and
 `skipped` names `kvb-quality-break-risk` and `kvb-quality-confidence`.
+A rule `quality check` reports `not_covered`, such as `test.declares-inputs`
+while `passledger` is not on PATH, is skipped under its rule id with the
+note's reason, so a clean check stays apart from one that never ran.
 `--all` has no base, so `legal` and `architecture` report findings but no
 score, and `security` is skipped; so are `security` and `performance` for a
 `--range` whose end is not `HEAD`.

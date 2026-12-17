@@ -97,6 +97,7 @@ class Snapshot:
     unparsed: set = field(default_factory=set)
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
+    uncovered: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def paths(self) -> list:
