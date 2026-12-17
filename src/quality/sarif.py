@@ -64,16 +64,14 @@ def message_of(hit) -> str:
     return hit.rule.summary if hit.value is None else f"{hit.rule.summary} (value {hit.value})"
 
 
-def result_of(hit, entry) -> dict:
+def result_of(hit) -> dict:
     """
     Args:
         hit: A finding.
-        entry: The ignore entry that waives it, or None.
 
     Returns:
         The SARIF result: rule id, level, the rule's summary and the
-        finding's place; a waived finding carries an external suppression
-        whose justification is the entry's reason.
+        finding's place.
     """
     result = {
         "ruleId": hit.rule.id,
@@ -83,8 +81,6 @@ def result_of(hit, entry) -> dict:
     }
     if hit.group:
         result["relatedLocations"] = [related_location(index, side) for index, side in enumerate(related_of(hit))]
-    if entry is not None:
-        result["suppressions"] = [{"kind": "external", "justification": entry.reason}]
     return result
 
 
@@ -122,19 +118,17 @@ def tool_runs(outcome) -> list:
 
     Returns:
         One run per tool that ran and one for the runner's own checks, in
-        name order, each holding its findings and its waived findings but
-        those of changed_only rules, which --all does not report.
+        name order, each holding its open findings. A waived finding is
+        left out, since code scanning keeps a suppressed result open as an
+        alert.
     """
-    pairs = [(hit, None) for hit in sorted_hits(outcome.findings)]
-    waived = [pair for pair in outcome.waived if not pair[0].rule.changed_only]
-    pairs += sorted(waived, key=lambda pair: (pair[0].path, start_line(pair[0]), pair[0].rule.id))
     grouped = {tool: [] for tool in (*outcome.ran, BUILTIN)}
-    for hit, entry in pairs:
-        grouped.setdefault(run_name(hit), []).append((hit, entry))
+    for hit in sorted_hits(outcome.findings):
+        grouped.setdefault(run_name(hit), []).append(hit)
     runs = []
-    for tool, items in sorted(grouped.items()):
-        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit, _entry in items}
-        runs.append(run_of(tool, [result_of(hit, entry) for hit, entry in items], [rules[key] for key in sorted(rules)]))
+    for tool, hits in sorted(grouped.items()):
+        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit in hits}
+        runs.append(run_of(tool, [result_of(hit) for hit in hits], [rules[key] for key in sorted(rules)]))
     return runs
 
 
