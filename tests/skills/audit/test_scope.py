@@ -1,19 +1,36 @@
 import importlib.util
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-SCOPE = Path(__file__).resolve().parents[3] / "skills" / "kvb-quality-audit" / "scripts" / "scope.py"
+SCRIPTS = Path(__file__).resolve().parents[3] / "skills" / "kvb-quality-audit" / "scripts"
+
+
+def loaded(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.fixture
 def scope():
-    spec = importlib.util.spec_from_file_location("audit_scope", SCOPE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return loaded("audit_scope", SCRIPTS / "scope.py")
+
+
+@pytest.fixture
+def docs(scope, monkeypatch):
+    monkeypatch.setitem(sys.modules, "scope", scope)
+    return loaded("audit_docscope", SCRIPTS / "docscope.py")
+
+
+@pytest.fixture
+def rundir(scope, monkeypatch):
+    monkeypatch.setitem(sys.modules, "scope", scope)
+    return loaded("audit_rundir", SCRIPTS / "rundir.py")
 
 
 @pytest.mark.parametrize(
@@ -66,6 +83,25 @@ def test_a_write_refuses_an_out_dir_swapped_for_a_link(scope, tmp_path):
     assert list(elsewhere.iterdir()) == []
 
 
+def test_a_write_refuses_a_file_with_a_second_hard_link(scope, tmp_path):
+    folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text("kept", encoding="utf-8")
+    (folder / "plan.json").hardlink_to(elsewhere)
+    with pytest.raises(scope.Usage, match="one link"):
+        scope.put(folder, "plan.json", "{}")
+    assert elsewhere.read_text(encoding="utf-8") == "kept"
+
+
+def test_an_out_path_through_a_symbolic_link_is_refused(scope, tmp_path):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    (tmp_path / "link").symlink_to(real)
+    with pytest.raises(scope.Usage, match="symbolic link"):
+        scope.output_dir(tmp_path / "repo", str(tmp_path / "link" / "out"))
+    assert not (real / "out").exists()
+
+
 def test_a_write_lands_private_in_the_checked_out_dir(scope, tmp_path):
     folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
     scope.put(folder, "plan.json", "{}")
@@ -95,17 +131,22 @@ def test_a_write_lands_private_in_the_checked_out_dir(scope, tmp_path):
         "src/NOTES.rst",
     ],
 )
-def test_manifests_and_agent_instructions_are_no_documentation(scope, name):
-    assert scope.documentation(name, frozenset()) is False
+def test_manifests_and_agent_instructions_are_no_documentation(docs, name):
+    assert docs.documentation(name, frozenset()) is False
+
+
+@pytest.mark.parametrize("name", ["docs/CONVENTIONS.md", "docs/release.prompt.md", "docs/review.chatmode.md"])
+def test_agent_instructions_under_a_docs_folder_are_no_documentation(docs, name):
+    assert docs.documentation(name, frozenset()) is False
 
 
 @pytest.mark.parametrize("name", ["docs/requirements/scan/013-results.md", "README.md", "docs/guide.txt", "CHANGELOG.md", "docs/img/a.png"])
-def test_plain_documents_stay_documentation(scope, name):
-    assert scope.documentation(name, frozenset()) is True
+def test_plain_documents_stay_documentation(docs, name):
+    assert docs.documentation(name, frozenset()) is True
 
 
-def test_a_file_a_manifest_pulls_in_is_no_documentation(scope):
-    assert scope.documentation("base.txt", frozenset({"base.txt"})) is False
+def test_a_file_a_manifest_pulls_in_is_no_documentation(docs):
+    assert docs.documentation("base.txt", frozenset({"base.txt"})) is False
 
 
 @pytest.mark.parametrize(
@@ -119,16 +160,51 @@ def test_a_file_a_manifest_pulls_in_is_no_documentation(scope):
         ("-r \\\n    base.txt\n", {"deps/base.txt"}),
     ],
 )
-def test_manifest_includes_resolve_against_the_manifest_folder(scope, tmp_path, text, pulled):
+def test_manifest_includes_resolve_against_the_manifest_folder(scope, docs, tmp_path, text, pulled):
     repo = tmp_path / "repo"
     (repo / "deps").mkdir(parents=True)
     (repo / "deps" / "requirements.txt").write_text(text, encoding="utf-8")
     scope.git(repo, "init", "-q", "-b", "main")
     committed(scope, repo, "deps")
-    assert scope.included(repo, ("HEAD",)) == frozenset(pulled)
+    assert docs.included(repo, ("HEAD",)) == frozenset(pulled)
 
 
-def test_nested_includes_and_linked_manifests_are_followed(scope, tmp_path):
+@pytest.mark.parametrize(
+    ("line", "pulled"),
+    [
+        ('COPY --chmod=644 ["docs/*.txt", "/app/"]', {"docs/*.txt"}),
+        ('ADD --chown=app:app --link ["docs/pins.txt", "/app/"]', {"docs/pins.txt"}),
+        ('COPY --from=build --chmod=644 ["docs/*.txt", "/app/"]', set()),
+    ],
+    ids=["copy", "add", "other-stage"],
+)
+def test_options_before_a_json_source_list_are_parsed_apart(docs, line, pulled):
+    assert docs.copied("Dockerfile", f"FROM python:3\n{line}\n") == pulled
+
+
+def test_an_artifact_past_the_validator_limit_is_refused_before_it_is_read(scope, rundir, tmp_path):
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    with (run / "findings.json").open("wb") as stream:
+        stream.truncate(rundir.INPUT_BYTES + 1)
+    with pytest.raises(scope.Usage, match="bytes"):
+        rundir.contents(run, ("findings.json",))
+
+
+def cut_short(folder: Path, name: str, text: str) -> None:
+    (folder / name).write_text(text[: len(text) // 2], encoding="utf-8")
+
+
+def test_a_second_prepare_keeps_a_matching_binding_untouched(scope, rundir, tmp_path, monkeypatch):
+    folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    plan = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4}
+    rundir.started(folder, plan)
+    monkeypatch.setattr(rundir, "put", cut_short)
+    rundir.started(folder, plan)
+    assert rundir.bound(rundir.run_dir(folder, plan)) == rundir.binding(plan)
+
+
+def test_nested_includes_and_linked_manifests_are_followed(scope, docs, tmp_path):
     repo = tmp_path / "repo"
     (repo / "ci").mkdir(parents=True)
     (repo / "deps").mkdir()
@@ -138,7 +214,7 @@ def test_nested_includes_and_linked_manifests_are_followed(scope, tmp_path):
     (repo / "constraints.txt").symlink_to("deps/real.txt")
     scope.git(repo, "init", "-q", "-b", "main")
     committed(scope, repo, "nested")
-    assert scope.included(repo, ("HEAD",)) == {"ci/common.txt", "ci/base.txt", "deps/real.txt", "deps/pins.txt"}
+    assert docs.included(repo, ("HEAD",)) == {"ci/common.txt", "ci/base.txt", "deps/real.txt", "deps/pins.txt"}
 
 
 def test_a_submodule_bump_is_changed_even_when_gitmodules_ignores_it(scope, tmp_path):
@@ -158,7 +234,7 @@ def committed(scope, repo: Path, message: str) -> None:
     scope.git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
 
 
-def test_a_first_release_starts_at_the_empty_tree(scope, tmp_path):
+def test_a_first_release_starts_at_the_empty_tree(scope, docs, tmp_path):
     repo = tmp_path / "repo"
     (repo / "ci").mkdir(parents=True)
     (repo / "app.py").write_text("print(1)\n", encoding="utf-8")
@@ -169,7 +245,7 @@ def test_a_first_release_starts_at_the_empty_tree(scope, tmp_path):
     empty = scope.git(repo, "hash-object", "-t", "tree", "/dev/null").strip()
     assert scope.resolved_range(repo, f"{empty}..HEAD") == (empty, "HEAD")
     assert scope.changed(repo, empty, "HEAD") == ["app.py", "ci/base.txt", "requirements.txt"]
-    assert scope.included(repo, (empty, "HEAD")) == {"ci/base.txt"}
+    assert docs.included(repo, (empty, "HEAD")) == {"ci/base.txt"}
     blob = scope.git(repo, "rev-parse", "HEAD:app.py").strip()
     for option in (f"HEAD..{empty}", f"{blob}..HEAD"):
         with pytest.raises(scope.Usage):
