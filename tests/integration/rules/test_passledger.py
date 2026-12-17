@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.hardening.support import python_canary
+from tests.integration.hardening.support import canary_script, python_canary
 from tests.integration.support import (
     edit_yaml,
     findings_of_rule,
@@ -202,6 +202,23 @@ def test_real_passledger_runs_no_code_of_the_target(target, tmp_path):
     assert result.returncode in (0, 1), result.stderr
     assert "tool passledger: exit " in result.stderr
     assert sorted(path.name for path in markers.iterdir()) == []
+
+
+@needs_passledger
+def test_real_passledger_never_runs_the_fsmonitor_of_the_targets_git_config(target, tmp_path):
+    marker = tmp_path / "fired-fsmonitor"
+    script = tmp_path / "fsmonitor.sh"
+    script.write_text(canary_script(marker), encoding="utf-8")
+    script.chmod(0o755)
+    committed(target, TABLE + SUITE, "x = 1\n")
+    target.git("config", "core.fsmonitor", str(script))
+    raw_tool(target.path, PASSLEDGER, "lint")
+    assert marker.exists()
+    marker.unlink()
+
+    result = target.check("--all", "--json", "--verbose")
+    assert "tool passledger: exit 0" in result.stderr
+    assert not marker.exists()
 
 
 @needs_passledger

@@ -18,7 +18,12 @@ from quality.adapters.builtin import (
 from quality.adapters.memory import sized
 from quality.adapters.unbundled import reads_worktree, uncovered_notes
 from quality.bots.offline import bot_hits
-from quality.environment import open_repository, tool_environment, validated_path
+from quality.environment import (
+    git_hardening,
+    open_repository,
+    tool_environment,
+    validated_path,
+)
 from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
@@ -255,7 +260,7 @@ def open_session(options: Options, scratch: Path) -> Session:
     }
     runtime = Runtime(
         path_value,
-        {**tool_environment(path_value, home, bundle), **thread_environment(threads)},
+        {**tool_environment(path_value, home, bundle), **git_hardening(repo.env), **thread_environment(threads)},
         empty_file,
         Path(repo.root).resolve(),
         options.verbose,

@@ -4,7 +4,21 @@ from pathlib import Path
 
 from quality import QualityError, db
 from quality.adapters import refuse_inside
-from quality.repo import Repo, hardened_env
+from quality.repo import PASSED_VARIABLES, Repo, hardened_env
+
+
+def git_hardening(repository_env: dict) -> dict:
+    """
+    Args:
+        repository_env: The environment the run's own git gets, from
+            hardened_env.
+
+    Returns:
+        Its git variables, the configuration overrides among them, without
+        the repository location ones, so a tool starting git on the target
+        runs none of the commands the target's git config names.
+    """
+    return {key: value for key, value in repository_env.items() if key.startswith("GIT_") and key not in PASSED_VARIABLES}
 
 
 def validated_path(environ: dict) -> str:

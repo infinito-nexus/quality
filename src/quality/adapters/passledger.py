@@ -110,6 +110,24 @@ def contract_path(path: str) -> bool:
     return plain and path != os.pardir and not path.startswith(PARENT)
 
 
+def readings(line: str) -> list:
+    """
+    Args:
+        line: One line passledger printed.
+
+    Returns:
+        Every (path, line number or None, message) the line can mean: one
+        per `: ` with the path before it, a `:<n>` suffix included, and one
+        more per `:<n>: ` with the path before the number; longest path first.
+    """
+    found = []
+    for match in SEPARATOR.finditer(line):
+        found.append((line[: match.end() - 2], None, line[match.end() :]))
+        if match.group(1) is not None:
+            found.append((line[: match.start()], match.group(1), line[match.end() :]))
+    return sorted(found, key=lambda reading: -len(reading[0]))
+
+
 def located(line: str, known: dict) -> tuple:
     """
     Args:
@@ -118,8 +136,9 @@ def located(line: str, known: dict) -> tuple:
 
     Returns:
         The snapshot path or the printed path, the line number or None, and
-        the message. The longest path naming a snapshot file wins, so a path
-        holding `: ` stays whole even beside a file named like its start.
+        the message. The longest path naming a snapshot file with a message
+        after it wins, so a path holding `: ` or `:<n>` stays whole even
+        beside a file named like its start.
 
     Raises:
         ValueError: The line is outside `<path>: <message>` and
@@ -128,22 +147,24 @@ def located(line: str, known: dict) -> tuple:
     """
     if CONTROL.search(line):
         raise ValueError("unescaped control character")
-    splits = list(SEPARATOR.finditer(line))
-    for match in reversed(splits):
-        if line[: match.start()] in known and line[match.end() :]:
-            return known[line[: match.start()]], match.group(1), line[match.end() :]
-    if not splits or not contract_path(line[: splits[0].start()]) or not line[splits[0].end() :]:
+    for path, row, message in readings(line):
+        if path in known and message:
+            return known[path], row, message
+    first = SEPARATOR.search(line)
+    if first is None or not contract_path(line[: first.start()]) or not line[first.end() :]:
         raise ValueError("line outside the lint contract")
-    return None, splits[0].group(1), line[splits[0].end() :]
+    return None, first.group(1), line[first.end() :]
 
 
-def finding(rule, line: str, known: dict, snapshot) -> Hit:
+def finding(rule, line: str, known: dict, snapshot, same: dict) -> Hit:
     """
     Args:
         rule: test.declares-inputs.
         line: One line passledger printed.
         known: Printed spellings of the snapshot paths.
         snapshot: Snapshot the findings fall in.
+        same: Per snapshot file already compared, whether the work tree
+            holds it unchanged; gains the file of this line.
 
     Returns:
         The finding, outside the differential gate since passledger reads the
@@ -156,7 +177,9 @@ def finding(rule, line: str, known: dict, snapshot) -> Hit:
     if path is None:
         printed = line[: SEPARATOR.search(line).start()]
         return Hit(rule, printed, None, message, "", None, "", None, True, frozenset(), ())
-    row = None if row is None or not unchanged(path, snapshot) else int(row)
+    if row is not None and path not in same:
+        same[path] = unchanged(path, snapshot)
+    row = None if row is None or not same[path] else int(row)
     return replace(code_hit(rule, path, row, message, snapshot), absolute=True)
 
 
@@ -189,7 +212,8 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         snapshot: Snapshot the findings fall in.
 
     Returns:
-        One finding per line.
+        One finding per line; each reported file is compared with the work
+        tree once, however many of its lines are reported.
 
     Raises:
         ValueError: The output is no UTF-8, does not end in a line break, or
@@ -200,4 +224,5 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         raise ValueError("output does not end in a line break")
     rule = command.bound[0].binding.rule
     known = spellings(snapshot)
-    return [finding(rule, line, known, snapshot) for line in text.split("\n")[:-1]]
+    same = {}
+    return [finding(rule, line, known, snapshot, same) for line in text.split("\n")[:-1]]

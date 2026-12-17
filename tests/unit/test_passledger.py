@@ -55,6 +55,30 @@ def test_a_path_holding_a_colon_and_space_stays_whole_beside_a_file_named_like_i
     ]
 
 
+def test_a_file_named_like_a_numbered_line_of_another_stays_whole(tmp_path):
+    numbered = f"{TEST}:12"
+    stdout = b"tests/test_a.py:12: no mirrored test\ntests/test_a.py:12:3: covers: x matches no file\ntests/test_a.py:2: covers: y\n"
+    assert parsed(tmp_path, {TEST: LINES, numbered: LINES}, stdout) == [
+        (numbered, None, "no mirrored test", True, True),
+        (numbered, 3, "covers: x matches no file", True, True),
+        (TEST, 2, "covers: y", True, True),
+    ]
+
+
+def test_each_reported_file_is_compared_with_the_work_tree_once(tmp_path, monkeypatch):
+    compared = []
+    original = passledger.unchanged
+
+    def counted(path: str, snapshot) -> bool:
+        compared.append(path)
+        return original(path, snapshot)
+
+    monkeypatch.setattr(passledger, "unchanged", counted)
+    stdout = b"tests/test_a.py:1: covers: a\ntests/test_a.py:2: covers: b\nsrc/b.py:1: covers: c\ntests/test_a.py:3: covers: d\n"
+    assert [hit[:2] for hit in parsed(tmp_path, {TEST: LINES, SOURCE: LINES}, stdout)] == [(TEST, 1), (TEST, 2), (SOURCE, 1), (TEST, 3)]
+    assert compared == [TEST, SOURCE]
+
+
 def edited(work, name: str) -> None:
     (work / name).write_text("x = 0\n" + LINES, encoding="utf-8")
 
