@@ -6,6 +6,27 @@ from quality.shellview import code_view
 
 LEVELS = 8
 WINDOW = 256
+HEREDOCS = 20000
+QUOTES = 2000
+CPU_FLOOR = 0.005
+REFERENCE_LIMIT = 1.5
+
+
+def cpu_seconds(call) -> float:
+    """
+    Args:
+        call: Function to run.
+
+    Returns:
+        The least CPU time of three runs.
+    """
+    return min(spent(call) for _ in range(3))
+
+
+def spent(call) -> float:
+    started = time.process_time()
+    call()
+    return time.process_time() - started
 
 
 @pytest.mark.parametrize(
@@ -183,6 +204,18 @@ def test_heredoc_ends_are_found_in_time_linear_in_the_lines():
     for opener in (b"cat <<EOF\n", b"cat <<-EOF\n"):
         code_view(opener * 20000 + b"\tEOF\n" * 20000, LEVELS, WINDOW)
     assert time.perf_counter() - started < 3
+
+
+def test_a_line_opening_many_heredocs_hands_their_ends_on_in_linear_time():
+    crafted = b"cat " + b"<<a " * HEREDOCS + b"\n" + b"a\n" * HEREDOCS
+    reference = cpu_seconds(lambda: code_view(b"cat <<a\na\n" * HEREDOCS, LEVELS, WINDOW))
+    assert cpu_seconds(lambda: code_view(crafted, LEVELS, WINDOW)) < max(reference, CPU_FLOOR) * REFERENCE_LIMIT
+
+
+def test_many_empty_quotes_after_nested_groups_read_the_groups_once():
+    reference = cpu_seconds(lambda: code_view(b"sh " + b'""' * QUOTES, LEVELS, WINDOW))
+    nested = b"sh " + b"(" * 120 + b")" * 120 + b'""' * QUOTES
+    assert cpu_seconds(lambda: code_view(nested, LEVELS, WINDOW)) < max(reference, CPU_FLOOR) * REFERENCE_LIMIT
 
 
 def test_a_closed_code_argument_followed_by_many_redirect_ampersands_is_read_in_linear_time():
