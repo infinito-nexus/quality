@@ -95,7 +95,7 @@ def test_many_timeout_arrays_scan_a_line_once(tmp_path):
 
 def test_timeout_foreground_keeps_its_hits(tmp_path):
     pattern = enforcer("coding.yml", "coding.timeout-foreground", "python")
-    text = "A = ['timeout', '5']\nB = ['timeout', '--foreground', '5']\nC = ['timeout', 'x', '--foreground']\n"
+    text = "A = ['timeout', '5']\nB = ['timeout', '--foreground', '5']\nC = ['timeout', 'x', '--foreground']\n"  # nocheck: coding.timeout-foreground -- the rule's own hit fixture
     code, rows, _ = lines_hit(tmp_path, pattern, text)
     assert code == 0
     assert rows == [1]

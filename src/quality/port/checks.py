@@ -3,8 +3,8 @@ from itertools import islice
 
 from quality.declared.ports import PATH, port_sources
 from quality.gate import code_hit
-from quality.port.places import port_places
 from quality.linearglob import glob_spec
+from quality.port.places import port_places
 from quality.ruledata import gitignore_spec, require
 from quality.version.checks import build_files
 

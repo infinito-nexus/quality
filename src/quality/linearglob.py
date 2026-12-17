@@ -120,18 +120,29 @@ def tokenize(segment: str) -> tuple:
     tokens = []
     index = 0
     while index < len(segment):
-        char = segment[index]
-        if char == "\\" and index + 1 < len(segment):
-            tokens.append(segment[index + 1])
-            index += 2
-        elif char == OPEN and (parsed := charclass(segment, index)) is not None:
-            tokens.append(parsed[0])
-            index = parsed[1]
-        else:
-            if not (char == "*" and tokens and tokens[-1] is STAR):
-                tokens.append(STAR if char == "*" else ANY if char == "?" else char)
-            index += 1
+        token, index = token_at(segment, index)
+        if not (token is STAR and tokens and tokens[-1] is STAR):
+            tokens.append(token)
     return tuple(tokens)
+
+
+def token_at(segment: str, index: int) -> tuple:
+    """
+    Args:
+        segment: One glob segment.
+        index: Index of the token's first character.
+
+    Returns:
+        (token, index after it): an escaped character, a Charclass, STAR,
+        ANY or a literal character.
+    """
+    char = segment[index]
+    if char == "\\" and index + 1 < len(segment):
+        return segment[index + 1], index + 2
+    parsed = charclass(segment, index) if char == OPEN else None
+    if parsed is not None:
+        return parsed
+    return STAR if char == "*" else ANY if char == "?" else char, index + 1
 
 
 def charclass(segment: str, start: int):
@@ -177,14 +188,11 @@ def compile_glob(raw: str):
     Returns:
         A Glob, or None for a blank line, a comment or a lone `/`.
     """
-    line = raw
-    while line.endswith(" ") and not line.endswith("\\ "):
-        line = line[:-1]
+    line = trimmed(raw)
     if not line or line.startswith("#") or line == "/":
         return None
     negate = line.startswith("!")
-    line = line[1:] if negate else line
-    parts = line.split("/")
+    parts = (line[1:] if negate else line).split("/")
     dir_only = parts[-1] == ""
     if dir_only:
         parts.pop()
@@ -193,6 +201,27 @@ def compile_glob(raw: str):
         parts.pop(0)
     if not parts:
         return None
+    return Glob(negate, dir_only, glob_segments(parts, anchored))
+
+
+def trimmed(raw: str) -> str:
+    line = raw
+    while line.endswith(" ") and not line.endswith("\\ "):
+        line = line[:-1]
+    return line
+
+
+def glob_segments(parts: list, anchored: bool) -> tuple:
+    """
+    Args:
+        parts: The non-empty `/`-separated parts of a gitignore pattern.
+        anchored: Whether the pattern holds a `/` before its end, so it
+            starts at the root instead of in any folder.
+
+    Returns:
+        Its segments: RECURSIVE, AT_LEAST_ONE for a trailing `**`, or the
+        tokens of one part; a run of `**` is one.
+    """
     segments = [] if anchored else [RECURSIVE]
     for part in parts:
         segment = RECURSIVE if part == RECURSIVE else tokenize(part)
@@ -200,7 +229,7 @@ def compile_glob(raw: str):
             segments.append(segment)
     if parts[-1] == RECURSIVE:
         segments[-1] = AT_LEAST_ONE
-    return Glob(negate, dir_only, tuple(segments))
+    return tuple(segments)
 
 
 class GlobSpec:
@@ -230,7 +259,7 @@ class GlobSpec:
             kind = glob.matches(parts)
             if kind != NONE:
                 decided[kind] = not glob.negate
-        return decided.get(EXACT, decided.get(ABOVE, False))
+        return next((decided[kind] for kind in (EXACT, ABOVE) if kind in decided), False)
 
 
 def glob_spec(patterns: list) -> GlobSpec:

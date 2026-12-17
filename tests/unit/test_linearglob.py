@@ -6,7 +6,7 @@ import pathspec
 import pytest
 
 from quality import QualityError
-from quality.declared.ports import BOUNDS, PATH, port_sources
+from quality.declared.ports import PATH, port_sources
 from quality.ignorefile import parse
 from quality.linearglob import GlobSpec
 from quality.ruledata import BUILTIN, load, locate
@@ -108,7 +108,3 @@ def test_more_port_globs_than_the_count_bound_stop_the_check(tmp_path):
     globs = "".join(f"  - 'f{number}.yml'\n" for number in range(LIMITS["count"] + 1))
     with pytest.raises(QualityError, match="globs, more than"):
         port_sources(snapshot_of(tmp_path, {PATH: f"sources:\n{globs}"}), LIMITS)
-
-
-def test_the_count_bound_is_one_of_the_declared_bounds():
-    assert "count" in BOUNDS

@@ -37,7 +37,21 @@ def port_sources(snapshot, limits: dict) -> list:
     patterns = declared.get(SOURCES)
     if not isinstance(patterns, list) or not patterns or not all(isinstance(item, str) and item for item in patterns):
         raise QualityError(f"{PATH}: {SOURCES} must be a non-empty list of globs")
-    bounds = {key: require(limits, key, WHERE) for key in BOUNDS}
+    within_bounds(patterns, {key: require(limits, key, WHERE) for key in BOUNDS})
+    return patterns
+
+
+def within_bounds(patterns: list, bounds: dict) -> None:
+    """
+    Args:
+        patterns: The globs of `sources`.
+        bounds: Every key of BOUNDS: `count`, the most globs, and the bounds
+            `bounded` holds each glob to.
+
+    Raises:
+        QualityError: There are more globs than `count`, or a glob breaks a
+            bound.
+    """
     if len(patterns) > bounds["count"]:
         raise QualityError(f"{PATH}: {SOURCES} lists {len(patterns)} globs, more than the {bounds['count']} allowed")
     for pattern in patterns:
@@ -46,7 +60,6 @@ def port_sources(snapshot, limits: dict) -> list:
                 f"{PATH}: {SOURCES} glob {pattern[: bounds['length']]!r} is too long, or holds more than {bounds['wildcards']} wildcards in one path segment, "
                 f"{bounds['total']} in all, {bounds['recursive']} `**` or {bounds['star_run']} consecutive `*`"
             )
-    return patterns
 
 
 def bounded(pattern: str, bounds: dict) -> bool:

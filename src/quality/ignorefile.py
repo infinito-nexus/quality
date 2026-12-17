@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import yaml
 
 from quality import QualityError
-from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.linearglob import glob_spec
+from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.ruledata import RuleData
 from quality.suppress import rule_matches
 
