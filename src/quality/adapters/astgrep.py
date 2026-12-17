@@ -18,7 +18,9 @@ from quality.ruledata import (
     require,
 )
 from quality.suppress import (
+    COMMENTS_FILE,
     DECLARATION_FILE,
+    PATTERN_STEPS,
     declaration,
     language_patterns,
     waived_row,
@@ -93,8 +95,9 @@ def declared(settings: dict, snapshot) -> dict:
         return settings
     shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
     languages = set(require(shared, "languages", SHARED_FILE))
-    found = declaration(snapshot.data(DECLARATION_FILE), languages)
-    return {**settings, COMMENTS: with_declaration(require(settings, COMMENTS, "tools.yml ast-grep"), found)}
+    comments = require(settings, COMMENTS, "tools.yml ast-grep")
+    found = declaration(snapshot.data(DECLARATION_FILE), languages, require(comments, PATTERN_STEPS, COMMENTS_FILE))
+    return {**settings, COMMENTS: with_declaration(comments, found)}
 
 
 def prefix(rule_id: str) -> str:

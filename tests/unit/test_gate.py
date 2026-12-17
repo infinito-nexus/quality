@@ -1,5 +1,9 @@
 from dataclasses import dataclass
+from types import SimpleNamespace
 
+import pytest
+
+from quality import QualityError
 from quality.gate import (
     Hit,
     baseline_of,
@@ -9,7 +13,8 @@ from quality.gate import (
     new_hits,
     normalise_message,
 )
-from quality.repo import parse_added_lines
+from quality.modes import added_lines
+from quality.patch import parse_added_lines
 from quality.ruledata import Rule
 
 
@@ -216,4 +221,50 @@ PATCH = b"\n".join(
 
 
 def test_added_lines_read_hunk_content_as_content():
-    assert parse_added_lines(PATCH) == {"a.py": {3, 4, 11}, "my file.py": {1, 2}}
+    assert parse_added_lines(PATCH) == {"a.py": {3, 4, 11}, "my file.py": {1, 2}, "tä.py": {1}}
+
+
+QUOTED_PATCH = b"\n".join(
+    [
+        b'diff --git "a/q\\"x\\\\y.py" "b/q\\"x\\\\y.py"',
+        b"new file mode 100644",
+        b"--- /dev/null",
+        b'+++ "b/q\\"x\\\\y.py"',
+        b"@@ -0,0 +1 @@",
+        b"+z",
+        b"",
+    ]
+)
+
+
+def test_added_lines_unquote_every_escape_git_writes():
+    assert parse_added_lines(QUOTED_PATCH) == {'q"x\\y.py': {1}}
+
+
+@pytest.mark.parametrize("header", [b'+++ "b/open', b'+++ "b/\\q"', b'+++ "b/\\777"'], ids=["unterminated", "unknown escape", "octal past a byte"])
+def test_added_lines_refuse_a_quoted_name_git_does_not_write(header):
+    with pytest.raises(QualityError):
+        parse_added_lines(b"--- /dev/null\n" + header + b"\n")
+
+
+def omitting_plan(changes: list):
+    return SimpleNamespace(changes=changes, added=lambda _paths: {})
+
+
+def change(status: str, path: str, old_path: str, old_oid: str):
+    return SimpleNamespace(status=status, path=path, old_path=old_path, oid="1" * 40, old_oid=old_oid)
+
+
+SESSION = SimpleNamespace(data=SimpleNamespace(limit=lambda _name: 1000000))
+
+
+def test_gate_keeps_a_new_pair_whose_new_half_the_patch_omits():
+    fresh = pair_hits(("köpie.py", 1, 11), ("a.py", 10, 20))
+    plan = omitting_plan([change("added", "köpie.py", "", "0" * 40)])
+    assert gate_of([], fresh, added_lines(SESSION, plan, fresh)) == fresh
+
+
+def test_gate_still_drops_an_old_pair_of_an_unaltered_rename():
+    old = pair_hits(("moved.py", 1, 11), ("a.py", 10, 20))
+    plan = omitting_plan([change("renamed", "moved.py", "was.py", "1" * 40)])
+    assert gate_of([], old, added_lines(SESSION, plan, old)) == []

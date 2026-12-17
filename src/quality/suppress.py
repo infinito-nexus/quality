@@ -7,6 +7,7 @@ from typing import NoReturn
 import yaml
 
 from quality import QualityError
+from quality.linearre import Unsupported, program
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -15,6 +16,7 @@ COMMENTS_FILE = "comments.yml"
 DECLARATION_FILE = ".quality/comments.yml"
 DIRECTIVES = "directives"
 PRAGMAS_ALLOWED = "pragmas_allowed"
+PATTERN_STEPS = "pattern_steps"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
 
@@ -30,6 +32,14 @@ def compiled(pattern: object, key: str) -> str:
         re.compile(pattern)
     except re.error as error:
         refuse(key, f"holds a regex that does not compile: {error}")
+    return pattern
+
+
+def linear(pattern: str, key: str, cap: int) -> str:
+    try:
+        program(pattern, cap)
+    except Unsupported as error:
+        refuse(key, f"holds a regex without a linear-time match: {error}")
     return pattern
 
 
@@ -65,13 +75,15 @@ def top_level(data: bytes) -> dict:
     return raw
 
 
-def declaration(data: bytes | None, languages: set | None) -> dict:
+def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
     """
     Args:
         data: Content of the repository's .quality/comments.yml, or None
             when it has none.
         languages: ast-grep languages a directive group may name, or None
             for a caller that reads only the allowed pragmas.
+        cap: `pattern_steps` of the catalogue's comments.yml, the most
+            steps an allowed pragma regex may expand to.
 
     Returns:
         The declared directive groups and allowed pragma regexes under
@@ -79,8 +91,10 @@ def declaration(data: bytes | None, languages: set | None) -> dict:
 
     Raises:
         QualityError: The file is not YAML, has an unknown key, a group
-            without spellings or with an unknown language, or a regex that
-            does not compile.
+            without spellings or with an unknown language, a regex that
+            does not compile, or an allowed pragma regex that
+            linearre.program() refuses under the cap, since
+            linearre.searches() matches those on the comments themselves.
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}
@@ -88,7 +102,8 @@ def declaration(data: bytes | None, languages: set | None) -> dict:
     groups = raw.get(DIRECTIVES, [])
     if not isinstance(groups, list):
         refuse(DIRECTIVES, "must be a list of groups")
-    allowed = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
+    declared = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
+    allowed = [linear(pattern, PRAGMAS_ALLOWED, cap) for pattern in declared]
     return {
         DIRECTIVES: [declared_group(group, position, languages) for position, group in enumerate(groups)],
         PRAGMAS_ALLOWED: allowed,
@@ -126,12 +141,14 @@ def comment_patterns(raw: dict) -> dict:
     """
     Args:
         raw: Content of comments.yml: the comment marker, each tool's pragma
-            spellings, the parameter-doc sections and doc tags.
+            spellings, the parameter-doc sections, doc tags and the
+            `pattern_steps` cap of allowed pragma regexes.
 
     Returns:
         Placeholder to pattern for every language alike. Every pattern
         compiles for Rust's regex crate and for Python; `@docstring` alone
-        needs Python's lookahead and backreferences.
+        needs Python's lookahead and backreferences. `@pattern-steps` holds
+        the cap, for the rg rules that set `declared_pragmas`.
     """
     marker = spellings(raw, "marker")
     sections = "|".join(spellings(raw, "sections"))
@@ -139,6 +156,7 @@ def comment_patterns(raw: dict) -> dict:
     suppressing = alternatives(spellings(raw, "pragmas"))
     entries = "(?:(?P=i)[ \\t]+\\S[^\\n]*\\n|[ \\t]*\\n)*"
     return {
+        "@pattern-steps": spellings(raw, PATTERN_STEPS),
         "@pragma": f"(?i)(?:(?:^|\\s){marker}\\s*(?:{suppressing})|{alternatives(spellings(raw, 'pragmas_anywhere'))})",
         "@doc-block": (
             f"^(?:/\\*\\*[ \\t]*{tag}[^\\n]*?\\*/|/\\*\\*[ \\t]*(?:{tag}[^\\n]*\\n"

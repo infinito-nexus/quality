@@ -5,9 +5,15 @@ import re
 
 from quality.adapters.base import Command, known_path, thread_args
 from quality.gate import code_hit
+from quality.linearre import searches
 from quality.ruledata import require
 from quality.shellview import code_view
-from quality.suppress import DECLARATION_FILE, PRAGMAS_ALLOWED, declaration
+from quality.suppress import (
+    DECLARATION_FILE,
+    PATTERN_STEPS,
+    PRAGMAS_ALLOWED,
+    declaration,
+)
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -105,21 +111,37 @@ def inside_comment(pattern: str, snapshot, path: str, row: int) -> bool:
     return comment is not None and re.search(pattern, comment) is not None
 
 
-def allowed_pragmas(settings: dict, snapshot) -> list:
+def allowed_pragmas(settings: dict, snapshot, where: str) -> list:
+    """
+    Args:
+        settings: The rule's enforcer settings.
+        snapshot: Snapshot under check.
+        where: The enforcer, named in the error of a missing key.
+
+    Returns:
+        Each allowed pragma regex of the snapshot's .quality/comments.yml
+        with the `pattern_steps` cap of the settings it runs under; none
+        unless the settings set `declared_pragmas`.
+
+    Raises:
+        QualityError: The settings set `declared_pragmas` without
+            `pattern_steps`, or suppress.declaration() refuses the file.
+    """
     if not settings.get("declared_pragmas") or DECLARATION_FILE not in snapshot.files:
         return []
-    return declaration(snapshot.data(DECLARATION_FILE), None)[PRAGMAS_ALLOWED]
+    cap = require(settings, PATTERN_STEPS, where)
+    return [(pattern, cap) for pattern in declaration(snapshot.data(DECLARATION_FILE), None, cap)[PRAGMAS_ALLOWED]]
 
 
 def excused(allowed: list, snapshot, path: str, row: int) -> bool:
     comment = snapshot.comment(path, row)
-    return comment is not None and any(re.search(pattern, comment) for pattern in allowed)
+    return comment is not None and any(searches(pattern, comment, cap) for pattern, cap in allowed)
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     binding = command.bound[0].binding
     pattern = binding.settings["pattern"]
-    allowed = allowed_pragmas(binding.settings, snapshot)
+    allowed = allowed_pragmas(binding.settings, snapshot, f"enforcer of {binding.rule.id}")
     hits = []
     for line in stdout.splitlines():
         event = json.loads(line)

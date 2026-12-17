@@ -14,7 +14,9 @@ from quality.suppress import (
     rule_matches,
     with_declaration,
 )
-from tests.unit.deep.support import snapshot_of
+from tests.unit.deep.support import DATA, snapshot_of
+
+CAP = DATA.tools["ast-grep"]["comments"]["pattern_steps"]
 
 CONVENTIONS = ".quality/conventions.yml"
 TARGET_ORDER = "convention.make-target-order"
@@ -27,12 +29,12 @@ FIXTURE_RULES = tuple(
 
 
 def test_no_declaration_is_empty():
-    assert declaration(None, {"python"}) == {"directives": [], "pragmas_allowed": []}
+    assert declaration(None, {"python"}, CAP) == {"directives": [], "pragmas_allowed": []}
 
 
 def test_a_declaration_joins_the_catalogue_groups():
     catalogue = {"directives": [{"tool": "mypy", "spellings": ["type:"]}]}
-    found = declaration(b"directives:\n  - spellings: ['nocheck:']\npragmas_allowed: ['noqa: E']\n", {"python"})
+    found = declaration(b"directives:\n  - spellings: ['nocheck:']\npragmas_allowed: ['noqa: E']\n", {"python"}, CAP)
     merged = with_declaration(catalogue, found)
     assert [group["spellings"] for group in merged["directives"]] == [["type:"], ["nocheck:"]]
     assert merged["pragmas_allowed"] == ["noqa: E"]
@@ -48,7 +50,22 @@ def test_without_allowed_pragmas_nothing_matches():
 )
 def test_a_malformed_declaration_is_refused(content):
     with pytest.raises(QualityError, match=r"^\.quality/comments\.yml: "):
-        declaration(content, None)
+        declaration(content, None, CAP)
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["noqa(?=:)", "(n)oqa:\\1", "noqa:\\s*+E", "(?>noqa)", "(?<=# )noqa", f"noqa:E{{{CAP + 1}}}"],
+    ids=["look-ahead", "backreference", "possessive", "atomic group", "look-behind", "too many steps"],
+)
+def test_an_allowed_pragma_without_a_linear_time_match_is_refused(pattern):
+    with pytest.raises(QualityError, match=r"^\.quality/comments\.yml: pragmas_allowed holds a regex without a linear-time match"):
+        declaration(f"pragmas_allowed: ['{pattern}']\n".encode(), None, CAP)
+
+
+def test_the_documented_allowed_pragma_is_accepted():
+    pattern = "noqa:\\s*[A-Z]+\\d+(?:,\\s*[A-Z]+\\d+)*"
+    assert declaration(f"pragmas_allowed: ['{pattern}']\n".encode(), None, CAP)["pragmas_allowed"] == [pattern]
 
 
 @pytest.mark.parametrize(
