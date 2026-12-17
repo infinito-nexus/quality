@@ -23,6 +23,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from job_storage import CLEAN_ENV, LABEL, JobStorage, unmount
+
 JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
@@ -32,23 +34,21 @@ URL_TEXT = re.compile(r"^https://[^\s?#@\\%]{1,2040}$")
 URL_PATH = re.compile(r"^/[A-Za-z0-9._~/-]+$")
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 TIERS = ("member", "registered", "anonymous")
-EXTENSIONS = {"python": "py", "javascript": "js", "typescript": "ts", "shell": "sh", "php": "php"}
-EXTENSIONS.update({"go": "go", "rust": "rs", "java": "java", "ruby": "rb", "yaml": "yml"})
+ANONYMOUS = str(TIERS.index("anonymous"))
+EXTENSIONS = {"python": "py", "javascript": "js", "typescript": "ts", "shell": "sh", "php": "php", "go": "go", "rust": "rs", "java": "java", "ruby": "rb", "yaml": "yml"}
 LANGUAGES = {**{name: f"snippet.{ext}" for name, ext in EXTENSIONS.items()}, "dockerfile": "Dockerfile"}
 TEXT, LINE, NOTHING, OPTIONAL = (str,), (int, type(None)), type(None), frozenset({"related"})
-FINDING = {"rule": TEXT, "path": TEXT, "line": LINE, "summary": TEXT, "commit": (str, NOTHING)}
-FINDING.update({"severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING), "related": [{"path": TEXT, "start": (int,), "end": (int,)}]})
+FINDING = {"rule": TEXT, "path": TEXT, "line": LINE, "summary": TEXT, "commit": (str, NOTHING), "severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING), "related": [{"path": TEXT, "start": (int,), "end": (int,)}]}
 IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
 NOCHECK = {"path": TEXT, "line": LINE, "rule": TEXT}
 REPORT = {"findings": [FINDING], "ignored": [IGNORED], "nocheck": [NOCHECK], **dict.fromkeys(("architecture", "legal", "legal_blockers", "legal_unchecked"), (int, NOTHING))}
 REPORT.update({"unchecked": "strings", "notes": "strings", "incomplete": "strings", "parse_incomplete": "strings"})
-LABEL = "quality-check.job"
 STEP_USER = "65534:65534"
 TIMEOUT_EXIT = 124
 TOO_LARGE_EXIT = 3
-CLEAN_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 STOP_GRACE_SECONDS = 15
 STALE_TEMPORARY_SECONDS = 3600
+JOB_OVERHEAD_SECONDS, REPORT_SHARE = 180, 2
 FETCH_SCRIPT = (
     '{ git -c http.followRedirects=false -c transfer.fsckObjects=true -c "http.userAgent=$2" '
     'clone --quiet --depth 1 --no-checkout --single-branch -- "$1" /src/repo '
@@ -102,6 +102,21 @@ def job_file_name(tier, job_id):
     return f"{TIERS.index(tier)}-{job_id}.json"
 
 
+def anonymous_queued(spool):
+    return sum(1 for name in os.listdir(spool) if JOB_FILE.match(name) and name[0] == ANONYMOUS)
+
+
+def start_reserve(timeouts):
+    """
+    Args:
+        timeouts: Seconds per step, the launcher's limits.timeouts.
+
+    Returns:
+        Seconds a job started now may still need: two fetch attempts, every other step, the stop graces and the job overhead.
+    """
+    return 2 * timeouts["fetch"] + sum(timeouts[step] for step in ("prepare", "scan", "database")) + 5 * STOP_GRACE_SECONDS + JOB_OVERHEAD_SECONDS
+
+
 def parse_job(raw, upload_bytes):
     job = json.loads(raw)
     if not isinstance(job, dict) or job.get("kind") not in ("url", "file", "text"):
@@ -119,11 +134,9 @@ def parse_job(raw, upload_bytes):
 
 
 def decoded(text, limit):
-    if not isinstance(text, str):
-        raise JobFailed("invalid content")
     try:
         content = base64.b64decode(text, validate=True)
-    except ValueError as error:
+    except (ValueError, TypeError) as error:
         raise JobFailed("invalid content") from error
     if len(content) > limit:
         raise JobFailed("too large")
@@ -160,11 +173,10 @@ def failed(reason):
 
 
 def feed(process, stdin):
-    if stdin is None:
-        return
-    with contextlib.suppress(BrokenPipeError):
-        process.stdin.write(stdin)
-        process.stdin.close()
+    if stdin is not None:
+        with contextlib.suppress(BrokenPipeError):
+            process.stdin.write(stdin)
+            process.stdin.close()
 
 
 def discard(directory, name):
@@ -177,12 +189,14 @@ def discard(directory, name):
 
 class Launcher:
     def __init__(self, config):
-        self.config = config
-        self.limits = config["limits"]
-        self.state = config["state_dir"]
-        self.database = config["database"]
-        self.unstored = False
-        self.stopping = False
+        self.config, self.limits = config, config["limits"]
+        self.state, self.database = config["state_dir"], config["database"]
+        self.unstored = self.stopping = False
+        self.writer = threading.Lock()
+        reserve = start_reserve(self.limits["timeouts"])
+        if self.limits["run_seconds"] <= reserve:
+            raise SystemExit(f"launcher: limits.run_seconds {self.limits['run_seconds']} leaves no start window, it must exceed the {reserve} s a started job may need")
+        self.start_by = time.monotonic() + self.limits["run_seconds"] - reserve
 
     def path(self, *parts):
         return os.path.join(self.state, *parts)
@@ -193,10 +207,9 @@ class Launcher:
 
     def require_runtime(self):
         result = self.cli("info", "--format", "{{json .Runtimes}}", timeout=60)
-        try:
+        runtimes = {}
+        with contextlib.suppress(ValueError):
             runtimes = json.loads(result.stdout) if result.returncode == 0 else {}
-        except ValueError:
-            runtimes = {}
         if not isinstance(runtimes, dict) or self.config["runtime"] not in runtimes:
             print(f"launcher: runtime {self.config['runtime']} is not installed", file=sys.stderr)
             raise SystemExit(2)
@@ -211,7 +224,7 @@ class Launcher:
                 self.cli("volume", "rm", "-f", *volumes, timeout=120)
             return
         for name in os.listdir(self.config["jobs_dir"]):
-            self.unmount(os.path.join(self.config["jobs_dir"], name))
+            unmount(os.path.join(self.config["jobs_dir"], name))
 
     def stop(self, *_signal):
         self.stopping = True
@@ -219,12 +232,6 @@ class Launcher:
             self.reap()
         finally:
             os._exit(143)
-
-    def unmount(self, path):
-        if os.path.ismount(path):
-            subprocess.run(["umount", path], env=CLEAN_ENV, check=False)
-        if os.path.isdir(path) and not os.path.islink(path):
-            os.rmdir(path)
 
     def recover(self):
         claimed = self.path("claimed")
@@ -234,7 +241,8 @@ class Launcher:
             discard(claimed, name)
         for entry in os.scandir(self.path("reports")):
             if (match := REPORT_FILE.match(entry.name)) and match.group(2) == "running":
-                self.write_report(match.group(1), failed("interrupted"))
+                if not any(os.path.lexists(self.path("spool", job_file_name(tier, match.group(1)))) for tier in TIERS):
+                    self.write_report(match.group(1), failed("interrupted"))
                 discard(self.path("reports"), entry.name)
             elif entry.name.startswith("."):
                 os.unlink(entry.path)
@@ -281,6 +289,8 @@ class Launcher:
         return raw
 
     def run_job(self, name):
+        if time.monotonic() > self.start_by:
+            return self.defer(name)
         tier, job_id = TIERS[int(name[0])], name[2:34]
         try:
             if not os.path.lexists(self.path("reports", f"{job_id}.json")):
@@ -291,6 +301,17 @@ class Launcher:
             discard(self.path("claimed"), name)
             if not self.stopping:
                 discard(self.path("reports"), f"{job_id}.running")
+
+    def defer(self, name):
+        job_id = name[2:34]
+        with self.writer:
+            requeued = name[0] != ANONYMOUS or anonymous_queued(self.path("spool")) < self.limits["anonymous_queue"]
+            if requeued:
+                os.rename(self.path("claimed", name), self.path("spool", name))
+        if not requeued:
+            self.write_report(job_id, failed("queue full"))
+            discard(self.path("claimed"), name)
+        discard(self.path("reports"), f"{job_id}.running")
 
     def outcome(self, name, tier, job_id):
         try:
@@ -343,11 +364,8 @@ class Launcher:
         deadline = time.monotonic() + seconds + STOP_GRACE_SECONDS
         killer = threading.Timer(seconds + STOP_GRACE_SECONDS, self.remove, (container,))
         killer.start()
-        stdin_mode = subprocess.PIPE if stdin is not None else subprocess.DEVNULL
         try:
-            with subprocess.Popen(
-                argv, stdin=stdin_mode, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=CLEAN_ENV
-            ) as process:
+            with subprocess.Popen(argv, stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=CLEAN_ENV) as process:
                 feed(process, stdin)
                 output = process.stdout.read(limit + 1)
                 if len(output) > limit:
@@ -364,8 +382,7 @@ class Launcher:
     def fetch(self, storage, job):
         url = job["url"]
         for candidate in [url] if url.endswith(".git") else [url, url + ".git"]:
-            command = ["sh", "-c", FETCH_SCRIPT, "sh", candidate, self.config["fetch"]["user_agent"]]
-            code, output = self.step(storage, "fetch", command)
+            code, output = self.step(storage, "fetch", ["sh", "-c", FETCH_SCRIPT, "sh", candidate, self.config["fetch"]["user_agent"]])
             if code == 0:
                 return output.decode("ascii", "replace").strip()[:64]
             if code == TIMEOUT_EXIT:
@@ -375,8 +392,7 @@ class Launcher:
         raise JobFailed("not reachable")
 
     def prepare(self, storage, job):
-        command = ["sh", "-c", PREPARE_SCRIPT, "sh", job["name"]]
-        code, _output = self.step(storage, "prepare", command, stdin=job["content"])
+        code, _output = self.step(storage, "prepare", ["sh", "-c", PREPARE_SCRIPT, "sh", job["name"]], stdin=job["content"])
         if code == TIMEOUT_EXIT:
             raise JobFailed("timeout")
         if code != 0:
@@ -394,8 +410,7 @@ class Launcher:
             raise JobFailed("invalid report") from error
         if not fits(document, REPORT):
             raise JobFailed("invalid report")
-        history = "HEAD only: history not scanned" if job["kind"] == "url" else None
-        report = {"status": "done", "reason": None, "kind": job["kind"], "commit": commit, "history": history}
+        report = {"status": "done", "reason": None, "kind": job["kind"], "commit": commit, "history": "HEAD only: history not scanned" if job["kind"] == "url" else None}
         report.update({"quality": self.config["images"]["scan_version"], "database": self.database_header()})
         return {**report, "result": document, "finished": int(time.time())}
 
@@ -410,9 +425,21 @@ class Launcher:
     def write_report(self, job_id, document):
         if not JOB_ID.match(job_id) or self.stopping:
             return
+        size = len(json.dumps(document, sort_keys=True))
+        if size > self.limits["state_bytes"] // REPORT_SHARE:
+            document = failed("too large")
+            size = len(json.dumps(document, sort_keys=True))
+        with self.writer:
+            self.publish(job_id, document, size)
+
+    def publish(self, job_id, document, size):
         final = self.path("reports", f"{job_id}.json")
+        if os.path.lexists(final):
+            return
         temporary = self.path("reports", f".{job_id}.{threading.get_ident()}.tmp")
         try:
+            if not self.has_room(size):
+                document = failed("report storage full")
             with open(temporary, "x", encoding="utf-8") as handle:
                 json.dump(document, handle, sort_keys=True)
             os.chmod(temporary, 0o644)
@@ -427,68 +454,36 @@ class Launcher:
         finally:
             discard(*os.path.split(temporary))
 
+    def has_room(self, size):
+        """
+        Args:
+            size: Bytes of the report about to be stored.
+
+        Returns:
+            True when the stored reports plus this one stay within the store's share of state_bytes and state_inodes.
+        """
+        stored = [entry.stat(follow_symlinks=False).st_size for entry in os.scandir(self.path("reports")) if entry.name.endswith(".json") and REPORT_FILE.match(entry.name)]
+        return sum(stored) + size <= self.limits["state_bytes"] // REPORT_SHARE and len(stored) < self.limits["state_inodes"] // REPORT_SHARE
+
     def update_database(self):
         age = self.database_age()
         if self.database["update_hours"] is None or (age is not None and age < self.database["update_hours"] * 3600):
             return True
         argv = self.sandbox("quality-check-database", self.config["fetch"]["network"])
-        argv += [
-            f"--env=https_proxy={self.config['fetch']['proxy']}",
-            f"--mount=type=bind,source={self.database['dir']},target=/db",
-            self.config["images"]["scan"], "timeout", str(self.limits["timeouts"]["database"]),
-            *("quality", "db", "update", "--db", BUNDLE_DIR),
-        ]
+        argv += [f"--env=https_proxy={self.config['fetch']['proxy']}", f"--mount=type=bind,source={self.database['dir']},target=/db"]
+        argv += [self.config["images"]["scan"], "timeout", str(self.limits["timeouts"]["database"]), "quality", "db", "update", "--db", BUNDLE_DIR]
         if subprocess.run(argv, env=CLEAN_ENV, capture_output=True, check=False).returncode != 0:
             return False
         with open(os.path.join(self.database["dir"], ".updated"), "w", encoding="utf-8"):
             return True
 
 
-class JobStorage:
-    def __init__(self, launcher, job_id, tier):
-        self.launcher, self.job_id, self.tier = launcher, job_id, tier
-        self.mode = launcher.config["job_storage"]
-        self.volume = f"quality-check-job-{job_id}"
-        self.mountpoint = os.path.join(launcher.config["jobs_dir"], job_id)
-
-    def __enter__(self):
-        limits = self.launcher.limits
-        if self.mode == "volume":
-            self.launcher.cli("volume", "create", f"--label={LABEL}={self.job_id}", self.volume, timeout=60)
-            return self
-        os.mkdir(self.mountpoint, 0o700)
-        options = (
-            f"size={limits['repo_bytes'][self.tier]},nr_inodes={limits['inodes']},"
-            "uid=65534,gid=65534,mode=0700,nosuid,nodev,noexec"
-        )
-        subprocess.run(["mount", "-t", "tmpfs", "-o", options, "tmpfs", self.mountpoint], env=CLEAN_ENV, check=True)
-        return self
-
-    def __exit__(self, *_exception):
-        if self.mode == "volume":
-            self.launcher.cli("volume", "rm", "-f", self.volume, timeout=120)
-            return
-        self.launcher.unmount(self.mountpoint)
-
-    def mount_flag(self, readonly):
-        source = f"volume,source={self.volume}" if self.mode == "volume" else f"bind,source={self.mountpoint}"
-        return f"--mount=type={source},target=/src{',readonly' if readonly else ''}"
-
-    def full(self):
-        if self.mode == "volume":
-            return False
-        usage = os.statvfs(self.mountpoint)
-        return usage.f_bavail * usage.f_frsize < 1024 * 1024 or usage.f_favail < 16
-
-
 def main(argv):
     with open(argv[1], encoding="utf-8") as handle:
         launcher = Launcher(json.load(handle))
     signal.signal(signal.SIGTERM, launcher.stop)
-    launcher.reap()
-    launcher.recover()
-    launcher.require_runtime()
-    launcher.expire()
+    for startup in (launcher.reap, launcher.recover, launcher.require_runtime, launcher.expire):
+        startup()
     names = launcher.claim()
     with concurrent.futures.ThreadPoolExecutor(launcher.limits["concurrency"]) as pool:
         list(pool.map(launcher.run_job, names))

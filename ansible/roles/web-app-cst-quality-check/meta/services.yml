@@ -124,6 +124,8 @@ quality-check:
     anonymous_hourly_total: 120
     per_host_hour: 20
     registered_per_user_hour: 30
+    login_per_ip_hour: 60
+    report_views_per_ip_hour: 600
   database:
     update_hours: 24
     max_age_hours: 168
@@ -133,6 +135,7 @@ quality-check:
     report_bytes: 4194304
     anonymous_queue: 20
     jobs_per_run: 10
+    run_seconds: 3600
     concurrency: 2
     session_hours: 8
     captcha_cost: 5000

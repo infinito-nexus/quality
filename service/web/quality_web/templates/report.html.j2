@@ -40,13 +40,14 @@
 <p>{{ t("report.none") }}</p>
 {% endif %}
 {% set uncovered = report.result.notes | uncovered_rules %}
-{% if report.result.incomplete or report.result.unchecked or report.result.parse_incomplete or uncovered %}
+{% if report.result.incomplete or report.result.unchecked or parse_incomplete or skipped or uncovered %}
 <h2>{{ t("report.unchecked") }}</h2>
 <ul>
   {% for rule in report.result.incomplete %}<li>{{ t("report.rule_skipped", rule=code(rule)) }}</li>{% endfor %}
   {% for rule, reason in uncovered %}<li>{{ t("report.rule_skipped", rule=code(rule)) }} {{ reason }}</li>{% endfor %}
   {% for path in report.result.unchecked %}<li>{{ t("report.oversized", path=code(path)) }}</li>{% endfor %}
-  {% for path in report.result.parse_incomplete %}<li>{{ t("report.parse_incomplete", path=code(path)) }}</li>{% endfor %}
+  {% for path in parse_incomplete %}<li>{{ t("report.parse_incomplete", path=code(path)) }}</li>{% endfor %}
+  {% for note in skipped %}<li>{{ code(note) }}</li>{% endfor %}
 </ul>
 {% endif %}
 {% endif %}

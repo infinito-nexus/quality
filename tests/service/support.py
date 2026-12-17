@@ -24,6 +24,7 @@ REPORT = {
     "legal_blockers": None,
     "legal_unchecked": None,
 }
+TEXT_JOB = {"kind": "text", "language": "python", "content": "aW1wb3J0IG9zCg=="}
 ACCEPTED_URLS = ["https://example.org/a/b", "https://git.example.co.uk/owner/repo.git", "https://example.org:443/a"]
 REJECTED_URLS = [
     "http://example.org/a/b",
@@ -51,22 +52,31 @@ REJECTED_URLS = [
 ]
 
 
-def load_launcher():
-    """
-    Returns:
-        The launcher script imported as the module `launcher`.
-    """
-    if "launcher" in sys.modules:
-        return sys.modules["launcher"]
-    spec = importlib.util.spec_from_file_location("launcher", SCRIPT)
+def load_module(name, path):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    sys.modules["launcher"] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
+def load_launcher():
+    """
+    Returns:
+        The launcher script imported as the module `launcher`, after the job_storage module it imports from its own folder.
+    """
+    load_module("job_storage", SCRIPT.with_name("job_storage.py"))
+    return load_module("launcher", SCRIPT)
+
+
 def ident(number):
     return f"{number:032x}"
+
+
+def step_of(call):
+    return next(arg for arg in call["argv"] if arg.startswith("--name=")).rsplit("-", 1)[-1]
 
 
 class Harness:

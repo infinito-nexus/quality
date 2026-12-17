@@ -1,12 +1,16 @@
 import time
+from collections import Counter
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
+from quality_web import access
+from quality_web import login as login_module
 
-from tests.service.webapp import OIDC, build, headers, session_cookie, text_job
+from tests.service.webapp import BASE, OIDC, build, headers, session_cookie, text_job
 
 ISSUER = OIDC["issuer"]
 KEY = RSAKey.generate_key(2048, parameters={"kid": "test", "alg": "RS256", "use": "sig"})
@@ -138,3 +142,83 @@ def test_login_off_without_oidc(tmp_path):
     client = app.test_client(use_cookies=False)
     assert client.get("/account/login", headers=headers()).status_code == 404
     assert "Log in" not in client.get("/", headers=headers()).get_data(as_text=True)
+
+
+def test_login_start_limited_per_address(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
+    app, _state = build(tmp_path, rate_limits=rates)
+    FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/login", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [302, 302, 429]
+    assert client.get("/account/login", headers=headers(address="203.0.113.8")).status_code == 302
+
+
+def test_login_flow_table_is_capped_and_expires(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    FakeProvider(monkeypatch, app)
+    monkeypatch.setattr(login_module, "MAX_FLOWS", 3)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/login", headers=headers(address=f"203.0.113.{n}")).status_code for n in range(10, 15)]
+    assert statuses == [302, 302, 302, 429, 429]
+    flows = app.extensions["quality"]["login"].flows
+    assert len(flows) == 3
+    oldest = next(iter(flows))
+    flows[oldest]["created"] -= login_module.FLOW_SECONDS + 1
+    assert client.get("/account/login", headers=headers(address="203.0.113.20")).status_code == 302
+    assert oldest not in flows and len(flows) == 3
+
+
+class StalledLock:
+    def __init__(self, stall):
+        self.stall = stall
+
+    def __enter__(self):
+        stall, self.stall = self.stall, None
+        if stall is not None:
+            stall()
+
+    def __exit__(self, *_exception):
+        return False
+
+
+def test_a_login_that_waited_for_the_lock_expires_with_the_flows_before_it(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    FakeProvider(monkeypatch, app)
+    login = app.extensions["quality"]["login"]
+    clock = [1000.0]
+    monkeypatch.setattr(login_module, "time", SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0]))
+
+    def overtake():
+        clock[0] += 1
+        login.start()
+
+    monkeypatch.setattr(login, "lock", StalledLock(overtake))
+    login.start()
+    clock[0] += login_module.FLOW_SECONDS - 0.5
+    login.start()
+    cutoff = clock[0] - login_module.FLOW_SECONDS
+    assert len(login.flows) == 3
+    assert all(flow["created"] > cutoff for flow in login.flows.values())
+
+
+class Unscannable(Counter):
+    def items(self):
+        raise AssertionError("the limiter walked every bucket")
+
+    def __iter__(self):
+        raise AssertionError("the limiter walked every bucket")
+
+
+def test_logins_from_many_addresses_count_without_walking_every_bucket(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    FakeProvider(monkeypatch, app)
+    monkeypatch.setattr(access, "time", SimpleNamespace(time=lambda: 7200.5, strftime=time.strftime, gmtime=time.gmtime))
+    client = app.test_client(use_cookies=False)
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    limiter = app.extensions["quality"]["limiter"]
+    limiter.counts = Unscannable(limiter.counts)
+    addresses = [f"203.0.113.{n}" for n in range(10, 20)] + ["203.0.113.10"]
+    statuses = [client.get("/account/login", headers=headers(address=address)).status_code for address in addresses]
+    assert statuses == [302] * 10 + [429]

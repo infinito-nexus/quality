@@ -70,8 +70,6 @@ class Outcome:
             None when it does not and in the other modes.
         ran: Tools that ran on at least one file without failing, filled by
             --all only.
-        waived: Per finding a waiver entry took out, the finding and that
-            entry, filled by --all only.
     """
 
     findings: list
@@ -85,7 +83,6 @@ class Outcome:
     legal: Legal | None
     tree: str | None
     ran: tuple = ()
-    waived: tuple = ()
 
 
 def architecture_of(findings: list) -> int:

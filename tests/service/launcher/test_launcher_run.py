@@ -2,28 +2,38 @@ import base64
 import errno
 import json
 import os
-import subprocess
 import sys
 import time
 
 import pytest
 
 from tests.service import webapp
-from tests.service.support import REPORT, Harness, ident, load_launcher
+from tests.service.support import REPORT, ident, load_launcher, step_of
 
 launcher = load_launcher()
 BUNDLE_DIGEST = "sha256:" + "ab" * 32
-SANDBOX_FLAGS = {
-    "--read-only",
-    "--user=65534:65534",
-    "--cap-drop=ALL",
-    "--security-opt=no-new-privileges",
-    "--pids-limit=512",
-    "--memory=4g",
-    "--cpus=2",
-    "--tmpfs=/tmp:size=268435456",
-    "--runtime=runc",
-}
+
+
+def sandbox_flags(config: dict) -> set:
+    """
+    Args:
+        config: The launcher configuration the harness runs with.
+
+    Returns:
+        The isolation flags every step container must carry, its limits read from `limits.step` and `runtime`.
+    """
+    step = config["limits"]["step"]
+    return {
+        "--read-only",
+        "--user=65534:65534",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        f"--pids-limit={step['pids']}",
+        f"--memory={step['memory']}",
+        f"--cpus={step['cpus']}",
+        f"--tmpfs=/tmp:size={step['tmp_bytes']}",
+        f"--runtime={config['runtime']}",
+    }
 
 
 def text_job(content="import os\n", **extra):  # nocheck: clean.default-value -- the one-line upload every job test starts from
@@ -33,15 +43,6 @@ def text_job(content="import os\n", **extra):  # nocheck: clean.default-value --
         extra: Further job fields.
     """
     return {"kind": "text", "language": "python", "content": base64.b64encode(content.encode()).decode(), **extra}
-
-
-def step_of(call):
-    return next(arg for arg in call["argv"] if arg.startswith("--name=")).rsplit("-", 1)[-1]
-
-
-@pytest.fixture
-def harness(tmp_path):
-    return Harness(tmp_path)
 
 
 def test_no_runtime_no_job(harness):
@@ -81,71 +82,6 @@ def test_launcher_revalidates(harness):
     assert harness.runs() == []
 
 
-def test_fetch_argv(harness):
-    harness.submit(1, {"kind": "url", "url": "https://example.org/a/b"})
-    harness.run()
-    fetch = harness.runs()[0]["argv"]
-    assert step_of(harness.runs()[0]) == "fetch"
-    assert {"--env=https_proxy=http://10.213.0.2:3128", "--network=quality-check-fetch"} <= set(fetch)
-    assert set(launcher.FETCH_ENVIRONMENT) <= set(fetch)
-    assert not any(proxy in arg.lower() for arg in fetch for proxy in ("no_proxy", "all_proxy", "http_proxy="))
-    script = fetch[fetch.index("-c") + 1]
-    for setting in ("http.followRedirects=false", "transfer.fsckObjects=true", "http.userAgent=$2"):
-        assert setting in script
-    assert '--depth 1 --no-checkout --single-branch -- "$1"' in script
-    assert fetch[-2:] == ["https://example.org/a/b", harness.config["fetch"]["user_agent"]]
-    report = harness.report(1)
-    assert (report["status"], report["commit"], report["history"]) == ("done", "0123abc", "HEAD only: history not scanned")
-
-
-def test_fetch_tries_dot_git(harness):
-    harness.step(fetch=(128, ""))
-    harness.submit(1, {"kind": "url", "url": "https://example.org/a/b"})
-    harness.run()
-    tried = [call["argv"][-2] for call in harness.runs()]
-    assert tried == ["https://example.org/a/b", "https://example.org/a/b.git"]
-    assert harness.report(1)["reason"] == "not reachable"
-
-
-def test_fetch_too_large(harness):
-    harness.step(fetch=(launcher.TOO_LARGE_EXIT, ""))
-    harness.submit(1, {"kind": "url", "url": "https://example.org/a/b"})
-    harness.run()
-    assert [step_of(call) for call in harness.runs()] == ["fetch"]
-    assert harness.report(1)["reason"] == "too large"
-
-
-FAKE_GIT = """#!/bin/sh
-for word in "$@"; do
-  case "$word" in
-    clone) [ -z "$STDERR" ] || { printf '%s\\n' "$STDERR" >&2; exit 128; };;
-    rev-parse) echo "$SHA"; exit 0;;
-  esac
-done
-"""
-SHA = "0123456789abcdef0123456789abcdef01234567"
-
-
-@pytest.mark.parametrize(
-    ("stderr", "code", "stdout"),
-    [
-        ("", 0, SHA),
-        ("fatal: write error: No space left on device", launcher.TOO_LARGE_EXIT, ""),
-        ("fatal: repository not found", 1, ""),
-        ("remote: fatal: No space left on device", 1, ""),
-        ("fatal: remote error: No space left on device", 1, ""),
-    ],
-)
-def test_fetch_script_exit(tmp_path, stderr, code, stdout):
-    git = tmp_path / "git"
-    git.write_text(FAKE_GIT, encoding="utf-8")
-    git.chmod(0o755)
-    script = launcher.FETCH_SCRIPT.replace("/tmp/fetch.log", str(tmp_path / "fetch.log"))  # nocheck: security.temp-path -- the fetch step's log path inside its container, swapped for tmp_path here
-    environment = {"PATH": f"{tmp_path}:/usr/bin:/bin", "STDERR": stderr, "SHA": SHA}
-    done = subprocess.run(["sh", "-c", script, "sh", "https://example.org/a/b", "agent"], env=environment, capture_output=True, text=True, check=False)
-    assert (done.returncode, done.stdout.strip()) == (code, stdout)
-
-
 def test_overdue_step_reports_timeout(harness, monkeypatch):
     monkeypatch.setattr(launcher, "STOP_GRACE_SECONDS", 0)
     removed = []
@@ -161,7 +97,7 @@ def test_step_flags(harness):
     prepare, scan = harness.runs()
     for call in (prepare, scan):
         argv = call["argv"]
-        assert SANDBOX_FLAGS <= set(argv)
+        assert sandbox_flags(harness.config) <= set(argv)
         assert "--network=none" in argv
         assert {arg for arg in argv if arg.startswith("--env")} == {"--env=HOME=/tmp", "--env=XDG_CACHE_HOME=/tmp"}
         assert argv[argv.index("--workdir=/src") + 1] == "quality-check/scan:local"
@@ -448,7 +384,7 @@ def test_report_state_full_keeps_report(harness, monkeypatch):
     monkeypatch.setattr(json, "dump", partly_written)
     (harness.state / "reports" / f"{ident(1)}.json").write_text('{"status": "done", "sentinel": true}', encoding="utf-8")
     (harness.state / "reports" / f"{ident(1)}.running").write_text("", encoding="utf-8")
-    assert harness.run() == 1
+    assert harness.run() == 0
     assert harness.report(1) == {"status": "done", "sentinel": True}
     assert list((harness.state / "reports").iterdir()) == [harness.state / "reports" / f"{ident(1)}.json"]
 

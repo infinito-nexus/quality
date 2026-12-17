@@ -357,7 +357,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     hits += session.structure(plan.head, plan_folders(plan), changed) + bot_hits(session, plan.head, True)
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
     waivers = (plan.soft_entries, plan.hard_entries, lambda gaps: added_lines(session, plan, gaps))
-    kept, unused, ignored, nocheck, _waived = suppressed(session.data, plan.head, paths, hits, waivers)
+    kept, unused, ignored, nocheck = suppressed(session.data, plan.head, paths, hits, waivers)
     kept += unused
     findings = [hit for hit in kept if ungated(hit)]
     soft = [hit for hit in kept if not ungated(hit)]
@@ -417,14 +417,14 @@ def check_all(session: Session, options: Options) -> Outcome:
     head_entries = parse_ignore(head.ignore_data(), session.data)
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
-    kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
+    kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
     refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]
-    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)), tuple(waived))
+    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)))
 
 
 def check_staged(session: Session, _options: Options) -> Outcome:

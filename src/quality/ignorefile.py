@@ -276,20 +276,6 @@ def waiver_of(hit, soft_entries: list, hard_entries: list) -> IgnoreEntry | None
     return next((item for item in entries if item.waives(hit)), None)
 
 
-def waived_pairs(hits: list, soft_entries: list, hard_entries: list) -> list:
-    """
-    Args:
-        hits: Findings before any entry applied.
-        soft_entries: Entries consulted for the other rules.
-        hard_entries: Entries consulted for hard and changed_only rules.
-
-    Returns:
-        Per waived finding the finding and the entry that waives it.
-    """
-    pairs = [(hit, waiver_of(hit, soft_entries, hard_entries)) for hit in hits]
-    return [(hit, entry) for hit, entry in pairs if entry is not None]
-
-
 def refuse_stale(stale: list) -> None:
     if stale:
         raise QualityError(f"stale {stale[0].source} entry: {describe(stale[0])}")
