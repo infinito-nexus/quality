@@ -52,6 +52,10 @@ def worded(items: list) -> bool:
     return any((isinstance(item, ast.Constant) and isinstance(item.value, str) and not trivial(item)) or (isinstance(item, ast.JoinedStr) and worded(item.values)) for item in items)
 
 
+def named_value(values: list, taints: list) -> bool:
+    return any(isinstance(item, ast.FormattedValue) and NAMED in found and not texts(found) for item, found in zip(values, taints))
+
+
 def mixed(base, literal: bool) -> frozenset:
     """
     Args:
@@ -158,7 +162,7 @@ class Expressions(Calls):
         taints = [self.taint(item) for item in node.values]
         base = taints[0] if node.values and isinstance(node.values[0], ast.FormattedValue) else EMPTY
         lines = [item for item in node.values[1:] if isinstance(item, ast.Constant) and "\n" in str(item.value)]
-        named = any(lines and isinstance(item, ast.FormattedValue) and NAMED in found and not texts(found) for item, found in zip(node.values[1:], taints[1:]))
+        named = bool(lines) and named_value(node.values[1:], taints[1:])
         return (frozenset().union(*taints) - {PUNCTUATION}) | mixed(base, worded(lines) or named)
 
     def expr_FormattedValue(self, node):

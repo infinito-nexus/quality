@@ -31,9 +31,9 @@ class Visits(list):
 class Spans(str):
     spans = 0
 
-    def count(self, sub, start=0, end=None):
-        Spans.spans += (len(self) if end is None else end) - start
-        return super().count(sub, start, end)
+    def count(self, sub, *span):
+        Spans.spans += len(self[slice(*span, None)])
+        return super().count(sub, *span)
 
 
 def test_aliased_sequence_items_read_their_mapping_once(monkeypatch):

@@ -83,7 +83,7 @@ def terminator(lines: list, start: int, delimiter: str, absent: dict) -> int | N
     Returns:
         Index of the first line from start that is the delimiter, else None.
     """
-    limit = absent.get(delimiter, len(lines))
+    limit = absent[delimiter] if delimiter in absent else len(lines)
     close = next((place for place in range(start, limit) if lines[place].strip() == delimiter), None)
     if close is None:
         absent[delimiter] = min(start, limit)
