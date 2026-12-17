@@ -427,11 +427,17 @@ def test_a_planted_pass_attestation_is_refused_on_reuse(target):
     assert "disagrees with what its run supports" in again.stderr
 
 
-def test_a_planted_docs_only_attestation_is_refused_on_reuse(target):
+def test_a_skip_the_range_no_longer_earns_is_refused_and_a_new_prepare_plans_the_full_audit(target):
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    skip = json.loads(target.prepare().stdout)
     target.commit({"app.py": "print(2)\n"})
     plan = json.loads(target.prepare().stdout)
-    planted = {key: plan[key] for key in ("tree", "range", "upstream", "profile", "budget")} | {"verdict": "skipped: docs-only"}
-    (target.out / f"attestation-{plan['tree']}.json").write_text(json.dumps(planted), encoding="utf-8")
+    stored = target.out / f"attestation-{plan['tree']}.json"
+    stored.write_text(json.dumps(skip | {key: plan[key] for key in ("tree", "range", "upstream", "profile", "budget")}), encoding="utf-8")
     again = target.prepare()
     assert again.returncode == 2
-    assert "disagrees with what its run supports" in again.stderr
+    assert "remove it and prepare again to plan the full audit" in again.stderr
+    stored.unlink()
+    recovered = target.prepare()
+    assert recovered.returncode == 0, recovered.stderr
+    assert json.loads(recovered.stdout) == plan

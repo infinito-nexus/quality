@@ -302,7 +302,9 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
     handed(folder, plan, [])
     counters(stored, document, plan)
     if document["verdict"] == SKIPPED:
-        expected, derived, commands = (SKIPPED if docs_only(root, plan) else None), {"accepted": []}, []
+        if not docs_only(root, plan):
+            raise Usage(f"{stored} exempts a range the classifier no longer exempts: remove it and prepare again to plan the full audit")
+        expected, derived, commands = SKIPPED, {"accepted": []}, []
     else:
         expected, derived, commands = supported(root, folder, plan)
     if document["verdict"] != expected or any(document[key] != value for key, value in derived.items()):
