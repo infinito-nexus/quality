@@ -110,6 +110,7 @@ def started(folder: Path, plan: dict) -> None:
     except FileExistsError:
         if bound(run) != binding(plan):
             raise Usage(f"{run} holds no binding of {plan['range']} at tree {plan['tree']}: remove it and prepare again") from None
+        return
     put(run, MARKER, json.dumps(binding(plan), indent=2, sort_keys=True))
 
 

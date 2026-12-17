@@ -219,11 +219,19 @@ def docs_only(root: Path, plan: dict) -> bool:
         True when the range has no seed and every added, changed, deleted or
         renamed path is documentation: no build input, no agent instruction,
         nothing under an agent directory and nothing a non-documentation
-        file names.
+        file names; False when a manifest or container file of either end
+        is no text it can decode.
     """
     if plan["seeds"]:
         return False
     start, end = plan["range"].split("..")
+    try:
+        return documented(root, start, end)
+    except UnicodeDecodeError:
+        return False
+
+
+def documented(root: Path, start: str, end: str) -> bool:
     inputs = included(root, (start, end))
     touched = changed(root, start, end)
     if not all(documentation(name, inputs) for name in touched):

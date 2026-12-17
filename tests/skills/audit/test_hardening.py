@@ -99,6 +99,17 @@ def test_an_image_named_like_a_build_input_never_stops_the_plan(target, image):
     assert "verdict" not in json.loads(result.stdout)
 
 
+@pytest.mark.parametrize("changed", ["app.py", "docs/guide.md"], ids=["code", "docs"])
+def test_an_unreadable_build_file_candidate_plans_the_full_audit(target, changed):
+    (target.repo / "assets").mkdir()
+    (target.repo / "assets" / "Dockerfile.bin").write_bytes(b"\xff\xfe\x00COPY")
+    target.commit({"docs/guide.md": "one\n"})
+    target.commit({changed: "two\n"})
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
+
+
 @pytest.mark.parametrize(
     ("referrer", "text", "doc"),
     [

@@ -191,6 +191,19 @@ def test_an_artifact_past_the_validator_limit_is_refused_before_it_is_read(scope
         rundir.contents(run, ("findings.json",))
 
 
+def cut_short(folder: Path, name: str, text: str) -> None:
+    (folder / name).write_text(text[: len(text) // 2], encoding="utf-8")
+
+
+def test_a_second_prepare_keeps_a_matching_binding_untouched(scope, rundir, tmp_path, monkeypatch):
+    folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    plan = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4}
+    rundir.started(folder, plan)
+    monkeypatch.setattr(rundir, "put", cut_short)
+    rundir.started(folder, plan)
+    assert rundir.bound(rundir.run_dir(folder, plan)) == rundir.binding(plan)
+
+
 def test_nested_includes_and_linked_manifests_are_followed(scope, docs, tmp_path):
     repo = tmp_path / "repo"
     (repo / "ci").mkdir(parents=True)
