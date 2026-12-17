@@ -122,7 +122,7 @@ def test_an_unused_nocheck_an_ignore_entry_waives_is_paired_with_that_entry(tmp_
     snapshot.ran["a.py"] = {SOFT}
     unused = DATA.runner_rule(UNUSED_NOCHECK).id
     entries = parse(f"- rule: {unused}\n  paths: [a.py]\n  reason: generated file\n".encode(), DATA)
-    pairs = suppressed(DATA, snapshot, ["a.py"], [], (entries, entries))[4]
+    pairs = suppressed(DATA, snapshot, ["a.py"], [], (entries, entries, None))[4]
     assert [(hit.rule.id, hit.path, entry.reason) for hit, entry in pairs] == [(unused, "a.py", "generated file")]
 
 

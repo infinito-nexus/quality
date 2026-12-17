@@ -335,26 +335,54 @@ def idle(name: str | None, ran: set, able: set) -> bool:
     return all(rule_id in ran for rule_id in able if rule_matches(rule_id, name))
 
 
-def split_nocheck(hits: list, snapshot) -> tuple:
+def split_nocheck(hits: list, snapshot, added) -> tuple:
     """
     Args:
         hits: Findings on the head side.
         snapshot: Snapshot the findings came from.
+        added: Called with findings, returns per changed file the line
+            numbers the change under review adds; None where no change is
+            under review, as under `--all`.
 
     Returns:
-        The remaining findings and the applied NocheckLine records. Hard and
-        unwaivable rules are never suppressed inline, not even by a group
-        name, and a finding without a line cannot be.
+        The remaining findings, the applied NocheckLine records and those of
+        the nochecks withheld. Hard and unwaivable rules are never suppressed
+        inline, not even by a group name, and a finding without a line
+        cannot be. A nocheck of a changed_only rule is withheld on a line the
+        change adds: like the rule's `.qualityignore.yml` entries, it counts
+        only where the base side already holds it.
     """
+    names = {id(hit): None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot) for hit in hits}
+    held = head_side(hits, names, added)
     kept = []
     applied = {}
+    withheld = {}
     for hit in hits:
-        name = None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot)
-        if name is None:
+        name = names[id(hit)]
+        if name is None or id(hit) in held:
             kept.append(hit)
-        else:
-            applied[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
-    return kept, list(applied.values())
+        if name is not None:
+            (withheld if id(hit) in held else applied)[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
+    return kept, list(applied.values()), list(withheld.values())
+
+
+def head_side(hits: list, names: dict, added) -> set:
+    """
+    Args:
+        hits: Findings on the head side.
+        names: id() of each hit to the rule name its own line's nocheck
+            waives it by, or None.
+        added: As for split_nocheck().
+
+    Returns:
+        The id() of each hit of a changed_only rule whose nocheck stands on
+        a line the change adds, so the base side does not hold it.
+    """
+    gaps = [hit for hit in hits if names[id(hit)] is not None and hit.rule.waived_from_base()]
+    if added is None or not gaps:
+        return set()
+    lines = added(gaps)
+    return {id(hit) for hit in gaps if hit.path in lines and hit.line in lines[hit.path]}
 
 
 def suppressor(hit, snapshot) -> str | None:

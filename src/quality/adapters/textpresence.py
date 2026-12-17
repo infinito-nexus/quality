@@ -1,6 +1,7 @@
 import ast
 import posixpath
 
+from quality import QualityError
 from quality.adapters.pychecks import DIFFERENT, POSITIVE, Analyzer, classify
 from quality.adapters.pylabels import PATH, TEMP, TEMP_NAME, call_name
 from quality.adapters.pymodules import TEST_FILE, Index, Module
@@ -84,7 +85,7 @@ class Tests(Program):
             try:
                 hit = self.hit(module, cls, function)
             except RecursionError:
-                hit = False
+                raise QualityError(f"{path}: {function.name} nests too deep to analyse") from None
             found += [function.lineno] if hit else []
         return found
 
