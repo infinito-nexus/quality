@@ -23,7 +23,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from job_storage import CLEAN_ENV, LABEL, JobStorage, read_beneath, regular_mtime, touch_beneath, unmount
+import job_storage
+from job_storage import CLEAN_ENV, LABEL, JobStorage, touch_beneath, unmount
 
 JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -103,8 +104,7 @@ def job_file_name(tier, job_id):
 
 
 def queued(spool, tier):
-    digit = str(TIERS.index(tier))
-    return sum(1 for name in os.listdir(spool) if JOB_FILE.match(name) and name[0] == digit)
+    return [name[0] for name in os.listdir(spool) if JOB_FILE.match(name)].count(str(TIERS.index(tier)))
 
 
 def start_reserve(timeouts):
@@ -328,7 +328,7 @@ class Launcher:
             return failed("invalid job")
 
     def database_age(self):
-        modified = regular_mtime(os.path.join(self.database["dir"], STAMP))
+        modified = job_storage.regular_mtime(os.path.join(self.database["dir"], STAMP))
         return None if modified is None else time.time() - modified
 
     def require_fresh_database(self):
@@ -416,7 +416,7 @@ class Launcher:
         return {**report, "result": document, "finished": int(time.time())}
 
     def database_header(self):
-        raw = read_beneath(self.database["dir"], (os.path.basename(BUNDLE_DIR), "manifest.json"), self.database["manifest_bytes"])
+        raw = job_storage.read_beneath(self.database["dir"], (os.path.basename(BUNDLE_DIR), "manifest.json"), self.database["manifest_bytes"])
         if raw is None:
             return None
         with contextlib.suppress(ValueError, RecursionError):
