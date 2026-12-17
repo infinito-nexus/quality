@@ -48,8 +48,21 @@ class Target(GitCase):
             "GIT_COMMITTER_EMAIL": "test@example.org",
         }
         self.git("init", "-q", "-b", "main")
+        self.signing(base / "signing")
         self.commit({"app.py": "print(1)\n", "README.md": "# app\n"})
-        self.git("tag", "v1.0.0")
+        self.release("v1.0.0")
+
+    def signing(self, folder: Path) -> None:
+        folder.mkdir()
+        key = folder / "key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", str(key)], env=self.env, capture_output=True, check=True)
+        signers = folder / "allowed_signers"
+        signers.write_text(f"test@example.org {key.with_suffix('.pub').read_text(encoding='utf-8')}", encoding="utf-8")
+        for name, value in (("gpg.format", "ssh"), ("user.signingkey", str(key)), ("gpg.ssh.allowedSignersFile", str(signers))):
+            self.git("config", name, value)
+
+    def release(self, name: str) -> None:
+        self.git("tag", "-s", "-m", name, name)
 
     def medusa(self, findings: list) -> Path:
         report = self.repo.parent / "medusa.json"
@@ -152,7 +165,7 @@ def archived(status: str, fingerprints: list | None = None) -> dict:
 def prepared(target: Target, records: list, units: list, findings: list | None = None) -> Path:
     plan = json.loads(target.prepare(findings=findings).stdout)
     run = target.out / f"run-{plan['tree']}"
-    run.mkdir()
+    run.mkdir(exist_ok=True)
     (run / "findings.json").write_text(json.dumps(sorted(records, key=lambda item: item["fingerprint"])), encoding="utf-8")
     (run / "coverage-ledger.json").write_text(json.dumps(sorted(units, key=lambda unit: unit["coverage_id"])), encoding="utf-8")
     return run

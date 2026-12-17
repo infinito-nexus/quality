@@ -1,0 +1,126 @@
+import json
+import shutil
+
+import pytest
+
+from tests.skills.audit.support import (
+    HIGH,
+    SEEDED,
+    audited,
+    ledger,
+    needs_node,
+    record,
+    rejected_high,
+)
+
+
+@needs_node
+@pytest.mark.parametrize("carried", ["link", "copy"])
+def test_an_earlier_run_never_attests_a_later_tree(target, carried):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    first = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
+    assert first.returncode == 0, first.stderr
+    earlier = target.out / f"run-{json.loads(first.stdout)['tree']}"
+    target.commit({"app.py": f"print(2)\n{SEEDED}\n"})
+    tree = json.loads(target.prepare().stdout)["tree"]
+    later = target.out / f"run-{tree}"
+    shutil.rmtree(later, ignore_errors=True)
+    if carried == "link":
+        later.symlink_to(earlier)
+    else:
+        shutil.copytree(earlier, later)
+    result = target.attest("3")
+    assert result.returncode == 2
+    assert not (target.out / f"attestation-{tree}.json").exists()
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("planted", "message"),
+    [({"invocations": 99}, "exceed the budget of 4"), ({"tokens": -1}, "no whole numbers"), ({"reviewed_by": "operator"}, "disagrees")],
+    ids=["over-budget", "negative-counter", "foreign-key"],
+)
+def test_reuse_runs_the_counter_gates_attest_runs(target, planted, message):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
+    assert result.returncode == 0, result.stderr
+    document = json.loads(result.stdout)
+    (target.out / f"attestation-{document['tree']}.json").write_text(json.dumps(document | planted), encoding="utf-8")
+    again = target.prepare()
+    assert again.returncode == 2
+    assert message in again.stderr
+
+
+@needs_node
+def test_a_refused_reuse_leaves_no_earlier_accept_command(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 0, result.stderr
+    document = json.loads(result.stdout)
+    commands = target.out / f"accept-{document['tree']}.txt"
+    assert commands.read_text(encoding="utf-8")
+    (target.out / f"attestation-{document['tree']}.json").write_text(json.dumps(document | {"verdict": "blocked"}), encoding="utf-8")
+    refused = target.prepare(findings=[HIGH])
+    assert refused.returncode == 2
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize(
+    ("referrer", "text", "doc"),
+    [
+        ("tox.ini", "[testenv]\ndeps = -r{toxinidir}/docs/pins.txt\n", "docs/pins.txt"),
+        (".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - run: pip install -r docs/deps.txt\n", "docs/deps.txt"),
+        ("Dockerfile", "FROM python:3\nCOPY docs/ /srv/docs/\n", "docs/guide.md"),
+        ("pyproject.toml", '[tool.setuptools.dynamic]\ndependencies = {file = ["docs/deps.txt"]}\n', "docs/deps.txt"),
+    ],
+    ids=["tox", "ci-pip", "dockerfile-copy", "setuptools-dynamic"],
+)
+def test_a_document_a_build_file_pulls_in_is_never_docs(target, referrer, text, doc):
+    target.commit({referrer: text, doc: "one\n"})
+    target.commit({doc: "two\n"})
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
+
+
+def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
+    target.commit({"app.py": "print(open('docs/banner.txt').read())\n", "docs/banner.txt": "hello\n"})
+    target.commit({"docs/banner.txt": "changed\n"})
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
+
+
+def test_a_medusa_report_of_another_tree_is_refused(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = target.prepare(findings=[HIGH | {"line": 1}])
+    assert result.returncode == 2
+    assert "was not taken at HEAD" in result.stderr
+
+
+def test_a_medusa_report_in_the_work_tree_is_refused(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    report = target.repo / "build" / "medusa.json"
+    report.parent.mkdir()
+    report.write_text(json.dumps({"security": 100, "findings": []}), encoding="utf-8")
+    result = target.run("prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(report))
+    assert result.returncode == 2
+    assert "lies in the work tree" in result.stderr
+
+
+@pytest.mark.parametrize("unsigned", [(), ("-a", "-m", "v1.1.0")], ids=["lightweight", "annotated"])
+def test_an_unsigned_tag_never_starts_the_range(target, unsigned):
+    target.commit({"app.py": "print(2)\n"})
+    target.git("tag", *unsigned, "v1.1.0")
+    target.commit({"lib.py": "x = 1\n"})
+    plan = json.loads(target.prepare().stdout)
+    assert plan["range"] == "v1.0.0..HEAD"
+
+
+@pytest.mark.parametrize("option", ["--output=stolen..HEAD", "v1.0.0..--output=stolen"], ids=["start", "end"])
+def test_a_range_end_shaped_like_an_option_is_refused(target, option):
+    target.commit({"app.py": f"print(2)\n{SEEDED}\n"})
+    result = target.prepare(f"--range={option}")
+    assert result.returncode == 2
+    assert "--range wants" in result.stderr
+    assert not (target.repo / "stolen").exists()

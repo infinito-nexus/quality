@@ -162,14 +162,15 @@ def test_unprintable_characters_of_a_reason_never_reach_the_accept_command(targe
 
 
 @needs_node
-def test_a_rejected_seed_with_a_stale_sha1_refuses_the_attestation(target):
+def test_a_rejected_seed_the_work_tree_no_longer_holds_refuses_the_attestation(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    stale = HIGH | {"sha1": "c" * 40}
-    result = audited(target, [record("rejected", seed_print(stale))], ledger(["app.py"]), findings=[stale])
+    prepared(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
+    (target.repo / "app.py").write_text("print(1)\ntoken = 'changed'\n", encoding="utf-8")
+    result = target.attest("3", findings=[HIGH])
     assert result.returncode == 2
     assert "security.py accept would refuse" in result.stderr
     assert not list(target.out.glob("attestation-*.json"))
-    assert not list(target.out.glob("accept-*.txt"))
+    assert all(not path.read_text(encoding="utf-8") for path in target.out.glob("accept-*.txt"))
 
 
 @needs_node
@@ -225,7 +226,7 @@ def test_attest_derives_the_plan_and_never_trusts_the_plan_file(target):
     forged = target.out / f"plan-{plan['tree']}.json"
     forged.write_text(json.dumps(plan | {"files": ["app.py"]}), encoding="utf-8")
     run = target.out / f"run-{plan['tree']}"
-    run.mkdir()
+    run.mkdir(exist_ok=True)
     (run / "findings.json").write_text("[]", encoding="utf-8")
     (run / "coverage-ledger.json").write_text(json.dumps(ledger(["app.py"])), encoding="utf-8")
     result = target.attest("3")
@@ -304,10 +305,10 @@ def test_an_out_dir_under_a_directory_others_can_change_is_refused(target):
 
 def test_a_prerelease_tag_never_starts_the_range(target):
     target.commit({"app.py": "print(2)\n"})
-    target.git("tag", "v1.0.1-rc1")
+    target.release("v1.0.1-rc1")
     target.commit({"lib.py": "x = 1\n"})
     for name in ("v1.0.2-nightly", "v1.0.3.1"):
-        target.git("tag", name)
+        target.release(name)
     plan = json.loads(target.prepare().stdout)
     assert plan["range"] == "v1.0.0..HEAD"
     assert plan["files"] == ["app.py", "lib.py"]
@@ -355,7 +356,7 @@ def test_a_tag_on_a_merged_side_commit_never_moves_the_start(target):
     target.commit({"app.py": "print(2)\n"})
     target.git("checkout", "-q", "-b", "side", "v1.0.0")
     target.commit({"lib.py": "x = 1\n"})
-    target.git("tag", "v99.0.0")
+    target.release("v99.0.0")
     target.git("checkout", "-q", "main")
     target.git("merge", "-q", "--no-ff", "-m", "merge", "side")
     plan = json.loads(target.prepare().stdout)
