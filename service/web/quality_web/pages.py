@@ -247,6 +247,7 @@ def show_report(spool, job_id):
         size = stamp[2]
         count_report_view(size)
     if stamp is None:
+        quality()["pages"].forget(job_id)
         return build_page(spool, job_id, size)
     key = (job_id, stamp, g.language, g.explicit, json.dumps(current_user(), sort_keys=True))
     return quality()["pages"].page(key, lambda: build_page(spool, job_id, size))

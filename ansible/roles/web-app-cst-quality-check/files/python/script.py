@@ -225,6 +225,7 @@ class Launcher:
         for entry in os.scandir(self.path("reports")):
             if REPORT_FILE.match(entry.name) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
                 os.unlink(entry.path)
+        reports.drop_unlinked_unstored(self.state)
         for tier in TIERS:
             for entry in reports.ledger(self.state, tier):
                 if entry.stat(follow_symlinks=False).st_nlink < 2:
@@ -438,9 +439,14 @@ class Launcher:
             print(f"launcher: job {job_id} report not stored ({error.strerror}), shown as not checked", file=sys.stderr)
             self.unstored = True
             with contextlib.suppress(OSError):
-                if not os.path.lexists(final):
-                    os.rename(self.path("reports", f"{job_id}.running"), final)
-                os.link(final, self.path("ledger", tier, f"{job_id}.json"))
+                marker = self.path("reports", f"{job_id}.running")
+                try:
+                    if not os.path.lexists(final):
+                        reports.link_unstored(self.state, final)
+                except OSError:
+                    os.rename(marker, final)
+                else:
+                    os.unlink(marker)
         finally:
             discard(*os.path.split(temporary))
 

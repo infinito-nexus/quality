@@ -97,6 +97,59 @@ def test_full_inode_share_keeps_every_held_report_and_stores_the_new_one_as_the_
     assert stored_sizes(harness) == {**held, f"{ident(1)}.json": 0}
 
 
+def crowd(harness, writer, numbers):
+    held = hold(harness, (11, 12, 13), "{}")
+    harness.config["limits"]["state_inodes"] = len(held) * launcher.REPORT_SHARE
+    for number in numbers:
+        (harness.state / "reports" / f"{ident(number)}.running").write_text("", encoding="utf-8")
+        writer.write_report(ident(number), padded(number), "anonymous")
+    return held
+
+
+def unstored_path(harness):
+    return harness.state / launcher.reports.UNSTORED
+
+
+def test_fallback_reports_share_one_inode_and_no_ledger_entry(harness):
+    writer = launcher.Launcher(harness.config)
+    crowd(harness, writer, (1, 2, 3))
+    shared = unstored_path(harness).stat()
+    for number in (1, 2, 3):
+        assert (harness.state / "reports" / f"{ident(number)}.json").stat().st_ino == shared.st_ino
+    assert shared.st_nlink == 4
+    assert list((harness.state / "ledger" / "anonymous").iterdir()) == []
+
+
+def test_fallback_reports_are_not_charged_to_any_tier(harness):
+    writer = launcher.Launcher(harness.config)
+    held = crowd(harness, writer, (1, 2, 3, 4))
+    assert len(launcher.reports.held(harness.state, "anonymous")) == len(held)
+    assert len(launcher.reports.held(harness.state, "member")) == len(held)
+
+
+def test_fallback_reports_expire_together_and_leave_no_link_behind(harness):
+    writer = launcher.Launcher(harness.config)
+    crowd(harness, writer, (1, 2))
+    old = time.time() - harness.config["limits"]["retention_hours"] * 3600 - 60
+    for path in (*(harness.state / "reports").glob("*.json"), unstored_path(harness)):
+        os.utime(path, (old, old))
+    writer.expire()
+    assert not any((harness.state / "reports" / f"{ident(number)}.json").exists() for number in (1, 2))
+    assert not unstored_path(harness).exists()
+    assert list((harness.state / "ledger" / "anonymous").iterdir()) == []
+
+
+def test_a_new_fallback_report_keeps_the_older_ones_until_it_expires_itself(harness):
+    writer = launcher.Launcher(harness.config)
+    crowd(harness, writer, (1,))
+    old = time.time() - harness.config["limits"]["retention_hours"] * 3600 - 60
+    os.utime(unstored_path(harness), (old, old))
+    writer.write_report(ident(2), padded(2), "anonymous")
+    writer.expire()
+    assert (harness.state / "reports" / f"{ident(1)}.json").exists()
+    assert (harness.state / "reports" / f"{ident(2)}.json").exists()
+
+
 def test_anonymous_reports_leave_room_for_a_member_report(harness):
     harness.step(scan=(0, json.dumps({**REPORT, "notes": ["n" * 5000]})))
     harness.submit(1, TEXT_JOB)
@@ -139,7 +192,7 @@ def test_storage_full_fallbacks_stay_within_the_tier_inode_share(harness):
     writer = launcher.Launcher(harness.config)
     for number in range(1, 41):
         writer.write_report(ident(number), padded(number), "anonymous")
-    assert len(stored_sizes(harness)) <= 10
+    assert len({path.stat().st_ino for path in (harness.state / "reports").glob("*.json")}) <= 10 + 1
 
 
 def test_claim_without_a_free_inode_leaves_the_job_queued_and_fails_the_run(harness, monkeypatch, capsys):

@@ -1,7 +1,9 @@
 # nocheck: mirrored-unit-test (its tests live in this role's own repository under tests/service, which core cannot mirror); nocheck: clean.comment -- the marker before this one is core's lint directive
+import contextlib
 import os
 import re
 
+UNSTORED = "unstored"
 REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
 TIERS = ("member", "registered", "anonymous")
 REPORT_SHARE = 2
@@ -42,6 +44,45 @@ def ledger(state, tier):
     return os.scandir(os.path.join(state, "ledger", tier))
 
 
+def unstored_inode(state):
+    """
+    Args:
+        state: The launcher's state directory.
+
+    Returns:
+        Inode number of the shared empty report every "not stored" report links to, or None while it does not exist.
+    """
+    try:
+        return os.stat(os.path.join(state, UNSTORED), follow_symlinks=False).st_ino
+    except FileNotFoundError:
+        return None
+
+
+def link_unstored(state, final):
+    """
+    Args:
+        state: The launcher's state directory.
+        final: Path of the report that becomes a hard link to the shared empty file, whose mtime this refreshes, so every link lives until retention_hours after the newest one.
+    """
+    shared = os.path.join(state, UNSTORED)
+    with contextlib.suppress(FileExistsError):
+        with open(shared, "x", encoding="utf-8"):
+            os.chmod(shared, 0o644)
+    os.utime(shared)
+    os.link(shared, final)
+
+
+def drop_unlinked_unstored(state):
+    """
+    Args:
+        state: The launcher's state directory, whose shared empty file goes once no report links to it.
+    """
+    shared = os.path.join(state, UNSTORED)
+    with contextlib.suppress(FileNotFoundError):
+        if os.stat(shared, follow_symlinks=False).st_nlink < 2:
+            os.unlink(shared)
+
+
 def held(state, tier):
     """
     Args:
@@ -49,8 +90,9 @@ def held(state, tier):
         tier: Tier whose reports are counted.
 
     Returns:
-        Sizes of the stored reports charged to the tier: its own and every report no tier has claimed.
+        Sizes of the stored reports charged to the tier: its own and every report no tier has claimed; links to the shared empty file are not charged.
     """
+    shared = unstored_inode(state)
     sizes, claimed = [], set()
     for name in TIERS:
         for entry in ledger(state, name):
@@ -60,7 +102,9 @@ def held(state, tier):
                 sizes.append(info.st_size)
     for entry in os.scandir(os.path.join(state, "reports")):
         if entry.name.endswith(".json") and REPORT_FILE.match(entry.name) and entry.name not in claimed:
-            sizes.append(entry.stat(follow_symlinks=False).st_size)
+            info = entry.stat(follow_symlinks=False)
+            if info.st_ino != shared:
+                sizes.append(info.st_size)
     return sizes
 
 
