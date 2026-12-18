@@ -436,6 +436,7 @@ class Program:
         summary = self.analysed(scope, function, dict(signature))
         if summary.cut:
             del self.summaries[key]
+            self.settled += 1
             self.cut_summaries[cut_key] = (self.settled, summary)
         else:
             self.summaries[key] = summary

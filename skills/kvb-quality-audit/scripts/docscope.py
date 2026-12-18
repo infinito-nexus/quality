@@ -25,7 +25,7 @@ AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".ge
 STAGE = "--from="
 NO_MATCH = 1
 GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
-QUOTED_GLOB = f"[\"']{GLOB}[\"']"
+QUOTED_GLOB = "[\"'][^\"'[:space:]]*[*?[][^\"'[:space:]]*[\"']"
 QUOTES = "\"'"
 GLOB_ONLY = "*?[]!"
 GLOBSTAR = "**/"
@@ -231,14 +231,8 @@ def globs(root: Path, refs: tuple[str, ...], inputs: frozenset) -> frozenset:
     return frozenset(found)
 
 
-def unglobstarred(pattern: str) -> str:
-    while pattern.startswith(GLOBSTAR):
-        pattern = pattern.removeprefix(GLOBSTAR)
-    return pattern
-
-
 def globbed(name: str, patterns: frozenset) -> bool:
-    return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, unglobstarred(pattern)) for pattern in patterns)
+    return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, pattern.replace(GLOBSTAR, "*")) for pattern in patterns)
 
 
 def named(root: Path, refs: tuple[str, ...], name: str, inputs: frozenset) -> bool:

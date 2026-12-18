@@ -144,8 +144,10 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/[!x]*.txt', recursive=True))\n", "docs/other.txt"),
         ("scripts/collect.py", "from pathlib import Path\nprint(list(Path('.').rglob('*')))\n", "docs/other.txt"),
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/**/README*.md', recursive=True))\n", "README.md"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/[α].txt', recursive=True))\n", "docs/α.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('*/**/banner*.txt', recursive=True))\n", "docs/banner.txt"),
     ],
-    ids=["agent-instruction-binds-folder", "script-globs-suffix", "negated-class", "quoted-wildcard-only", "repeated-globstar"],
+    ids=["agent-instruction-binds-folder", "script-globs-suffix", "negated-class", "quoted-wildcard-only", "repeated-globstar", "unicode-class", "internal-globstar"],
 )
 def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
     target.commit({referrer: text})

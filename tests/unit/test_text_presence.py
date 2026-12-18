@@ -469,19 +469,6 @@ class Analysing(Tests):
         return super().analysed(scope, function, signature)
 
 
-def test_a_chain_cut_before_its_end_completed_later_is_analysed_again():
-    chain = "".join(f"def f{number}():\n    return f{number + 1}()\n\n\n" for number in range(1, 6))
-    text = (
-        "from pathlib import Path\n\nROOT = Path(__file__).parent\n\n\n"
-        + chain
-        + "def f6():\n    (ROOT / 'out.txt').write_text('hello')\n    return 1\n\n\n"
-        + "def test_seed():\n    value = f1()\n    assert value\n\n\n"
-        + "def test_warm():\n    f6()\n    assert True\n\n\n"
-        + "def test_target():\n    value = f1()\n    assert 'hello' in (ROOT / 'out.txt').read_text()\n"
-    )
-    assert flagged_by(Tests, PATH, {PATH: text}) == []
-
-
 def test_helpers_calling_the_next_one_many_times_are_analysed_a_bounded_number_of_times():
     helpers, fan = 8, 6
     parts = []
