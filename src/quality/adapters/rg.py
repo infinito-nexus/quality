@@ -3,9 +3,10 @@ import json
 import os
 import re
 
+from quality import QualityError
 from quality.adapters.base import Command, known_path, thread_args
 from quality.gate import code_hit
-from quality.linearre import searches
+from quality.linearre import program, searches
 from quality.ruledata import require
 from quality.shellview import code_view
 from quality.suppress import (
@@ -14,6 +15,8 @@ from quality.suppress import (
     PRAGMAS_ALLOWED,
     declaration,
 )
+
+PRAGMA_WORK = "pragma_work"
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -103,7 +106,14 @@ def match_rows(data: dict) -> list:
     """
     text = reported_bytes(data["lines"])
     first = data["line_number"]
-    return sorted({first + text[: item["start"]].count(b"\n") for item in data["submatches"]} or {first})  # nocheck: clean.default-value -- an event without submatches starts on its first line
+    rows = set()
+    row = first
+    seen = 0
+    for start in sorted(item["start"] for item in data["submatches"]):
+        row += text.count(b"\n", seen, start)
+        seen = start
+        rows.add(row)
+    return sorted(rows or {first})  # nocheck: clean.default-value -- an event without submatches starts on its first line
 
 
 def inside_comment(pattern: str, snapshot, path: str, row: int) -> bool:
@@ -133,15 +143,38 @@ def allowed_pragmas(settings: dict, snapshot, where: str) -> list:
     return [(pattern, cap) for pattern in declaration(snapshot.data(DECLARATION_FILE), None, cap)[PRAGMAS_ALLOWED]]
 
 
-def excused(allowed: list, snapshot, path: str, row: int) -> bool:
+def excused(allowed: list, snapshot, path: str, row: int, work: int) -> bool:
+    """
+    Args:
+        allowed: Allowed pragma regexes with their caps, see allowed_pragmas().
+        snapshot: Snapshot under check.
+        path: File of the match.
+        row: Line of the match.
+        work: `pragma_work` of the rule's settings, the most steps times
+            characters the allowed regexes may cost on one comment.
+
+    Returns:
+        Whether the comment on the line matches an allowed regex.
+
+    Raises:
+        QualityError: The allowed regexes would cost the comment more than
+            `work`.
+    """
     comment = snapshot.comment(path, row)
-    return comment is not None and any(searches(pattern, comment, cap) for pattern, cap in allowed)
+    if comment is None:
+        return False
+    cost = sum(len(program(pattern, cap)) for pattern, cap in allowed) * (len(comment) + 1)
+    if cost > work:
+        raise QualityError(f"{path}:{row}: the comment is too long for the allowed pragmas of {DECLARATION_FILE}: {cost} steps exceed pragma_work {work}")
+    return any(searches(pattern, comment, cap) for pattern, cap in allowed)
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     binding = command.bound[0].binding
     pattern = binding.settings["pattern"]
-    allowed = allowed_pragmas(binding.settings, snapshot, f"enforcer of {binding.rule.id}")
+    where = f"enforcer of {binding.rule.id}"
+    allowed = allowed_pragmas(binding.settings, snapshot, where)
+    work = require(binding.settings, PRAGMA_WORK, where) if allowed else 0
     hits = []
     for line in stdout.splitlines():
         event = json.loads(line)
@@ -152,6 +185,6 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         for row in match_rows(event["data"]):
             if comment_only and not inside_comment(pattern, snapshot, path, row):
                 continue
-            if not excused(allowed, snapshot, path, row):
+            if not excused(allowed, snapshot, path, row, work):
                 hits.append(code_hit(binding.rule, path, row, "", snapshot))
     return hits

@@ -124,13 +124,17 @@ def test_login_state_bound(provider):
     assert client.get(f"/account/callback?state={second_state}&code=c", headers=headers()).status_code == 403
 
 
-def test_logout(provider):
-    app, _state, fake = provider
-    client = app.test_client(use_cookies=False)
+def signed_in_logout(client, fake):
     flow, login_state, nonce = start(client)
     fake.claims = claims(nonce)
     session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
-    response = client.get("/account/logout", headers=headers(**session_cookie(session)))
+    return session, client.get("/account/logout", headers=headers(**session_cookie(session)))
+
+
+def test_logout(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    session, response = signed_in_logout(client, fake)
     assert response.status_code == 302
     location = urlsplit(response.headers["Location"])
     assert f"{location.scheme}://{location.netloc}{location.path}" == DISCOVERY["end_session_endpoint"]
@@ -222,3 +226,44 @@ def test_logins_from_many_addresses_count_without_walking_every_bucket(tmp_path,
     addresses = [f"203.0.113.{n}" for n in range(10, 20)] + ["203.0.113.10"]
     statuses = [client.get("/account/login", headers=headers(address=address)).status_code for address in addresses]
     assert statuses == [302] * 10 + [429]
+
+
+def test_failed_discovery_is_not_refetched_while_the_negative_cache_holds(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    login = app.extensions["quality"]["login"]
+    fetches = []
+
+    def stalled(url):
+        fetches.append(url)
+        raise OSError("issuer stalled")
+
+    monkeypatch.setattr(login, "fetch", stalled)
+    client = app.test_client(use_cookies=False)
+    for _ in range(5):
+        with pytest.raises((OSError, login_module.DiscoveryUnavailable)):
+            login.discovery()
+        client.get("/account/logout", headers=headers())
+    assert len(fetches) == 1
+
+
+def test_logout_without_cached_metadata_never_fetches_and_is_limited_per_address(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fetches = []
+    monkeypatch.setattr(app.extensions["quality"]["login"], "fetch", lambda url: fetches.append(url))
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/logout", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [302, 302, 429]
+    assert fetches == []
+
+
+def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_cookie(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    _session, response = signed_in_logout(client, fake)
+    assert response.status_code == 429
+    _value, cleared = cookie_value(response, "__Host-quality-session")
+    assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
+    assert app.extensions["quality"]["login"].sessions == {}

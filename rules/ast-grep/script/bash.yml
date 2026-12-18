@@ -57,7 +57,7 @@ rule:
         kind: heredoc_start
         regex: '[''"\\]'
 metadata:
-  rows: '(?m)^(?:[^#\n]|(?<=[^ \t\n])#)*?(?<!\\)\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*\})'
+  rows: '(?m)^(?:[^#\n]|(?<=[^ \t\n])#)*?(?<!\\)\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*)?\})'
 ---
 id: clean.default-value/escaped
 language: bash
@@ -73,7 +73,7 @@ rule:
     not:
       regex: '[''"\\]'
 metadata:
-  rows: '(?m)^(?:[^#\n]|(?<=[^ \t\n])#)*?(?<!\\)\\\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*\})'
+  rows: '(?m)^(?:[^#\n]|(?<=[^ \t\n])#)*?(?<!\\)\\\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*)?\})'
 ---
 id: test.text-presence/bash
 language: bash

@@ -91,14 +91,18 @@ def test_every_refused_reuse_or_attest_empties_the_accept_commands(target, refus
     assert commands.read_text(encoding="utf-8") == ""
 
 
+def assert_plans_the_audit(target, *options):
+    result = target.prepare(*options)
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
+
+
 @pytest.mark.parametrize("image", ["Dockerfile.png", "requirements-graph.png"])
 def test_an_image_named_like_a_build_input_never_stops_the_plan(target, image):
     (target.repo / "docs").mkdir()
     (target.repo / "docs" / image).write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff")
     target.commit({"app.py": "print(2)\n"})
-    result = target.prepare()
-    assert result.returncode == 0, result.stderr
-    assert "verdict" not in json.loads(result.stdout)
+    assert_plans_the_audit(target)
 
 
 @pytest.mark.parametrize("changed", ["app.py", "docs/guide.md"], ids=["code", "docs"])
@@ -107,9 +111,7 @@ def test_an_unreadable_build_file_candidate_plans_the_full_audit(target, changed
     (target.repo / "assets" / "Dockerfile.bin").write_bytes(b"\xff\xfe\x00COPY")
     target.commit({"docs/guide.md": "one\n"})
     target.commit({changed: "two\n"})
-    result = target.prepare("--range", "HEAD~1..HEAD")
-    assert result.returncode == 0, result.stderr
-    assert "verdict" not in json.loads(result.stdout)
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
 @pytest.mark.parametrize(
@@ -125,17 +127,62 @@ def test_an_unreadable_build_file_candidate_plans_the_full_audit(target, changed
 def test_a_document_a_build_file_pulls_in_is_never_docs(target, referrer, text, doc):
     target.commit({referrer: text, doc: "one\n"})
     target.commit({doc: "two\n"})
-    result = target.prepare("--range", "HEAD~1..HEAD")
-    assert result.returncode == 0, result.stderr
-    assert "verdict" not in json.loads(result.stdout)
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
 def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
     target.commit({"app.py": "print(open('docs/banner.txt').read())\n", "docs/banner.txt": "hello\n"})
     target.commit({"docs/banner.txt": "changed\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    ("referrer", "text", "doc"),
+    [
+        ("AGENTS.md", "Agents MUST read every file under docs/contributing/ before any change.\n", "docs/contributing/new.md"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/*.txt', recursive=True))\n", "docs/other.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/[!x]*.txt', recursive=True))\n", "docs/other.txt"),
+        ("scripts/collect.py", "from pathlib import Path\nprint(list(Path('.').rglob('*')))\n", "docs/other.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/**/README*.md', recursive=True))\n", "README.md"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/[α].txt', recursive=True))\n", "docs/α.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('*/**/banner*.txt', recursive=True))\n", "docs/banner.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/*[ ]*.txt', recursive=True))\n", "docs/user guide.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob(\"**/['a].txt\", recursive=True))\n", "docs/a.txt"),
+        ("scripts/collect.sh", "sh -c 'cat */*.txt'\n", "docs/other.txt"),
+    ],
+    ids=[
+        "agent-instruction-binds-folder",
+        "script-globs-suffix",
+        "negated-class",
+        "quoted-wildcard-only",
+        "repeated-globstar",
+        "unicode-class",
+        "internal-globstar",
+        "space-class",
+        "other-quote-class",
+        "glob-inside-quoted-command",
+    ],
+)
+def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
+    target.commit({referrer: text})
+    target.commit({doc: "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize("setting", ["grep.lineNumber", "grep.column"])
+def test_a_glob_reference_reaches_its_document_whatever_the_grep_config(target, setting):
+    target.git("config", setting, "true")
+    target.commit({"scripts/collect.py": "import glob\nprint(glob.glob('**/*.txt', recursive=True))\n"})
+    target.commit({"docs/other.txt": "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+def test_a_document_nothing_reaches_stays_docs_only(target):
+    target.commit({"scripts/collect.py": "print(2 * 3)\n"})
+    target.commit({"docs/contributing/new.md": "new\n"})
     result = target.prepare("--range", "HEAD~1..HEAD")
     assert result.returncode == 0, result.stderr
-    assert "verdict" not in json.loads(result.stdout)
+    assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
 
 
 def test_a_medusa_report_of_another_tree_is_refused(target):

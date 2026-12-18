@@ -238,6 +238,8 @@ class Program:
     def __init__(self, index: Index):
         self.index = index
         self.summaries = {}
+        self.cut_summaries = {}
+        self.settled = 0
         self.envs = {}
         self.attributes = {}
         self.globals = {}
@@ -427,12 +429,18 @@ class Program:
             return self.summaries[key]
         if scope.depth > DEPTH:
             return CUT
+        cut_key = (key, scope.depth)
+        if cut_key in self.cut_summaries and self.cut_summaries[cut_key][0] == self.settled:
+            return self.cut_summaries[cut_key][1]
         self.summaries[key] = BLANK
         summary = self.analysed(scope, function, dict(signature))
         if summary.cut:
             del self.summaries[key]
+            self.settled += 1
+            self.cut_summaries[cut_key] = (self.settled, summary)
         else:
             self.summaries[key] = summary
+            self.settled += 1
         return summary
 
     def analysed(self, scope: Scope, function, signature: dict) -> Summary:

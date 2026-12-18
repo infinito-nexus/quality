@@ -89,9 +89,13 @@ def local_literals(function) -> dict:
         changed in place afterwards.
     """
     stores = Counter(node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
-    assignments = [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign))]
+    assigned = {}
+    for node in ast.walk(function):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for name in assigned_names(node):
+                assigned.setdefault(name, []).append(node)
     found = dict.fromkeys(parameters(function))
-    found.update({name: single_value(assignments, name) if count == 1 else None for name, count in stores.items()})
+    found.update({name: single_value(assigned.get(name, []), name) if count == 1 else None for name, count in stores.items()})
     found.update(dict.fromkeys(mutated(function)))
     return found
 
@@ -207,7 +211,12 @@ class Pinning(Analyzer):
 
     def module_constant(self, module: Module, name: str):
         found = self.program.index.lookup(module, name, 0)
-        return single_value(found[1].assignments, found[2]) if found is not None and found[0] == "constant" else None
+        if found is None or found[0] != "constant":
+            return None
+        held, key = found[1], found[2]
+        if key not in held.constants:
+            held.constants[key] = single_value(held.assigned[key], key)
+        return held.constants[key]
 
     def member_constant(self, owner: str, attr: str):
         if owner in SELF:

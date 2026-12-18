@@ -84,6 +84,14 @@ def test_a_tag_signed_by_an_unlisted_key_is_refused(repo: dict):
     assert gate(repo, "v1.0.3").returncode != 0
 
 
+def test_a_signed_tag_object_pushed_under_another_tag_name_is_refused(repo: dict):
+    tag(repo, "v1.0.5", repo["trusted"], "trusted", True)
+    signed = run(["git", "rev-parse", "refs/tags/v1.0.5"], repo["work"], repo["base"]).stdout.strip()
+    assert run(["git", "update-ref", "refs/tags/v1.0.6", signed], repo["work"], repo["base"]).returncode == 0
+    assert gate(repo, "v1.0.5").returncode == 0
+    assert gate(repo, "v1.0.6").returncode != 0
+
+
 def test_a_listed_signers_tag_on_another_commit_than_the_build_is_refused(repo: dict):
     tag(repo, "v1.0.4", repo["trusted"], "trusted", True)
     run(["git", "commit", "-q", "--allow-empty", "-m", "after the tag"], repo["work"], repo["base"])

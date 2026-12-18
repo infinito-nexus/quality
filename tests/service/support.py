@@ -65,9 +65,10 @@ def load_module(name, path):
 def load_launcher():
     """
     Returns:
-        The launcher script imported as the module `launcher`, after the job_storage module it imports from its own folder.
+        The launcher script imported as the module `launcher`, after the job_storage and reports modules it imports from its own folder.
     """
     load_module("job_storage", SCRIPT.with_name("job_storage.py"))
+    load_module("reports", SCRIPT.with_name("reports.py"))
     return load_module("launcher", SCRIPT)
 
 

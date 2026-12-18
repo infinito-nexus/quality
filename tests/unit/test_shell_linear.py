@@ -1,8 +1,13 @@
+import itertools
+import re
 import sys
 import time
+from re import _constants as sre
+from re import _parser
 
 import pytest
 
+from quality import linearre
 from quality.embedded import shell
 from quality.embedded.logic import logic_lines, shell_logic
 from quality.embedded.shell import Scanner, argv_findings, embedded_bodies
@@ -227,3 +232,28 @@ def test_the_step_shell_beats_the_job_default_and_that_the_workflow_default(root
     data = f"on: push\n{top}jobs:\n  a:\n{own}    steps:\n      - name: x\n{mine}        run: make | cat\n".encode()
     lines = logic_lines(shell_runs(data))
     assert [kind for _, kind in lines] == expected
+
+
+def unbounded(item) -> bool:
+    return item[0] == sre.MAX_REPEAT and item[1][1] == sre.MAXREPEAT
+
+
+def holds(parsed, repeat, char: str) -> bool:
+    inner = repeat[1][2]
+    return linearre.single(inner[0][0], inner[0][1], parsed.state, parsed.state.flags).match(char) is not None
+
+
+@pytest.mark.parametrize("flag", shell.FLAGS, ids=lambda flag: flag.pattern)
+def test_a_code_flag_pattern_keeps_two_stars_apart_by_a_character_the_first_refuses(flag):
+    parsed = _parser.parse(flag.pattern, 0)
+    items = list(parsed)
+    stars = [place for place, item in enumerate(items) if unbounded(item)]
+    for first, second in itertools.pairwise(stars):
+        between = [item for item in items[first + 1 : second] if item[0] == sre.LITERAL]
+        assert between
+        assert not holds(parsed, items[first], chr(between[0][1]))
+
+
+@pytest.mark.parametrize("word", ["".join(chars) for size in range(1, 6) for chars in itertools.product("-cCa+!", repeat=size)])
+def test_the_shell_flag_matches_the_words_it_always_matched(word):
+    assert (shell.SHELL_FLAG.fullmatch(word) is not None) is (re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word) is not None)

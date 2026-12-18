@@ -75,3 +75,13 @@ def test_a_sibling_comprehension_does_not_make_nested_arguments_evaluate_twice(d
 def test_an_unpacked_call_sees_a_name_a_walrus_binds_before_it(source):
     found = analyzer({"x": frozenset(), "data": frozenset({MARK}), "str": frozenset()}).taint(ast.parse(source, mode="eval").body)
     assert MARK in found
+
+
+@pytest.mark.parametrize("depth", [6, 14])
+def test_nested_str_calls_between_comprehensions_evaluate_each_name_a_bounded_number_of_times(depth):
+    source = "x"
+    for _ in range(depth):
+        source = f"((str({source}) + [i for i in y]) == str([j for j in y]))"
+    Counting.names = 0
+    analyzer({"x": frozenset(), "y": frozenset()}).taint(ast.parse(source, mode="eval").body)
+    assert Counting.names <= 8 * depth + 8

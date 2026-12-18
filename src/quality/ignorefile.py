@@ -146,7 +146,28 @@ def parse(content: bytes | None, data: RuleData) -> list:
         return []
     if not isinstance(document, list):
         raise QualityError(f"{IGNORE_FILE}: top level must be a list of entries")
+    refuse_oversize(document, data)
     return [parse_entry(raw, index, data) for index, raw in enumerate(document, start=1)]
+
+
+def refuse_oversize(document: list, data: RuleData) -> None:
+    """
+    Args:
+        document: The entries of the file as loaded.
+        data: Rule data holding the limits `waiver_entries_max` and
+            `waiver_globs_max`.
+
+    Raises:
+        QualityError: The file holds more entries, or its entries more paths
+            in total, than the limits allow.
+    """
+    most = data.limit("waiver_entries_max")
+    if len(document) > most:
+        raise QualityError(f"{IGNORE_FILE}: {len(document)} entries exceed the limit of {most}")
+    globs = sum(len(raw["paths"]) for raw in document if isinstance(raw, dict) and isinstance(raw.get("paths"), list))
+    most = data.limit("waiver_globs_max")
+    if globs > most:
+        raise QualityError(f"{IGNORE_FILE}: {globs} paths exceed the limit of {most}")
 
 
 def folder_entries(files: dict, data: RuleData) -> list:
@@ -254,8 +275,12 @@ def split_ignored(hits: list, soft_entries: list, hard_entries: list) -> tuple:
     """
     kept = []
     applied = []
+    decided = {}
     for hit in hits:
-        entry = waiver_of(hit, soft_entries, hard_entries)
+        key = (hit.rule.id, hit.path)
+        if key not in decided:
+            decided[key] = waiver_of(hit, soft_entries, hard_entries)
+        entry = decided[key]
         if entry is None:
             kept.append(hit)
         elif entry not in applied:

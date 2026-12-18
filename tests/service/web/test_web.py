@@ -18,6 +18,7 @@ from tests.service.webapp import (
     text_job,
 )
 
+pages_module = importlib.import_module("quality_web.pages")
 ANONYMOUS_OFF = {"access": {"anonymous": False, "captcha": True}}
 CAPTCHA_OFF = {"access": {"anonymous": True, "captcha": False}}
 
@@ -460,3 +461,31 @@ def test_spool_full(tmp_path):
     finally:
         (state / "spool").chmod(0o700)
     assert response.status_code == 429
+
+
+def test_report_page_renders_once_for_many_views_of_one_stored_report(tmp_path, monkeypatch):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=1000))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    path = state / "reports" / f"{'1' * 32}.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    renders = []
+    original = pages_module.render_template
+    monkeypatch.setattr(pages_module, "render_template", lambda name, **context: renders.append(name) or original(name, **context))
+    client = app.test_client(use_cookies=False)
+    for _ in range(20):
+        assert client.get(f"/r/{'1' * 32}", headers=headers()).status_code == 200
+    assert renders == ["report.html.j2"]
+    path.write_text(json.dumps({**document, "reason": "invalid report"}), encoding="utf-8")
+    assert client.get(f"/r/{'1' * 32}", headers=headers()).status_code == 200
+    assert renders == ["report.html.j2", "report.html.j2"]
+
+
+def test_report_page_cache_separates_an_explicit_language_choice(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=1000))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    implicit = client.get(f"/r/{'1' * 32}", headers=headers(**{"Accept-Language": "en"})).get_data(as_text=True)
+    explicit = client.get(f"/r/{'1' * 32}?lang=en", headers=headers(**{"Accept-Language": "en"})).get_data(as_text=True)
+    assert "lang=en" not in implicit
+    assert "lang=en" in explicit

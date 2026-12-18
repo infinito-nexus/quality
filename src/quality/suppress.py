@@ -17,6 +17,7 @@ DECLARATION_FILE = ".quality/comments.yml"
 DIRECTIVES = "directives"
 PRAGMAS_ALLOWED = "pragmas_allowed"
 PATTERN_STEPS = "pattern_steps"
+STEPS = "steps"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
 
@@ -118,13 +119,28 @@ def with_declaration(comments: dict, declared: dict) -> dict:
 
     Returns:
         comments.yml with the declared directive groups after the
-        catalogue's and the declared allowed pragmas.
+        catalogue's and the declared allowed pragmas. A declared group with
+        a `position` carries the `pattern_steps` cap as `steps`, so
+        astgrep.placed() matches it with linearre instead of Python's
+        backtracking engine.
+
+    Raises:
+        QualityError: A declared group with a `position` whose directive
+            form linearre.program() refuses under the cap.
     """
     return {
         **comments,
-        DIRECTIVES: [*spellings(comments, DIRECTIVES), *declared[DIRECTIVES]],
+        DIRECTIVES: [*spellings(comments, DIRECTIVES), *(stepped(comments, group) for group in declared[DIRECTIVES])],
         PRAGMAS_ALLOWED: declared[PRAGMAS_ALLOWED],
     }
+
+
+def stepped(comments: dict, group: dict) -> dict:
+    if "position" not in group:
+        return group
+    cap = spellings(comments, PATTERN_STEPS)
+    linear(f"^{directive_form(spellings(comments, 'marker'), group)}$", f"{DIRECTIVES} spellings", cap)
+    return {**group, STEPS: cap}
 
 
 def spellings(raw: dict, key: str):
@@ -196,6 +212,18 @@ def directive_form(marker: str, group: dict) -> str:
     return f"{own}{gap}(?:{'|'.join(group['spellings'])})\\s*(?:\\*/|-->)?\\s*"
 
 
+def positional_patterns(marker: str, groups: list) -> list:
+    return [
+        {
+            "pattern": f"^{directive_form(marker, group)}$",
+            "position": group["position"],
+            **({STEPS: group[STEPS]} if STEPS in group else {}),
+        }
+        for group in groups
+        if "position" in group
+    ]
+
+
 def allowed_pattern(raw: dict) -> str:
     return "|".join(raw.get(PRAGMAS_ALLOWED, [])) or NOTHING
 
@@ -237,11 +265,7 @@ def language_patterns(raw: dict, names: list, language: str) -> dict:
     section = f"{marker}\\s*(?:{sections}):\\s*"
     return {
         "@directive": f"^(?:{'|'.join([nocheck, *free])})$",
-        "@positional": [
-            {"pattern": f"^{directive_form(marker, group)}$", "position": group["position"]}
-            for group in groups
-            if "position" in group
-        ],
+        "@positional": positional_patterns(marker, groups),
         "@starter": f"^(?:{'|'.join([section, *prose])})$",
         "@prose-starter": f"^(?:{'|'.join(prose)})$",
         "@entry": f"^{marker}(?:(?:\\t|[ \\t]{{2,}})\\S[\\s\\S]*|[ \\t]*)$",

@@ -1,4 +1,6 @@
 import ast
+from collections import Counter
+from functools import cached_property, partial
 
 from quality.adapters.pylabels import is_name
 
@@ -101,48 +103,108 @@ def skip_steps(statements: list) -> frozenset:
         A cursor is a name the loop's test reads, its body indexes with,
         as `lines[index]`, and nothing after the loop reads.
     """
-    return frozenset(id(item) for loop in loops(statements) for item in cursor_steps(loop, read_beyond(statements, loop)))
+    return Body(statements).steps
 
 
-def read_beyond(statements: list, loop) -> set:
+class Body:
     """
     Args:
-        statements: A function body.
-        loop: A `while` loop in it.
-
-    Returns:
-        The names the body reads below the loop's body, its `else`
-        included, or anywhere in a loop around it, whose next round reads
-        them after this loop ran; a read above it cannot see a step.
+        statements: A function body. Every whole-body fact is computed once,
+            on first use, and answers each loop and each sentinel `if` of the
+            body from that.
     """
-    inner = {id(node) for part in [loop.test, *loop.body] for node in ast.walk(part)}
-    again = {id(node) for outer in around(statements, loop) for node in ast.walk(outer)}
-    end = loop.body[-1].end_lineno
-    return {node.id for node in loads(statements) if id(node) not in inner and (node.lineno > end or id(node) in again)}
+
+    def __init__(self, statements: list):
+        self.statements = statements
+        self.enclosing = {}
+        self.inside = {}
+        self.inner = {}
+
+    @cached_property
+    def loads(self) -> list:
+        return loads(self.statements)
+
+    @cached_property
+    def last(self) -> dict:
+        return last_lines(self.loads)
+
+    @cached_property
+    def parents(self) -> dict:
+        return parent_map(self.statements)
+
+    @cached_property
+    def unguarded(self) -> dict:
+        return self.last_where(guarded)
+
+    @cached_property
+    def unmessaged(self) -> dict:
+        return self.last_where(messaged)
+
+    def last_where(self, test) -> dict:
+        return last_lines(node for node in self.loads if not test(self.parents, node))
+
+    @cached_property
+    def nest(self) -> dict:
+        found, pending = {}, [(statement, ()) for statement in self.statements]
+        while pending:
+            node, held = pending.pop()
+            if isinstance(node, LOOPS):
+                found[id(node)] = held
+                held = (*held, node)
+            pending.extend((child, held) for child in ast.iter_child_nodes(node))
+        return found
+
+    @cached_property
+    def steps(self) -> frozenset:
+        return frozenset(id(item) for loop in loops(self.statements) for item in cursor_steps(loop, partial(self.read_beyond, loop)))
+
+    def read_beyond(self, loop, name: str) -> bool:
+        """
+        Args:
+            loop: A `while` loop in the body.
+            name: A plain name.
+
+        Returns:
+            True where the body reads the name below the loop's body, its
+            `else` included, or anywhere in a loop around it, whose next
+            round reads it after this loop ran; a read above it cannot see a
+            step.
+        """
+        if read_below(self.last, name, loop.body[-1].end_lineno):
+            return True
+        own = self.counts(self.inner, id(loop), [loop.test, *loop.body])[name]
+        return any(self.counts(self.inside, id(outer), [outer])[name] > own for outer in self.nest[id(loop)])
+
+    def counts(self, cache: dict, key: int, parts: list) -> Counter:
+        if key not in cache:
+            cache[key] = Counter(node.id for part in parts for node in loads([part]))
+        return cache[key]
+
+    def read_after(self, line: int, names: set) -> set:
+        """
+        Args:
+            line: The last line of a block in the body.
+            names: Names to look for.
+
+        Returns:
+            Those of them the body reads below that line.
+        """
+        return {name for name in names if read_below(self.last, name, line)}
 
 
-def around(statements: list, loop) -> list:
+def last_lines(nodes) -> dict:
     """
     Args:
-        statements: A function body.
-        loop: A loop in it.
+        nodes: Name loads.
 
     Returns:
-        Every loop of the body that holds it.
+        Per name the last line that reads it.
     """
-    return [node for statement in statements for node in ast.walk(statement) if isinstance(node, LOOPS) and node is not loop and any(item is loop for item in ast.walk(node))]
+    return {node.id: node.lineno for node in sorted(nodes, key=lambda node: node.lineno)}
 
 
-def read_after(statements: list, line: int) -> set:
-    """
-    Args:
-        statements: A function body.
-        line: The last line of a block in it.
-
-    Returns:
-        The names it reads below that line.
-    """
-    return {node.id for node in loads(statements) if node.lineno > line}
+def read_below(last: dict, name: str, line: int) -> bool:
+    return name in last and last[name] > line
 
 
 def loops(statements: list) -> list:
@@ -156,18 +218,19 @@ def loops(statements: list) -> list:
     return [node for statement in statements for node in ast.walk(statement) if isinstance(node, ast.While)]
 
 
-def cursors(loop, outside: set) -> tuple:
+def cursors(loop, outside) -> tuple:
     """
     Args:
         loop: A `while` loop.
-        outside: Names read after the loop, see read_beyond().
+        outside: Tells whether a name is read after the loop, see
+            Body.read_beyond().
 
     Returns:
         The names its test reads and its body indexes with, as `index` in
         `lines[index]`, that nothing outside reads.
     """
     indexes = {node.slice.id for node in ast.walk(loop) if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Name)}
-    return tuple((names_in(loop.test) & indexes) - outside)
+    return tuple(name for name in names_in(loop.test) & indexes if not outside(name))
 
 
 def skip_bodies(loop) -> list:
@@ -182,11 +245,12 @@ def skip_bodies(loop) -> list:
     return [node.body for node in own_nodes(loop.body) if isinstance(node, ast.If) and isinstance(node.body[-1], ast.Continue)]
 
 
-def cursor_steps(loop, outside: set) -> list:
+def cursor_steps(loop, outside) -> list:
     """
     Args:
         loop: A `while` loop.
-        outside: Names read after the loop, see read_beyond().
+        outside: Tells whether a name is read after the loop, see
+            Body.read_beyond().
 
     Returns:
         The integer steps of its cursors standing directly in the body of
@@ -217,12 +281,12 @@ def own_nodes(statements: list) -> list:
     return found
 
 
-def refills(body: list, name: str, statements: list) -> bool:
+def refills(body: list, name: str, index: Body) -> bool:
     """
     Args:
         body: Body of an `if`.
         name: A sentinel its test checks for None.
-        statements: The function body holding the `if`.
+        index: The function body holding the `if`.
 
     Returns:
         True where the body, through nested `if`s, fills the sentinel and
@@ -236,9 +300,9 @@ def refills(body: list, name: str, statements: list) -> bool:
         return False
     line = body[-1].end_lineno
     filled = [node for node in nodes if isinstance(node, ast.Assign)]
-    if not assigns_only(filled, name, tested_names(nodes) - read_after(statements, line)):
+    if not assigns_only(filled, name, tested_names(nodes) - index.read_after(line, tested_names(nodes))):
         return False
-    return quiet_below(statements, line, name, labels_of(filled, name))
+    return quiet_below(index, line, name, labels_of(filled, name))
 
 
 def tested_names(nodes: list) -> set:
@@ -264,10 +328,10 @@ def labels_of(filled: list, name: str) -> set:
     return {item.id for node in filled for target in node.targets if isinstance(target, ast.Tuple) for item in target.elts if not is_name(item, (name,))}
 
 
-def quiet_below(statements: list, line: int, name: str, labels: set) -> bool:
+def quiet_below(index: Body, line: int, name: str, labels: set) -> bool:
     """
     Args:
-        statements: A function body.
+        index: The function body.
         line: The last line of a refill body in it.
         name: The sentinel.
         labels: Names the refill packs beside it.
@@ -279,10 +343,7 @@ def quiet_below(statements: list, line: int, name: str, labels: set) -> bool:
         to a call, as `found.append(f"{rel}: {shape}")`, so neither decides
         a finding.
     """
-    parents = parent_map(statements)
-    reads = [node for node in loads(statements) if node.lineno > line]
-    sentinel = all(guarded(parents, node) for node in reads if node.id == name)
-    return sentinel and all(messaged(parents, node) for node in reads if node.id in labels)
+    return not read_below(index.unguarded, name, line) and not any(read_below(index.unmessaged, label, line) for label in labels)
 
 
 def parent_map(statements: list) -> dict:

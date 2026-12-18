@@ -1,4 +1,5 @@
 import fnmatch
+import itertools
 import json
 import posixpath
 import re
@@ -24,6 +25,11 @@ INSTRUCTION_SUFFIXES = (".instructions.md", ".prompt.md", ".chatmode.md")
 AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".gemini", ".cursor", ".clinerules", ".windsurf", ".roo", ".kiro", ".junie"})
 STAGE = "--from="
 NO_MATCH = 1
+GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
+QUOTED_GLOB = "\"[^\"]*[*?[][^\"]*\"|'[^']*[*?[][^']*'"
+QUOTES = "\"'"
+GLOB_ONLY = "*?[]!"
+GLOBSTAR = "**/"
 
 
 def manifest(name: str) -> bool:
@@ -182,15 +188,52 @@ def listed(path: Path, folders: set) -> bool:
     return suffix in DOCS and kept and not any(part.startswith(".") for part in path.parts)
 
 
+def grepped(root: Path, ref: str, *options: str) -> str:
+    result = subprocess.run(["git", "grep", "-I", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--"], cwd=root, capture_output=True, text=True, check=False)
+    if result.returncode not in {0, NO_MATCH}:
+        raise Usage(f"git grep in {ref} exited {result.returncode}: {result.stderr.strip()}")
+    return result.stdout
+
+
 def mentioning(root: Path, ref: str, name: str) -> list[str]:
     """
     Returns:
-        Every text file of ref whose content holds the base name of name.
+        Every text file of ref whose content holds the base name of name or,
+        as a whole word, the name of a folder above it, as an instruction to
+        read every file under docs/contributing/ does.
     """
-    result = subprocess.run(["git", "grep", "-I", "-l", "-z", "-F", "-e", posixpath.basename(name), ref, "--"], cwd=root, capture_output=True, text=True, check=False)
-    if result.returncode not in {0, NO_MATCH}:
-        raise Usage(f"git grep in {ref} exited {result.returncode}: {result.stderr.strip()}")
-    return [found.removeprefix(f"{ref}:") for found in result.stdout.split("\0") if found]
+    listing = grepped(root, ref, "-l", "-F", "-e", posixpath.basename(name))
+    folders = [arg for folder in posixpath.dirname(name).split("/") if folder for arg in ("-e", folder)]
+    if folders:
+        listing += grepped(root, ref, "-l", "-w", "-F", *folders)
+    return [found.removeprefix(f"{ref}:") for found in listing.split("\0") if found]
+
+
+def globs(root: Path, refs: tuple[str, ...], inputs: frozenset) -> frozenset:
+    """
+    Args:
+        root: The target's work tree.
+        refs: The range's start and end.
+        inputs: The paths, folders and globs manifests and container files pull in.
+
+    Returns:
+        Every glob a text file of either end that is no documentation holds,
+        relative to the root, without a leading ./ or /, and holding more
+        than glob characters.
+    """
+    found = set()
+    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB)):
+        for row in grepped(root, ref, "-o", "-E", "-e", expression).split("\n"):
+            other, separator, token = row.partition("\0")
+            quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
+            pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
+            if separator and (quoted or pattern.strip(GLOB_ONLY)) and not documentation(other.removeprefix(f"{ref}:"), inputs):
+                found.add(pattern)
+    return frozenset(found)
+
+
+def globbed(name: str, patterns: frozenset) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, pattern.replace(GLOBSTAR, "*")) for pattern in patterns)
 
 
 def named(root: Path, refs: tuple[str, ...], name: str, inputs: frozenset) -> bool:
@@ -203,8 +246,9 @@ def named(root: Path, refs: tuple[str, ...], name: str, inputs: frozenset) -> bo
 
     Returns:
         True when a file of either end that is no documentation names the
-        path or its base name, as code that reads the file at run time, a CI
-        step, tox.ini or pyproject.toml does.
+        path, its base name or a folder above it, as code that reads the
+        file at run time, a CI step, tox.ini, pyproject.toml or an agent
+        instruction that binds a whole folder does.
     """
     return any(other != name and not documentation(other, inputs) for ref in refs for other in mentioning(root, ref, name))
 
@@ -219,8 +263,9 @@ def docs_only(root: Path, plan: dict) -> bool:
         True when the range has no seed and every added, changed, deleted or
         renamed path is documentation: no build input, no agent instruction,
         nothing under an agent directory and nothing a non-documentation
-        file names; False when a manifest or container file of either end
-        is no text it can decode.
+        file names, names a folder of or matches with a glob; False when a
+        manifest, container file or grep result of either end is no text it
+        can decode.
     """
     if plan["seeds"]:
         return False
@@ -236,4 +281,5 @@ def documented(root: Path, start: str, end: str) -> bool:
     touched = changed(root, start, end)
     if not all(documentation(name, inputs) for name in touched):
         return False
-    return not any(named(root, (start, end), name, inputs) for name in touched)
+    patterns = globs(root, (start, end), inputs)
+    return not any(globbed(name, patterns) or named(root, (start, end), name, inputs) for name in touched)

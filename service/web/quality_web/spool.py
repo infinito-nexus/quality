@@ -56,6 +56,22 @@ class Spool:
         except FileNotFoundError:
             return None
 
+    def stamp(self, job_id):
+        """
+        Args:
+            job_id: Id from the report link.
+
+        Returns:
+            (inode, mtime in ns, size) of the report file, which changes whenever the stored report does, or None when there is none.
+        """
+        if not launcher.JOB_ID.match(job_id):
+            return None
+        try:
+            info = os.stat(os.path.join(self.reports, f"{job_id}.json"))
+        except FileNotFoundError:
+            return None
+        return info.st_ino, info.st_mtime_ns, info.st_size
+
     def status(self, job_id):
         """
         Args:

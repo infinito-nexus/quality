@@ -1,6 +1,5 @@
 import ast
 
-from quality.adapters.pybookkeeping import skip_steps
 from quality.adapters.pylabels import (
     ABSENT,
     ARITY,
@@ -151,6 +150,7 @@ class Analyzer(Expressions):
         self.listed = None
         self.reset = None
         self.steps = None
+        self.indexed = None
         self.fills = None
         self.memo = {}
         self.supplied = {}
@@ -285,7 +285,7 @@ class Analyzer(Expressions):
 
     def skip_step(self, node) -> bool:
         if self.steps is None:
-            self.steps = skip_steps(self.root or [])
+            self.steps = self.index().steps
         return id(node) in self.steps
 
     def step_condition(self):

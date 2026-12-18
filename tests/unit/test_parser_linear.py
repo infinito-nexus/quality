@@ -10,15 +10,6 @@ from tests.unit.test_pytaint_memo import Counting, analyzer
 SIZE = 300
 
 
-class Reads(list):
-    reads = 0
-
-    def __getitem__(self, index):
-        if isinstance(index, int):
-            Reads.reads += 1
-        return super().__getitem__(index)
-
-
 class Visits(list):
     visits = 0
 
@@ -69,17 +60,32 @@ def test_a_script_node_under_two_keys_is_recorded_once():
     assert [entry[0] for entry in found] == [("b", "run")]
 
 
-def test_an_unterminated_heredoc_is_scanned_for_once(monkeypatch):
-    original = recipes.terminator
+class Strips(str):
+    strips = 0
 
-    def counting(lines, *rest):
-        return original(Reads(lines), *rest)
+    def strip(self, *chars):
+        Strips.strips += 1
+        return super().strip(*chars)
 
-    monkeypatch.setattr(recipes, "terminator", counting)
-    Reads.reads = 0
-    runs = recipes.run_bodies("FROM a\n" + "RUN cat <<X\n" * SIZE)
+
+class Dockerfile(str):
+    def split(self, *args):
+        return [Strips(line) for line in super().split(*args)]
+
+
+def test_unterminated_heredocs_with_distinct_names_strip_each_line_once():
+    Strips.strips = 0
+    text = Dockerfile("FROM a\n" + "".join(f"RUN cat <<d{number}\n" for number in range(SIZE)))
+    runs = recipes.run_bodies(text)
     assert len(runs) == SIZE
-    assert Reads.reads <= 4 * SIZE
+    assert Strips.strips <= 4 * SIZE
+
+
+def test_an_unterminated_heredoc_repeated_is_scanned_for_once():
+    Strips.strips = 0
+    runs = recipes.run_bodies(Dockerfile("FROM a\n" + "RUN cat <<X\n" * SIZE))
+    assert len(runs) == SIZE
+    assert Strips.strips <= 4 * SIZE
 
 
 def test_a_terminator_found_after_a_miss_is_still_found():

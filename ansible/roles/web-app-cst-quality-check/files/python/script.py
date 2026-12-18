@@ -10,6 +10,7 @@ Exit codes:
 import base64
 import concurrent.futures
 import contextlib
+import errno
 import ipaddress
 import json
 import os
@@ -24,32 +25,26 @@ import time
 from urllib.parse import urlsplit
 
 import job_storage
+import reports
 from job_storage import CLEAN_ENV, LABEL, JobStorage, touch_beneath, unmount
+from reports import REPORT, REPORT_FILE, REPORT_SHARE, TIERS, fits
 
 JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
-REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
 HOST_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 TOP_LABEL = re.compile(r"^[a-z][a-z0-9-]*$")
 URL_TEXT = re.compile(r"^https://[^\s?#@\\%]{1,2040}$")
 URL_PATH = re.compile(r"^/[A-Za-z0-9._~/-]+$")
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
-TIERS = ("member", "registered", "anonymous")
 ANONYMOUS = str(TIERS.index("anonymous"))
 EXTENSIONS = {"python": "py", "javascript": "js", "typescript": "ts", "shell": "sh", "php": "php", "go": "go", "rust": "rs", "java": "java", "ruby": "rb", "yaml": "yml"}
 LANGUAGES = {**{name: f"snippet.{ext}" for name, ext in EXTENSIONS.items()}, "dockerfile": "Dockerfile"}
-TEXT, LINE, NOTHING, OPTIONAL = (str,), (int, type(None)), type(None), frozenset({"related"})
-FINDING = {"rule": TEXT, "path": TEXT, "line": LINE, "summary": TEXT, "commit": (str, NOTHING), "severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING), "related": [{"path": TEXT, "start": (int,), "end": (int,)}]}
-IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
-NOCHECK = {"path": TEXT, "line": LINE, "rule": TEXT}
-REPORT = {"findings": [FINDING], "ignored": [IGNORED], "nocheck": [NOCHECK], **dict.fromkeys(("architecture", "legal", "legal_blockers", "legal_unchecked"), (int, NOTHING))}
-REPORT.update({"unchecked": "strings", "notes": "strings", "incomplete": "strings", "parse_incomplete": "strings"})
 STEP_USER = "65534:65534"
 TIMEOUT_EXIT = 124
 TOO_LARGE_EXIT = 3
 STOP_GRACE_SECONDS = 15
 STALE_TEMPORARY_SECONDS = 3600
-JOB_OVERHEAD_SECONDS, REPORT_SHARE = 180, 2
+JOB_OVERHEAD_SECONDS = 180
 FETCH_SCRIPT = (
     '{ git -c http.followRedirects=false -c transfer.fsckObjects=true -c "http.userAgent=$2" '
     'clone --quiet --depth 1 --no-checkout --single-branch -- "$1" /src/repo '
@@ -144,31 +139,6 @@ def decoded(text, limit):
     return content
 
 
-def fits(value, kind):
-    """
-    Args:
-        value: Parsed JSON value of the scan step.
-        kind: "strings", a one-item list, a key map whose OPTIONAL keys may be missing, a set of allowed strings, or a tuple of exact types.
-
-    Returns:
-        True when value has exactly that shape; bool never counts as a number.
-    """
-    if kind == "strings":
-        return isinstance(value, list) and all(type(item) is str for item in value)
-    if isinstance(kind, list):
-        return isinstance(value, list) and all(fits(item, kind[0]) for item in value)
-    if isinstance(kind, dict):
-        return fits_map(value, kind)
-    if isinstance(kind, set):
-        return isinstance(value, str) and value in kind
-    return type(value) in kind
-
-
-def fits_map(value, kind):
-    shaped = isinstance(value, dict) and set(kind) - OPTIONAL <= set(value) <= set(kind)
-    return shaped and all(fits(value[key], kind[key]) for key in value)
-
-
 def failed(reason):
     return {"status": "failed", "reason": reason, "finished": int(time.time())}
 
@@ -193,6 +163,8 @@ class Launcher:
         self.config, self.limits = config, config["limits"]
         self.state, self.database = config["state_dir"], config["database"]
         self.unstored = self.stopping = False
+        for tier in TIERS:
+            os.makedirs(self.path("ledger", tier), exist_ok=True)
         self.writer = threading.Lock()
         reserve = start_reserve(self.limits["timeouts"])
         if self.limits["run_seconds"] <= reserve:
@@ -253,6 +225,11 @@ class Launcher:
         for entry in os.scandir(self.path("reports")):
             if REPORT_FILE.match(entry.name) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
                 os.unlink(entry.path)
+        reports.drop_unlinked_unstored(self.state)
+        for tier in TIERS:
+            for entry in reports.ledger(self.state, tier):
+                if entry.stat(follow_symlinks=False).st_nlink < 2:
+                    os.unlink(entry.path)
 
     def claim(self):
         spool = self.path("spool")
@@ -267,12 +244,19 @@ class Launcher:
             else:
                 discard(spool, entry.name)
         names = [name for _tier, _modified, name in sorted(candidates)[: self.limits["jobs_per_run"]]]
+        claimed = []
         for name in names:
             marker = self.path("reports", f"{name[2:34]}.running")
-            with open(marker, "w", encoding="utf-8"):
-                os.chmod(marker, 0o644)
+            try:
+                with open(marker, "w", encoding="utf-8"):
+                    os.chmod(marker, 0o644)
+            except OSError as error:
+                print(f"launcher: job {name[2:34]} not claimed, no room for its marker ({error.strerror}); it stays queued", file=sys.stderr)
+                self.unstored = True
+                break
             os.rename(os.path.join(spool, name), self.path("claimed", name))
-        return names
+            claimed.append(name)
+        return claimed
 
     def read_claimed(self, name):
         directory = os.open(self.path("claimed"), os.O_RDONLY | os.O_DIRECTORY)
@@ -443,33 +427,33 @@ class Launcher:
         try:
             if not self.has_room(size, tier):
                 document = failed("report storage full")
+                if not reports.has_inode(self.state, self.limits, tier):
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
             with open(temporary, "x", encoding="utf-8") as handle:
                 json.dump(document, handle, sort_keys=True)
             os.chmod(temporary, 0o644)
             with contextlib.suppress(FileExistsError):
                 os.link(temporary, final)
+            os.link(final, self.path("ledger", tier, f"{job_id}.json"))
         except OSError as error:
             print(f"launcher: job {job_id} report not stored ({error.strerror}), shown as not checked", file=sys.stderr)
             self.unstored = True
             with contextlib.suppress(OSError):
-                if not os.path.lexists(final):
-                    os.rename(self.path("reports", f"{job_id}.running"), final)
+                marker = self.path("reports", f"{job_id}.running")
+                try:
+                    if not os.path.lexists(final):
+                        reports.link_unstored(self.state, final)
+                except OSError:
+                    os.rename(marker, final)
+                else:
+                    os.unlink(marker)
+                if os.stat(final, follow_symlinks=False).st_ino != reports.unstored_inode(self.state):
+                    os.link(final, self.path("ledger", tier, f"{job_id}.json"))
         finally:
             discard(*os.path.split(temporary))
 
     def has_room(self, size, tier):
-        """
-        Args:
-            size: Bytes of the report about to be stored.
-            tier: Tier of the job; an anonymous report may only fill anonymous_report_percent of the store's share.
-
-        Returns:
-            True when the stored reports plus this one stay within the tier's part of the store's share of state_bytes and state_inodes.
-        """
-        percent = self.limits["anonymous_report_percent"] if tier == "anonymous" else 100
-        stored = [entry.stat(follow_symlinks=False).st_size for entry in os.scandir(self.path("reports")) if entry.name.endswith(".json") and REPORT_FILE.match(entry.name)]
-        fits_bytes = (sum(stored) + size) * 100 <= self.limits["state_bytes"] // REPORT_SHARE * percent
-        return fits_bytes and len(stored) * 100 < self.limits["state_inodes"] // REPORT_SHARE * percent
+        return reports.has_room(self.state, self.limits, size, tier)
 
     def update_database(self):
         age = self.database_age()

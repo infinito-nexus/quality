@@ -1,5 +1,7 @@
 import ast
+from types import SimpleNamespace
 
+from quality.adapters import pybookkeeping
 from quality.adapters.pybookkeeping import skip_steps
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import PRESENT, TAGS
@@ -75,3 +77,52 @@ def test_a_skip_step_after_an_exiting_if_drops_the_tag_of_its_own_if():
     assert analyzer.env["index"] & TAGS == frozenset()
     analyzer.stmt_AugAssign(statements[1].body[1])
     assert PRESENT in analyzer.env["index"]
+
+
+class Walked:
+    visited = 0
+
+    def __getattr__(self, name):
+        return getattr(ast, name)
+
+    def walk(self, node):
+        for item in ast.walk(node):
+            Walked.visited += 1
+            yield item
+
+    def iter_child_nodes(self, node):
+        for item in ast.iter_child_nodes(node):
+            Walked.visited += 1
+            yield item
+
+
+def walked_by(monkeypatch, run) -> int:
+    monkeypatch.setattr(pybookkeeping, "ast", Walked())
+    Walked.visited = 0
+    run()
+    return Walked.visited
+
+
+def analyzer_over(statements: list) -> Analyzer:
+    module = SimpleNamespace(test=True, imports={}, path="m.py")
+    tool = Analyzer(SimpleNamespace(resolve=lambda *_: None), SimpleNamespace(module=module), {}, {})
+    tool.root = statements
+    return tool
+
+
+def test_many_while_loops_cost_the_body_size_once(monkeypatch):
+    loops = 150
+    source = "def test_x():\n    i = 0\n    n = 10\n" + "    while i < n:\n        a[i]\n" * loops + "    i += 1\n"
+    statements = body(source)
+    size = sum(1 for statement in statements for _ in ast.walk(statement))
+    tool = analyzer_over(statements)
+    assert walked_by(monkeypatch, lambda: tool.skip_step(statements[-1])) <= 10 * size
+
+
+def test_many_sentinel_ifs_cost_the_body_size_once(monkeypatch):
+    checks = 150
+    source = "def f():\n    end = None\n" + "    if end is None:\n        end = 1\n" * checks
+    statements = body(source)
+    size = sum(1 for statement in statements for _ in ast.walk(statement))
+    tool = analyzer_over(statements)
+    assert walked_by(monkeypatch, lambda: tool.block(statements)) <= 10 * size
