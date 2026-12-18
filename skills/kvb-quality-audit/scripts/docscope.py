@@ -248,9 +248,20 @@ def named(root: Path, refs: tuple[str, ...], name: str, inputs: frozenset) -> bo
         True when a file of either end that is no documentation names the
         path, its base name or a folder above it, as code that reads the
         file at run time, a CI step, tox.ini, pyproject.toml or an agent
-        instruction that binds a whole folder does.
+        instruction that binds a whole folder does, directly or through a
+        chain of documentation files that each name the next, as an
+        instruction to read CONTRIBUTING.md that names docs/style/ does.
     """
-    return any(other != name and not documentation(other, inputs) for ref in refs for other in mentioning(root, ref, name))
+    seen = {name}
+    todo = [name]
+    while todo:
+        current = todo.pop()
+        for other in {other for ref in refs for other in mentioning(root, ref, current)} - seen:
+            if not documentation(other, inputs):
+                return True
+            seen.add(other)
+            todo.append(other)
+    return False
 
 
 def docs_only(root: Path, plan: dict) -> bool:

@@ -177,9 +177,23 @@ def test_a_glob_reference_reaches_its_document_whatever_the_grep_config(target, 
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
-def test_a_document_nothing_reaches_stays_docs_only(target):
-    target.commit({"scripts/collect.py": "print(2 * 3)\n"})
-    target.commit({"docs/contributing/new.md": "new\n"})
+def test_a_document_an_instruction_reaches_through_a_named_document_is_never_docs(target):
+    target.commit({"AGENTS.md": "Read CONTRIBUTING.md first.\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"})
+    target.commit({"documentation/style/x.md": "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"scripts/collect.py": "print(2 * 3)\n"},
+        {"CONTRIBUTING.md": "Read every file under documentation/style/.\n", "README.md": "See CONTRIBUTING.md.\n"},
+    ],
+    ids=["unrelated-code", "documentation-chain-nothing-binds"],
+)
+def test_a_document_nothing_reaches_stays_docs_only(target, files):
+    target.commit(files)
+    target.commit({"documentation/style/x.md": "new\n"})
     result = target.prepare("--range", "HEAD~1..HEAD")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
