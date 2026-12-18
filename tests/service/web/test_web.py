@@ -478,3 +478,14 @@ def test_report_page_renders_once_for_many_views_of_one_stored_report(tmp_path, 
     path.write_text(json.dumps({**document, "reason": "invalid report"}), encoding="utf-8")
     assert client.get(f"/r/{'1' * 32}", headers=headers()).status_code == 200
     assert renders == ["report.html.j2", "report.html.j2"]
+
+
+def test_report_page_cache_separates_an_explicit_language_choice(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=1000))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    implicit = client.get(f"/r/{'1' * 32}", headers=headers(**{"Accept-Language": "en"})).get_data(as_text=True)
+    explicit = client.get(f"/r/{'1' * 32}?lang=en", headers=headers(**{"Accept-Language": "en"})).get_data(as_text=True)
+    assert "lang=en" not in implicit
+    assert "lang=en" in explicit

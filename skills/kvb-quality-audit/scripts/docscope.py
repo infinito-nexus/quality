@@ -24,8 +24,11 @@ INSTRUCTION_SUFFIXES = (".instructions.md", ".prompt.md", ".chatmode.md")
 AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".gemini", ".cursor", ".clinerules", ".windsurf", ".roo", ".kiro", ".junie"})
 STAGE = "--from="
 NO_MATCH = 1
-GLOB = r"[]A-Za-z0-9_./*?[-]*[*?[][]A-Za-z0-9_./*?[-]*"
-GLOB_ONLY = "*?[]"
+GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
+QUOTED_GLOB = f"[\"']{GLOB}[\"']"
+QUOTES = "\"'"
+GLOB_ONLY = "*?[]!"
+GLOBSTAR = "**/"
 
 
 def manifest(name: str) -> bool:
@@ -219,16 +222,23 @@ def globs(root: Path, refs: tuple[str, ...], inputs: frozenset) -> frozenset:
     """
     found = set()
     for ref in refs:
-        for row in grepped(root, ref, "-o", "-E", "-e", GLOB).split("\n"):
+        for row in grepped(root, ref, "-o", "-E", "-e", QUOTED_GLOB, "-e", GLOB).split("\n"):
             other, separator, token = row.partition("\0")
-            pattern = token.removeprefix("./").removeprefix("/")
-            if separator and pattern.strip(GLOB_ONLY) and not documentation(other.removeprefix(f"{ref}:"), inputs):
+            quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
+            pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
+            if separator and (quoted or pattern.strip(GLOB_ONLY)) and not documentation(other.removeprefix(f"{ref}:"), inputs):
                 found.add(pattern)
     return frozenset(found)
 
 
+def unglobstarred(pattern: str) -> str:
+    while pattern.startswith(GLOBSTAR):
+        pattern = pattern.removeprefix(GLOBSTAR)
+    return pattern
+
+
 def globbed(name: str, patterns: frozenset) -> bool:
-    return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, pattern.removeprefix("**/")) for pattern in patterns)
+    return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, unglobstarred(pattern)) for pattern in patterns)
 
 
 def named(root: Path, refs: tuple[str, ...], name: str, inputs: frozenset) -> bool:

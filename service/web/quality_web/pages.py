@@ -14,6 +14,7 @@ from flask import (
     request,
     url_for,
 )
+from werkzeug.exceptions import TooManyRequests
 
 from quality_web import i18n
 from quality_web.spool import SpoolFull
@@ -247,7 +248,7 @@ def show_report(spool, job_id):
         count_report_view(size)
     if stamp is None:
         return build_page(spool, job_id, size)
-    key = (job_id, stamp, g.language, json.dumps(current_user(), sort_keys=True))
+    key = (job_id, stamp, g.language, g.explicit, json.dumps(current_user(), sort_keys=True))
     return quality()["pages"].page(key, lambda: build_page(spool, job_id, size))
 
 
@@ -281,13 +282,25 @@ def notices():
     return render_template("notices.html.j2", version=version)
 
 
-@pages.get("/account/login")
-def login():
+def require_login():
     if not quality()["login"].available:
         abort(404)
+
+
+def within_login_limit():
     limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
-    if not quality()["limiter"].allow([("login", request.environ["quality.address"], limit)]):
+    return quality()["limiter"].allow([("login", request.environ["quality.address"], limit)])
+
+
+def admit_login():
+    require_login()
+    if not within_login_limit():
         abort(429)
+
+
+@pages.get("/account/login")
+def login():
+    admit_login()
     flow_id, url = quality()["login"].start()
     response = redirect(url)
     response.set_cookie(
@@ -313,11 +326,9 @@ def callback():
 
 @pages.get("/account/logout")
 def logout():
-    if not quality()["login"].available:
-        abort(404)
-    limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
-    if not quality()["limiter"].allow([("login", request.environ["quality.address"], limit)]):
-        abort(429)
+    require_login()
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
+    if not within_login_limit():
+        response = current_app.make_response(current_app.handle_http_exception(TooManyRequests()))
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response

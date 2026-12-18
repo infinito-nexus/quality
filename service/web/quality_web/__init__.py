@@ -45,7 +45,7 @@ def create_app(config_path):
         "login": Login(settings),
         "spool": Spool(settings),
         "renders": threading.BoundedSemaphore(settings["limits"]["report_renders"]),
-        "pages": RenderCache(),
+        "pages": RenderCache(settings["limits"]["retention_hours"] * 3600),
         "languages": i18n.load(i18n.LOCALE),
     }
     legal = PrefixLoader({"legal": FileSystemLoader(settings["legal_dir"])})

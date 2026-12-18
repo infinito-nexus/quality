@@ -251,3 +251,18 @@ def test_logout_without_cached_metadata_never_fetches_and_is_limited_per_address
     statuses = [client.get("/account/logout", headers=headers()).status_code for _ in range(3)]
     assert statuses == [302, 302, 429]
     assert fetches == []
+
+
+def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_cookie(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
+    response = client.get("/account/logout", headers=headers(**session_cookie(session)))
+    assert response.status_code == 429
+    _value, cleared = cookie_value(response, "__Host-quality-session")
+    assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
+    assert app.extensions["quality"]["login"].sessions == {}
