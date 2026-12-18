@@ -14,11 +14,29 @@ class RenderCache:
         self.lock = threading.Lock()
         self.pages = OrderedDict()
         self.retention_seconds = retention_seconds
+        self.sweep_at = None
 
     def expire(self):
         now = time.time()
         for key in [key for key, (deadline, _page) in self.pages.items() if now >= deadline]:
             del self.pages[key]
+
+    def schedule(self):
+        if not self.pages:
+            return
+        deadline = min(deadline for deadline, _page in self.pages.values())
+        if self.sweep_at is not None and self.sweep_at <= deadline:
+            return
+        self.sweep_at = deadline
+        timer = threading.Timer(max(0.0, deadline - time.time()), self.sweep)
+        timer.daemon = True
+        timer.start()
+
+    def sweep(self):
+        with self.lock:
+            self.sweep_at = None
+            self.expire()
+            self.schedule()
 
     def forget(self, job_id):
         """
@@ -37,7 +55,7 @@ class RenderCache:
             render: Callable that builds the page; runs only when the key is not cached.
 
         Returns:
-            The page for the key; every call drops the pages whose report is past its deletion deadline, a page past it is never cached, and the least recently used page goes past RENDER_CACHE_ENTRIES.
+            The page for the key; every call drops the pages whose report is past its deletion deadline, a page past it is never cached, a timer drops them at the earliest deadline without a request, and the least recently used page goes past RENDER_CACHE_ENTRIES.
         """
         deadline = written + self.retention_seconds
         with self.lock:
@@ -51,4 +69,5 @@ class RenderCache:
                 self.pages[key] = (deadline, page)
             while len(self.pages) > RENDER_CACHE_ENTRIES:
                 self.pages.popitem(last=False)
+            self.schedule()
         return page

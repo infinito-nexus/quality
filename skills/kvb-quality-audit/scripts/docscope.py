@@ -1,4 +1,5 @@
 import fnmatch
+import itertools
 import json
 import posixpath
 import re
@@ -221,8 +222,8 @@ def globs(root: Path, refs: tuple[str, ...], inputs: frozenset) -> frozenset:
         than glob characters.
     """
     found = set()
-    for ref in refs:
-        for row in grepped(root, ref, "-o", "-E", "-e", QUOTED_GLOB, "-e", GLOB).split("\n"):
+    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB)):
+        for row in grepped(root, ref, "-o", "-E", "-e", expression).split("\n"):
             other, separator, token = row.partition("\0")
             quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
             pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")

@@ -148,6 +148,7 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
         ("scripts/collect.py", "import glob\nprint(glob.glob('*/**/banner*.txt', recursive=True))\n", "docs/banner.txt"),
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/*[ ]*.txt', recursive=True))\n", "docs/user guide.txt"),
         ("scripts/collect.py", "import glob\nprint(glob.glob(\"**/['a].txt\", recursive=True))\n", "docs/a.txt"),
+        ("scripts/collect.sh", "sh -c 'cat */*.txt'\n", "docs/other.txt"),
     ],
     ids=[
         "agent-instruction-binds-folder",
@@ -159,6 +160,7 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
         "internal-globstar",
         "space-class",
         "other-quote-class",
+        "glob-inside-quoted-command",
     ],
 )
 def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
