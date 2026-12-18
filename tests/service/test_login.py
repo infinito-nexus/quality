@@ -124,13 +124,17 @@ def test_login_state_bound(provider):
     assert client.get(f"/account/callback?state={second_state}&code=c", headers=headers()).status_code == 403
 
 
-def test_logout(provider):
-    app, _state, fake = provider
-    client = app.test_client(use_cookies=False)
+def signed_in_logout(client, fake):
     flow, login_state, nonce = start(client)
     fake.claims = claims(nonce)
     session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
-    response = client.get("/account/logout", headers=headers(**session_cookie(session)))
+    return session, client.get("/account/logout", headers=headers(**session_cookie(session)))
+
+
+def test_logout(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    session, response = signed_in_logout(client, fake)
     assert response.status_code == 302
     location = urlsplit(response.headers["Location"])
     assert f"{location.scheme}://{location.netloc}{location.path}" == DISCOVERY["end_session_endpoint"]
@@ -258,10 +262,7 @@ def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_co
     app, _state = build(tmp_path, rate_limits=rates)
     fake = FakeProvider(monkeypatch, app)
     client = app.test_client(use_cookies=False)
-    flow, login_state, nonce = start(client)
-    fake.claims = claims(nonce)
-    session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
-    response = client.get("/account/logout", headers=headers(**session_cookie(session)))
+    _session, response = signed_in_logout(client, fake)
     assert response.status_code == 429
     _value, cleared = cookie_value(response, "__Host-quality-session")
     assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
