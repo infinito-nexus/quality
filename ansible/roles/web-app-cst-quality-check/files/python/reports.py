@@ -7,6 +7,7 @@ UNSTORED = "unstored"
 REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
 TIERS = ("member", "registered", "anonymous")
 REPORT_SHARE = 2
+REPORT_LINKS = 2
 TEXT, LINE, NOTHING, OPTIONAL = (str,), (int, type(None)), type(None), frozenset({"related"})
 FINDING = {"rule": TEXT, "path": TEXT, "line": LINE, "summary": TEXT, "commit": (str, NOTHING), "severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING), "related": [{"path": TEXT, "start": (int,), "end": (int,)}]}
 IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
@@ -90,22 +91,22 @@ def held(state, tier):
         tier: Tier whose reports are counted.
 
     Returns:
-        Sizes of the stored reports charged to the tier: its own and every report no tier has claimed; links to the shared empty file are not charged.
+        Size and link count of each stored report charged to the tier: its own and every report no tier has claimed; links to the shared empty file are not charged.
     """
     shared = unstored_inode(state)
-    sizes, claimed = [], set()
+    held, claimed = [], set()
     for name in TIERS:
         for entry in ledger(state, name):
             info = entry.stat(follow_symlinks=False)
             claimed.add(entry.name)
             if name == tier and info.st_nlink > 1:
-                sizes.append(info.st_size)
+                held.append((info.st_size, info.st_nlink))
     for entry in os.scandir(os.path.join(state, "reports")):
         if entry.name.endswith(".json") and REPORT_FILE.match(entry.name) and entry.name not in claimed:
             info = entry.stat(follow_symlinks=False)
             if info.st_ino != shared:
-                sizes.append(info.st_size)
-    return sizes
+                held.append((info.st_size, info.st_nlink))
+    return held
 
 
 def has_inode(state, limits, tier):
@@ -116,10 +117,10 @@ def has_inode(state, limits, tier):
         tier: Tier of the job.
 
     Returns:
-        True when one more report file stays within the tier's part of state_inodes.
+        True when one more report, its public name and its ledger link, stays within the tier's part of state_inodes.
     """
     share = limits["state_inodes"] // REPORT_SHARE * limits["report_percent"][tier]
-    return len(held(state, tier)) * 100 < share
+    return (sum(links for _size, links in held(state, tier)) + REPORT_LINKS) * 100 <= share
 
 
 def has_room(state, limits, size, tier):
@@ -133,5 +134,5 @@ def has_room(state, limits, size, tier):
     Returns:
         True when the tier's stored reports plus this one stay within the tier's part of the store's share of state_bytes and state_inodes.
     """
-    fits_bytes = (sum(held(state, tier)) + size) * 100 <= limits["state_bytes"] // REPORT_SHARE * limits["report_percent"][tier]
+    fits_bytes = (sum(stored for stored, _links in held(state, tier)) + size) * 100 <= limits["state_bytes"] // REPORT_SHARE * limits["report_percent"][tier]
     return fits_bytes and has_inode(state, limits, tier)

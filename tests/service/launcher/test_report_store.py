@@ -199,12 +199,26 @@ def test_reports_of_one_tier_cannot_fill_the_share_of_another(harness):
     assert harness.report(99)["status"] == "done"
 
 
-def test_storage_full_fallbacks_stay_within_the_tier_inode_share(harness):
-    harness.config["limits"]["state_inodes"] = 40
+def fill_anonymous(harness, inodes):
+    harness.config["limits"]["state_inodes"] = inodes
     writer = launcher.Launcher(harness.config)
-    for number in range(1, 41):
+    for number in range(1, inodes + 1):
         writer.write_report(ident(number), padded(number), "anonymous")
+
+
+def test_storage_full_fallbacks_stay_within_the_tier_inode_share(harness):
+    fill_anonymous(harness, 40)
     assert len({path.stat().st_ino for path in (harness.state / "reports").glob("*.json")}) <= 10 + 1
+
+
+def test_stored_reports_and_their_ledger_links_stay_within_the_tier_inode_share(harness):
+    fill_anonymous(harness, 40)
+    shared = launcher.reports.unstored_inode(harness.state)
+    names = [path for path in (harness.state / "reports").glob("*.json") if path.stat().st_ino != shared]
+    names += list((harness.state / "ledger" / "anonymous").iterdir())
+    share = 40 // launcher.REPORT_SHARE * harness.config["limits"]["report_percent"]["anonymous"]
+    assert names
+    assert len(names) * 100 <= share
 
 
 def test_claim_without_a_free_inode_leaves_the_job_queued_and_fails_the_run(harness, monkeypatch, capsys):
