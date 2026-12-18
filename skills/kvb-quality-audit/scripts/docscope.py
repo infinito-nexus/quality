@@ -25,7 +25,7 @@ AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".ge
 STAGE = "--from="
 NO_MATCH = 1
 GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
-QUOTED_GLOB = "[\"'][^\"'[:space:]]*[*?[][^\"'[:space:]]*[\"']"
+QUOTED_GLOB = "\"[^\"]*[*?[][^\"]*\"|'[^']*[*?[][^']*'"
 QUOTES = "\"'"
 GLOB_ONLY = "*?[]!"
 GLOBSTAR = "**/"
@@ -188,7 +188,7 @@ def listed(path: Path, folders: set) -> bool:
 
 
 def grepped(root: Path, ref: str, *options: str) -> str:
-    result = subprocess.run(["git", "grep", "-I", "-z", *options, ref, "--"], cwd=root, capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "grep", "-I", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--"], cwd=root, capture_output=True, text=True, check=False)
     if result.returncode not in {0, NO_MATCH}:
         raise Usage(f"git grep in {ref} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout

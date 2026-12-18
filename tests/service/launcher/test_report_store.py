@@ -127,6 +127,18 @@ def test_fallback_reports_are_not_charged_to_any_tier(harness):
     assert len(launcher.reports.held(harness.state, "member")) == len(held)
 
 
+def no_shared_file(_state, _final):
+    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
+def test_a_report_the_shared_file_cannot_take_is_charged_to_its_own_tier_only(harness, monkeypatch):
+    writer = launcher.Launcher(harness.config)
+    monkeypatch.setattr(launcher.reports, "link_unstored", no_shared_file)
+    held = crowd(harness, writer, (1,))
+    assert (harness.state / "ledger" / "anonymous" / f"{ident(1)}.json").exists()
+    assert len(launcher.reports.held(harness.state, "member")) == len(held)
+
+
 def test_fallback_reports_expire_together_and_leave_no_link_behind(harness):
     writer = launcher.Launcher(harness.config)
     crowd(harness, writer, (1, 2))

@@ -447,6 +447,8 @@ class Launcher:
                     os.rename(marker, final)
                 else:
                     os.unlink(marker)
+                if os.stat(final, follow_symlinks=False).st_ino != reports.unstored_inode(self.state):
+                    os.link(final, self.path("ledger", tier, f"{job_id}.json"))
         finally:
             discard(*os.path.split(temporary))
 

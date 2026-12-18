@@ -146,12 +146,32 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/**/README*.md', recursive=True))\n", "README.md"),
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/[α].txt', recursive=True))\n", "docs/α.txt"),
         ("scripts/collect.py", "import glob\nprint(glob.glob('*/**/banner*.txt', recursive=True))\n", "docs/banner.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/*[ ]*.txt', recursive=True))\n", "docs/user guide.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob(\"**/['a].txt\", recursive=True))\n", "docs/a.txt"),
     ],
-    ids=["agent-instruction-binds-folder", "script-globs-suffix", "negated-class", "quoted-wildcard-only", "repeated-globstar", "unicode-class", "internal-globstar"],
+    ids=[
+        "agent-instruction-binds-folder",
+        "script-globs-suffix",
+        "negated-class",
+        "quoted-wildcard-only",
+        "repeated-globstar",
+        "unicode-class",
+        "internal-globstar",
+        "space-class",
+        "other-quote-class",
+    ],
 )
 def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
     target.commit({referrer: text})
     target.commit({doc: "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize("setting", ["grep.lineNumber", "grep.column"])
+def test_a_glob_reference_reaches_its_document_whatever_the_grep_config(target, setting):
+    target.git("config", setting, "true")
+    target.commit({"scripts/collect.py": "import glob\nprint(glob.glob('**/*.txt', recursive=True))\n"})
+    target.commit({"docs/other.txt": "new\n"})
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
