@@ -17,6 +17,7 @@ from flask import (
 from werkzeug.exceptions import TooManyRequests
 
 from quality_web import i18n
+from quality_web.login import SessionsFull
 from quality_web.spool import SpoolFull
 
 SESSION_COOKIE = "__Host-quality-session"
@@ -315,7 +316,10 @@ def callback():
     if not quality()["login"].available:
         abort(404)
     flow_id = request.cookies.get(LOGIN_COOKIE)
-    token = quality()["login"].finish(flow_id, request.args.get("state"), request.args.get("code"))
+    try:
+        token = quality()["login"].finish(flow_id, request.args.get("state"), request.args.get("code"))
+    except SessionsFull:
+        abort(503)
     if token is None:
         abort(403)
     response = redirect(url_for("pages.account"))

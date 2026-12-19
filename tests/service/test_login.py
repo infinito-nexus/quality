@@ -282,3 +282,70 @@ def test_a_stalled_token_exchange_gives_up_after_the_http_timeout(tmp_path, monk
     with pytest.raises(requests.Timeout):
         app.extensions["quality"]["login"].client().fetch_token("https://idp.invalid/token", code="c", code_verifier="v")
     assert deadlines == [login_module.HTTP_TIMEOUT]
+
+
+def sign_in(client, fake, **changes):
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce, **changes)
+    return callback(client, flow, login_state)
+
+
+def test_login_flow_is_single_use(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    assert callback(client, flow, login_state).status_code == 302
+    assert callback(client, flow, login_state).status_code == 403
+    assert len(app.extensions["quality"]["login"].sessions) == 1
+
+
+def test_failed_callback_consumes_the_flow(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    assert callback(client, flow, "wrong-state").status_code == 403
+    assert callback(client, flow, login_state).status_code == 403
+    assert app.extensions["quality"]["login"].sessions == {}
+
+
+def test_sessions_per_subject_are_capped_and_the_oldest_is_evicted(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    cap = app.extensions["quality"]["settings"]["limits"]["sessions_per_subject"]
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    tokens = []
+    for _ in range(cap + 3):
+        token, _header = cookie_value(sign_in(client, fake), "__Host-quality-session")
+        tokens.append(token)
+    login = app.extensions["quality"]["login"]
+    assert sorted(login.sessions) == sorted(tokens[-cap:])
+    assert login.identity(tokens[0]) is None
+    sign_in(client, fake, sub="subject-bob", preferred_username="bob")
+    assert len([s for s in login.sessions.values() if s["subject"] == "subject-alice"]) == cap
+
+
+def test_session_table_refuses_new_logins_when_full(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    app.extensions["quality"]["login"].sessions_total = 2
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    for name in ("a", "b"):
+        assert sign_in(client, fake, sub=f"subject-{name}", preferred_username=name).status_code == 302
+    refused = sign_in(client, fake, sub="subject-c", preferred_username="c")
+    assert refused.status_code == 503
+    assert len(app.extensions["quality"]["login"].sessions) == 2
+
+
+def test_sweep_runs_once_per_interval(tmp_path):
+    app, _state = build(tmp_path)
+    login = app.extensions["quality"]["login"]
+    client = app.test_client(use_cookies=False)
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    login.sessions["token-old"] = {"name": "o", "subject": "o", "member": False, "created": time.time() - 9 * 3600}
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    assert "token-old" in login.sessions
+    login.swept = 0.0
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    assert "token-old" not in login.sessions
