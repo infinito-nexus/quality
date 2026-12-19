@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import subprocess
 
 import pytest
 
@@ -134,10 +136,10 @@ def test_a_row_with_context_only_stays_exact_and_ignores_the_neighbours():
 
 
 def test_parse_reads_before_and_after_when_a_row_has_them():
-    plain = {"rule": RULE, "path": "a.py", "sha1": SHA}
+    plain = {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": "/r"}
     both = {**plain, "context": "2" * 40, "before": ["3" * 40], "after": []}
     text = "\n".join(json.dumps(row) for row in (plain, both))
-    assert ledger.parse(text, "l") == {(RULE, "a.py", SHA, None), (RULE, "a.py", SHA, "2" * 40, ("3" * 40,), ())}
+    assert ledger.parse(text, "l", "/r") == {(RULE, "a.py", SHA, None), (RULE, "a.py", SHA, "2" * 40, ("3" * 40,), ())}
 
 
 @pytest.mark.parametrize(
@@ -153,10 +155,10 @@ def test_parse_reads_before_and_after_when_a_row_has_them():
     ids=["string", "number", "null-after", "no-after", "dict", "no-context"],
 )
 def test_a_malformed_before_or_after_names_its_source_and_line(around):
-    good = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA}) + "\n"
-    bad = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "context": "2" * 40, **around})
+    good = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": "/r"}) + "\n"
+    bad = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": "/r", "context": "2" * 40, **around})
     with pytest.raises(ValueError, match="ledger.jsonl:2: before and after must be lists of strings"):
-        ledger.parse(good + bad, "ledger.jsonl")
+        ledger.parse(good + bad, "ledger.jsonl", "/r")
 
 
 def test_a_row_with_another_context_accepts_no_twin():
@@ -175,11 +177,11 @@ def test_a_row_with_another_context_accepts_no_twin():
 def test_a_malformed_row_names_its_source_and_line(line):
     good = f'{{"rule": "{RULE}", "path": "a.py", "sha1": "{SHA}"}}\n\n'
     with pytest.raises(ValueError, match="ledger.jsonl:3: want a JSON row"):
-        ledger.parse(good + line, "ledger.jsonl")
+        ledger.parse(good + line, "ledger.jsonl", "/r")
 
 
 def test_a_missing_ledger_holds_no_rows(tmp_path):
-    assert ledger.listing(tmp_path) == set()
+    assert ledger.listing(tmp_path, "/r") == set()
 
 
 @pytest.mark.parametrize(
@@ -235,3 +237,37 @@ def test_a_cr_before_lf_leaves_the_fingerprint_alone():
 @pytest.mark.parametrize("text", ["", "\n", "a", "a\n", "a\n\n", TEXT])
 def test_lf_lines_split_text_without_other_breaks_as_splitlines_does(text):
     assert ledger.lf_lines(text) == text.splitlines()
+
+
+def git_repo(path, name):
+    path.mkdir()
+    env = {"PATH": os.environ["PATH"], "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+    subprocess.run(["git", "init", "-q"], cwd=path, check=True, env=env)
+    (path / "f").write_text(name)
+    subprocess.run(["git", "add", "f"], cwd=path, check=True, env=env)
+    subprocess.run(["git", "commit", "-qm", name], cwd=path, check=True, env=env)
+    return str(path)
+
+
+def test_a_row_holds_only_for_the_repository_it_names(tmp_path):
+    here = git_repo(tmp_path / "a", "one")
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", here, str(clone)], check=True)
+    other = git_repo(tmp_path / "b", "two")
+    assert ledger.identity(here) == ledger.identity(str(clone)) != ledger.identity(other)
+    rows = [
+        {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": ledger.identity(here)},
+        {"rule": RULE, "path": "b.py", "sha1": SHA, "repo_id": "unrelated"},
+        {"rule": RULE, "path": "c.py", "sha1": SHA, "repo": other},
+        {"rule": RULE, "path": "d.py", "sha1": SHA, "repo": str(tmp_path / "gone")},
+        {"rule": RULE, "path": "e.py", "sha1": SHA},
+    ]
+    text = "\n".join(json.dumps(row) for row in rows)
+    assert ledger.parse(text, "l", ledger.identity(str(clone))) == {(RULE, "a.py", SHA, None)}
+    assert ledger.parse(text, "l", ledger.identity(other)) == {(RULE, "c.py", SHA, None)}
+
+
+def test_a_directory_outside_a_repository_has_no_identity(tmp_path):
+    assert ledger.identity(str(tmp_path)) is None
+    assert ledger.identity(str(tmp_path / "gone")) is None
+    assert ledger.identity(None) is None

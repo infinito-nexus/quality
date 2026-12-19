@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 
 from . import support
 
@@ -73,7 +74,7 @@ class TestAccepted(support.SecurityCase):
         both = ("🛡️ security 50 % critical 0 (medusa: 2 findings in 1 file: high app.py:2, high app.py:4)\n", 3)
         listing = self.base / "council" / "security-accepted.jsonl"
         listing.parent.mkdir(parents=True)
-        listing.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1}) + "\n", encoding="utf-8")
+        listing.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1, "repo": str(self.repo.resolve())}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
         self.assertEqual((result.stdout, result.returncode), both)
         listing.unlink()
@@ -101,7 +102,7 @@ class TestAccepted(support.SecurityCase):
         kept = self.base / ".local" / "state" / "agents-council" / "security-accepted.jsonl"
         kept.parent.mkdir(parents=True)
         sha1 = hashlib.sha1(text.encode()).hexdigest()
-        kept.write_text(json.dumps({"rule": "FAKE-FILE", "path": "Dockerfile", "sha1": sha1}) + "\n", encoding="utf-8")
+        kept.write_text(json.dumps({"rule": "FAKE-FILE", "path": "Dockerfile", "sha1": sha1, "repo": str(self.repo.resolve())}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
         self.assertEqual(result.stdout, "🛡️ security 100 % critical 0 (medusa: 0 findings, 1 accepted in 1 file)\n")
         kept.write_text('{"rule": "FAKE-HIGH"}\n', encoding="utf-8")
@@ -177,3 +178,61 @@ class TestAccepted(support.SecurityCase):
         self.assertIn("accepted FAKE-HIGH, FAKE-LOW app.py", result.stdout)
         result = self.scan(env=self.env)
         self.assertEqual(result.stdout, "🛡️ security 100 % critical 0 (medusa: 0 findings, 2 accepted in 1 file)\n")
+
+    def accept_marker(self, line):
+        """Args:
+            line: The flagged second line of app.py to write and accept.
+        """
+        self.write("app.py", f"print(1)\n{line}\n")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "2", "--reason", "fixture marker"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_acceptance_holds_for_its_repository_only(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.accept_marker(line)
+        first = self.repo
+        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
+        self.repo = self.base / "other"
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("seed.py", "print(0)\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.write("app.py", f"print(1)\n{line}\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
+        self.repo = first
+        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
+
+    def test_an_acceptance_holds_in_every_checkout_of_its_repository(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.accept_marker(line)
+        self.assertEqual(len(json.loads((self.base / "council" / "security-accepted.jsonl").read_text(encoding="utf-8").splitlines()[0])["repo_id"]), 40)
+        first = self.repo
+        clone = self.base / "clone"
+        subprocess.run(["git", "clone", "-q", str(first), str(clone)], env=self.env, check=True, capture_output=True)
+        self.repo = clone
+        self.write("app.py", f"print(1)\n{line}\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
+
+    def test_a_row_without_repo_id_follows_its_repo_path_while_that_exists(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"print(1)\n{line}\n")
+        listing = self.base / "council" / "security-accepted.jsonl"
+        self.assertEqual(
+            self.accept(
+                "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "2", "--reason", "fixture marker"
+            ).returncode,
+            0,
+        )
+        row = json.loads(listing.read_text(encoding="utf-8"))
+        del row["repo_id"]
+        listing.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
+        row["repo"] = str(self.base / "gone")
+        listing.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))

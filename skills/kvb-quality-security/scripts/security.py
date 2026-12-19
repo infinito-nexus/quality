@@ -220,7 +220,7 @@ def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
     found = places()
-    reviewed = accepted()
+    reviewed = accepted(root)
     tool = medusa(found.pins)
     if tool is None:
         return problem("medusa missing", args.json)

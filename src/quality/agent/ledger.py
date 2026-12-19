@@ -3,7 +3,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from quality.agent import nofollow, state
+from quality.agent import diff, nofollow, state
 
 REACH = 2
 EDGE = " \t\r"
@@ -124,15 +124,39 @@ def refusal(text: str, path: str, line: int | None, sha1: str) -> str | None:
     return f"--sha1 names no line of {path} and is not the sha1 of the whole file"
 
 
-def parse(text: str, source: str) -> set[Key]:
+def identity(root: str | None) -> str | None:
+    """
+    Args:
+        root: A directory, or None.
+
+    Returns:
+        The repository's identity: the sorted root commit ids of the git
+        repository at root, joined by commas; None for no directory, a
+        directory outside a repository, or a repository without a commit.
+    """
+    if not isinstance(root, str) or not Path(root).is_dir():
+        return None
+    try:
+        names = sorted(diff.git(Path(root), "rev-list", "--max-parents=0", "HEAD").split())
+    except (OSError, diff.DiffError):
+        return None
+    return ",".join(names) or None
+
+
+def parse(text: str, source: str, ident: str) -> set[Key]:
     """
     Args:
         text: Content of an accepted-findings ledger, one JSON row per line.
         source: The ledger's name for the error message.
+        ident: identity() of the scanned repository.
 
     Returns:
-        (rule, path, sha1, context or None) of every row, extended by its
-        before and after hashes as tuples when it has them.
+        (rule, path, sha1, context or None) of every row recorded for the
+        repository ident, extended by its before and after hashes as tuples
+        when it has them. A row names its repository in repo_id; one
+        without gets identity() of its repo path. A row of another
+        repository, or whose repository cannot be identified, is read and
+        checked but left out: an acceptance holds per repository.
 
     Raises:
         ValueError: naming source and line, for a row without rule, path and
@@ -140,6 +164,7 @@ def parse(text: str, source: str) -> set[Key]:
             comes without a context.
     """
     keys = set()
+    known: dict = {}
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -149,7 +174,13 @@ def parse(text: str, source: str) -> set[Key]:
             hash(key)
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ValueError(f"{source}:{number}: want a JSON row with rule, path and sha1") from None
-        keys.add(key + recorded_neighbours(row, key[3], f"{source}:{number}"))
+        around = recorded_neighbours(row, key[3], f"{source}:{number}")
+        named = row.get("repo_id")
+        if named is None:
+            path = row.get("repo")
+            named = known[path] if path in known else known.setdefault(path, identity(path))
+        if named == ident:
+            keys.add(key + around)
     return keys
 
 
@@ -175,10 +206,11 @@ def recorded_neighbours(row: dict, context: str | None, where: str) -> tuple:
     return tuple(tuple(names) for names in around)
 
 
-def listing(root: Path) -> set[Key]:
+def listing(root: Path, ident: str) -> set[Key]:
     """
     Args:
         root: A state root holding the ledger under state.ACCEPTED.
+        ident: identity() of the scanned repository.
 
     Returns:
         parse() of that ledger, read without following a link; a missing one
@@ -189,16 +221,22 @@ def listing(root: Path) -> set[Key]:
         text = nofollow.read_text(root, path)
     except FileNotFoundError:
         return set()
-    return parse(text, str(path))
+    return parse(text, str(path), ident)
 
 
-def rows() -> set[Key]:
+def rows(repo: str) -> set[Key]:
     """
+    Args:
+        repo: The root of the repository being scanned.
+
     Returns:
-        The rows of the shared ledger under the council root and of its kept
-        copy under the host-only root.
+        The rows recorded for the repository at repo, whichever checkout of
+        it they were recorded in, in the shared ledger under the council
+        root and in its kept copy under the host-only root; none when repo
+        cannot be identified.
     """
-    return listing(state.root()) | listing(state.durable())
+    ident = identity(repo)
+    return set() if ident is None else listing(state.root(), ident) | listing(state.durable(), ident)
 
 
 def accepted(keys: list[Key | None], reviewed: set[Key]) -> list[bool]:

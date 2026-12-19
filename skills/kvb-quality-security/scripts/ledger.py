@@ -40,13 +40,16 @@ def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...]
     return shared.neighbours(text, line)
 
 
-def accepted() -> set[shared.Key]:
-    """Returns:
-        shared.rows(); exit 2 for an unreadable ledger or a row without rule,
+def accepted(root: Path) -> set[shared.Key]:
+    """Args:
+        root: The scanned repository's top level.
+
+    Returns:
+        shared.rows() of str(root); exit 2 for an unreadable ledger or a row without rule,
         path and sha1.
     """
     try:
-        return shared.rows()
+        return shared.rows(str(root))
     except (ValueError, OSError) as error:
         fail(f"accepted-findings ledger: {error}")
 
@@ -91,7 +94,7 @@ def rows_of(args: argparse.Namespace, root: str, bound: dict) -> list[dict]:
         {
             "id": shared.digest("\t".join([rule, args.path, args.sha1, *bound.get("context", "").split()])), "rule": rule,
             "path": args.path, "sha1": args.sha1, **bound,
-            "reason": args.reason, "repo": root, "date": date,
+            "reason": args.reason, "repo": root, "repo_id": shared.identity(root), "date": date,
         }
         for rule in args.rule
     ]
@@ -133,6 +136,8 @@ def accept(argv: list[str], listing: Path) -> int:
         parser.error("--reason must be one non-empty line")
     root = git(Path(args.repo), "rev-parse", "--show-toplevel").strip()
     bound = reviewed_context(parser, Path(root), args)
+    if shared.identity(root) is None:
+        fail(f"cannot identify the repository at {root}: it has no commit")
     try:
         record(listing, rows_of(args, root, bound))
     except OSError as error:

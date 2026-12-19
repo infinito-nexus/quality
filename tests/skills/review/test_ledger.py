@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import subprocess
 
 import pytest
 
@@ -64,17 +66,26 @@ def roots(tmp_path, monkeypatch) -> tuple:
     return council, kept
 
 
+def repository(path):
+    path.mkdir()
+    env = {"PATH": os.environ["PATH"], "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+    subprocess.run(["git", "init", "-q"], cwd=path, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "base"], cwd=path, check=True, env=env)
+    return str(path)
+
+
 def test_rows_read_the_shared_ledger_and_its_kept_copy(tmp_path, monkeypatch):
     council, kept = roots(tmp_path, monkeypatch)
-    assert ledger.rows() == set()
+    repo = repository(tmp_path / "work")
+    assert ledger.rows(repo) == set()
     rows = [
-        {"rule": RULE, "path": "a.py", "sha1": "1" * 40, "reason": "by design"},
-        {"rule": RULE, "path": "b.py", "sha1": "2" * 40, "context": "3" * 40, "reason": "by design"},
+        {"rule": RULE, "path": "a.py", "sha1": "1" * 40, "repo": repo, "reason": "by design"},
+        {"rule": RULE, "path": "b.py", "sha1": "2" * 40, "repo": repo, "context": "3" * 40, "reason": "by design"},
     ]
     (council / LEDGER).write_text("".join(json.dumps(row) + "\n" for row in rows) + "\n")
-    (kept / LEDGER).write_text(json.dumps({"rule": RULE, "path": "c.py", "sha1": "4" * 40}) + "\n")
-    assert ledger.rows() == {(RULE, "a.py", "1" * 40, None), (RULE, "b.py", "2" * 40, "3" * 40), (RULE, "c.py", "4" * 40, None)}
-    assert ledger.wanted(ledger.rows()) == {(RULE, "a.py"), (RULE, "b.py"), (RULE, "c.py")}
+    (kept / LEDGER).write_text(json.dumps({"rule": RULE, "path": "c.py", "sha1": "4" * 40, "repo": repo}) + "\n")
+    assert ledger.rows(repo) == {(RULE, "a.py", "1" * 40, None), (RULE, "b.py", "2" * 40, "3" * 40), (RULE, "c.py", "4" * 40, None)}
+    assert ledger.wanted(ledger.rows(repo)) == {(RULE, "a.py"), (RULE, "b.py"), (RULE, "c.py")}
 
 
 @pytest.mark.parametrize("line", ["not json", '{"rule": "x", "path": "a.py"}', "[1, 2]"], ids=["text", "no-sha1", "list"])
@@ -82,4 +93,4 @@ def test_a_malformed_row_is_an_error(tmp_path, monkeypatch, line):
     council, _kept = roots(tmp_path, monkeypatch)
     (council / LEDGER).write_text(line + "\n")
     with pytest.raises(QualityError, match="security-accepted.jsonl:1"):
-        ledger.rows()
+        ledger.rows(repository(tmp_path / "work"))

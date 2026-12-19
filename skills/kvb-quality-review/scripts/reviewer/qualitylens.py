@@ -136,7 +136,7 @@ def accepted_out(change: Change, pairs: list) -> list:
         The pairs without the legal and architecture findings a row of the
         shared accepted-findings ledger accepts.
     """
-    reviewed = ledger.rows()
+    reviewed = ledger.rows(change.repo.root)
     bound = [index for index, (_hit, item) in enumerate(pairs) if item["lens"] in LEDGER_LENSES]
     items = [pairs[index][1] for index in bound]
     flags = ledger.kept(items, ledger_texts(change, items, reviewed), reviewed)
