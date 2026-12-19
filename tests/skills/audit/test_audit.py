@@ -370,7 +370,22 @@ def test_a_tag_on_a_merged_side_commit_never_moves_the_start(target):
     assert plan["files"] == ["app.py", "lib.py"]
 
 
-@pytest.mark.parametrize("name", ["requirements.txt", "skills/x/SKILL.md", "AGENTS.md", "docs/CMakeLists.txt", "requirements/base.txt"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "requirements.txt",
+        "skills/x/SKILL.md",
+        "AGENTS.md",
+        "docs/CMakeLists.txt",
+        "requirements/base.txt",
+        "constraints/prod.txt",
+        ".github/copilot-instructions.md",
+        ".cursor/rules/a.md",
+        "docs/agents/a.md",
+        "AGENT.md",
+        "CLAUDE.local.md",
+    ],
+)
 def test_build_inputs_and_agent_instructions_are_never_docs(target, name):
     target.commit({name: "pinned==1\n"})
     result = target.prepare()
