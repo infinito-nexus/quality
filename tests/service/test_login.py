@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
@@ -267,3 +268,17 @@ def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_co
     _value, cleared = cookie_value(response, "__Host-quality-session")
     assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
     assert app.extensions["quality"]["login"].sessions == {}
+
+
+def test_a_stalled_token_exchange_gives_up_after_the_http_timeout(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    deadlines = []
+
+    def stalled(_session, _method, _url, **kwargs):
+        deadlines.append(kwargs.get("timeout"))
+        raise requests.Timeout("issuer stalled")
+
+    monkeypatch.setattr(requests.Session, "request", stalled)
+    with pytest.raises(requests.Timeout):
+        app.extensions["quality"]["login"].client().fetch_token("https://idp.invalid/token", code="c", code_verifier="v")
+    assert deadlines == [login_module.HTTP_TIMEOUT]
