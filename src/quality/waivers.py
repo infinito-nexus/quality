@@ -182,26 +182,23 @@ def refused_waivers(data: RuleData, snapshot, paths: list) -> list:
     refused = frozenset(name for name in data.unwaivable_ids() if data.runs(rule) or name in data.selected)
     if not refused:
         return []
-    own = declared_directives(data, snapshot)
     return [
         code_hit(rule, path, line, name, snapshot)
         for path in paths
-        for name, line in named_waivers(snapshot, path, own)
+        for name, line in named_waivers(snapshot, path)
         if name in refused
     ]
 
 
-def named_waivers(snapshot, path: str, own) -> list:
+def named_waivers(snapshot, path: str) -> list:
     """
     Args:
         snapshot: Snapshot holding the file.
         path: One file of the run.
-        own: Predicate on a comment's text, True for a declared directive.
 
     Returns:
         (name, line) per waiver the file holds: its `.nocheck` lines, or
-        its inline nochecks, leaving out declared directives, plus, for the
-        ignore file, its entries.
+        its inline nochecks plus, for the ignore file, its entries.
     """
     data = snapshot.data(path)
     if posixpath.basename(path) == NOCHECK_FILE:
@@ -209,7 +206,7 @@ def named_waivers(snapshot, path: str, own) -> list:
     entries = entry_lines(data) if path == IGNORE_FILE else []
     if NOCHECK_BYTES not in data:
         return entries
-    return entries + [(nocheck_rule(comment), line) for line, comment in waiver_comments(snapshot, path, own).items()]
+    return entries + [(nocheck_rule(comment), line) for line, comment in snapshot.comments(path).items()]
 
 
 def refusal_note(hit) -> str:

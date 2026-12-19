@@ -305,10 +305,9 @@ def test_a_declared_slug_is_no_unused_nocheck_and_no_refused_waiver(tmp_path):
     assert slug_outcome(tmp_path, "skip-group", SLUG_SPELLING) == []
 
 
-def test_a_declared_spelling_that_matches_a_refused_rule_id_is_no_refused_waiver(tmp_path):
+def test_a_declared_spelling_that_matches_a_refused_rule_id_stays_a_refused_waiver(tmp_path):
     broad = SLUG_SPELLING.replace("a-z0-9-", "a-z.-")
-    assert slug_outcome(tmp_path, UNWAIVABLE, None) == [(REFUSED, SLUG_FILE, 1)]
-    assert slug_outcome(tmp_path, UNWAIVABLE, broad) == []
+    assert slug_outcome(tmp_path, UNWAIVABLE, broad) == [(REFUSED, SLUG_FILE, 1)]
 
 
 def test_the_same_slug_without_the_declaration_is_an_unused_nocheck(tmp_path):
