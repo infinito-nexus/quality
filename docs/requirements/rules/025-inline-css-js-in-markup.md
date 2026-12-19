@@ -45,11 +45,11 @@ flowchart TD
 
 ### Blocks
 
-- [ ] A `.html` file with a `<style>` of 12 logical lines yields one `clean.inline-style` finding; 11 lines yield none.
+- [x] A `.html` file with a `<style>` of 12 logical lines yields one `clean.inline-style` finding; 11 lines yield none.
 - [x] A `<script>` of one line with 601 characters yields one `clean.inline-script` finding; 600 characters yield none.
 - [x] Blank and comment-only lines (`/* */`, `//`, `<!-- -->`) do not count as logical lines.
 - [x] `<script type="application/json">`, `application/ld+json`, `importmap`, `speculationrules` and `<script src=...>` yield no finding at any size.
-- [ ] skills' `orchestrator/templates/index.html.j2` as measured on 2026-12-04 (raw lines: style 543, scripts 189, 103, 11 and 2) yields three findings (the 543-line style, the 189-line and the 103-line script) and none for the 11-line and the 2-line script.
+- [x] skills' `orchestrator/templates/index.html.j2` as measured on 2026-12-04 (raw lines: style 543, scripts 189, 103, 11 and 2) yields three findings (the 543-line style, the 189-line and the 103-line script) and none for the 11-line and the 2-line script.
 
 ### Attributes
 
