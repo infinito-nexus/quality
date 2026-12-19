@@ -8,10 +8,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from launch import TIMED
-from ledger import fingerprint, neighbours
+from ledger import fingerprint, neighbours, text_at
 from staging import located
-
-from quality.agent import ledger as shared
 
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
@@ -116,7 +114,7 @@ def yaml_lines(name: str, tree: Path) -> tuple[str, ...]:
     if not name.lower().endswith(YAML_SUFFIXES) or Path(scratch).is_absolute():
         return ()
     try:
-        return tuple(line.removesuffix("\r") for line in shared.text_of(tree / scratch).split("\n"))
+        return tuple(line.removesuffix("\r") for line in text_at(tree / scratch).split("\n"))
     except OSError:
         return ()
 
@@ -130,12 +128,14 @@ def opens_block(lines: tuple[str, ...], line: int, key: re.Pattern) -> bool:
         YAML 1.1 loader ends a comment there and may read another key.
     """
     head = key.match(lines[line - 1]) if 0 < line <= len(lines) else None
-    below = [index for index in range(line, len(lines)) if lines[index].strip() and not lines[index].lstrip().startswith("#")]
-    if head is None or not below or BLOCK_ENTRY.match(lines[below[0]]) is None:
+    if head is None:
         return False
-    if any(YAML11_BREAK.search(text) for text in lines[line : below[0] + 1]):
+    below = next((index for index in range(line, len(lines)) if lines[index].strip() and not lines[index].lstrip().startswith("#")), None)
+    if below is None or BLOCK_ENTRY.match(lines[below]) is None:
         return False
-    first = lines[below[0]]
+    if any(YAML11_BREAK.search(text) for text in lines[line : below + 1]):
+        return False
+    first = lines[below]
     return len(first) - len(first.lstrip()) > len(head["indent"])
 
 

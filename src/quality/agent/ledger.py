@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import json
 from collections import Counter
@@ -15,6 +16,18 @@ def digest(text: str) -> str:
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
 
 
+@functools.lru_cache(maxsize=4)
+def split_lf(text: str) -> tuple[str, ...]:
+    """
+    Args:
+        text: Content of a file.
+
+    Returns:
+        Its LF lines like lf_lines(), split once per text for the last few texts.
+    """
+    return tuple(text.removesuffix("\n").split("\n")) if text else ()
+
+
 def lf_lines(text: str) -> list[str]:
     """
     Args:
@@ -26,7 +39,7 @@ def lf_lines(text: str) -> list[str]:
         its line's text, so a change among them changes the line's
         fingerprint; for text without them this equals str.splitlines().
     """
-    return text.removesuffix("\n").split("\n") if text else []
+    return list(split_lf(text))
 
 
 def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
@@ -43,7 +56,7 @@ def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
     """
     if line is None:
         return digest(text), None
-    lines = lf_lines(text)
+    lines = split_lf(text)
     if not 1 <= line <= len(lines):
         return None, None
     around = lines[max(0, line - 1 - REACH) : line + REACH]
@@ -74,7 +87,7 @@ def neighbours(text: str, line: int | None) -> tuple[tuple[str, ...], tuple[str,
         first), up to WINDOW lines each; two empty tuples for a line outside
         the text.
     """
-    lines = lf_lines(text)
+    lines = split_lf(text)
     if line is None or not 1 <= line <= len(lines):
         return (), ()
     before = [digest(row.strip(EDGE)) for row in reversed(lines[max(0, line - 1 - WINDOW) : line - 1])]
