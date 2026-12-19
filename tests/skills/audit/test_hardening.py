@@ -177,23 +177,34 @@ def test_a_glob_reference_reaches_its_document_whatever_the_grep_config(target, 
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
-def test_a_document_an_instruction_reaches_through_a_named_document_is_never_docs(target):
-    target.commit({"AGENTS.md": "Read CONTRIBUTING.md first.\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"})
-    target.commit({"documentation/style/x.md": "new\n"})
+@pytest.mark.parametrize(
+    ("files", "doc"),
+    [
+        ({"AGENTS.md": "Read CONTRIBUTING.md first.\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"}, "documentation/style/x.md"),
+        ({"AGENTS.md": "Read CONTRIBUTING.md first.\n", "CONTRIBUTING.md": "Look at every banner*.png first.\n"}, "banner.png"),
+        ({"scripts/collect.py": "print(open('CONTRIBUTING.md').read())\n", "README.md": "See CONTRIBUTING.md.\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"}, "documentation/style/x.md"),
+        ({"scripts/collect.py": "import glob\nprint(glob.glob('*ONTRIB*.md'))\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"}, "documentation/style/x.md"),
+    ],
+    ids=["named-chain", "globbed-chain", "chain-bound-by-code","chain-document-a-script-globs"],
+)
+def test_a_document_an_instruction_reaches_through_a_documentation_chain_is_never_docs(target, files, doc):
+    target.commit(files)
+    target.commit({doc: "new\n"})
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
 @pytest.mark.parametrize(
-    "files",
+    ("files", "doc"),
     [
-        {"scripts/collect.py": "print(2 * 3)\n"},
-        {"CONTRIBUTING.md": "Read every file under documentation/style/.\n", "README.md": "See CONTRIBUTING.md.\n"},
+        ({"scripts/collect.py": "print(2 * 3)\n"}, "documentation/style/x.md"),
+        ({"CONTRIBUTING.md": "Read every file under documentation/style/.\n", "README.md": "See CONTRIBUTING.md.\n"}, "documentation/style/x.md"),
+        ({"CONTRIBUTING.md": "Look at every banner*.png first.\n"}, "banner.png"),
     ],
-    ids=["unrelated-code", "documentation-chain-nothing-binds"],
+    ids=["unrelated-code", "documentation-chain-nothing-binds", "documentation-glob-nothing-binds"],
 )
-def test_a_document_nothing_reaches_stays_docs_only(target, files):
+def test_a_document_nothing_reaches_stays_docs_only(target, files, doc):
     target.commit(files)
-    target.commit({"documentation/style/x.md": "new\n"})
+    target.commit({doc: "new\n"})
     result = target.prepare("--range", "HEAD~1..HEAD")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
