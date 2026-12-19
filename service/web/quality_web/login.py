@@ -77,6 +77,7 @@ class Login:
             redirect_uri=self.oidc["redirect_uri"],
             scope="openid profile",
             code_challenge_method="S256",
+            default_timeout=HTTP_TIMEOUT,
         )
 
     def start(self):
