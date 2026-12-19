@@ -6,6 +6,7 @@ from pathlib import Path
 from quality.agent import nofollow, state
 
 REACH = 2
+EDGE = " \t\r"
 WINDOW = 10
 Key = tuple
 
@@ -14,43 +15,70 @@ def digest(text: str) -> str:
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
 
 
+def lf_lines(text: str) -> list[str]:
+    """
+    Args:
+        text: Content of a file.
+
+    Returns:
+        Its LF lines, the lines MEDUSA and quality number. Every other break
+        str.splitlines() honours (VT, FF, FS, GS, RS, NEL, LS, PS) stays in
+        its line's text, so a change among them changes the line's
+        fingerprint; for text without them this equals str.splitlines().
+    """
+    return text.removesuffix("\n").split("\n") if text else []
+
+
 def fingerprint(text: str, line: int | None) -> tuple[str | None, str | None]:
     """
     Args:
         text: Content of the finding's file.
-        line: The finding's line, or None for a file-level finding.
+        line: The finding's LF line, or None for a file-level finding.
 
     Returns:
-        (sha1 of the stripped line, or of the whole text without a line,
-        sha1 of the stripped lines up to REACH around it or None), the
-        fingerprint an accepted row names; (None, None) for a line outside
-        the text.
+        (sha1 of the line without the EDGE characters at its ends, or of the
+        whole text without a line, sha1 of the lines up to REACH around it so
+        trimmed or None), the fingerprint an accepted row names; (None, None)
+        for a line outside the text.
     """
     if line is None:
         return digest(text), None
-    lines = text.splitlines()
+    lines = lf_lines(text)
     if not 1 <= line <= len(lines):
         return None, None
     around = lines[max(0, line - 1 - REACH) : line + REACH]
-    return digest(lines[line - 1].strip()), digest("\n".join(row.strip() for row in around))
+    return digest(lines[line - 1].strip(EDGE)), digest("\n".join(row.strip(EDGE) for row in around))
+
+
+def text_of(path: Path) -> str:
+    """
+    Returns:
+        The text of path decoded like the review's git blob: UTF-8,
+        undecodable bytes replaced, every line break kept as written.
+
+    Raises:
+        OSError: path cannot be read.
+    """
+    return path.read_bytes().decode("utf-8", errors="replace")
 
 
 def neighbours(text: str, line: int | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """
     Args:
         text: Content of the finding's file.
-        line: The finding's line, or None for a file-level finding.
+        line: The finding's LF line, or None for a file-level finding.
 
     Returns:
-        (sha1 of each stripped line before the finding, nearest first, sha1
-        of each one after it, nearest first), up to WINDOW lines each; two
-        empty tuples for a line outside the text.
+        (sha1 of each LF line before the finding without the EDGE characters
+        at its ends, nearest first, sha1 of each one after it, nearest
+        first), up to WINDOW lines each; two empty tuples for a line outside
+        the text.
     """
-    lines = text.splitlines()
+    lines = lf_lines(text)
     if line is None or not 1 <= line <= len(lines):
         return (), ()
-    before = [digest(row.strip()) for row in reversed(lines[max(0, line - 1 - WINDOW) : line - 1])]
-    return tuple(before), tuple(digest(row.strip()) for row in lines[line : line + WINDOW])
+    before = [digest(row.strip(EDGE)) for row in reversed(lines[max(0, line - 1 - WINDOW) : line - 1])]
+    return tuple(before), tuple(digest(row.strip(EDGE)) for row in lines[line : line + WINDOW])
 
 
 def inside(window: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
@@ -65,10 +93,10 @@ def inside(window: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
 def readable(path: Path) -> str:
     """
     Returns:
-        The text of path, empty for an unreadable file.
+        text_of(path), empty for an unreadable file.
     """
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return text_of(path)
     except OSError:
         return ""
 
@@ -78,23 +106,22 @@ def refusal(text: str, path: str, line: int | None, sha1: str) -> str | None:
     Args:
         text: Content of the reviewed file, empty when it cannot be read.
         path: Its repository path, for the message.
-        line: The reviewed line, or None.
+        line: The reviewed LF line, or None.
         sha1: The sha1 an accepted row would name.
 
     Returns:
         Why an acceptance of sha1 at path and line is refused: not that
-        line's sha1, or, without a line, a line text recurring in the file
-        or a sha1 naming neither a line nor the whole file; None when it
-        fits.
+        line's sha1, or, without a line, a sha1 other than the whole file's,
+        since a row without a line accepts only a file-level finding; None
+        when it fits.
     """
     if line is not None:
         return None if fingerprint(text, line)[0] == sha1 else f"--sha1 is not the sha1 of line {line} of {path}"
-    twins = sum(digest(row.strip()) == sha1 for row in text.splitlines())
-    if twins > 1:
-        return f"the line occurs {twins} times in {path}; name the reviewed one with --line"
-    if twins == 0 and digest(text) != sha1:
-        return f"--sha1 names no line of {path} and is not the sha1 of the whole file"
-    return None
+    if digest(text) == sha1:
+        return None
+    if any(digest(row.strip(EDGE)) == sha1 for row in lf_lines(text)):
+        return f"--sha1 names a line of {path}; name it with --line, a row without one accepts only the whole file"
+    return f"--sha1 names no line of {path} and is not the sha1 of the whole file"
 
 
 def parse(text: str, source: str) -> set[Key]:
@@ -184,13 +211,14 @@ def accepted(keys: list[Key | None], reviewed: set[Key]) -> list[bool]:
             by the row's before and after hashes.
 
     Returns:
-        A flag per key, True when a row accepts it: any row with the key's
-        exact context; while no other key of the scan shares its rule, path
-        and sha1, also a row without context, or a row with before and
-        after whose hashes occur in order within the key's windows, so
-        inserted lines keep it accepted and an edited or removed neighbour
-        brings the finding back. A twin sharing those neighbours, or an
-        empty window at a file's edge, never rides on one row.
+        A flag per key, True when a row accepts it: a row with the key's
+        exact context, a row without context only for a file-level finding;
+        while no other key of the scan shares its rule, path and sha1, also
+        a row with before and after whose hashes occur in order within the
+        key's windows, so inserted lines keep it accepted and an edited or
+        removed neighbour brings the finding back. A twin sharing those
+        neighbours, or an empty window at a file's edge, never rides on one
+        row.
     """
     shared = Counter(key[:3] for key in keys if key is not None)
     exact = {row[:4] for row in reviewed}
@@ -214,6 +242,6 @@ def match(key: Key, exact: set[Key], alone: bool, around: list[tuple]) -> bool:
     Returns:
         Whether a row accepts the key, by the rules of accepted().
     """
-    if key[:4] in exact or (alone and (*key[:3], None) in exact):
+    if key[:4] in exact:
         return True
     return alone and len(key) > 4 and any(inside(key[4], before) and inside(key[5], after) for before, after in around)

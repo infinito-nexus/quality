@@ -41,7 +41,6 @@ Exit codes:
 import argparse
 import contextlib
 import hashlib
-import io
 import json
 import sys
 import unicodedata
@@ -141,7 +140,7 @@ def taken(report: Path, root: Path, end: str, seed: dict) -> None:
         data = blob(root, end, seed["path"])
     except Usage:
         data = b""
-    text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors="replace").read()
+    text = data.decode("utf-8", errors="replace")
     problem = shared.refusal(text, seed["path"], seed["line"], seed["sha1"])
     if problem is not None:
         raise Usage(f"--medusa {report} was not taken at {end}: {problem}")
