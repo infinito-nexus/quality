@@ -246,7 +246,7 @@ def test_an_unsigned_tag_never_starts_the_range(target, unsigned):
     target.git("tag", *unsigned, "v1.1.0")
     target.commit({"lib.py": "x = 1\n"})
     plan = json.loads(target.prepare().stdout)
-    assert plan["range"] == "v1.0.0..HEAD"
+    assert plan["range"] == f"{target.git('rev-parse', 'refs/tags/v1.0.0^{commit}').strip()}..HEAD"
 
 
 @pytest.mark.parametrize("option", ["--output=stolen..HEAD", "v1.0.0..--output=stolen"], ids=["start", "end"])
