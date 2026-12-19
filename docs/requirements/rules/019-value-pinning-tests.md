@@ -52,7 +52,7 @@ flowchart TD
 
 - [x] On core `6c893c9d` (the parent of #3237, which deleted the two tests on `main`), `test_playwright_parallel.py` reports `test_wordpress_opts_in_its_first_row_only` and `test_every_other_role_keeps_the_serial_runner`, and none of the `TestRowCap` tests or the tests on the temporary playbook directory.
 - [x] On core `main` after #3237, the same file reports `test_a_multi_app_round_beyond_a_primary_variants_runs_serially`, which still asserts a literal against the real Nextcloud caps.
-- [ ] The hit lists for core `origin/main` and the IAM line HEAD reach Main 2.0 and Stage 2.0 before core consumes the release.
+- [x] The hit lists for core `origin/main` and the IAM line HEAD reach Main 2.0 and Stage 2.0 before core consumes the release.
 
 ### Tests
 

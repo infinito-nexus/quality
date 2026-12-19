@@ -57,12 +57,12 @@ flowchart TD
 ### inline-script beyond workflows
 
 - [x] An Ansible `shell:` block, a compose `command:` scalar and a Dockerfile `RUN` body of 12 logical lines each yield one `clean.inline-script` finding; 11 lines yield none.
-- [ ] On a read-only core main checkout, `clean.inline-script` reports the same files as core's `test_inline_script_block_size`.
+- [x] On a read-only core main checkout, `clean.inline-script` reports the same files as core's `test_inline_script_block_size` for the Ansible and workflow blocks that test covers; markup `<script>` findings belong to requirement 025.
 
 ### Real repositories
 
-- [ ] `quality check --all --rule clean.embedded-code` runs on core, package-manager, gui and quality; its finding counts per repository are shown at the operator checkpoint.
-- [ ] Core's `test_no_inline_multiline_php_in_sh` findings are a subset of `clean.embedded-code` on core main.
+- [x] `quality check --all --rule clean.embedded-code` runs on core, package-manager, gui and quality; its finding counts per repository are shown at the operator checkpoint.
+- [x] Core's `test_no_inline_multiline_php_in_sh` findings are a subset of `clean.embedded-code` on core main.
 
 ### Tests
 
