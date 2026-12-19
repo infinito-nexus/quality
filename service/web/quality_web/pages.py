@@ -1,4 +1,5 @@
 import base64
+import json
 from importlib.metadata import version
 from urllib.parse import urlsplit
 
@@ -13,6 +14,7 @@ from flask import (
     request,
     url_for,
 )
+from werkzeug.exceptions import TooManyRequests
 
 from quality_web import i18n
 from quality_web.spool import SpoolFull
@@ -20,9 +22,13 @@ from quality_web.spool import SpoolFull
 SESSION_COOKIE = "__Host-quality-session"
 LOGIN_COOKIE = "__Host-quality-login"
 LOGIN_COOKIE_SECONDS = 600
+NOT_COVERED = "not_covered: "
 LEGAL_LANGUAGES = ("en", "de")
 LEGAL_CONTEXT = ("controller", "limits", "resolvers", "host_log_days")
 TOOL_OFF = "not_covered: tool "
+PARSE_GAP = "parse incomplete: "
+SKIPPED = "unchecked: "
+VIEW_BYTES = 65536
 
 pages = Blueprint("pages", __name__)
 pages.url_defaults(i18n.keep_language)
@@ -45,6 +51,20 @@ def sweep_memory():
 @pages.app_context_processor
 def page_context():
     return {"user": current_user(), "login_available": quality()["login"].available}
+
+
+@pages.app_template_filter("uncovered_rules")
+def uncovered_rules(notes):
+    """
+    Args:
+        notes: The notes of a finished scan.
+
+    Returns:
+        (rule, reason) per rule a not_covered note names, such as one whose unbundled tool is not on PATH; the
+        tools the repository switched off stay with the exclusions.
+    """
+    found = [note.removeprefix(NOT_COVERED) for note in notes if note.startswith(NOT_COVERED) and not note.startswith(TOOL_OFF)]
+    return [note.partition(": ")[::2] for note in found]
 
 
 def form_context(tier):
@@ -132,7 +152,7 @@ def submit_anonymous():
     if settings["access"]["captcha"] and not quality()["captcha"].verify(request.form.get("altcha")):
         abort(403)
     job = read_job()
-    if quality()["spool"].anonymous_queued() >= settings["limits"]["anonymous_queue"]:
+    if quality()["spool"].queued("anonymous") >= settings["limits"]["anonymous_queue"]:
         abort(429)
     limits = settings["rate_limits"]
     checks = [
@@ -155,33 +175,93 @@ def submit_account():
     job = read_job()
     if user["member"]:
         return enqueue("member", job)
-    limit = quality()["settings"]["rate_limits"]["registered_per_user_hour"]
-    if not quality()["limiter"].allow([("user", user["name"], limit)]):
+    settings = quality()["settings"]
+    if quality()["spool"].queued("registered") >= settings["limits"]["registered_queue"]:
+        abort(429)
+    limit = settings["rate_limits"]["registered_per_user_hour"]
+    if not quality()["limiter"].allow([("user", user["subject"], limit)]):
         abort(429)
     return enqueue("registered", job)
 
 
-def switched_off(document):
+def tagged(notes, prefix):
+    return [note.removeprefix(prefix) for note in notes if note.startswith(prefix)]
+
+
+def coverage(document):
     """
     Args:
         document: A stored report.
 
     Returns:
-        (tool, reason) per tool the scanned repository's .quality/scanning.yml
-        switched off, read from the scan's tool notes.
+        The template values read from the scan's tool notes: switched_off as (tool, reason) per tool the scanned
+        repository's .quality/scanning.yml switched off, parse_incomplete as the paths a tool read only in part
+        (joined with the report's own list), skipped as "path: reason" of the files a tool skipped.
     """
-    notes = (document.get("result") or {}).get("notes", [])
-    return [note.removeprefix(TOOL_OFF).partition(": ")[::2] for note in notes if note.startswith(TOOL_OFF)]
+    if document["status"] != "done":
+        return {"switched_off": [], "parse_incomplete": [], "skipped": []}
+    result = document["result"]
+    return {
+        "switched_off": [note.partition(": ")[::2] for note in tagged(result["notes"], TOOL_OFF)],
+        "parse_incomplete": sorted({*result["parse_incomplete"], *tagged(result["notes"], PARSE_GAP)}),
+        "skipped": tagged(result["notes"], SKIPPED),
+    }
+
+
+def count_report_view(size):
+    """
+    Args:
+        size: Bytes of the stored report; every full VIEW_BYTES of it counts as one more view.
+    """
+    limit = quality()["settings"]["rate_limits"]["report_views_per_ip_hour"]
+    cost = 1 + size // VIEW_BYTES
+    if not quality()["limiter"].allow_cost([("report", request.environ["quality.address"], limit)], cost):
+        abort(429)
 
 
 @pages.get("/r/<job_id>")
 def report(job_id):
-    state, document = quality()["spool"].status(job_id)
+    renders = quality()["renders"]
+    if not renders.acquire(blocking=False):
+        abort(429)
+    try:
+        return show_report(quality()["spool"], job_id)
+    finally:
+        renders.release()
+
+
+def show_report(spool, job_id):
+    """
+    Args:
+        spool: The app's Spool.
+        job_id: Id from the report link.
+
+    Returns:
+        The report or pending page; runs only while the caller holds one of the limits.report_renders slots.
+    """
+    size = spool.stored(job_id)
+    if size is not None:
+        count_report_view(size)
+    stamp = spool.stamp(job_id)
+    if size is None and stamp is not None:
+        size = stamp[2]
+        count_report_view(size)
+    if stamp is None:
+        quality()["pages"].forget(job_id)
+        return build_page(spool, job_id, size)
+    key = (job_id, stamp, g.language, g.explicit, json.dumps(current_user(), sort_keys=True))
+    return quality()["pages"].page(key, stamp[1] / 1e9, lambda: build_page(spool, job_id, size))
+
+
+def build_page(spool, job_id, size):
+    state, document = spool.status(job_id)
     if state is None:
         abort(404)
-    if state == "report":
-        return render_template("report.html.j2", report=document, switched_off=switched_off(document))
-    return render_template("pending.html.j2", state=state)
+    if state != "report":
+        return render_template("pending.html.j2", state=state)
+    if size is None:
+        count_report_view(len(json.dumps(document)))
+    return render_template("report.html.j2", report=document, **coverage(document))
 
 
 @pages.get("/<any(privacy, terms):page>")
@@ -203,10 +283,25 @@ def notices():
     return render_template("notices.html.j2", version=version)
 
 
-@pages.get("/account/login")
-def login():
+def require_login():
     if not quality()["login"].available:
         abort(404)
+
+
+def within_login_limit():
+    limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
+    return quality()["limiter"].allow([("login", request.environ["quality.address"], limit)])
+
+
+def admit_login():
+    require_login()
+    if not within_login_limit():
+        abort(429)
+
+
+@pages.get("/account/login")
+def login():
+    admit_login()
     flow_id, url = quality()["login"].start()
     response = redirect(url)
     response.set_cookie(
@@ -232,8 +327,9 @@ def callback():
 
 @pages.get("/account/logout")
 def logout():
-    if not quality()["login"].available:
-        abort(404)
+    require_login()
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
+    if not within_login_limit():
+        response = current_app.make_response(current_app.handle_http_exception(TooManyRequests()))
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.support import ROOT, git, tools
+from tests.integration.support import ROOT, bundled_tools, git
 
 NIX = shutil.which("nix")
 SYSTEM = f"{platform.machine()}-linux"
@@ -98,7 +98,7 @@ def repository_texts(root: Path) -> dict:
 
 
 def tool_names() -> dict:
-    return {name: (name, *TOOL_ALIASES.get(name, ())) for name in tools()}
+    return {name: (name, *TOOL_ALIASES.get(name, ())) for name in bundled_tools()}
 
 
 def pin_pattern(names: dict) -> re.Pattern:

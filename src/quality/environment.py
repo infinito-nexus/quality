@@ -4,7 +4,25 @@ from pathlib import Path
 
 from quality import QualityError, db
 from quality.adapters import refuse_inside
-from quality.repo import Repo, hardened_env
+from quality.process import run
+from quality.repo import PASSED_VARIABLES, Repo, hardened_env
+
+FILTER_KEYS = r"^filter\..+\.(clean|smudge|process|required)$"
+NEUTRAL_FILTER = {"clean": "", "smudge": "", "process": "", "required": "false"}
+
+
+def git_hardening(repository_env: dict) -> dict:
+    """
+    Args:
+        repository_env: The environment the run's own git gets, from
+            hardened_env.
+
+    Returns:
+        Its git variables, the configuration overrides among them, without
+        the repository location ones, so a tool starting git on the target
+        runs none of the commands the target's git config names.
+    """
+    return {key: value for key, value in repository_env.items() if key.startswith("GIT_") and key not in PASSED_VARIABLES}
 
 
 def validated_path(environ: dict) -> str:
@@ -91,7 +109,8 @@ def open_repository(cwd: str, timeout: float, path_value: str, inherited: dict) 
         inherited: Environment whose git location variables pass to git.
 
     Returns:
-        The repository, read by a git that lives outside it.
+        The repository, read by a git that lives outside it, its
+        environment also emptying every filter driver its config sets.
 
     Raises:
         QualityError: git is missing or resolves inside the target, or cwd is
@@ -104,4 +123,40 @@ def open_repository(cwd: str, timeout: float, path_value: str, inherited: dict) 
     env = hardened_env(path_value, inherited, trusted_worktree(cwd))
     repo = Repo.open(cwd, env, timeout, git)
     refuse_inside(git, "git", [Path(repo.root).resolve()])
-    return repo
+    return Repo(repo.root, with_overrides(env, filter_overrides(repo)), timeout, git)
+
+
+def filter_overrides(repo: Repo) -> list:
+    """
+    Args:
+        repo: The target, opened with the hardened environment.
+
+    Returns:
+        Per command and per requirement a filter driver of the target's git
+        config sets, the override that empties or lifts it, so neither a
+        clean, smudge or process command of the target ever runs; the keys
+        are read by `git config`, which runs no driver.
+
+    Raises:
+        QualityError: git could not read the config.
+    """
+    result = run([repo.git, "config", "-z", "--name-only", "--get-regexp", FILTER_KEYS], repo.root, repo.env, repo.timeout)
+    if result.code not in (0, 1):
+        raise QualityError(f"git config failed with exit {result.code}")
+    keys = [os.fsdecode(key) for key in result.stdout.split(b"\0") if key]
+    return [(key, NEUTRAL_FILTER[key.rsplit(".", 1)[1]]) for key in keys]
+
+
+def with_overrides(env: dict, overrides: list) -> dict:
+    """
+    Args:
+        env: An environment from hardened_env.
+        overrides: (key, value) config pairs git applies above every config file.
+
+    Returns:
+        A copy of env that carries those overrides after its own.
+    """
+    start = int(env["GIT_CONFIG_COUNT"])
+    keys = {f"GIT_CONFIG_KEY_{start + index}": key for index, (key, _) in enumerate(overrides)}
+    values = {f"GIT_CONFIG_VALUE_{start + index}": value for index, (_, value) in enumerate(overrides)}
+    return {**env, **keys, **values, "GIT_CONFIG_COUNT": str(start + len(overrides))}

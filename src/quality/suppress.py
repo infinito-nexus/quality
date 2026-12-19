@@ -7,6 +7,7 @@ from typing import NoReturn
 import yaml
 
 from quality import QualityError
+from quality.linearre import Unsupported, program
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -15,6 +16,8 @@ COMMENTS_FILE = "comments.yml"
 DECLARATION_FILE = ".quality/comments.yml"
 DIRECTIVES = "directives"
 PRAGMAS_ALLOWED = "pragmas_allowed"
+PATTERN_STEPS = "pattern_steps"
+STEPS = "steps"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
 
@@ -30,6 +33,14 @@ def compiled(pattern: object, key: str) -> str:
         re.compile(pattern)
     except re.error as error:
         refuse(key, f"holds a regex that does not compile: {error}")
+    return pattern
+
+
+def linear(pattern: str, key: str, cap: int) -> str:
+    try:
+        program(pattern, cap)
+    except Unsupported as error:
+        refuse(key, f"holds a regex without a linear-time match: {error}")
     return pattern
 
 
@@ -65,13 +76,15 @@ def top_level(data: bytes) -> dict:
     return raw
 
 
-def declaration(data: bytes | None, languages: set | None) -> dict:
+def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
     """
     Args:
         data: Content of the repository's .quality/comments.yml, or None
             when it has none.
         languages: ast-grep languages a directive group may name, or None
             for a caller that reads only the allowed pragmas.
+        cap: `pattern_steps` of the catalogue's comments.yml, the most
+            steps an allowed pragma regex may expand to.
 
     Returns:
         The declared directive groups and allowed pragma regexes under
@@ -79,8 +92,10 @@ def declaration(data: bytes | None, languages: set | None) -> dict:
 
     Raises:
         QualityError: The file is not YAML, has an unknown key, a group
-            without spellings or with an unknown language, or a regex that
-            does not compile.
+            without spellings or with an unknown language, a regex that
+            does not compile, or an allowed pragma regex that
+            linearre.program() refuses under the cap, since
+            linearre.searches() matches those on the comments themselves.
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}
@@ -88,7 +103,8 @@ def declaration(data: bytes | None, languages: set | None) -> dict:
     groups = raw.get(DIRECTIVES, [])
     if not isinstance(groups, list):
         refuse(DIRECTIVES, "must be a list of groups")
-    allowed = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
+    declared = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
+    allowed = [linear(pattern, PRAGMAS_ALLOWED, cap) for pattern in declared]
     return {
         DIRECTIVES: [declared_group(group, position, languages) for position, group in enumerate(groups)],
         PRAGMAS_ALLOWED: allowed,
@@ -103,13 +119,28 @@ def with_declaration(comments: dict, declared: dict) -> dict:
 
     Returns:
         comments.yml with the declared directive groups after the
-        catalogue's and the declared allowed pragmas.
+        catalogue's and the declared allowed pragmas. A declared group with
+        a `position` carries the `pattern_steps` cap as `steps`, so
+        astgrep.placed() matches it with linearre instead of Python's
+        backtracking engine.
+
+    Raises:
+        QualityError: A declared group with a `position` whose directive
+            form linearre.program() refuses under the cap.
     """
     return {
         **comments,
-        DIRECTIVES: [*spellings(comments, DIRECTIVES), *declared[DIRECTIVES]],
+        DIRECTIVES: [*spellings(comments, DIRECTIVES), *(stepped(comments, group) for group in declared[DIRECTIVES])],
         PRAGMAS_ALLOWED: declared[PRAGMAS_ALLOWED],
     }
+
+
+def stepped(comments: dict, group: dict) -> dict:
+    if "position" not in group:
+        return group
+    cap = spellings(comments, PATTERN_STEPS)
+    linear(f"^{directive_form(spellings(comments, 'marker'), group)}$", f"{DIRECTIVES} spellings", cap)
+    return {**group, STEPS: cap}
 
 
 def spellings(raw: dict, key: str):
@@ -126,12 +157,14 @@ def comment_patterns(raw: dict) -> dict:
     """
     Args:
         raw: Content of comments.yml: the comment marker, each tool's pragma
-            spellings, the parameter-doc sections and doc tags.
+            spellings, the parameter-doc sections, doc tags and the
+            `pattern_steps` cap of allowed pragma regexes.
 
     Returns:
         Placeholder to pattern for every language alike. Every pattern
         compiles for Rust's regex crate and for Python; `@docstring` alone
-        needs Python's lookahead and backreferences.
+        needs Python's lookahead and backreferences. `@pattern-steps` holds
+        the cap, for the rg rules that set `declared_pragmas`.
     """
     marker = spellings(raw, "marker")
     sections = "|".join(spellings(raw, "sections"))
@@ -139,6 +172,7 @@ def comment_patterns(raw: dict) -> dict:
     suppressing = alternatives(spellings(raw, "pragmas"))
     entries = "(?:(?P=i)[ \\t]+\\S[^\\n]*\\n|[ \\t]*\\n)*"
     return {
+        "@pattern-steps": spellings(raw, PATTERN_STEPS),
         "@pragma": f"(?i)(?:(?:^|\\s){marker}\\s*(?:{suppressing})|{alternatives(spellings(raw, 'pragmas_anywhere'))})",
         "@doc-block": (
             f"^(?:/\\*\\*[ \\t]*{tag}[^\\n]*?\\*/|/\\*\\*[ \\t]*(?:{tag}[^\\n]*\\n"
@@ -176,6 +210,18 @@ def directive_form(marker: str, group: dict) -> str:
     own = group["marker"] if "marker" in group else marker
     gap = "" if group.get("tight") else "\\s*"
     return f"{own}{gap}(?:{'|'.join(group['spellings'])})\\s*(?:\\*/|-->)?\\s*"
+
+
+def positional_patterns(marker: str, groups: list) -> list:
+    return [
+        {
+            "pattern": f"^{directive_form(marker, group)}$",
+            "position": group["position"],
+            **({STEPS: group[STEPS]} if STEPS in group else {}),
+        }
+        for group in groups
+        if "position" in group
+    ]
 
 
 def allowed_pattern(raw: dict) -> str:
@@ -219,11 +265,7 @@ def language_patterns(raw: dict, names: list, language: str) -> dict:
     section = f"{marker}\\s*(?:{sections}):\\s*"
     return {
         "@directive": f"^(?:{'|'.join([nocheck, *free])})$",
-        "@positional": [
-            {"pattern": f"^{directive_form(marker, group)}$", "position": group["position"]}
-            for group in groups
-            if "position" in group
-        ],
+        "@positional": positional_patterns(marker, groups),
         "@starter": f"^(?:{'|'.join([section, *prose])})$",
         "@prose-starter": f"^(?:{'|'.join(prose)})$",
         "@entry": f"^{marker}(?:(?:\\t|[ \\t]{{2,}})\\S[\\s\\S]*|[ \\t]*)$",
@@ -335,26 +377,54 @@ def idle(name: str | None, ran: set, able: set) -> bool:
     return all(rule_id in ran for rule_id in able if rule_matches(rule_id, name))
 
 
-def split_nocheck(hits: list, snapshot) -> tuple:
+def split_nocheck(hits: list, snapshot, added) -> tuple:
     """
     Args:
         hits: Findings on the head side.
         snapshot: Snapshot the findings came from.
+        added: Called with findings, returns per changed file the line
+            numbers the change under review adds; None where no change is
+            under review, as under `--all`.
 
     Returns:
-        The remaining findings and the applied NocheckLine records. Hard and
-        unwaivable rules are never suppressed inline, not even by a group
-        name, and a finding without a line cannot be.
+        The remaining findings, the applied NocheckLine records and those of
+        the nochecks withheld. Hard and unwaivable rules are never suppressed
+        inline, not even by a group name, and a finding without a line
+        cannot be. A nocheck of a changed_only rule is withheld on a line the
+        change adds: like the rule's `.qualityignore.yml` entries, it counts
+        only where the base side already holds it.
     """
+    names = {id(hit): None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot) for hit in hits}
+    held = head_side(hits, names, added)
     kept = []
     applied = {}
+    withheld = {}
     for hit in hits:
-        name = None if hit.rule.hard or hit.rule.unwaivable or hit.line is None else suppressor(hit, snapshot)
-        if name is None:
+        name = names[id(hit)]
+        if name is None or id(hit) in held:
             kept.append(hit)
-        else:
-            applied[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
-    return kept, list(applied.values())
+        if name is not None:
+            (withheld if id(hit) in held else applied)[(hit.path, hit.line, name)] = NocheckLine(hit.path, hit.line, name)
+    return kept, list(applied.values()), list(withheld.values())
+
+
+def head_side(hits: list, names: dict, added) -> set:
+    """
+    Args:
+        hits: Findings on the head side.
+        names: id() of each hit to the rule name its own line's nocheck
+            waives it by, or None.
+        added: As for split_nocheck().
+
+    Returns:
+        The id() of each hit of a changed_only rule whose nocheck stands on
+        a line the change adds, so the base side does not hold it.
+    """
+    gaps = [hit for hit in hits if names[id(hit)] is not None and hit.rule.waived_from_base()]
+    if added is None or not gaps:
+        return set()
+    lines = added(gaps)
+    return {id(hit) for hit in gaps if hit.path in lines and hit.line in lines[hit.path]}
 
 
 def suppressor(hit, snapshot) -> str | None:

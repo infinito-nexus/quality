@@ -1,5 +1,4 @@
 import csv
-import os
 import shutil
 import sys
 import tempfile
@@ -15,6 +14,7 @@ from quality.adapters import (
     jscpd,
     lizard,
     osvscanner,
+    passledger,
     rg,
     ruff,
     scancode,
@@ -22,13 +22,23 @@ from quality.adapters import (
     shellcheck,
     trivy,
 )
-from quality.adapters.base import Bound, Skipped, all_files, gap_rule, tagged
+from quality.adapters.base import (
+    Bound,
+    Skipped,
+    all_files,
+    chunked,
+    gap_rule,
+    tagged,
+    thread_environment,
+)
 from quality.adapters.builtin import run_builtin
-from quality.adapters.memory import memory_budget, side_by_side, tool_need
+from quality.adapters.memory import memory_budget, side_by_side, tool_need, tool_threads
+from quality.adapters.unbundled import applies, reads_repository, runnable
+from quality.adapters.verdict import check_result
 from quality.architecture import depcruise, importlinter
 from quality.declared.conventions import switched
 from quality.gate import code_hit
-from quality.process import run
+from quality.process import ToolTimeout, run
 from quality.ruledata import BUILTIN, RuleData, gitignore_spec, require
 
 REGISTRY = {
@@ -39,6 +49,7 @@ REGISTRY = {
     "jscpd": jscpd,
     "lizard": lizard,
     "osv-scanner": osvscanner,
+    "passledger": passledger,
     "rg": rg,
     "ruff": ruff,
     "scancode": scancode,
@@ -113,43 +124,6 @@ class Runtime:
     def log(self, text: str) -> None:
         if self.verbose:
             sys.stderr.write(f"quality: {printable(text)}\n")
-
-
-def chunked(files: list, budget: int) -> list:
-    """
-    Args:
-        files: Paths for one tool.
-        budget: Bytes one command line may hold for paths.
-
-    Returns:
-        Lists of paths in the original order.
-    """
-    return chunked_groups([[path] for path in files], budget)
-
-
-def chunked_groups(groups: list, budget: int) -> list:
-    """
-    Args:
-        groups: Lists of paths that must share one command line.
-        budget: Bytes one command line may hold for paths.
-
-    Returns:
-        Lists of paths in the original order, no group split across two.
-    """
-    chunks = []
-    current = []
-    used = 0
-    for group in groups:
-        size = sum(len(os.fsencode(path)) + 1 for path in group)
-        if current and used + size > budget:
-            chunks.append(current)
-            current = []
-            used = 0
-        current.extend(group)
-        used += size
-    if current:
-        chunks.append(current)
-    return chunks
 
 
 def selector(binding):
@@ -249,7 +223,8 @@ class Collector:
         """
         found = []
         failures = []
-        tools = self.bound_tools(snapshot, paths, switched(snapshot, self.data.rules, predicate))
+        candidates = self.bound_tools(snapshot, paths, switched(snapshot, self.data.rules, predicate))
+        tools = runnable(candidates, self.data, self.runtime, snapshot)
         snapshot.export(self.opened(tools, snapshot))
         for (tool, bound), (hits, error) in zip(tools, self.run_all(tools, snapshot), strict=True):
             if error is not None:
@@ -278,7 +253,7 @@ class Collector:
         """
         resources = self.runtime.resources
         external = [(tool, bound) for tool, bound in tools if tool != BUILTIN]
-        need = {tool: tool_need(tool, self.data.tool(tool), resources["threads"]) for tool, _bound in external}
+        need = {tool: tool_need(tool, self.data.tool(tool), tool_threads(resources["threads"], len(all_files(bound)))) for tool, bound in external}
         results = side_by_side(external, memory_budget(resources["memory_share"]), need.get, lambda tool, bound: self.attempt(tool, bound, snapshot))
         return [results[tool] if tool in results else self.attempt(tool, bound, snapshot) for tool, bound in tools]
 
@@ -316,10 +291,10 @@ class Collector:
         result = []
         for tool, bindings in self.data.bindings().items():
             scope = kinds
-            if self.data.tools.get(tool, {}).get("whole_snapshot"):
+            if self.data.tools.get(tool, {}).get("whole_snapshot") or reads_repository(REGISTRY.get(tool)):
                 scope = whole_scope(snapshot, [binding for binding in bindings if predicate(binding.rule)])
             bound = bind_files(self.data, bindings, scope, predicate)
-            if bound:
+            if bound and applies(REGISTRY.get(tool), bound, snapshot):
                 result.append((tool, bound))
         return result
 
@@ -330,6 +305,7 @@ class Collector:
             raise QualityError(f"tool {tool} is allow-listed without an adapter")
         binary = self.runtime.resolve(tool)
         settings = self.tool_settings(tool, snapshot)
+        settings = {**settings, "threads": tool_threads(require(settings, "threads", "runtime"), len(all_files(bound)))}
         hits = []
         commands = REGISTRY[tool].commands(bound, settings, self.config_file(tool, settings))
         for command in commands:
@@ -372,10 +348,41 @@ class Collector:
             snapshot: Snapshot holding the files.
 
         Returns:
+            The chunk's findings. A chunk past the tool's timeout runs again
+            as two halves with the same timeout, down to single files, so a
+            loaded host costs time but never findings.
+
+        Raises:
+            QualityError: A single file, or a tool that must see its files
+                in one command, still runs past the timeout; the message
+                names that file.
+        """
+        try:
+            return self.staged(tool, binary, command, snapshot)
+        except ToolTimeout as error:
+            files = command.files
+            if len(files) == 1:
+                raise QualityError(f"{error} on {printable(files[0])}") from None
+            if not files or self.data.tool(tool).get("single_command"):
+                raise
+            middle = len(files) // 2
+            first = self.run_chunk(tool, binary, replace(command, files=files[:middle]), snapshot)
+            return first + self.run_chunk(tool, binary, replace(command, files=files[middle:]), snapshot)
+
+    def staged(self, tool: str, binary: str, command, snapshot) -> list:
+        """
+        Args:
+            tool, binary, command, snapshot: As run_chunk takes them.
+
+        Returns:
             The chunk's findings. An adapter with `operands` stages its input
-            in a work directory, removed afterwards, and the tool runs there.
+            in a work directory, removed afterwards, and the tool runs there;
+            one with `in_repository` runs on the work tree in its root.
         """
         adapter = REGISTRY[tool]
+        if reads_repository(adapter):
+            root = self.runtime.repo_root
+            return self.execute(tool, Invocation([binary, *command.prefix, *adapter.in_repository(root)], root), command, snapshot)
         if not hasattr(adapter, "operands"):
             argv = [binary, *command.prefix, *command.files]
             return self.execute(tool, Invocation(argv, snapshot.root), command, snapshot)
@@ -400,10 +407,11 @@ class Collector:
             which run once more with `rescan` set.
         """
         settings = self.data.tool(tool)
+        threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
         result = run(
             invocation.argv,
             str(invocation.cwd),
-            self.runtime.env,
+            {**self.runtime.env, **thread_environment(threads)},
             require(settings, "timeout", f"tools.yml {tool}"),
         )
         self.runtime.log(f"tool {tool}: exit {result.code}, files: {' '.join(command.files)}")
@@ -411,7 +419,7 @@ class Collector:
         gaps = adapter.unparsed(result, command, settings, snapshot) if hasattr(adapter, "unparsed") else []
         if gaps:
             return self.around(tool, command, gaps, snapshot)
-        check_result(tool, result, settings)
+        check_result(adapter, tool, result, settings, command)
         command = replace(command, log=result.stderr)
         try:
             hits = adapter.parse(result.stdout, command, snapshot)
@@ -488,13 +496,3 @@ def one_per_line(hits: list) -> list:
             seen.add(key)
             kept.append(hit)
     return kept
-
-
-def check_result(tool: str, result, settings: dict) -> None:
-    documented = require(settings, "exit_codes", f"tools.yml {tool}")
-    if result.code not in documented:
-        raise QualityError(f"{tool} exited with undocumented code {result.code}")
-    if settings.get("stderr_fails") and result.stderr:
-        raise QualityError(f"{tool} reported an error while exiting {result.code}")
-    if any(marker.encode() in result.stderr for marker in settings.get("parse_errors", [])):
-        raise QualityError(f"{tool} could not parse a file, so it stays unchecked")

@@ -1,10 +1,12 @@
 import argparse
 import os
+import signal
 import sys
 
-from quality import QualityError, __version__, printable
+from quality import QualityError, __version__, printable, process
 
 IMAGE_REPORT = "report"
+TERMINATING = (signal.SIGTERM, signal.SIGHUP)
 
 
 def thread_count(text: str) -> int:
@@ -41,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--threads", metavar="N", type=thread_count)
     check.add_argument("--rule", metavar="ID", action="append")
     check.add_argument("--sarif", metavar="FILE")
+    check.add_argument("--waivers-from", metavar="REF")
     check.add_argument("--audit", metavar="DIR")
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
@@ -128,7 +131,7 @@ def execute_check(args: argparse.Namespace) -> int:
         on_github = checked_hosted(cwd, args.rules, os.environ)
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility, args.waivers_from)
     outcome = check(options)
     if args.github:
         from quality.bots.online import online_outcome
@@ -151,8 +154,10 @@ def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
     Raises:
         QualityError: --sarif comes without --all, whose full scan alone may
             replace a tool's earlier upload, or with --rule, or --audit
-            without --sarif.
+            without --sarif, or --waivers-from without --all.
     """
+    if args.waivers_from is not None and mode != "all":
+        raise QualityError("--waivers-from needs --all: --base already takes hard-rule waivers from the base")
     if args.sarif is not None and mode != "all":
         message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
         raise QualityError(message)
@@ -231,6 +236,37 @@ def main(argv: list | None = None) -> int:
 
     Returns:
         0 without findings, 1 with findings, 2 on usage, configuration or tool errors.
+    """
+    previous = {signum: signal.signal(signum, terminated) for signum in TERMINATING}
+    try:
+        return run_main(argv)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def terminated(signum: int, _frame) -> None:
+    """
+    Args:
+        signum: The terminating signal.
+        _frame: The interrupted frame, unused.
+
+    Raises:
+        SystemExit: Always, with 128 plus the signal number, after killing
+            every running tool, so every finally block runs and removes its
+            temp dir and no executor shutdown waits for a worker's tool.
+    """
+    process.stop_all()
+    raise SystemExit(128 + signum)
+
+
+def run_main(argv: list | None) -> int:
+    """
+    Args:
+        argv: Arguments without the program name, or None for sys.argv.
+
+    Returns:
+        The exit code of main.
     """
     args = build_parser().parse_args(argv)
     for stream in (sys.stdout, sys.stderr):

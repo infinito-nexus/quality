@@ -48,8 +48,21 @@ class Target(GitCase):
             "GIT_COMMITTER_EMAIL": "test@example.org",
         }
         self.git("init", "-q", "-b", "main")
+        self.signing(base / "signing")
         self.commit({"app.py": "print(1)\n", "README.md": "# app\n"})
-        self.git("tag", "v1.0.0")
+        self.release("v1.0.0")
+
+    def signing(self, folder: Path) -> None:
+        folder.mkdir()
+        key = folder / "key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", str(key)], env=self.env, capture_output=True, check=True)
+        signers = folder / "allowed_signers"
+        signers.write_text(f"test@example.org {key.with_suffix('.pub').read_text(encoding='utf-8')}", encoding="utf-8")
+        for name, value in (("gpg.format", "ssh"), ("user.signingkey", str(key)), ("gpg.ssh.allowedSignersFile", str(signers))):
+            self.git("config", name, value)
+
+    def release(self, name: str) -> None:
+        self.git("tag", "-s", "-m", name, name)
 
     def medusa(self, findings: list) -> Path:
         report = self.repo.parent / "medusa.json"
@@ -152,7 +165,7 @@ def archived(status: str, fingerprints: list | None = None) -> dict:
 def prepared(target: Target, records: list, units: list, findings: list | None = None) -> Path:
     plan = json.loads(target.prepare(findings=findings).stdout)
     run = target.out / f"run-{plan['tree']}"
-    run.mkdir()
+    run.mkdir(exist_ok=True)
     (run / "findings.json").write_text(json.dumps(sorted(records, key=lambda item: item["fingerprint"])), encoding="utf-8")
     (run / "coverage-ledger.json").write_text(json.dumps(sorted(units, key=lambda unit: unit["coverage_id"])), encoding="utf-8")
     return run
@@ -165,3 +178,21 @@ def audited(target: Target, records: list, units: list, findings: list | None = 
 
 def rejected_high() -> dict:
     return record("rejected", seed_print(HIGH))
+
+
+def rejected_seed_audit(target: Target) -> tuple[dict, Path]:
+    """
+    Returns:
+        The attestation of a passing audit whose one high seed was rejected,
+        and the file holding its accept commands.
+    """
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 0, result.stderr
+    document = json.loads(result.stdout)
+    return document, target.out / f"accept-{document['tree']}.txt"
+
+
+def prepare_with_report(target: Target, report: Path) -> subprocess.CompletedProcess:
+    report.write_text(json.dumps({"security": 100, "findings": []}), encoding="utf-8")
+    return target.run("prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(report))

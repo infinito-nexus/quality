@@ -24,19 +24,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify the tag signature against the signers on the default branch
+      - name: Take the gate script from the default branch
+        env:
+          GATE: refs/remotes/origin/${{ github.event.repository.default_branch }}:.github/release/verify-tag.sh
+        run: git show "$GATE" > "$RUNNER_TEMP/verify-tag.sh"
+
+      - name: Verify the tag signature with the gate script and signers of the default branch
         env:
           TAG: ${{ github.ref_name }}
-          SIGNERS: origin/${{ github.event.repository.default_branch }}:.github/release-signers.asc
+          BUILT_SHA: ${{ github.sha }}
+          SIGNERS: refs/remotes/origin/${{ github.event.repository.default_branch }}:.github/release-signers.asc
           GNUPGHOME: ${{ runner.temp }}/gnupg
-        run: |
-          install -d -m 700 "$GNUPGHOME"
-          git show "$SIGNERS" > "$RUNNER_TEMP/release-signers.asc"
-          gpg --batch --import "$RUNNER_TEMP/release-signers.asc"
-          git tag -v "$TAG"
-          tagged="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
-          built="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
-          test "$tagged" = "$built"
+        run: bash "$RUNNER_TEMP/verify-tag.sh"
 
   build:
     needs: verify
@@ -88,7 +87,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   image:
-    needs: verify
+    needs: publish
     if: vars.QUALITY_IMAGE_RELEASE == 'true'
     strategy:
       matrix:

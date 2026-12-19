@@ -50,6 +50,27 @@ def test_folder_limit(target, mode):
     assert findings(result) == [("clean.folder-items", "pkg", 13)]
 
 
+TOOL_FILES = (".gitignore", ".github/workflows/ci.yml", "Dockerfile", "README.md", "pyproject.toml", "requirements.lock", "requirements-dev.txt")
+
+
+def test_folder_limit_skips_dotfiles_and_files_a_tool_requires(target, mode):
+    for index in range(11):
+        target.write(f"pkg/m{index}.txt", "x\n")
+    target.start_feature(mode)
+    for name in TOOL_FILES:
+        target.write(f"pkg/{name}", "x\n")
+    target.write("pkg/m11.txt", "x\n")
+    target.advance(mode)
+    assert folder_findings(target.judge(mode, "--json")) == []
+    target.write("pkg/dockerfile", "x\n")
+    target.advance(mode)
+    assert folder_findings(target.judge(mode, "--json")) == [("clean.folder-items", "pkg", 13)]
+
+
+def folder_findings(result) -> list:
+    return [item for item in findings(result) if item[0] == "clean.folder-items"]
+
+
 def test_folder_limit_counts_a_new_folder_in_its_parent(target, mode):
     for index in range(12):
         target.write(f"pkg/m{index}.txt", "x\n")

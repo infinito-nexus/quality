@@ -170,6 +170,35 @@ def call_name(func) -> str:
     return ""
 
 
+HTTP_SENDS = frozenset({"post", "put", "patch", "request", "send", "urlopen"})
+HTTP_READS = frozenset({"get", "delete", "head", "options"})
+HTTP_KEYWORDS = frozenset({"params", "headers", "json", "data", "timeout", "cookies", "auth", "files", "follow_redirects", "verify"})
+HTTP_START = ("/", "http://", "https://")
+
+
+def address(node) -> bool:
+    if isinstance(node, ast.JoinedStr):
+        node = node.values[0] if node.values else None
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith(HTTP_START)
+
+
+def requesting(node) -> bool:
+    """
+    Args:
+        node: A call.
+
+    Returns:
+        True where a method call has the shape of an HTTP request: a send
+        verb, or a read verb with a request keyword or a path or URL first.
+    """
+    if not isinstance(node.func, ast.Attribute):
+        return False
+    name = node.func.attr
+    if name in HTTP_SENDS:
+        return True
+    return name in HTTP_READS and (any(keyword.arg in HTTP_KEYWORDS for keyword in node.keywords) or bool(node.args and address(node.args[0])))
+
+
 def is_name(node, names) -> bool:
     return isinstance(node, ast.Name) and node.id in names
 

@@ -18,7 +18,7 @@ services:
     command:
       - >-
         mkdir -p /state/spool /state/reports /state/claimed
-        && chown 65532:65532 /state/spool
+        && chown ${QUALITY_WEB_ID:?run the stack through make up}:${QUALITY_WEB_ID:?run the stack through make up} /state/spool
         && chmod 0700 /state/spool /state/claimed
         && chmod 0755 /state/reports
     volumes:
@@ -56,6 +56,9 @@ services:
     build:
       context: ..
       dockerfile: service/web/Dockerfile
+      args:
+        QUALITY_WEB_PORT: ${QUALITY_WEB_PORT:?run the stack through make up}
+        QUALITY_WEB_ID: ${QUALITY_WEB_ID:?run the stack through make up}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -91,10 +94,14 @@ services:
     security_opt: [no-new-privileges:true]
     tmpfs:
       - /tmp:size=8m
+    environment:
+      QUALITY_WEB_PORT: ${QUALITY_WEB_PORT:?run the stack through make up}
+      NGINX_ENVSUBST_OUTPUT_DIR: /tmp
+    command: ["nginx", "-c", "/tmp/nginx.conf", "-g", "daemon off;"]
     volumes:
-      - ./dev/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./dev/nginx.conf:/etc/nginx/templates/nginx.conf.template:ro
     ports:
-      - "127.0.0.1:${QUALITY_DEV_PORT:?run the stack through make up}:8080"
+      - "127.0.0.1:${QUALITY_DEV_PORT:?run the stack through make up}:${QUALITY_WEB_PORT:?run the stack through make up}"
     depends_on:
       web:
         condition: service_healthy

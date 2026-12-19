@@ -57,7 +57,7 @@
     hcl: *decodes
 - id: coding.parse-incomplete
   severity: high
-  summary: Changed file the parser cannot read in full, so structural rules miss part of it; name a grammar gap in a nocheck
+  summary: Changed file the parser cannot read in full, so structural rules miss part of it; waive a grammar gap per path
   changed_only: true
   enforcer:
     javascript: {tool: ast-grep, language: javascript}
@@ -203,4 +203,4 @@
     python:
       tool: rg
       pcre2: true
-      pattern: '(?<![\w\])}"''])\[[ \t]*["'']timeout["''](?![^\]]*["'']--foreground["''])'
+      pattern: '(?<![\w\])}"''])\[[ \t]*["'']timeout["''](?![^\[\]]*["'']--foreground["''])'

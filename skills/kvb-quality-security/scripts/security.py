@@ -83,15 +83,20 @@ Inputs:
     Accepted: one JSON row per reviewed false positive (id, rule, path, sha1
         of the stripped source line, or of the whole file for a finding
         without a line, context: the sha1 of the stripped lines up to REACH
-        above and below it when accept got --line, reason, repo, date),
+        above and below it, before and after: the sha1 lists of those lines
+        above and below it, nearest first, all three when accept got --line,
+        reason, repo, date),
         appended by accept to the ledger <council root>/security-accepted.jsonl
         that quality.agent.state names; a scan reads it and its kept copy
         below the host-only root, <state home>/agents-council. A finding with
-        that rule, path, text and context is accepted and leaves the score; a
-        row without context accepts it only while no other finding of the
-        scan shares its rule, path and text, so one acceptance never hides an
-        identical line elsewhere. An edit of the line, its neighbourhood or
-        the file brings it back. A row without rule, path and sha1 is a usage
+        that rule, path and text is accepted and leaves the score while the
+        row's before and after hashes still occur in order within the 10
+        lines above and below it, so inserted lines keep it accepted; a row
+        without them needs the exact context, one without context accepts it
+        only while no other finding of the scan shares its rule, path and
+        text, so one acceptance never hides an identical line elsewhere. An
+        edit or removal of a neighbour, nine inserted lines or an edit of the
+        line or the file brings it back. A row without rule, path and sha1 is a usage
         error.
 
 Outputs:

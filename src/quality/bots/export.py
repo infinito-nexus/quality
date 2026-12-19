@@ -14,6 +14,7 @@ from quality.uniqueyaml import load_unique
 SECURITY = "security"
 VERSION = "version"
 UPDATES = (SECURITY, VERSION)
+COOLDOWN_DAYS = range(1, 91)
 ROOT_DIRECTORY = "/"
 PARENT = ".."
 FILE_MODE = 0o666
@@ -49,22 +50,33 @@ def document_text(document: dict) -> str:
 def dependabot_text(spec: dict, paths: list, where: str) -> str:
     """
     Args:
-        spec: The dependabot export: `interval` and the `ecosystems` in
-            output order, each with its `updates` kind and `manifests`.
+        spec: The dependabot export: `interval`, the `grouped_update_types`
+            a version group takes, the `cooldown_days` every version update
+            waits after a release, and the `ecosystems` in output order, each
+            with its `updates` kind and `manifests`.
         paths: Sorted tracked paths.
         where: The export, for errors.
 
     Returns:
         The dependabot.yml text: security updates only for each ecosystem of
-        kind security, grouped weekly version updates for those of kind
-        version, and only ecosystems the repository holds a manifest of.
+        kind security, grouped version updates of the grouped update types
+        for those of kind version, every other update type in a pull request
+        of its own, and only ecosystems the repository holds a manifest of.
+
+    Raises:
+        QualityError: `cooldown_days` is no whole number from 1 to 90, the
+            range GitHub accepts for `default-days`.
     """
     interval = require(spec, "interval", where)
+    grouped = require(spec, "grouped_update_types", where)
+    cooldown = require(spec, "cooldown_days", where)
+    if type(cooldown) is not int or cooldown not in COOLDOWN_DAYS:
+        raise QualityError(f"{where}: cooldown_days must be a whole number from 1 to 90, not {printable(repr(cooldown))}")
     blocks = []
     for entry in require(spec, "ecosystems", where):
         found = directories(entry, paths, where)
         if found:
-            blocks.append(ecosystem_block(entry, found, interval, where))
+            blocks.append(ecosystem_block(entry, found, (interval, grouped, cooldown), where))
     if not blocks:
         return "version: 2\n\nupdates: []\n"
     return "version: 2\n\nupdates:\n" + "\n".join(blocks)
@@ -90,7 +102,8 @@ def directories(entry: dict, paths: list, where: str) -> list:
     return sorted({ROOT_DIRECTORY + posixpath.dirname(path) for path in matched})
 
 
-def ecosystem_block(entry: dict, found: list, interval: str, where: str) -> str:
+def ecosystem_block(entry: dict, found: list, schedule: tuple, where: str) -> str:
+    interval, grouped, cooldown = schedule
     name = require(entry, "name", f"{where} ecosystem")
     updates = require(entry, "updates", f"{where} ecosystem {name}")
     if updates not in UPDATES:
@@ -103,8 +116,12 @@ def ecosystem_block(entry: dict, found: list, interval: str, where: str) -> str:
     lines += ["    schedule:", f"      interval: {quoted(interval)}"]
     if updates == SECURITY:
         lines.append("    open-pull-requests-limit: 0")
+    else:
+        lines += ["    cooldown:", f"      default-days: {cooldown}"]
     group = f"{name}-security" if updates == SECURITY else name
     lines += ["    groups:", f"      {group}:", f"        applies-to: {updates}-updates", '        patterns: ["*"]']
+    if updates == VERSION:
+        lines.append(f"        update-types: [{', '.join(quoted(kind) for kind in grouped)}]")
     return "\n".join(lines) + "\n"
 
 

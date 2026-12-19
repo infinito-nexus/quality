@@ -1,6 +1,7 @@
 import json
 import re
 from collections import Counter
+from fnmatch import fnmatchcase
 
 import yaml
 
@@ -35,6 +36,7 @@ SEPARATOR = re.compile(r"[_-]")
 CONTINUATION = "\\"
 SCRIPT_KEYS = frozenset({"run", "shell", "command", "script", "raw", "win_shell", "cmd", "entrypoint"})
 ARGV_KEY = "argv"
+RECORDED = "recorded"
 MODULE_PREFIX = re.compile(r"(?:ansible\.(?:builtin|legacy|windows)|community\.\w+)\.")
 
 
@@ -146,11 +148,12 @@ def walk_scripts(node, labels: tuple, seen: set, found: list) -> None:
         return
     if isinstance(node, yaml.SequenceNode):
         for index, item in enumerate(node.value):
-            walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
+            if item not in seen:
+                walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
     for name, value in mapping_items(node):
         key = script_key(name)
         script = key is not None and isinstance(value, (yaml.ScalarNode, yaml.SequenceNode))
-        if script and all(value is not entry[2] for entry in found):
+        if script and first_visit(seen, (RECORDED, value)):
             found.append(((*labels, name), key, value))
         walk_scripts(value, (*labels, name), seen, found)
 
@@ -277,11 +280,21 @@ def changed_folders(paths: list) -> list:
 
 def folder_items(rule, children: dict, folders: list) -> list:
     limit = rule.metric["limit"]
-    return [
-        metric_hit(rule, folder, None, len(children[folder]), "")
-        for folder in folders
-        if len(children.get(folder, ())) > limit
-    ]
+    exempt = require(rule.metric, "exempt", f"metric of {rule.id}")
+    sizes = {folder: counted_items(children.get(folder, {}), exempt) for folder in folders}
+    return [metric_hit(rule, folder, None, size, "") for folder, size in sizes.items() if size > limit]
+
+
+def counted_items(items: dict, exempt: list) -> int:
+    """
+    Args:
+        items: The direct items of a folder, name to whether it is a file.
+        exempt: Name patterns of the files a tool requires by name.
+
+    Returns:
+        How many of them count: neither a dotfile nor named by a pattern.
+    """
+    return sum(1 for name in items if not name.startswith(".") and not any(fnmatchcase(name, pattern) for pattern in exempt))
 
 
 def prefix_groups(rule, children: dict, folders: list) -> list:

@@ -15,11 +15,50 @@
       builtin: file-lines
 - id: clean.folder-items
   severity: medium
-  summary: Folder exceeds the direct item limit
+  summary: Folder exceeds the direct item limit; dotfiles and files a tool requires by name do not count
   lens: SRP
   architecture: 25
   metric:
     limit: 12
+    exempt:
+      - AGENTS.md
+      - ansible.cfg
+      - Cargo.toml
+      - CHANGELOG.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - compose.yaml
+      - compose.yml
+      - composer.json
+      - Containerfile
+      - CONTRIBUTING.md
+      - COPYING
+      - docker-compose.yaml
+      - docker-compose.yml
+      - Dockerfile
+      - flake.nix
+      - galaxy.yml
+      - Gemfile
+      - go.mod
+      - go.sum
+      - justfile
+      - LICENSE
+      - LICENSE.md
+      - LICENSE.txt
+      - Makefile
+      - MANIFEST.in
+      - mkdocs.yml
+      - NOTICE
+      - package.json
+      - package-lock.json
+      - pyproject.toml
+      - README.md
+      - requirements*.txt
+      - SECURITY.md
+      - setup.cfg
+      - setup.py
+      - tsconfig.json
+      - "*.lock"
   enforcer: folder-items
 - id: clean.prefix-groups
   severity: medium
@@ -115,6 +154,21 @@
     javascript: *embedded-code
     typescript: *embedded-code
     tsx: *embedded-code
+- id: clean.inline-sql
+  severity: medium
+  summary: SQL statement handed to a database call as text; move it into a .sql file or build it with a query builder
+  lens: SRP
+  architecture: 10
+  enforcer:
+    rust: {tool: ast-grep, language: rust}
+    python: {tool: ast-grep, language: python}
+    javascript: {tool: ast-grep, language: javascript}
+    typescript: {tool: ast-grep, language: typescript}
+    tsx: {tool: ast-grep, language: tsx}
+    go: {tool: ast-grep, language: go}
+    java: {tool: ast-grep, language: java}
+    kotlin: {tool: ast-grep, language: kotlin}
+    php: {tool: ast-grep, language: php}
 - id: clean.complexity
   severity: medium
   summary: Function exceeds the cyclomatic complexity limit
@@ -156,6 +210,8 @@
       tool: rg
       comment_only: true
       declared_pragmas: true
+      pattern_steps: '@pattern-steps'
+      pragma_work: 2000000
       pattern: '@pragma'
     dockerfile: *pragma-text
     python: {tool: ast-grep, language: python}
@@ -249,7 +305,7 @@
       tool: rg
       pcre2: true
       comment_only: true
-      pattern: '\bTODO\b(?!.*https?://)'
+      pattern: '\bTODO\b(?!.*?(?:\bTODO\b|https?://))'
     yaml: *todo-text
     workflow: *todo-text
     toml: *todo-text
@@ -291,12 +347,12 @@
     make:
       tool: rg
       pcre2: true
-      pattern: '^(?:[ \t]*(?:override[ \t]+|export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*\?=[ \t]*(?!(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?[ \t]*(?:#|$))|(?:[^#\n]|(?<=[^ \t])#)*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*\})[^}\n]*\})'
+      pattern: '^(?:[ \t]*(?:override[ \t]+|export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*\?=[ \t]*(?!(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?[ \t]*(?:#|$))|(?:[^#\n]|(?<=[^ \t])#)*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F)))'
     dockerfile:
       tool: rg
       pcre2: true
       pattern:
-        - &expansion '^(?![ \t]*#).*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*\})[^}\n]*\}'
+        - &expansion '^(?![ \t]*#).*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F))'
         - '(?i)^[ \t]*ARG[ \t]+\w+=(?![ \t]*(?:""|''''|false|none|null|nil|undefined)?[ \t]*$)'
     env:
       tool: rg
@@ -305,15 +361,15 @@
     yaml:
       tool: rg
       pcre2: true
-      pattern: '^(?:---[ \t]++)?+[ \t]*+(?:[-?][ \t]++)*+(?:(?:[!&]\S*+[ \t]++)*+(?:(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+:(?:[ \t]++|(?=["'']))|(?![\s"''\[{!&#])(?:[^#\n:]|(?<=[^ \t])#|:(?![ \t]))*+:[ \t]++))*(?:[!&]\S*+[ \t]++)*+(?:[\[{][ \t]*+(?:[!&]\S*+[ \t]++)*+(?:[\[\]{},:?][ \t]*+(?:[!&]\S*+[ \t]++)*+|(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))++)*(?:(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))*?)|(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?:[^#\n]|(?<=[^ \t])#)*?)(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*\})(?:[^}\n#]|(?<=[^ \t])#)*\}|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}|[ \t]#).)*?\|\s*(?:default|d)\s*\()'
+      pattern: '^(?:---[ \t]++)?+[ \t]*+(?:[-?][ \t]++)*+(?:(?:[!&]\S*+[ \t]++)*+(?:(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+:(?:[ \t]++|(?=["'']))|(?![\s"''\[{!&#])(?:[^#\n:]|(?<=[^ \t])#|:(?![ \t]))*+:[ \t]++))*(?:[!&]\S*+[ \t]++)*+(?:[\[{][ \t]*+(?:[!&]\S*+[ \t]++)*+(?:[\[\]{},:?][ \t]*+(?:[!&]\S*+[ \t]++)*+|(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))++)*(?:(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))*?)|(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?:[^#\n]|(?<=[^ \t])#)*?)(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})(?:[^}\n#]|(?<=[^ \t])#)*+(?:\}|(*PRUNE)(*F))|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}|[ \t]#).)*?\|\s*(?:default|d)\s*\()'
     jinja:
       tool: rg
       pcre2: true
-      pattern: '^(?:(?!\{#).)*?(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*\})[^}\n]*\}|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}).)*?\|\s*(?:default|d)\s*\()'
+      pattern: '^(?:(?!\{#).)*?(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F))|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}).)*?\|\s*(?:default|d)\s*\()'
     sql:
       tool: rg
       pcre2: true
-      pattern: '(?i)^(?:[^\-''\n]|-(?!-)|''(?:''''|[^''\n])*'')*?(?<!drop\s)(?<!delete\sset\s)(?<!update\sset\s)\bdefault\s+(?!(?:values|charset|character|collate|privileges)\b)(?!(?:null|false|none|nil|undefined|''''|""|``|\[\]|\{\}|\(\))(?:[\s,;)]|$))'
+      pattern: '(?i)^(?:[^\-''\n]|-(?!-)|''(?:''''|[^''\n])*+'')*?(?<!drop\s)(?<!delete\sset\s)(?<!update\sset\s)\bdefault\s+(?!(?:values|charset|character|collate|privileges)\b)(?!(?:null|false|none|nil|undefined|''''|""|``|\[\]|\{\}|\(\))(?:[\s,;)]|$))'
 - id: clean.clones
   severity: medium
   summary: Duplicated code block

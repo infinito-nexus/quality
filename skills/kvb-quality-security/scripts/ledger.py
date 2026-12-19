@@ -28,6 +28,18 @@ def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, st
     return shared.fingerprint(text, line)
 
 
+def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Returns:
+        shared.neighbours() of the file at tree/path, two empty tuples for an
+        unreadable file.
+    """
+    try:
+        text = (tree / path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return (), ()
+    return shared.neighbours(text, line)
+
+
 def accepted() -> set[shared.Key]:
     """Returns:
         shared.rows(); exit 2 for an unreadable ledger or a row without rule,
@@ -43,34 +55,41 @@ def separated(every: list[dict], reviewed: set[shared.Key]) -> tuple[list[dict],
     """Returns:
         the findings that count and the ones shared.accepted() lets pass.
     """
-    flags = shared.accepted([(f["rule"], f["path"], f["sha1"], f["context"]) for f in every], reviewed)
+    flags = shared.accepted(
+        [(f["rule"], f["path"], f["sha1"], f["context"], tuple(f["before"]), tuple(f["after"])) for f in every], reviewed
+    )
     return [f for f, flag in zip(every, flags, strict=True) if not flag], [
         f for f, flag in zip(every, flags, strict=True) if flag
     ]
 
 
-def reviewed_context(parser: argparse.ArgumentParser, root: Path, args: argparse.Namespace) -> str | None:
+def reviewed_context(parser: argparse.ArgumentParser, root: Path, args: argparse.Namespace) -> dict:
     """Returns:
-        the context sha1 of --line, None without it; a parser error when
-        --sha1 is not that line's, or, without --line, when the line's text
-        recurs in the file or --sha1 names neither a line nor the whole file.
+        the context sha1 of --line with the sha1 lists before and after it
+        (shared.REACH each, nearest first), empty without --line; a parser
+        error when --sha1 is not that line's, or, without --line, when the
+        line's text recurs in the file or --sha1 names neither a line nor the
+        whole file.
     """
     text = shared.readable(root / args.path)
     problem = shared.refusal(text, args.path, args.line, args.sha1)
     if problem is not None:
         parser.error(problem)
-    return None if args.line is None else shared.fingerprint(text, args.line)[1]
+    if args.line is None:
+        return {}
+    before, after = shared.neighbours(text, args.line)
+    return {"context": shared.fingerprint(text, args.line)[1], "before": list(before[: shared.REACH]), "after": list(after[: shared.REACH])}
 
 
-def rows_of(args: argparse.Namespace, root: str, context: str | None) -> list[dict]:
+def rows_of(args: argparse.Namespace, root: str, bound: dict) -> list[dict]:
     """Returns:
-        one ledger row per --rule.
+        one ledger row per --rule, binding bound: the context, before and
+        after of reviewed_context().
     """
     date = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
-    bound = {"context": context} if context else {}
     return [
         {
-            "id": shared.digest("\t".join([rule, args.path, args.sha1, *bound.values()])), "rule": rule,
+            "id": shared.digest("\t".join([rule, args.path, args.sha1, *bound.get("context", "").split()])), "rule": rule,
             "path": args.path, "sha1": args.sha1, **bound,
             "reason": args.reason, "repo": root, "date": date,
         }
@@ -113,9 +132,9 @@ def accept(argv: list[str], listing: Path) -> int:
     if not args.reason.strip() or "\n" in args.reason:
         parser.error("--reason must be one non-empty line")
     root = git(Path(args.repo), "rev-parse", "--show-toplevel").strip()
-    context = reviewed_context(parser, Path(root), args)
+    bound = reviewed_context(parser, Path(root), args)
     try:
-        record(listing, rows_of(args, root, context))
+        record(listing, rows_of(args, root, bound))
     except OSError as error:
         fail(f"accepted-findings ledger {listing}: {error}")
     print(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[:12]}) in {listing}")

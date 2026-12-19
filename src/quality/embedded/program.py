@@ -1,4 +1,5 @@
 import ast
+import bisect
 import re
 
 from quality.embedded.shell import argv_findings, embedded_bodies
@@ -15,6 +16,7 @@ SHELL_CALLS = frozenset(
     }
 )
 JS_ARGV_CALL = re.compile(r"(?<![\w$])(?:[\w$]+\.)?(?:execaSync|execaNode|execa|spawnSync|spawn|execFileSync|execFile)\s*\(\s*")
+NEWLINE = re.compile(r"\n")
 JS_SHELL_CALL = re.compile(r"(?<![\w$.])(?:child_process\.)?(?:execSync|exec)\s*\(\s*")
 JS_STRING = re.compile(r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`""", re.S)
 JS_ESCAPE = re.compile(r"\\(?:u\{([0-9A-Fa-f]+)\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2})|(.))", re.S)
@@ -132,26 +134,38 @@ def js_list(text: str, pos: int) -> list:
     return items
 
 
-def line_at(text: str, pos: int) -> int:
-    return text.count("\n", 0, pos) + 1
+def line_starts(text: str) -> list:
+    return [0, *(found.end() for found in NEWLINE.finditer(text))]
 
 
-def js_argv(text: str, call) -> list:
+def line_at(starts: list, pos: int) -> int:
+    """
+    Args:
+        starts: Offset of every line's first character, see line_starts().
+        pos: Offset in the text.
+
+    Returns:
+        The 1-based line holding pos.
+    """
+    return bisect.bisect_right(starts, pos)
+
+
+def js_argv(text: str, call, starts: list) -> list:
     command = JS_STRING.match(text, call.end())
     if command is None:
         return []
     start = JS_LIST_START.match(text, command.end())
     rest = [] if start is None else js_list(text, start.end())
-    return argv_findings([js_value(command.group()), *rest], line_at(text, call.start()))
+    return argv_findings([js_value(command.group()), *rest], line_at(starts, call.start()))
 
 
-def js_shell(text: str, call) -> list:
+def js_shell(text: str, call, starts: list) -> list:
     command = JS_STRING.match(text, call.end())
     if command is None:
         return []
     value = js_value(command.group())
     raw_lines = command.group().count("\n")
-    return embedded_bodies(value, line_at(text, command.start()), stride_of(raw_lines, value))
+    return embedded_bodies(value, line_at(starts, command.start()), stride_of(raw_lines, value))
 
 
 def javascript_bodies(text: str) -> list:
@@ -165,8 +179,9 @@ def javascript_bodies(text: str) -> list:
         its argument array, or a command string run by a shell.
     """
     found = []
+    starts = line_starts(text)
     for call in JS_ARGV_CALL.finditer(text):
-        found += js_argv(text, call)
+        found += js_argv(text, call, starts)
     for call in JS_SHELL_CALL.finditer(text):
-        found += js_shell(text, call)
+        found += js_shell(text, call, starts)
     return found

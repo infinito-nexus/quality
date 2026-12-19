@@ -1,13 +1,18 @@
+import time
 from pathlib import Path
 
 import pytest
 
-from quality.kinds import mask_jinja
+from quality.kinds import interpreter_name, mask_jinja
 from quality.ruledata import load
 
 KINDS = load(Path(__file__).resolve().parents[2] / "rules").kinds
 BASH = b"#!/bin/bash\n"
 TEMPLATE = "{# base #}\nFROM {{ image }}\n{% if dev %}RUN true{% endif %}\nFROM {{\n  tag }}\n"
+MEBIBYTE = 1 << 20
+BOUND_SECONDS = 10
+DIGITS = "0" * 40000
+DIGITS_SECONDS = 0.5
 
 
 @pytest.mark.parametrize(
@@ -87,6 +92,28 @@ def test_mask_jinja_reads_closing_delimiters_inside_strings_as_text():
 def test_mask_jinja_leaves_plain_text_and_unclosed_tags():
     text = "FROM python:3.12-slim\nRUN echo ${HOME} {{ open\n"
     assert mask_jinja(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["{" * MEBIBYTE, '{%"' * (MEBIBYTE // 3), '{{\\"' * (MEBIBYTE // 4), "{#" * (MEBIBYTE // 2)],
+    ids=["braces", "statement-strings", "escaped-quotes", "comments"],
+)
+def test_mask_jinja_takes_linear_time_on_unclosed_tags(text):
+    started = time.perf_counter()
+    assert mask_jinja(text) == text
+    assert time.perf_counter() - started < BOUND_SECONDS
+
+
+@pytest.mark.parametrize(
+    ("word", "name"),
+    [("/usr/bin/python3.12", "python"), ("-Sbash", "bash"), ("node", "node"), ("1.2", ""), (DIGITS + "x", DIGITS + "x")],
+    ids=["versioned", "env-split", "plain", "version-only", "long-digits"],
+)
+def test_interpreter_name_drops_a_version_suffix_in_time_linear_in_the_word(word, name):
+    started = time.process_time()
+    assert interpreter_name(word) == name
+    assert time.process_time() - started < DIGITS_SECONDS
 
 
 @pytest.mark.parametrize(

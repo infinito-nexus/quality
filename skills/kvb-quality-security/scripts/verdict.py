@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from launch import TIMED
-from ledger import fingerprint
+from ledger import fingerprint, neighbours
 from staging import located
 
 from quality.agent import ledger as shared
@@ -92,6 +92,7 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
     named = entry.get("file")
     scratch = located(str(named) if named else UNKNOWN, tree)
     sha1, context = fingerprint(tree, scratch, line)
+    before, after = neighbours(tree, scratch, line)
     return {
         "severity": severity,
         "rule": entry.get("rule_id") if isinstance(entry.get("rule_id"), str) else None,
@@ -99,6 +100,8 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
         "line": line,
         "sha1": sha1,
         "context": context,
+        "before": list(before),
+        "after": list(after),
     }
 
 

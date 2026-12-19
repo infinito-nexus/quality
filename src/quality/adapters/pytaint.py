@@ -1,6 +1,6 @@
 import ast
 
-from quality.adapters.pybookkeeping import none_test, refills, sentinels
+from quality.adapters.pybookkeeping import Body, none_test, refills, sentinels
 from quality.adapters.pycalls import Calls
 from quality.adapters.pylabels import (
     CARRIED,
@@ -52,6 +52,10 @@ def worded(items: list) -> bool:
     return any((isinstance(item, ast.Constant) and isinstance(item.value, str) and not trivial(item)) or (isinstance(item, ast.JoinedStr) and worded(item.values)) for item in items)
 
 
+def named_value(values: list, taints: list) -> bool:
+    return any(isinstance(item, ast.FormattedValue) and NAMED in found and not texts(found) for item, found in zip(values, taints))
+
+
 def mixed(base, literal: bool) -> frozenset:
     """
     Args:
@@ -71,8 +75,29 @@ def mixed(base, literal: bool) -> frozenset:
 
 class Expressions(Calls):
     def taint(self, node) -> frozenset:
+        """
+        Args:
+            node: An expression, or None.
+
+        Returns:
+            Its taint, evaluated once per outermost call: the memo falls on
+            the next binding, which changes what a name holds, and on exit.
+        """
         handler = getattr(self, f"expr_{type(node).__name__}", None)
-        return EMPTY if handler is None or node is None else frozenset(handler(node))
+        if handler is None or node is None:
+            return EMPTY
+        key = id(node)
+        if key in self.memo:
+            return self.memo[key]
+        self.depth += 1
+        try:
+            found = self.memo[key] = frozenset(handler(node))
+        finally:
+            self.depth -= 1
+            if not self.depth:
+                self.memo.clear()
+                self.supplied.clear()
+        return found
 
     def union(self, nodes) -> frozenset:
         return frozenset().union(*(self.taint(node) for node in nodes))
@@ -134,15 +159,11 @@ class Expressions(Calls):
         return self.union((node.test, node.body, node.orelse))
 
     def expr_JoinedStr(self, node):
-        first = node.values[0] if node.values else None
-        base = self.taint(first.value) if isinstance(first, ast.FormattedValue) else EMPTY
+        taints = [self.taint(item) for item in node.values]
+        base = taints[0] if node.values and isinstance(node.values[0], ast.FormattedValue) else EMPTY
         lines = [item for item in node.values[1:] if isinstance(item, ast.Constant) and "\n" in str(item.value)]
-        named = any(lines and isinstance(item, ast.FormattedValue) and self.named(item.value) for item in node.values[1:])
-        return (self.union(node.values) - {PUNCTUATION}) | mixed(base, worded(lines) or named)
-
-    def named(self, node) -> bool:
-        found = self.taint(node)
-        return NAMED in found and not texts(found)
+        named = bool(lines) and named_value(node.values[1:], taints[1:])
+        return (frozenset().union(*taints) - {PUNCTUATION}) | mixed(base, worded(lines) or named)
 
     def expr_FormattedValue(self, node):
         return self.taint(node.value)
@@ -162,12 +183,14 @@ class Expressions(Calls):
     expr_Set = expr_Tuple
 
     def expr_List(self, node):
-        base = self.union([item for item in node.elts if isinstance(item, ast.Starred)])
-        return self.union(node.elts) | mixed(base, worded(node.elts))
+        taints = [self.taint(item) for item in node.elts]
+        base = frozenset().union(*(found for item, found in zip(node.elts, taints) if isinstance(item, ast.Starred)))
+        return frozenset().union(*taints) | mixed(base, worded(node.elts))
 
     def expr_Dict(self, node):
-        base = self.union([value for key, value in zip(node.keys, node.values) if key is None])
-        return self.union([*node.keys, *node.values]) | mixed(base, worded(node.values))
+        pairs = [(key, self.taint(key), self.taint(value)) for key, value in zip(node.keys, node.values)]
+        base = frozenset().union(*(found for key, _, found in pairs if key is None))
+        return frozenset().union(*(taint for _, first, second in pairs for taint in (first, second))) | mixed(base, worded(node.values))
 
     def expr_NamedExpr(self, node):
         found = self.taint(node.value)
@@ -210,6 +233,11 @@ class Expressions(Calls):
             self.listed = sequences(self.root or [])
         return isinstance(node, SEQUENCE_NODES) or ast.unparse(node) in self.listed
 
+    def index(self) -> Body:
+        if self.indexed is None:
+            self.indexed = Body(self.root or [])
+        return self.indexed
+
     def sentinel(self, side, empty, operator) -> bool:
         """
         Args:
@@ -226,7 +254,7 @@ class Expressions(Calls):
             return False
         if self.reset is None:
             self.reset = sentinels(self.root or [])
-        return side.id in self.reset and refills(self.fills, side.id, self.root or [])
+        return side.id in self.reset and refills(self.fills, side.id, self.index())
 
     def comparison(self, left, operator, right) -> frozenset:
         if empty_literal(right) or empty_literal(left):
@@ -272,7 +300,27 @@ class Expressions(Calls):
             `str(sso.get('flavor') or '').strip()`, so the comparison checks
             that value, not a text.
         """
-        return any(isinstance(item, ast.Call) and is_name(item.func, ("str",)) and item.args and STRUCT in self.taint(item.args[0]) for item in ast.walk(node))
+        return any(isinstance(item, ast.Call) and is_name(item.func, ("str",)) and item.args and self.structured(item) for item in ast.walk(node))
+
+    def structured(self, call) -> bool:
+        """
+        Args:
+            call: A `str(...)` call with an argument.
+
+        Returns:
+            True where its first argument holds parsed data, evaluated once
+            per outermost taint() while no binding has changed what a name
+            holds, as arguments() does, so nested calls are not evaluated
+            again by every enclosing comparison.
+        """
+        key = ("str", id(call))
+        cached = self.supplied.get(key)
+        if cached is not None and cached[0] == self.bound:
+            return cached[1]
+        found = STRUCT in self.taint(call.args[0])
+        if self.depth:
+            self.supplied[key] = (self.bound, found)
+        return found
 
     def one_sided(self, sides, equality: bool, found) -> frozenset:
         """
@@ -299,7 +347,7 @@ class Expressions(Calls):
         )
 
     def comprehension(self, node, elements) -> frozenset:
-        saved = dict(self.env)
+        saved, supplied, bound = dict(self.env), dict(self.supplied), self.bound
         labels, tags = set(), EMPTY
         for generator in node.generators:
             labels |= self.taint(generator.iter) - TAGS
@@ -309,7 +357,8 @@ class Expressions(Calls):
                 labels |= found - TAGS - ORIGINS
                 tags = found & TAGS or tags
         found = self.union(elements)
-        self.env = saved
+        self.env, self.supplied, self.bound = saved, supplied, bound
+        self.memo.clear()
         return frozenset(labels | found | tags)
 
     def expr_ListComp(self, node):

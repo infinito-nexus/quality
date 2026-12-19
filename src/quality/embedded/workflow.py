@@ -46,9 +46,11 @@ def workflow_runs(data: bytes) -> list:
         data: Workflow file content.
 
     Returns:
-        (entity, run node, step node, scopes) per `run:` step and job shell,
-        scopes being the nodes of its job and workflow, see step_shell().
-        Each node is visited once per shell its jobs set.
+        (entity, run node, step node, scopes) per `run:` step, scopes being
+        the defaults.run.shell of its job and workflow, see step_shell(). Each node is
+        visited at most twice: under the first job reaching it whose shell
+        is bash, sh or the runner's, and under the first whose shell is
+        another.
     """
     try:
         root = yaml.compose(data, Loader=yaml.SafeLoader)
@@ -56,32 +58,44 @@ def workflow_runs(data: bytes) -> list:
         return []
     found = []
     seen = set()
+    root_shell = default_shell(root)
     for job, node in mapping_items(mapping_value(root, "jobs")):
         if not first_visit(seen, id(node)):
             continue
-        scopes = (node, root)
-        shell = step_shell(None, scopes)
+        scopes = (default_shell(node), root_shell)
+        posix = step_shell(None, scopes) in POSIX_SHELLS
         steps = mapping_value(node, "steps")
-        if steps is not None and first_visit(seen, (id(steps), shell)):
-            found += job_scripts(job, steps, seen, scopes, shell)
+        if steps is not None and first_visit(seen, (id(steps), posix)):
+            found += job_scripts(job, steps, seen, scopes, posix)
     return found
 
 
-def job_scripts(job: str, steps, seen: set, scopes: tuple, shell) -> list:
+def job_scripts(job: str, steps, seen: set, scopes: tuple, posix: bool) -> list:
     found = []
     for index, step in enumerate(sequence_items(steps)):
-        run = mapping_value(step, "run") if first_visit(seen, (id(step), shell)) else None
+        run = mapping_value(step, "run") if first_visit(seen, (id(step), posix)) else None
         if isinstance(run, yaml.ScalarNode):
             label = scalar(mapping_value(step, "id")) or scalar(mapping_value(step, "name"))
             found.append((f"{job}/{label or index}", run, step, scopes))
     return found
 
 
+def default_shell(scope) -> str | None:
+    """
+    Args:
+        scope: Node of a job or of the workflow.
+
+    Returns:
+        Its defaults.run.shell, None where it sets none.
+    """
+    return scalar(mapping_value(mapping_value(mapping_value(scope, "defaults"), "run"), "shell"))
+
+
 def step_shell(step, scopes: tuple):
     """
     Args:
         step: Node of one workflow step.
-        scopes: Nodes of its job and its workflow, whose defaults.run.shell
+        scopes: The default_shell() of its job and of its workflow, which
             applies where the step sets no shell.
 
     Returns:
@@ -89,8 +103,7 @@ def step_shell(step, scopes: tuple):
         `bash -e {0}`; None where none is set, so the runner's own runs it,
         or where an expression picks it, so the step is still read.
     """
-    defaults = [mapping_value(mapping_value(mapping_value(scope, "defaults"), "run"), "shell") for scope in scopes]
-    named = [value for value in map(scalar, [mapping_value(step, "shell"), *defaults]) if value and value.split()]
+    named = [value for value in [scalar(mapping_value(step, "shell")), *scopes] if value and value.split()]
     program = named[0].split()[0] if named else None
     if program is None or "${{" in program:
         return None

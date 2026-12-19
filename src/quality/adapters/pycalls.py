@@ -38,6 +38,7 @@ from quality.adapters.pylabels import (
     os_path,
     planting,
     read_data,
+    requesting,
     texts,
     under,
     write_mode,
@@ -57,7 +58,24 @@ def written(node) -> frozenset:
 
 class Calls:
     def arguments(self, node) -> frozenset:
-        return self.union([*node.args, *(keyword.value for keyword in node.keywords)])
+        """
+        Returns:
+            The taint of the call's arguments, evaluated once per outermost
+            taint() while no binding has changed what a name holds: a
+            comprehension or walrus in a later argument clears the memo, so
+            parsed() and ran() would otherwise evaluate a nested call twice at
+            each level, 2^depth in all; a binding that adds taint to a name
+            makes the cached value stale, as `{**dict(a=x), ...}` read before
+            `(x := data)` evaluates.
+        """
+        key = id(node)
+        cached = self.supplied.get(key)
+        if cached is not None and cached[0] == self.bound:
+            return cached[1]
+        found = self.union([*node.args, *(keyword.value for keyword in node.keywords)])
+        if self.depth:
+            self.supplied[key] = (self.bound, found)
+        return found
 
     def passthrough(self, node) -> frozenset:
         receiver = self.taint(node.func.value) if isinstance(node.func, ast.Attribute) else EMPTY
@@ -113,9 +131,17 @@ class Calls:
         parsed = self.parsed(node) if PARSE_NAME.search(name) else None
         if parsed is not None:
             return parsed
-        if RUN_NAME.search(name) or under(node.func, RUN_MODULES):
+        if RUN_NAME.search(name) or under(node.func, RUN_MODULES) or self.sends(node):
             return self.ran(node, name)
         return self.passthrough(node)
+
+    def sends(self, node) -> bool:
+        """
+        Returns:
+            True where the call is an HTTP request on a receiver that is not
+            parsed data, whose answer is the server's, not a text read.
+        """
+        return requesting(node) and STRUCT not in self.taint(node.func.value)
 
     def ran(self, node, name: str) -> frozenset:
         """

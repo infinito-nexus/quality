@@ -82,6 +82,19 @@ def estimate(tool: str, settings: dict) -> list:
     return require(settings, ESTIMATE, f"tools.yml {tool}")
 
 
+def tool_threads(threads: int, files: int) -> int:
+    """
+    Args:
+        threads: The run's thread cap.
+        files: How many files the tool gets.
+
+    Returns:
+        The threads the tool runs: the cap, at most one per file and at
+        least one.
+    """
+    return max(1, min(threads, files))
+
+
 def tool_need(tool: str, settings: dict, threads: int) -> int:
     """
     Args:

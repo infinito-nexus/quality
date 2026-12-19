@@ -5,6 +5,7 @@ import pytest
 from quality import QualityError
 from quality.gate import Hit
 from quality.ignorefile import audit_lines, parse, split_ignored, stale_names
+from quality.linearglob import GlobSpec
 from quality.ruledata import load, locate
 
 DATA = load(locate(str(Path(__file__).resolve().parents[2] / "rules")))
@@ -175,3 +176,36 @@ def test_audit_lines_one_per_change():
     assert sum(" removed " in line for line in lines) == 1
     assert sum(" added " in line for line in lines) == 1
     assert sum(" changed " in line for line in lines) == 1
+
+
+def test_findings_of_one_rule_and_file_are_matched_against_the_entries_once(monkeypatch):
+    calls = []
+    original = GlobSpec.match_file
+
+    def counting(self, path):
+        calls.append(path)
+        return original(self, path)
+
+    monkeypatch.setattr(GlobSpec, "match_file", counting)
+    entries = parse(f"- rule: {SOFT}\n  reason: why\n  paths: ['other/**']\n".encode(), DATA)
+    hits = [hit(SOFT, "a.py") for _ in range(500)]
+    kept, applied = split_ignored(hits, entries, [])
+    assert kept == hits
+    assert applied == []
+    assert calls == ["a.py"]
+
+
+def test_a_file_of_more_entries_than_the_limit_is_refused():
+    most = DATA.limit("waiver_entries_max")
+    entry = f"- rule: {SOFT}\n  reason: why\n"
+    assert len(parse((entry * most).encode(), DATA)) == most
+    with pytest.raises(QualityError, match="entries exceed the limit"):
+        parse((entry * (most + 1)).encode(), DATA)
+
+
+def test_a_file_of_more_paths_than_the_limit_is_refused():
+    most = DATA.limit("waiver_globs_max")
+    paths = ", ".join(f"'a{number}/*'" for number in range(most))
+    assert len(parse(f"- rule: {SOFT}\n  reason: why\n  paths: [{paths}]\n".encode(), DATA)) == 1
+    with pytest.raises(QualityError, match="paths exceed the limit"):
+        parse(f"- rule: {SOFT}\n  reason: why\n  paths: [{paths}, 'z/*']\n".encode(), DATA)

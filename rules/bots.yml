@@ -141,24 +141,26 @@ exports:
   dependabot:
     path: .github/dependabot.yml
     interval: weekly
+    grouped_update_types: [minor, patch]
+    cooldown_days: 7
     ecosystems:
       - name: pip
-        updates: security
+        updates: version
         manifests: ["requirements*.txt", pyproject.toml, setup.py, setup.cfg, Pipfile]
       - name: npm
-        updates: security
+        updates: version
         manifests: [package.json]
       - name: composer
-        updates: security
+        updates: version
         manifests: [composer.json]
       - name: gomod
-        updates: security
+        updates: version
         manifests: [go.mod]
       - name: cargo
-        updates: security
+        updates: version
         manifests: [Cargo.toml]
       - name: bundler
-        updates: security
+        updates: version
         manifests: [Gemfile]
       - name: github-actions
         updates: version

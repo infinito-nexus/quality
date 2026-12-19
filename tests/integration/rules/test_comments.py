@@ -229,6 +229,23 @@ COMMENT_EDGES = {
         [4, 6, 9, 11, 15, 16, 18, 19],
         [21],
     ),
+    "covers.py": (
+        "# covers: roles/app/vars/main.yml\n"
+        "# covers: re:^docs/.*\\.md$ data/** reason: the suite reads every fixture\n"
+        "# Covers: roles/app/vars/main.yml\n"
+        "# the loop covers: every mirror\n"
+        "x = 1\n",
+        [3, 4],
+        [],
+    ),
+    "covers.js": (
+        "// covers: src/Payment/*.js\n"
+        "/* covers: fixtures/** */\n"
+        "// covers:\n"
+        "export const a = 1;\n",
+        [3],
+        [],
+    ),
 }
 
 

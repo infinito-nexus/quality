@@ -2,16 +2,22 @@ import bisect
 import re
 from dataclasses import dataclass
 
-from quality.kinds import mask_jinja
+from quality.kinds import QUOTES, Reach, blank_spans, mask_jinja
 
-TAG = re.compile(r"""<!--(?:-?>|.*?(?:--!?>|\Z))|<(?P<name>[A-Za-z][\w:.-]*)(?P<attributes>(?:"[^"]*"|'[^']*'|[^'">])*)>""", re.S)
+TAG = re.compile(
+    r"""<!--(?:-?>|.*?(?:--!?>|\Z))|<(?P<name>[A-Za-z][\w:.-]*+)(?P<attributes>(?:"[^"]*+"|'[^']*+'|[^'">]++)*+)>""",
+    re.S,
+)
+OPENING = re.compile(r"<(?:(?P<comment>!--)|[A-Za-z])")
+TAG_END = re.compile(">")
 ATTRIBUTE = re.compile(
     r"""(?P<name>[^\s"'<>/=]+)(?:\s*=\s*(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s"'<>`]+)))?"""
 )
 VALUE_GROUPS = ("double", "single", "bare")
 SERVER_CODE = re.compile(r"<\?.*?(?:\?>|\Z)|<%.*?(?:%>|\Z)", re.S)
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))+?(?<!`)\1(?!`)")
+BACKTICKS = re.compile(r"`+")
+PARAGRAPH_BREAK = re.compile(r"\n(?=[ \t]*+\n)")
 LINE_CONTENT = re.compile(r"[^\r\n]")
 LINE_BREAK = re.compile(r"\n")
 SCRIPT = "script"
@@ -97,11 +103,43 @@ def structure(text: str, template: bool, prose: bool) -> str:
         and, in prose, code blocks and spans.
     """
     masked = blanked(SERVER_CODE, mask_jinja(text) if template else text)
-    return blanked(CODE_SPAN, blank_fences(masked)) if prose else masked
+    if not prose:
+        return masked
+    fenced = blank_fences(masked)
+    return blank_spans(fenced, code_spans(fenced))
 
 
 def blanked(pattern: re.Pattern, text: str) -> str:
     return pattern.sub(lambda found: LINE_CONTENT.sub(" ", found.group()), text)
+
+
+def code_spans(text: str) -> list:
+    """
+    Args:
+        text: Markdown text.
+
+    Returns:
+        (start, end) of every code span in file order: a run of backticks,
+        at least one character, and the next run of the same length in
+        the same paragraph. A run without one opens nothing.
+    """
+    breaks = [found.start() for found in PARAGRAPH_BREAK.finditer(text)]
+    runs = [(found.span(), bisect.bisect_left(breaks, found.start())) for found in BACKTICKS.finditer(text)]
+    closers = [None] * len(runs)
+    later = {}
+    for index in range(len(runs) - 1, -1, -1):
+        (start, end), paragraph = runs[index]
+        closers[index] = later.get((paragraph, end - start))
+        later[(paragraph, end - start)] = index
+    found = []
+    index = 0
+    while index < len(runs):
+        if closers[index] is None:
+            index += 1
+            continue
+        found.append((runs[index][0][0], runs[closers[index]][0][1]))
+        index = closers[index] + 1
+    return found
 
 
 def blank_fences(text: str) -> str:
@@ -118,6 +156,37 @@ def blank_fences(text: str) -> str:
     return "\n".join(kept)
 
 
+class Tags:
+    """
+    Args:
+        parsed: Text as structure() returns it.
+    """
+
+    def __init__(self, parsed: str):
+        self.parsed = parsed
+        self.reach = None
+
+    def search(self, position: int) -> re.Match | None:
+        """
+        Args:
+            position: Offset to search from.
+
+        Returns:
+            The match TAG.search finds there. Once a tag fails to close, a
+            Reach tells which later openings close, so no text costs a scan
+            per opening.
+        """
+        while (opening := OPENING.search(self.parsed, position)) is not None:
+            start = opening.start()
+            if self.reach is None or opening["comment"] or self.reach.end(start) is not None:
+                tag = TAG.match(self.parsed, start)
+                if tag is not None:
+                    return tag
+                self.reach = self.reach or Reach(self.parsed, TAG_END, QUOTES, escapes=False)
+            position = start + 1
+        return None
+
+
 def elements(text: str, parsed: str) -> list:
     """
     Args:
@@ -130,9 +199,10 @@ def elements(text: str, parsed: str) -> list:
         from the text itself, so a template tag inside them counts as text.
     """
     starts = [0, *(found.end() for found in LINE_BREAK.finditer(parsed))]
+    tags = Tags(parsed)
     found = []
     position = 0
-    while (tag := TAG.search(parsed, position)) is not None:
+    while (tag := tags.search(position)) is not None:
         position = tag.end()
         if tag["name"] is None:
             continue

@@ -1,0 +1,36 @@
+from quality.adapters.textpresence import Tests
+from tests.unit.support import flagged_by
+
+PATH = "tests/test_lint.py"
+HEAD = "from pathlib import Path\n\nROOT = Path(__file__).parent\n\n\n"
+TARGET = "def test_target():\n    value = {call}\n    assert 'hello' in (ROOT / 'out.txt').read_text()\n"
+
+
+def chain(first, last):
+    return "".join(f"def f{number}():\n    return f{number + 1}()\n\n\n" for number in range(first, last))
+
+
+def test_a_chain_cut_before_its_end_completed_later_is_analysed_again():
+    text = (
+        HEAD
+        + chain(1, 6)
+        + "def f6():\n    (ROOT / 'out.txt').write_text('hello')\n    return 1\n\n\n"
+        + "def test_seed():\n    value = f1()\n    assert value\n\n\n"
+        + "def test_warm():\n    f6()\n    assert True\n\n\n"
+        + TARGET.format(call="f1()")
+    )
+    assert flagged_by(Tests, PATH, {PATH: text}) == []
+
+
+def test_a_cut_cached_while_its_writing_caller_was_open_is_analysed_again():
+    text = (
+        HEAD
+        + "def f1():\n    (ROOT / 'out.txt').write_text('hello')\n    return f2()\n\n\n"
+        + "def f2():\n    value = f1()\n    return f3()\n\n\n"
+        + chain(3, 7)
+        + "def f7():\n    return 1\n\n\n"
+        + "def g():\n    return f2()\n\n\n"
+        + "def test_seed():\n    value = f1()\n    assert value\n\n\n"
+        + TARGET.format(call="g()")
+    )
+    assert flagged_by(Tests, PATH, {PATH: text}) == []

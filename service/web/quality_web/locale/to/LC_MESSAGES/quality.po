@@ -208,6 +208,11 @@ msgid "{path} is over the size limit."
 msgstr ""
 
 #, python-brace-format
+msgctxt "quality:report.parse_incomplete"
+msgid "{path} could not be fully parsed, so rules may have missed findings in it."
+msgstr ""
+
+#, python-brace-format
 msgctxt "quality:report.ignored"
 msgid "{rule} off for {paths}: {reason}"
 msgstr ""

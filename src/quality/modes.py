@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db
-from quality.adapters import Collector, Runtime, chunked_groups, reads_by_name
+from quality.adapters import REGISTRY, Collector, Runtime, reads_by_name
 from quality.adapters.base import thread_environment
 from quality.adapters.builtin import (
     changed_folders,
@@ -16,8 +16,15 @@ from quality.adapters.builtin import (
     tree_children,
 )
 from quality.adapters.memory import sized
+from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
 from quality.bots.offline import bot_hits
-from quality.environment import open_repository, tool_environment, validated_path
+from quality.changedlines import changed_lines
+from quality.environment import (
+    git_hardening,
+    open_repository,
+    tool_environment,
+    validated_path,
+)
 from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
@@ -52,7 +59,7 @@ from quality.snapshot import (
     materialize,
     refuse_control_names,
 )
-from quality.waivers import finding_notes, suppressed
+from quality.waivers import base_side_entries, finding_notes, hard_waivers, suppressed
 
 FAST = "fast"
 FAST_TIER = (FAST,)
@@ -74,6 +81,7 @@ class Options:
     threads: int | None
     selected: list | None
     visibility: str | None = None
+    waivers: str | None = None
 
 
 def tier_of(rule) -> str:
@@ -103,19 +111,22 @@ class Session:
                 leaves that side without its findings, and skipped files are not named.
 
         Returns:
-            All findings, unfiltered. Files a tool skipped on the checked side and
-            tools that failed on the base side are added to the notes.
+            All findings, unfiltered. Files a tool skipped and tools missing on the
+            checked side and tools that failed on the base side are added to the notes.
+            The base side leaves out every tool reading the work tree and records it
+            as uncovered, so no nocheck naming its rules is judged unused there.
         """
         hits, skipped, failures = self.collector.collect(
             snapshot,
             paths,
-            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)),
+            lambda rule: tier_of(rule) in self.tiers and (predicate is None or predicate(rule)) and not (base_side and reads_worktree(rule, REGISTRY)),
             base_side,
         )
         if base_side:
+            snapshot.uncovered.update(worktree_tools(self.data.bindings(), REGISTRY))
             lines = [f"base side failed, so every finding of that tool counts as new: {failure}" for failure in failures]
         else:
-            lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped]
+            lines = [f"unchecked: {item.path}: {item.reason}" for item in skipped] + uncovered_notes(snapshot, self.data.bindings())
         self.notes.extend(line for line in dict.fromkeys(lines) if line not in self.notes)
         return hits
 
@@ -253,7 +264,7 @@ def open_session(options: Options, scratch: Path) -> Session:
     }
     runtime = Runtime(
         path_value,
-        {**tool_environment(path_value, home, bundle), **thread_environment(threads)},
+        {**tool_environment(path_value, home, bundle), **git_hardening(repo.env), **thread_environment(threads)},
         empty_file,
         Path(repo.root).resolve(),
         options.verbose,
@@ -317,7 +328,7 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
         Every rule runs, hard ones included.
     """
     hits = session.collect(snapshot, paths, None, True)
-    unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries))[1]
+    unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
     return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
 
 
@@ -349,7 +360,8 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     hits += session.oversized(plan.head, oversize) + session.binary_code(plan.head)
     hits += session.structure(plan.head, plan_folders(plan), changed) + bot_hits(session, plan.head, True)
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
-    kept, unused, ignored, nocheck, _waived = suppressed(session.data, plan.head, paths, hits, (plan.soft_entries, plan.hard_entries))
+    waivers = (plan.soft_entries, plan.hard_entries, lambda gaps: added_lines(session, plan, gaps))
+    kept, unused, ignored, nocheck = suppressed(session.data, plan.head, paths, hits, waivers)
     kept += unused
     findings = [hit for hit in kept if ungated(hit)]
     soft = [hit for hit in kept if not ungated(hit)]
@@ -366,20 +378,14 @@ def added_lines(session: Session, plan: Plan, hits: list) -> dict:
     Args:
         session: The running check.
         plan: The plan whose `added` diffs one list of paths.
-        hits: Soft findings the gate orders.
+        hits: Soft findings the gate orders, or the findings whose nocheck
+            the head side may not hold.
 
     Returns:
-        Per changed file holding one of those findings or one half of their
-        pairs the line numbers the change adds. The old side of a rename
-        shares its command line, so git pairs the two.
+        changed_lines() of the plan's changes, a file the patch leaves out
+        counting as added on every line.
     """
-    olds = {change.path: change.old_path for change in plan.changes if change.status != "deleted"}
-    held = {hit.path for hit in hits} | {side[0] for hit in hits for side in hit.group}
-    groups = [[path, olds[path]] if olds[path] and olds[path] != path else [path] for path in sorted(held & olds.keys())]
-    added = {}
-    for chunk in chunked_groups(groups, session.data.limit("argv_max_bytes")):
-        added |= plan.added(chunk)
-    return added
+    return changed_lines(plan.changes, plan.added, hits, session.data.limit("argv_max_bytes"))
 
 
 def touched_paths(plan: Plan) -> list:
@@ -396,7 +402,7 @@ def plan_baseline(session: Session, plan: Plan):
     )
 
 
-def check_all(session: Session, _options: Options) -> Outcome:
+def check_all(session: Session, options: Options) -> Outcome:
     head = session.snapshot(session.repo.index_entries(), "head")
     tree = session.repo.index_tree()
     if not head.files and not head.unchecked:
@@ -406,16 +412,17 @@ def check_all(session: Session, _options: Options) -> Outcome:
     hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
     hits += session.structure(head, None, None) + bot_hits(session, head, True)
-    entries = parse_ignore(head.ignore_data(), session.data)
-    soft = entries + folder_entries(head.nocheck_data(), session.data)
-    kept, unused, ignored, nocheck, waived = suppressed(session.data, head, head.paths(), hits, (soft, entries))
-    refuse_stale([entry for entry in checked_entries(session.data, soft, disabled) if entry not in ignored])
+    head_entries = parse_ignore(head.ignore_data(), session.data)
+    soft = head_entries + folder_entries(head.nocheck_data(), session.data)
+    entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
+    kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
+    refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_changed_only(kept + unused))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]
-    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)), tuple(waived))
+    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)))
 
 
 def check_staged(session: Session, _options: Options) -> Outcome:
@@ -434,14 +441,6 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     return judged(session, plan, notes)
 
 
-def base_side_entries(session: Session, base: str) -> list:
-    try:
-        blob = session.repo.ignore_blob(base, session.data.limit("blob_max_bytes"))
-        return parse_ignore(blob, session.data)
-    except QualityError:
-        return []
-
-
 def check_base(session: Session, options: Options) -> Outcome:
     repo = session.repo
     base = repo.merge_base(options.ref)
@@ -451,12 +450,8 @@ def check_base(session: Session, options: Options) -> Outcome:
     head = session.snapshot(head_tree, "head")
     head_entries = parse_ignore(head.ignore_data(), session.data)
     soft = head_entries + folder_entries(head.nocheck_data(), session.data)
-    base_entries = base_side_entries(session, base)
-    notes = (
-        session.database_notes()
-        + audit_lines(base_entries, head_entries)
-        + session.pending_notes(ALL_TIERS)
-    )
+    base_entries = base_side_entries(repo, session.data, base)
+    notes = session.database_notes() + audit_lines(base_entries, head_entries) + session.pending_notes(ALL_TIERS)
 
     def diff(parent: str) -> list:
         return repo.range_changes(parent, "HEAD")

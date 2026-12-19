@@ -126,6 +126,8 @@ class TestScoring(support.SecurityCase):
                 "severity": "high", "rule": "FAKE-HIGH", "path": "app.py", "line": 2,
                 "sha1": hashlib.sha1(f"token = '{support.PLACEHOLDER}'  # MARK-HIGH".encode()).hexdigest(),
                 "context": hashlib.sha1(f"print(1)\ntoken = '{support.PLACEHOLDER}'  # MARK-HIGH".encode()).hexdigest(),
+                "before": [hashlib.sha1(b"print(1)").hexdigest()],
+                "after": [],
             },
         )
         self.assertEqual(found["accepted"], [])

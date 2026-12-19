@@ -1,8 +1,11 @@
 import posixpath
 
+from quality import QualityError
+from quality.adapters.unbundled import uncovered_ids
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
-from quality.ignorefile import entry_lines, folder_lines, split_ignored, waived_pairs
+from quality.ignorefile import entry_lines, folder_lines, split_ignored
+from quality.ignorefile import parse as parse_ignore
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.report import sorted_hits
 from quality.ruledata import (
@@ -17,19 +20,71 @@ from quality.suppress import idle, nocheck_rule, split_nocheck
 NOCHECK_BYTES = b"nocheck:"
 
 
+def base_side_entries(repo, data: RuleData, base: str) -> list:
+    """
+    Args:
+        repo: The repository under check.
+        data: Rule data of the run.
+        base: A commit.
+
+    Returns:
+        The `.qualityignore.yml` entries at that commit, none where it holds
+        no readable file.
+    """
+    try:
+        blob = repo.ignore_blob(base, data.limit("blob_max_bytes"))
+        return parse_ignore(blob, data)
+    except QualityError:
+        return []
+
+
+def base_waived(data: RuleData, entry) -> bool:
+    """
+    Args:
+        data: Rule data of the run.
+        entry: A head-side `.qualityignore.yml` entry.
+
+    Returns:
+        Whether it names a rule whose waivers --waivers-from reads from the
+        base side, so the head entry is never consulted and cannot be stale.
+    """
+    return any(rule.waived_from_base() for rule in data.members(entry.rule))
+
+
+def hard_waivers(repo, data: RuleData, ref: str | None, head_entries: list) -> tuple:
+    """
+    Args:
+        repo: The repository under check.
+        data: Rule data of the run.
+        ref: The --waivers-from ref, or None.
+        head_entries: The head side's `.qualityignore.yml` entries.
+
+    Returns:
+        The entries consulted for hard and changed_only rules, the head's
+        without a ref, else those at the merge base with it, and the head
+        entries that are then never consulted.
+    """
+    if ref is None:
+        return head_entries, []
+    base = base_side_entries(repo, data, repo.merge_base(ref))
+    return base, [entry for entry in head_entries if base_waived(data, entry)]
+
+
 def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> list:
     """
     Args:
         data: Rule data of the run.
         snapshot: Snapshot holding the files.
         paths: Files of this run.
-        applied: NocheckLine records of the nochecks that waived a finding.
+        applied: NocheckLine records of the nochecks that named a finding
+            of their line, applied or withheld.
 
     Returns:
         One finding per nocheck that waived nothing on its line although
         a rule it names ran on the file, or although no rule it names can
         fire there in any run; none when --rule leaves this check out. A
-        nocheck naming an unwaivable rule is left to refused_waivers().
+        nocheck naming an unwaivable rule is left to refused_waivers(), one
+        naming a rule of a tool the run left uncovered is never judged.
     """
     rule = data.runner_rule(UNUSED_NOCHECK)
     if not data.runs(rule):
@@ -38,13 +93,14 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
     refused = data.unwaivable_ids()
     files = {path: snapshot.kinds_of(path) for path in paths if NOCHECK_BYTES in snapshot.data(path)}
     able = able_ids(data, files)
+    uncovered = uncovered_ids(snapshot, data.bindings())
     return [
         code_hit(rule, path, line, "", snapshot)
         for path in files
         for line, comment in snapshot.comments(path).items()
         if (path, line) not in used
         and nocheck_rule(comment) not in refused
-        and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()))
+        and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()) | uncovered)
     ]
 
 
@@ -139,23 +195,24 @@ def finding_note(hit) -> str | None:
     return None
 
 
-def suppressed(data: RuleData, snapshot, paths: list, hits: list, entries: tuple) -> tuple:
+def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple) -> tuple:
     """
     Args:
         data: Rule data of the run.
         snapshot: Snapshot the findings came from.
         paths: Files of this run.
         hits: Its findings.
-        entries: The soft and the hard `.qualityignore.yml` entries.
+        waivers: The soft and the hard `.qualityignore.yml` entries, then
+            the `added` argument of split_nocheck().
 
     Returns:
         The findings left, the unused nochecks and refused waivers, the
-        applied ignore entries, the applied nocheck lines, and per finding
-        or generated finding an ignore entry waived the finding and that
-        entry.
+        applied ignore entries and the applied nocheck lines. A nocheck
+        withheld from a changed_only finding is not also an unused one.
     """
+    *entries, added = waivers
     kept, ignored = split_ignored(hits, *entries)
-    kept, nocheck = split_nocheck(kept, snapshot)
-    generated = unused_nochecks(data, snapshot, paths, nocheck) + refused_waivers(data, snapshot, paths)
+    kept, nocheck, withheld = split_nocheck(kept, snapshot, added)
+    generated = unused_nochecks(data, snapshot, paths, nocheck + withheld) + refused_waivers(data, snapshot, paths)
     unused, waived = split_ignored(generated, *entries)
-    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck, waived_pairs(hits + generated, *entries)
+    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck

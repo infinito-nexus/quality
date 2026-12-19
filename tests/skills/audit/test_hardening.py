@@ -1,0 +1,258 @@
+import json
+import os
+import shutil
+
+import pytest
+
+from quality.agent.ledger import digest
+from tests.skills.audit.support import (
+    HIGH,
+    SEEDED,
+    audited,
+    ledger,
+    needs_node,
+    prepare_with_report,
+    record,
+    rejected_seed_audit,
+    seed_print,
+)
+
+
+@needs_node
+@pytest.mark.parametrize("carried", ["link", "copy"])
+def test_an_earlier_run_never_attests_a_later_tree(target, carried):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    first = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
+    assert first.returncode == 0, first.stderr
+    earlier = target.out / f"run-{json.loads(first.stdout)['tree']}"
+    target.commit({"app.py": f"print(2)\n{SEEDED}\n"})
+    tree = json.loads(target.prepare().stdout)["tree"]
+    later = target.out / f"run-{tree}"
+    shutil.rmtree(later, ignore_errors=True)
+    if carried == "link":
+        later.symlink_to(earlier)
+    else:
+        shutil.copytree(earlier, later)
+    result = target.attest("3")
+    assert result.returncode == 2
+    assert not (target.out / f"attestation-{tree}.json").exists()
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("planted", "message"),
+    [({"invocations": 99}, "exceed the budget of 4"), ({"tokens": -1}, "no whole numbers"), ({"reviewed_by": "operator"}, "disagrees")],
+    ids=["over-budget", "negative-counter", "foreign-key"],
+)
+def test_reuse_runs_the_counter_gates_attest_runs(target, planted, message):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
+    assert result.returncode == 0, result.stderr
+    document = json.loads(result.stdout)
+    (target.out / f"attestation-{document['tree']}.json").write_text(json.dumps(document | planted), encoding="utf-8")
+    again = target.prepare()
+    assert again.returncode == 2
+    assert message in again.stderr
+
+
+@needs_node
+def test_a_refused_reuse_leaves_no_earlier_accept_command(target):
+    document, commands = rejected_seed_audit(target)
+    assert commands.read_text(encoding="utf-8")
+    (target.out / f"attestation-{document['tree']}.json").write_text(json.dumps(document | {"verdict": "blocked"}), encoding="utf-8")
+    refused = target.prepare(findings=[HIGH])
+    assert refused.returncode == 2
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+def malformed_attestation(target):
+    [stored] = target.out.glob("attestation-*.json")
+    stored.write_text("{", encoding="utf-8")
+    return target.prepare(findings=[HIGH])
+
+
+def failed_seed_check(target):
+    return target.attest("3", findings=[HIGH | {"line": 1}])
+
+
+def refused_attestation_write(target):
+    [stored] = target.out.glob("attestation-*.json")
+    os.link(stored, target.out.parent / "second-link.json")
+    return target.attest("3", findings=[HIGH])
+
+
+@needs_node
+@pytest.mark.parametrize("refusal", [malformed_attestation, failed_seed_check, refused_attestation_write], ids=["malformed-attestation", "seed-check", "late-write"])
+def test_every_refused_reuse_or_attest_empties_the_accept_commands(target, refusal):
+    _document, commands = rejected_seed_audit(target)
+    assert commands.read_text(encoding="utf-8")
+    refused = refusal(target)
+    assert refused.returncode == 2, refused.stderr
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+def assert_plans_the_audit(target, *options):
+    result = target.prepare(*options)
+    assert result.returncode == 0, result.stderr
+    assert "verdict" not in json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("image", ["Dockerfile.png", "requirements-graph.png"])
+def test_an_image_named_like_a_build_input_never_stops_the_plan(target, image):
+    (target.repo / "docs").mkdir()
+    (target.repo / "docs" / image).write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff")
+    target.commit({"app.py": "print(2)\n"})
+    assert_plans_the_audit(target)
+
+
+@pytest.mark.parametrize("changed", ["app.py", "docs/guide.md"], ids=["code", "docs"])
+def test_an_unreadable_build_file_candidate_plans_the_full_audit(target, changed):
+    (target.repo / "assets").mkdir()
+    (target.repo / "assets" / "Dockerfile.bin").write_bytes(b"\xff\xfe\x00COPY")
+    target.commit({"docs/guide.md": "one\n"})
+    target.commit({changed: "two\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    ("referrer", "text", "doc"),
+    [
+        ("tox.ini", "[testenv]\ndeps = -r{toxinidir}/docs/pins.txt\n", "docs/pins.txt"),
+        (".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - run: pip install -r docs/deps.txt\n", "docs/deps.txt"),
+        ("Dockerfile", "FROM python:3\nCOPY docs/ /srv/docs/\n", "docs/guide.md"),
+        ("pyproject.toml", '[tool.setuptools.dynamic]\ndependencies = {file = ["docs/deps.txt"]}\n', "docs/deps.txt"),
+    ],
+    ids=["tox", "ci-pip", "dockerfile-copy", "setuptools-dynamic"],
+)
+def test_a_document_a_build_file_pulls_in_is_never_docs(target, referrer, text, doc):
+    target.commit({referrer: text, doc: "one\n"})
+    target.commit({doc: "two\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
+    target.commit({"app.py": "print(open('docs/banner.txt').read())\n", "docs/banner.txt": "hello\n"})
+    target.commit({"docs/banner.txt": "changed\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    ("referrer", "text", "doc"),
+    [
+        ("AGENTS.md", "Agents MUST read every file under docs/contributing/ before any change.\n", "docs/contributing/new.md"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/*.txt', recursive=True))\n", "docs/other.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/[!x]*.txt', recursive=True))\n", "docs/other.txt"),
+        ("scripts/collect.py", "from pathlib import Path\nprint(list(Path('.').rglob('*')))\n", "docs/other.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/**/README*.md', recursive=True))\n", "README.md"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/[α].txt', recursive=True))\n", "docs/α.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('*/**/banner*.txt', recursive=True))\n", "docs/banner.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob('**/*[ ]*.txt', recursive=True))\n", "docs/user guide.txt"),
+        ("scripts/collect.py", "import glob\nprint(glob.glob(\"**/['a].txt\", recursive=True))\n", "docs/a.txt"),
+        ("scripts/collect.sh", "sh -c 'cat */*.txt'\n", "docs/other.txt"),
+    ],
+    ids=[
+        "agent-instruction-binds-folder",
+        "script-globs-suffix",
+        "negated-class",
+        "quoted-wildcard-only",
+        "repeated-globstar",
+        "unicode-class",
+        "internal-globstar",
+        "space-class",
+        "other-quote-class",
+        "glob-inside-quoted-command",
+    ],
+)
+def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
+    target.commit({referrer: text})
+    target.commit({doc: "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize("setting", ["grep.lineNumber", "grep.column"])
+def test_a_glob_reference_reaches_its_document_whatever_the_grep_config(target, setting):
+    target.git("config", setting, "true")
+    target.commit({"scripts/collect.py": "import glob\nprint(glob.glob('**/*.txt', recursive=True))\n"})
+    target.commit({"docs/other.txt": "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    ("files", "doc"),
+    [
+        ({"AGENTS.md": "Read CONTRIBUTING.md first.\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"}, "documentation/style/x.md"),
+        ({"AGENTS.md": "Read CONTRIBUTING.md first.\n", "CONTRIBUTING.md": "Look at every banner*.png first.\n"}, "banner.png"),
+        ({"scripts/collect.py": "print(open('CONTRIBUTING.md').read())\n", "README.md": "See CONTRIBUTING.md.\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"}, "documentation/style/x.md"),
+        ({"scripts/collect.py": "import glob\nprint(glob.glob('*ONTRIB*.md'))\n", "CONTRIBUTING.md": "Read every file under documentation/style/.\n"}, "documentation/style/x.md"),
+    ],
+    ids=["named-chain", "globbed-chain", "chain-bound-by-code","chain-document-a-script-globs"],
+)
+def test_a_document_an_instruction_reaches_through_a_documentation_chain_is_never_docs(target, files, doc):
+    target.commit(files)
+    target.commit({doc: "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    ("files", "doc"),
+    [
+        ({"scripts/collect.py": "print(2 * 3)\n"}, "documentation/style/x.md"),
+        ({"CONTRIBUTING.md": "Read every file under documentation/style/.\n", "README.md": "See CONTRIBUTING.md.\n"}, "documentation/style/x.md"),
+        ({"CONTRIBUTING.md": "Look at every banner*.png first.\n"}, "banner.png"),
+    ],
+    ids=["unrelated-code", "documentation-chain-nothing-binds", "documentation-glob-nothing-binds"],
+)
+def test_a_document_nothing_reaches_stays_docs_only(target, files, doc):
+    target.commit(files)
+    target.commit({doc: "new\n"})
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
+
+
+def test_a_medusa_report_of_another_tree_is_refused(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    result = target.prepare(findings=[HIGH | {"line": 1}])
+    assert result.returncode == 2
+    assert "was not taken at HEAD" in result.stderr
+
+
+def test_a_seed_on_a_line_that_is_no_valid_utf8_is_kept(target):
+    (target.repo / "app.py").write_bytes(b"print(1)\ntoken = '\xff'\n")
+    target.git("add", "-A")
+    target.git("commit", "-q", "-m", "latin")
+    seed = HIGH | {"sha1": digest("token = '�'")}
+    result = target.prepare(findings=[seed])
+    assert result.returncode == 0, result.stderr
+    assert [item["fingerprint"] for item in json.loads(result.stdout)["seeds"]] == [seed_print(seed)]
+
+
+def test_a_medusa_report_in_the_work_tree_is_refused_and_empties_the_accept_commands(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    tree = json.loads(target.prepare().stdout)["tree"]
+    commands = target.out / f"accept-{tree}.txt"
+    commands.write_text("touch planted\n", encoding="utf-8")
+    report = target.repo / "build" / "medusa.json"
+    report.parent.mkdir()
+    result = prepare_with_report(target, report)
+    assert result.returncode == 2
+    assert "lies in the work tree" in result.stderr
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("unsigned", [(), ("-a", "-m", "v1.1.0")], ids=["lightweight", "annotated"])
+def test_an_unsigned_tag_never_starts_the_range(target, unsigned):
+    target.commit({"app.py": "print(2)\n"})
+    target.git("tag", *unsigned, "v1.1.0")
+    target.commit({"lib.py": "x = 1\n"})
+    plan = json.loads(target.prepare().stdout)
+    assert plan["range"] == "v1.0.0..HEAD"
+
+
+@pytest.mark.parametrize("option", ["--output=stolen..HEAD", "v1.0.0..--output=stolen"], ids=["start", "end"])
+def test_a_range_end_shaped_like_an_option_is_refused(target, option):
+    target.commit({"app.py": f"print(2)\n{SEEDED}\n"})
+    result = target.prepare(f"--range={option}")
+    assert result.returncode == 2
+    assert "--range wants" in result.stderr
+    assert not (target.repo / "stolen").exists()

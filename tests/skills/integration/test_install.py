@@ -9,6 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = Path("scripts") / "install.sh"
+LOCK = Path("scripts") / "requirements.txt"
 ROOTS = (Path(".claude") / "skills", Path(".agents") / "skills")
 CODEX = Path(".codex") / "skills"
 PACKAGE = ("pyproject.toml", "README.md", "LICENSE")
@@ -32,6 +33,7 @@ def checkout(base: Path, skills: Path) -> Path:
     repo = base / "repo"
     (repo / SCRIPT).parent.mkdir(parents=True)
     shutil.copy2(ROOT / SCRIPT, repo / SCRIPT)
+    shutil.copy2(ROOT / LOCK, repo / LOCK)
     shutil.copytree(skills, repo / "skills", symlinks=True)
     return repo
 
@@ -219,7 +221,7 @@ def test_the_python_step_installs_the_package_behind_kvb_quality_python(tmp_path
     probe.write_text(
         "#!/usr/bin/env kvb-quality-python\n"
         "import sys\n"
-        "import quality.agent.diff, quality.agent.nofollow, quality.agent.state\n"
+        "import quality.agent.diff, quality.agent.nofollow, quality.agent.state, quality.ruledata\n"
         "print(sys.prefix)\n",
         encoding="utf-8",
     )

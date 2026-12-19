@@ -117,7 +117,10 @@ directives:
     languages: [go]
     marker: '//'
     spellings: ['\+build\s+\S.*']
+  - tool: passledger
+    spellings: ['covers:\s*\S.*']
 headings:
   rust: '//[/!]'
 sections: ['Args', 'Arguments', 'Params', 'Parameters', 'Returns', 'Yields', 'Raises', 'Throws', 'Attributes', 'Inputs?', 'Outputs?', 'Exit codes', 'Environment', 'Errors', 'Panics', 'Safety']
 doc_tags: ['param\b', 'arg\b', 'argument\b', 'returns\b', 'return\b', 'throws\b', 'exception\b', 'property\b', 'prop\b', 'typedef\b', 'template\b', 'yields\b', 'yield\b', 'callback\b', 'type\s*\{[^}\n]*\}']
+pattern_steps: 1000

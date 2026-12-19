@@ -8,7 +8,7 @@ As the maintainer who releases through kvb-release-cut, I want the release audit
 
 1. **Scope from validation** (pick "Validate first"): the four findings of run 3 that a read-only validation on v1.3.0 confirmed; the trivy finding was rejected (`rules/tools.yml` parse markers and `image/scan.py` hold) and stays out.
 2. **Coverage wave** (pick "Allow coverage wave"): the quick profile keeps one hunt wave plus one extra wave limited to files no reviewer owned; the reviewed-path gate stays strict. Rejected: pre-assigning every file (more planning tokens), relaxing the gate on quick (unowned files would pass).
-3. **Docs-only means docs**: dependency manifests (`requirements*.txt`, `constraints*.txt`, any lockfile) and agent-instruction files (`AGENTS.md`, `AGENT.md`, `CLAUDE*.md`, `.github/copilot-instructions.md`, `.cursor/**`, `docs/agents/**`) never count as documentation, since they change what gets installed or what agents do.
+3. **Docs-only means docs**: dependency manifests (`requirements*.txt`, `constraints*.txt`, any lockfile) and agent-instruction files (`AGENTS.md`, `AGENT.md`, `CLAUDE*.md`, `.github/copilot-instructions.md`, `.cursor/**`, `docs/agents/**`) never count as documentation, since they change what gets installed or what agents do. The skip is fail-closed: a docs file counts only while no non-documentation file of either range end reaches it by path, base name, the name of a folder above it, or a glob, so a folder an agent instruction binds (`docs/contributing/`) or a glob a script reads (`docs/*.txt`) plans the full audit (amended 2026-12-17 after the v1.6.0 audit). A chain of documentation files counts as a reach too: an instruction that names `CONTRIBUTING.md`, which names `documentation/style/` or holds a glob such as `banner*.png`, reaches every file there or every match (operator pick 48c8fda6, 2026-12-18).
 4. **Release tags are plain**: the default range starts only at a tag matching `^v[0-9]+\.[0-9]+\.[0-9]+$`; prerelease, nightly and four-part tags are skipped. Rejected: name-order changes (validation showed they only widen the range).
 5. **Trusted output anchors** (revised by the operator 2026-11-29): in a user namespace that maps no root, an `--out` ancestor owned by the overflow uid counts only when nobody but its owner can write it, sticky bit or not; every other ancestor must belong to the effective uid or root and be sticky or writable by no one else. Rejected: never trusting the overflow uid (in the agent sandbox `/` and `/home` show up as 65534, so every `--out` would fail); trusting it like root (a sticky shared directory of another user turns trusted).
 6. **No path reuse after resolve**: the audit writes below `--out` through a directory file descriptor opened with `O_NOFOLLOW`, never through the resolved path again.
@@ -44,7 +44,8 @@ flowchart TD
 ### Scope
 
 - [ ] `docs_only()` is false for a range that changes only `requirements/base.txt`, `constraints/prod.txt`, `.github/copilot-instructions.md`, `.cursor/rules/a.md`, `docs/agents/a.md`, `AGENT.md` or `CLAUDE.local.md`.
-- [ ] With tags `v1.0.0` and `v1.0.1-rc1` on later commits, the default range starts at `v1.0.0`.
+- [x] `docs_only()` is false for a range that changes only `docs/contributing/new.md` while `AGENTS.md` binds `docs/contributing/`, or only `docs/other.txt` while a script globs `**/*.txt`; it stays true for a docs file nothing reaches: `test_a_document_a_folder_or_glob_reference_reaches_is_never_docs`, `test_a_document_nothing_reaches_stays_docs_only`.
+- [x] With tags `v1.0.0` and `v1.0.1-rc1` on later commits, the default range starts at `v1.0.0`.
 
 ### Output path
 
@@ -53,7 +54,7 @@ flowchart TD
 
 ### Waves
 
-- [ ] With an unowned file after wave 1, the quick profile runs one coverage wave whose units list only unowned files, and attest passes the reviewed-path gate; a second hunt wave is refused.
+- [x] With an unowned file after wave 1, the quick profile runs one coverage wave whose units list only unowned files, and attest passes the reviewed-path gate; a second hunt wave is refused.
 
 ### Audit run
 

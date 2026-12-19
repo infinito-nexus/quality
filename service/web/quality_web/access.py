@@ -30,19 +30,26 @@ class Limiter:
         self.secret = secret
         self.lock = threading.Lock()
         self.counts = Counter()
+        self.hour = None
 
     def key(self, kind, identity, hour):
         day = time.strftime("%Y-%m-%d", time.gmtime(hour * 3600)).encode()
         daily = hmac.new(self.secret, day, hashlib.sha256).digest()
         return kind, hmac.new(daily, identity.encode(), hashlib.sha256).hexdigest(), hour
 
-    def prune(self, hour):
-        self.counts = Counter({key: count for key, count in self.counts.items() if key[2] == hour})
+    def prune(self):
+        """
+        Returns:
+            The current hour; the counts of every earlier hour are dropped once, when the hour changes.
+        """
+        hour = int(time.time() // 3600)
+        if hour != self.hour:
+            self.counts, self.hour = Counter(), hour
+        return hour
 
     def sweep(self):
-        hour = int(time.time() // 3600)
         with self.lock:
-            self.prune(hour)
+            self.prune()
 
     def allow(self, checks):
         """
@@ -50,13 +57,24 @@ class Limiter:
             checks: (kind, identity, limit) triples that must all stay under their hourly limit.
 
         Returns:
-            True and counts the request in every bucket, or False and counts nothing.
+            True and counts the request once in every bucket, or False and counts nothing.
         """
-        hour = int(time.time() // 3600)
+        return self.allow_cost(checks, 1)
+
+    def allow_cost(self, checks, cost):
+        """
+        Args:
+            checks: (kind, identity, limit) triples that must all stay under their hourly limit.
+            cost: Units the request takes from every bucket.
+
+        Returns:
+            True and counts cost in every bucket, or False and counts nothing.
+        """
         with self.lock:
-            self.prune(hour)
+            hour = self.prune()
             keys = [(self.key(kind, identity, hour), limit) for kind, identity, limit in checks]
-            if any(self.counts[key] >= limit for key, limit in keys):
+            if any(self.counts[key] + cost > limit for key, limit in keys):
                 return False
-            self.counts.update(key for key, _limit in keys)
+            for key, _limit in keys:
+                self.counts[key] += cost
             return True

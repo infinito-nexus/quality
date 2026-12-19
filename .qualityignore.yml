@@ -1,7 +1,4 @@
 - rule: clean.folder-items
-  paths: ["."]
-  reason: the root holds the runner package and, by requirement 002 decision 2, the role under ansible/ and the service under service/
-- rule: clean.folder-items
   paths: ["ansible/roles/web-app-cst-quality-check/meta"]
   reason: Infinito.Nexus core fixes one file per topic under a role's meta/ (utils/roles/mapping.py in core), so the folder cannot be split
 - rule: clean.folder-items
@@ -11,17 +8,21 @@
   paths: ["service/compose.yml", "service/dev/Dockerfile"]
   reason: the state helper of the inspect stack and the dev launcher image both pin docker:29.10.0-cli, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
 - rule: clean.duplicate-port
-  paths: ["service/compose.yml", "service/dev/nginx.conf", "service/web/Dockerfile", "service/nix/Dockerfile", "service/nix/squid.conf"]
-  reason: the hosted service repeats its web port 8080 in the image, the dev proxy and compose, and its egress proxy port 3128 in the nix image and squid.conf; moving each into one env file of the service is its own pull request, tracked in https://github.com/infinito-nexus/quality/issues/62
+  paths: ["ansible/roles/web-app-cst-quality-check/meta/services.yml"]
+  reason: the role's healthcheck spells the web port 8080 because the image it pins, ghcr.io/infinito-nexus/quality/web 0.1.0, predates the QUALITY_WEB_PORT variable that service/web.env now builds into the image; the healthcheck can read that variable once the role pins an image built from this service/web/Dockerfile
 - rule: coding.implicit-namespace
   paths:
     - ansible/roles/web-app-cst-quality-check/files/python/script.py
+    - ansible/roles/web-app-cst-quality-check/files/python/job_storage.py
+    - ansible/roles/web-app-cst-quality-check/files/python/reports.py
     - service/verify/extra_vars.py
     - .github/update/inputs.py
     - .github/ort/pin.py
     - .github/ort/excludes.py
     - skills/kvb-quality-score/scripts/prtable.py
-  reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
+    - skills/kvb-quality-score/scripts/awareness.py
+    - skills/kvb-quality-score/scripts/lead.py
+  reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py, awareness.py and lead.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
 - rule: clean.folder-items
   paths: ["src/quality"]
   reason: requirement 001 decision 24 adds db.py as the thirteenth item of the runner package, its Distribution criteria add doctor.py for `quality doctor`, and kinds.py, waivers.py and environment.py keep ruledata.py and modes.py under the file line limit, requirement 004 adds the legal/ subpackage, requirement 005 the architecture/ subpackage of the layer tool adapters, since src/quality/adapters is past the item limit already, and requirement 003 decision 8 the stdlib-only quality.agent subpackage under agent/, the helpers the kvb-quality-* skill scripts share, requirement 010 the image/ subpackage of `quality image`, clean.duplicate-id the ids/ subpackage of its Dockerfile owner ids, requirement 017 the declared/ subpackage that reads a repository's .quality/ settings and finds its pins, requirement 013 sarif.py and optout.py of `quality check --all --sarif`, and requirement 020 fixturecopy.py, which keeps modes.py under the file line limit; moving modules into subpackages would change every import and is a refactor of its own
