@@ -30,11 +30,11 @@ def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, st
 
 def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Returns:
-        shared.neighbours() of the file at tree/path, two empty tuples for an
-        unreadable file.
+        shared.neighbours() of the LF lines of the file at tree/path, two
+        empty tuples for an unreadable file.
     """
     try:
-        text = (tree / path).read_text(encoding="utf-8", errors="replace")
+        text = shared.text_of(tree / path)
     except OSError:
         return (), ()
     return shared.neighbours(text, line)

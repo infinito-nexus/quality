@@ -25,6 +25,17 @@ class TestAccepted(support.SecurityCase):
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
 
+    def test_a_lone_cr_in_a_neighbour_keeps_the_row_across_inserted_lines(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"{line}\n# a\r# b\n# c\n")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "1", "--reason", "fixture marker"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write("app.py", f"{line}\nnew\n# a\r# b\n# c\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
+
     def test_accepted_false_positive_leaves_the_score_until_its_line_changes(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.write("app.py", f"print(1)\n{line}\n")

@@ -77,13 +77,16 @@ class TestBlockValued(unittest.TestCase):
             "nel.yml": (f"password:\n#{chr(0x85)}name: |\n  - y\n", False),
             "ls.yml": (f"password:\n#{chr(0x2028)}name: |\n  - y\n", False),
             "ps.yml": (f"password:\n  - y{chr(0x2029)}\n", False),
+            "cr.yml": ("password:\n#\rname: |\n  - y\n", False),
+            "crlf.yml": ("password:\r\n# note\r\n  - y\r\n", True),
+            "mixed.yml": ("password:\n  - y\r\n", True),
             "before.yml": (f"a: 1{chr(0x2028)}\npassword:\n  - y\n", True),
             "comment.yml": ("password:\n# note\n  - y\n", True),
         }
         entries = []
         for name, (text, _) in cases.items():
             (tree / name).write_text(text, encoding="utf-8")
-            line = next(number for number, row in enumerate(text.split("\n"), 1) if row == "password:")
+            line = next(number for number, row in enumerate(text.split("\n"), 1) if row.rstrip("\r") == "password:")
             entries.append({"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / name), "line": line})
         result = subprocess.run(
             [sys.executable, "-I", "-c", BLOCK_VALUED, str(support.SCRIPTS), str(support.SOURCE), str(tree),

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from quality.agent import ledger as shared
 from tests.skills.audit.support import (
     HIGH,
     SEEDED,
@@ -83,6 +84,15 @@ def test_identical_lines_in_two_files_are_two_seeds(target):
     twin = HIGH | {"path": "lib.py"}
     plan = json.loads(target.prepare(findings=[HIGH, twin]).stdout)
     assert sorted(seed["fingerprint"] for seed in plan["seeds"]) == sorted([seed_print(HIGH), seed_print(twin)])
+
+
+def test_a_crlf_file_seeds_with_the_digest_of_its_raw_text(target):
+    text = "FROM debian\r\nRUN true\r\n"
+    target.commit({"Dockerfile": text})
+    finding = {"rule": "FAKE-HIGH", "path": "Dockerfile", "line": None, "sha1": shared.digest(text), "severity": "high"}
+    result = target.prepare(findings=[finding])
+    assert result.returncode == 0, result.stderr
+    assert [seed["fingerprint"] for seed in json.loads(result.stdout)["seeds"]] == [seed_print(finding)]
 
 
 @needs_node

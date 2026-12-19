@@ -24,7 +24,7 @@ SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
 YAML_SUFFIXES = (".yml", ".yaml")
-YAML11_BREAK = re.compile(r"[\x85\u2028\u2029]")
+YAML11_BREAK = re.compile(r"[\r\x85\u2028\u2029]")
 
 
 class Unreadable(Exception):
@@ -108,14 +108,15 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
 @functools.cache
 def yaml_lines(name: str, tree: Path) -> tuple[str, ...]:
     """Returns:
-        the lines of the copied YAML file name, none for another or an
-        unreadable file and for one outside tree.
+        the LF lines of the copied YAML file name without the CR that ends a
+        CRLF line, none for another or an unreadable file and for one outside
+        tree.
     """
     scratch = located(name, tree)
     if not name.lower().endswith(YAML_SUFFIXES) or Path(scratch).is_absolute():
         return ()
     try:
-        return tuple(shared.text_of(tree / scratch).split("\n"))
+        return tuple(line.removesuffix("\r") for line in shared.text_of(tree / scratch).split("\n"))
     except OSError:
         return ()
 
@@ -125,7 +126,7 @@ def opens_block(lines: tuple[str, ...], line: int, key: re.Pattern) -> bool:
         True when line, counted from 1, is a key matching key whose value is
         the more indented mapping or list below it. A plain or quoted scalar
         on the next line is no block, and neither is anything when a YAML 1.1
-        line break (NEL, LS, PS) stands between the key and that entry: a
+        line break (CR inside a line, NEL, LS, PS) stands between the key and that entry: a
         YAML 1.1 loader ends a comment there and may read another key.
     """
     head = key.match(lines[line - 1]) if 0 < line <= len(lines) else None
