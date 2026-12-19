@@ -5,6 +5,7 @@ import posixpath
 import re
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
 from scope import Usage, changed, git
 
@@ -209,7 +210,35 @@ def mentioning(root: Path, ref: str, name: str) -> list[str]:
     return [found.removeprefix(f"{ref}:") for found in listing.split("\0") if found]
 
 
-def globs(root: Path, refs: tuple[str, ...], inputs: frozenset) -> frozenset:
+class Reach(NamedTuple):
+    inputs: frozenset
+    patterns: frozenset
+    documents: dict
+
+
+def globs(root: Path, refs: tuple[str, ...]) -> dict:
+    """
+    Args:
+        root: The target's work tree.
+        refs: The range's start and end.
+
+    Returns:
+        Every glob a text file of either end holds, relative to the root,
+        without a leading ./ or /, and holding more than glob characters,
+        keyed by the path of the file that holds it.
+    """
+    found = {}
+    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB)):
+        for row in grepped(root, ref, "-o", "-E", "-e", expression).split("\n"):
+            other, separator, token = row.partition("\0")
+            quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
+            pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
+            if separator and (quoted or pattern.strip(GLOB_ONLY)):
+                found.setdefault(other.removeprefix(f"{ref}:"), set()).add(pattern)
+    return found
+
+
+def reach(root: Path, refs: tuple[str, ...], inputs: frozenset) -> Reach:
     """
     Args:
         root: The target's work tree.
@@ -217,40 +246,50 @@ def globs(root: Path, refs: tuple[str, ...], inputs: frozenset) -> frozenset:
         inputs: The paths, folders and globs manifests and container files pull in.
 
     Returns:
-        Every glob a text file of either end that is no documentation holds,
-        relative to the root, without a leading ./ or /, and holding more
-        than glob characters.
+        The inputs, every glob a file that is no documentation holds, and the
+        globs of each documentation file by its path.
     """
-    found = set()
-    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB)):
-        for row in grepped(root, ref, "-o", "-E", "-e", expression).split("\n"):
-            other, separator, token = row.partition("\0")
-            quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
-            pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
-            if separator and (quoted or pattern.strip(GLOB_ONLY)) and not documentation(other.removeprefix(f"{ref}:"), inputs):
-                found.add(pattern)
-    return frozenset(found)
+    held = globs(root, refs)
+    patterns = frozenset(pattern for path, found in held.items() if not documentation(path, inputs) for pattern in found)
+    return Reach(inputs, patterns, {path: frozenset(found) for path, found in held.items() if documentation(path, inputs)})
 
 
 def globbed(name: str, patterns: frozenset) -> bool:
     return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, pattern.replace(GLOBSTAR, "*")) for pattern in patterns)
 
 
-def named(root: Path, refs: tuple[str, ...], name: str, inputs: frozenset) -> bool:
+def referrers(root: Path, refs: tuple[str, ...], name: str, scope: Reach) -> set:
+    named_by = {other for ref in refs for other in mentioning(root, ref, name)}
+    return named_by | {path for path, found in scope.documents.items() if globbed(name, found)}
+
+
+def named(root: Path, refs: tuple[str, ...], name: str, scope: Reach) -> bool:
     """
     Args:
         root: The target's work tree.
         refs: The range's start and end.
         name: A documentation path the range touches.
-        inputs: The paths, folders and globs manifests and container files pull in.
+        scope: The inputs and globs of both ends.
 
     Returns:
         True when a file of either end that is no documentation names the
         path, its base name or a folder above it, as code that reads the
         file at run time, a CI step, tox.ini, pyproject.toml or an agent
-        instruction that binds a whole folder does.
+        instruction that binds a whole folder does, directly or through a
+        chain of documentation files that each name or glob the next, as an
+        instruction to read CONTRIBUTING.md that names docs/style/ does;
+        a chain document a glob of such a file matches binds it too.
     """
-    return any(other != name and not documentation(other, inputs) for ref in refs for other in mentioning(root, ref, name))
+    seen = {name}
+    todo = [name]
+    while todo:
+        current = todo.pop()
+        for other in referrers(root, refs, current, scope) - seen:
+            if not documentation(other, scope.inputs) or globbed(other, scope.patterns):
+                return True
+            seen.add(other)
+            todo.append(other)
+    return False
 
 
 def docs_only(root: Path, plan: dict) -> bool:
@@ -281,5 +320,5 @@ def documented(root: Path, start: str, end: str) -> bool:
     touched = changed(root, start, end)
     if not all(documentation(name, inputs) for name in touched):
         return False
-    patterns = globs(root, (start, end), inputs)
-    return not any(globbed(name, patterns) or named(root, (start, end), name, inputs) for name in touched)
+    scope = reach(root, (start, end), inputs)
+    return not any(globbed(name, scope.patterns) or named(root, (start, end), name, scope) for name in touched)
