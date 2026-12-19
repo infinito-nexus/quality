@@ -84,8 +84,12 @@ def neighbours(text: str, line: int | None) -> tuple[tuple[str, ...], tuple[str,
 def inside(window: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
     """
     Returns:
-        Whether the hashes of wanted occur in window in that order.
+        Whether the hashes of wanted occur in window in that order; for an
+        empty wanted, whether window is empty too, since a row records no
+        neighbour on a side only where its line stood at the file's edge.
     """
+    if not wanted:
+        return not window
     rest = iter(window)
     return all(name in rest for name in wanted)
 

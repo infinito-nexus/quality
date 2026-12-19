@@ -235,3 +235,20 @@ def test_a_cr_before_lf_leaves_the_fingerprint_alone():
 @pytest.mark.parametrize("text", ["", "\n", "a", "a\n", "a\n\n", TEXT])
 def test_lf_lines_split_text_without_other_breaks_as_splitlines_does(text):
     assert ledger.lf_lines(text) == text.splitlines()
+
+
+def test_a_row_from_a_one_line_file_never_accepts_the_line_inside_new_code():
+    reviewed = {row_of(["x = 1"], 1)}
+    assert reviewed == {(RULE, "a.py", *listed(["x = 1"], 1)[2:4], (), ())}
+    assert accepts(["x = 1"], 1, reviewed)
+    assert not accepts(["a", "b", "c", "x = 1", "d"], 4, reviewed)
+    assert not accepts(["x = 1", "d"], 1, reviewed)
+    assert not accepts(["a", "x = 1"], 2, reviewed)
+
+
+@pytest.mark.parametrize(("side", "lines", "line"), [("top", ["x = 1", "b1", "b2"], 1), ("bottom", ["a1", "a2", "x = 1"], 3)])
+def test_a_row_at_a_file_edge_stays_bound_to_that_edge(side, lines, line):
+    reviewed = {row_of(lines, line)}
+    assert accepts(lines, line, reviewed)
+    grown = ["new", *lines] if side == "top" else [*lines, "new"]
+    assert not accepts(grown, line + 1 if side == "top" else line, reviewed)
