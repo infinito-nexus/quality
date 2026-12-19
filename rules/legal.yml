@@ -7,6 +7,7 @@
       builtin: license-declared
       project: &project
         files: [LICENSE, LICENSE.md, LICENSE.txt, LICENCE, LICENCE.md, LICENCE.txt, COPYING, COPYING.md, COPYING.txt]
+        notices: [NOTICE, NOTICE.md, NOTICE.txt]
         licenses:
           MIT:
             text: 'Permission is hereby granted, free of charge, to any person obtaining a copy'

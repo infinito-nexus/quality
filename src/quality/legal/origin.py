@@ -9,6 +9,7 @@ from quality.ruledata import gitignore_spec, require
 LICENCE = "licence"
 HOLDER = "holder"
 REPORTS = (LICENCE, HOLDER)
+SIGNS = str.maketrans("", "", "®™©℠")
 
 
 @dataclass(frozen=True)
@@ -38,8 +39,36 @@ def licence_files(command, snapshot) -> list:
         holders are the project's own.
     """
     binding = command.bound[0].binding
-    names = require(require(binding.settings, "project", where_of(binding)), "files", where_of(binding))
-    return sorted({nearest_license(snapshot, path, names) for path in command.files} - {None})
+    project = require(binding.settings, "project", where_of(binding))
+    return sorted({found for path in command.files for found in holder_files(snapshot, path, project)})
+
+
+def holder_files(snapshot, path: str, project: dict) -> list:
+    """
+    Args:
+        snapshot: Snapshot holding the files.
+        path: A file of the chunk.
+        project: The `project` settings: licence `files` and `notices`.
+
+    Returns:
+        The nearest licence file and the nearest notice file of the path,
+        those that exist.
+    """
+    where = "project settings"
+    found = (nearest_license(snapshot, path, require(project, key, where)) for key in ("files", "notices"))
+    return [item for item in found if item is not None]
+
+
+def holder_key(holder: str) -> str:
+    """
+    Args:
+        holder: A copyright holder as scancode reports it.
+
+    Returns:
+        Its casefolded form without trademark and copyright signs and with
+        collapsed whitespace.
+    """
+    return " ".join(holder.translate(SIGNS).casefold().split())
 
 
 def origin_hits(command, snapshot, scanned: dict) -> list:
@@ -117,7 +146,7 @@ def holder_hits(binding, snapshot, path: str, scanned: dict) -> list:
     return [
         code_hit(binding.rule, path, line, f"holder:{holder}", snapshot)
         for holder, line in scanned[path].holders
-        if holder.casefold() not in own
+        if holder_key(holder) not in own
     ]
 
 
@@ -155,12 +184,11 @@ def own_holders(snapshot, path: str, settings: dict, scanned: dict) -> set:
             when scancode timed out on it.
 
     Returns:
-        The casefolded copyright holders of the file's nearest licence file,
-        none without a scanned licence file, and None when scancode timed out
-        on that licence file.
+        The holder_key() of the copyright holders of the file's nearest
+        licence file and nearest notice file, none without a scanned one, and
+        None when scancode timed out on one of them.
     """
-    found = nearest_license(snapshot, path, require(settings["project"], "files", "project settings"))
-    if found not in scanned:
-        return set()
-    scan = scanned[found]
-    return None if scan is None else {holder.casefold() for holder, _line in scan.holders}
+    scans = [scanned[found] for found in holder_files(snapshot, path, settings["project"]) if found in scanned]
+    if None in scans:
+        return None
+    return {holder_key(holder) for scan in scans for holder, _line in scan.holders}

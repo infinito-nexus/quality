@@ -11,6 +11,7 @@ from quality.ruledata import require
 INPUT = "in"
 STEM = "file"
 SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,16}")
+NOTICE_SIGN = re.compile(r"(?i:copyright)|©|\((?i:c)\)\s*(?:\d{4}|[A-Z][A-Za-z])")
 SPDX_ID = "1-spdx-id"
 ORIGIN_KINDS = ("is_license_text", "is_license_notice")
 TIMEOUT = "ERROR: Processing interrupted: timeout after "
@@ -153,8 +154,8 @@ def scan_of(entry: dict, rules: dict) -> Scan | None:
 
     Returns:
         Its licence detections holding a licence text or notice as (SPDX
-        expression, first line of such a match) and its copyright holders as
-        (holder, line); None when scancode timed out on it.
+        expression, first line of such a match) and its holders_of(); None
+        when scancode timed out on it.
 
     Raises:
         QualityError: scancode could not scan the file for another reason.
@@ -168,8 +169,20 @@ def scan_of(entry: dict, rules: dict) -> Scan | None:
         for item in entry["license_detections"]
     ]
     licences = [(expression, min(lines)) for expression, lines in found if lines]
-    holders = [(item["holder"], item["start_line"]) for item in entry["holders"]]
-    return Scan(licences, holders)
+    return Scan(licences, holders_of(entry))
+
+
+def holders_of(entry: dict) -> list:
+    """
+    Args:
+        entry: One file of scancode's JSON report.
+
+    Returns:
+        Its copyright holders as (holder, line) whose statement holds
+        `Copyright`, `©` or `(c)` followed by a year or a capitalised name.
+    """
+    genuine = {item["start_line"] for item in entry["copyrights"] if NOTICE_SIGN.search(item["copyright"])}
+    return [(item["holder"], item["start_line"]) for item in entry["holders"] if item["start_line"] in genuine]
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
