@@ -43,14 +43,14 @@ flowchart TD
 
 ### Scope
 
-- [ ] `docs_only()` is false for a range that changes only `requirements/base.txt`, `constraints/prod.txt`, `.github/copilot-instructions.md`, `.cursor/rules/a.md`, `docs/agents/a.md`, `AGENT.md` or `CLAUDE.local.md`.
+- [x] `docs_only()` is false for a range that changes only `requirements/base.txt`, `constraints/prod.txt`, `.github/copilot-instructions.md`, `.cursor/rules/a.md`, `docs/agents/a.md`, `AGENT.md` or `CLAUDE.local.md`: `test_build_inputs_and_agent_instructions_are_never_docs`.
 - [x] `docs_only()` is false for a range that changes only `docs/contributing/new.md` while `AGENTS.md` binds `docs/contributing/`, or only `docs/other.txt` while a script globs `**/*.txt`; it stays true for a docs file nothing reaches: `test_a_document_a_folder_or_glob_reference_reaches_is_never_docs`, `test_a_document_nothing_reaches_stays_docs_only`.
 - [x] With tags `v1.0.0` and `v1.0.1-rc1` on later commits, the default range starts at `v1.0.0`.
 
 ### Output path
 
-- [ ] In a namespace without root, an `--out` under a sticky shared directory owned by the overflow uid exits 2 naming the directory, while one under directories its owner alone can write is accepted.
-- [ ] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory.
+- [x] In a namespace without root, an `--out` under a sticky shared directory owned by the overflow uid exits 2 naming the directory, while one under directories its owner alone can write is accepted: `test_an_out_under_a_sticky_shared_overflow_directory_is_refused_naming_it`, `test_an_out_under_overflow_directories_only_their_owner_writes_is_accepted`.
+- [x] A test that swaps the `--out` leaf for a symlink after `resolve()` finds every write inside the original directory: `test_a_leaf_swapped_for_a_link_right_after_resolve_never_receives_a_write`.
 
 ### Waves
 

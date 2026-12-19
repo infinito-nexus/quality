@@ -83,6 +83,58 @@ def test_a_write_refuses_an_out_dir_swapped_for_a_link(scope, tmp_path):
     assert list(elsewhere.iterdir()) == []
 
 
+@pytest.fixture
+def without_root(scope, monkeypatch, tmp_path):
+    real = Path.stat
+
+    def shown(self, **options):
+        status = real(self, **options)
+        if self in tmp_path.parents:
+            return os.stat_result((0o40755, 0, 0, 2, 0, 0, 0, 0, 0, 0))
+        if self == tmp_path or tmp_path in self.parents:
+            return os.stat_result((status.st_mode, 0, 0, 2, 65534, 0, 0, 0, 0, 0))
+        return status
+
+    monkeypatch.setattr(scope, "overflow", lambda: 65534)
+    monkeypatch.setattr(Path, "stat", shown)
+
+
+def test_an_out_under_a_sticky_shared_overflow_directory_is_refused_naming_it(scope, without_root, tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o1777)
+    with pytest.raises(scope.Usage, match=f"under {shared},"):
+        scope.output_dir(tmp_path / "repo", str(shared / "out"))
+
+
+def test_an_out_under_overflow_directories_only_their_owner_writes_is_accepted(scope, without_root, tmp_path):
+    private = tmp_path / "private"
+    private.mkdir()
+    private.chmod(0o755)
+    assert scope.output_dir(tmp_path / "repo", str(private / "out")) == private / "out"
+
+
+def test_a_leaf_swapped_for_a_link_right_after_resolve_never_receives_a_write(scope, monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir(mode=0o700)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    real = Path.resolve
+
+    def swapping(self, **options):
+        resolved = real(self, **options)
+        if resolved == out and not out.is_symlink():
+            out.rename(tmp_path / "original")
+            out.symlink_to(elsewhere)
+        return resolved
+
+    monkeypatch.setattr(Path, "resolve", swapping)
+    with pytest.raises(scope.Usage):
+        folder = scope.output_dir(tmp_path / "repo", str(out))
+        scope.put(folder, "plan.json", "{}")
+    assert list(elsewhere.iterdir()) == []
+
+
 def test_a_write_refuses_a_file_with_a_second_hard_link(scope, tmp_path):
     folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
     elsewhere = tmp_path / "elsewhere.json"
