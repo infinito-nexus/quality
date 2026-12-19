@@ -277,3 +277,47 @@ def test_an_ignore_entry_of_a_judged_rule_is_refused_and_leaves_the_finding(tmp_
 def test_only_catalogue_entries_setting_waivable_false_refuse_waivers():
     marked = {entry["id"] for entry in catalogue() if entry.get("waivable") is False}
     assert DATA.unwaivable_ids() == marked
+
+
+DECLARATION = ".quality/comments.yml"
+SLUG_SPELLING = "directives:\n  - tool: core waivers\n    spellings: ['nocheck:\\s*[a-z0-9-]+(?:,\\s*[a-z0-9-]+)*']\n"
+SLUG_FILE = "a.py"
+
+
+def slug_outcome(root: Path, name: str, declaration: str | None) -> list:
+    """
+    Args:
+        root: Folder the snapshot is written to.
+        name: What the nocheck of SLUG_FILE names.
+        declaration: Content of the repository's .quality/comments.yml, or
+            None for a repository without one.
+
+    Returns:
+        (rule id, path, line) of each generated finding on SLUG_FILE.
+    """
+    files = {SLUG_FILE: f"x = 1  # nocheck: {name} -- reason\n"}
+    if declaration is not None:
+        files[DECLARATION] = declaration
+    return [item for item in outcome(root, files, []) if item[1] == SLUG_FILE]
+
+
+def test_a_declared_slug_is_no_unused_nocheck_and_no_refused_waiver(tmp_path):
+    assert slug_outcome(tmp_path, "skip-group", SLUG_SPELLING) == []
+
+
+def test_a_declared_spelling_that_matches_a_refused_rule_id_is_no_refused_waiver(tmp_path):
+    broad = SLUG_SPELLING.replace("a-z0-9-", "a-z.-")
+    assert slug_outcome(tmp_path, UNWAIVABLE, None) == [(REFUSED, SLUG_FILE, 1)]
+    assert slug_outcome(tmp_path, UNWAIVABLE, broad) == []
+
+
+def test_the_same_slug_without_the_declaration_is_an_unused_nocheck(tmp_path):
+    assert slug_outcome(tmp_path, "skip-group", None) == [(UNUSED, SLUG_FILE, 1)]
+
+
+def test_an_undeclared_misspelled_rule_name_is_still_unused_beside_a_declaration(tmp_path):
+    assert slug_outcome(tmp_path, "clean.comentt", SLUG_SPELLING) == [(UNUSED, SLUG_FILE, 1)]
+
+
+def test_a_declared_spelling_never_exempts_a_refused_rule_it_cannot_match(tmp_path):
+    assert slug_outcome(tmp_path, UNWAIVABLE, SLUG_SPELLING) == [(REFUSED, SLUG_FILE, 1)]

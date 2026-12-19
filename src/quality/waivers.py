@@ -9,13 +9,21 @@ from quality.ignorefile import parse as parse_ignore
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.report import sorted_hits
 from quality.ruledata import (
+    COMMENTS,
     FIXTURE_COPY,
     REFUSED_WAIVER,
     UNUSED_NOCHECK,
     RuleData,
     gitignore_spec,
+    require,
 )
-from quality.suppress import idle, nocheck_rule, split_nocheck
+from quality.suppress import (
+    DECLARATION_FILE,
+    declared_comment,
+    idle,
+    nocheck_rule,
+    split_nocheck,
+)
 
 NOCHECK_BYTES = b"nocheck:"
 
@@ -91,17 +99,48 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         return []
     used = {(item.path, item.line) for item in applied}
     refused = data.unwaivable_ids()
+    own = declared_directives(data, snapshot)
     files = {path: snapshot.kinds_of(path) for path in paths if NOCHECK_BYTES in snapshot.data(path)}
     able = able_ids(data, files)
     uncovered = uncovered_ids(snapshot, data.bindings())
     return [
         code_hit(rule, path, line, "", snapshot)
         for path in files
-        for line, comment in snapshot.comments(path).items()
+        for line, comment in waiver_comments(snapshot, path, own).items()
         if (path, line) not in used
         and nocheck_rule(comment) not in refused
         and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()) | uncovered)
     ]
+
+
+def declared_directives(data: RuleData, snapshot):
+    """
+    Args:
+        data: Rule data of the run.
+        snapshot: Snapshot under check.
+
+    Returns:
+        A predicate on a comment's text: True where the comment is a
+        directive the snapshot's .quality/comments.yml declares.
+    """
+    found = None
+    if DECLARATION_FILE in snapshot.files:
+        found = declared_comment(require(data.tool("ast-grep"), COMMENTS, "tools.yml ast-grep"), snapshot.data(DECLARATION_FILE))
+    return lambda comment: found is not None and found.fullmatch(comment) is not None
+
+
+def waiver_comments(snapshot, path: str, own) -> dict:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: One file of the run.
+        own: Predicate on a comment's text, True for a declared directive.
+
+    Returns:
+        Line to comment text of the file's comments that are no declared
+        directive.
+    """
+    return {line: comment for line, comment in snapshot.comments(path).items() if not own(comment)}
 
 
 def able_ids(data: RuleData, files: dict) -> dict:
@@ -143,23 +182,26 @@ def refused_waivers(data: RuleData, snapshot, paths: list) -> list:
     refused = frozenset(name for name in data.unwaivable_ids() if data.runs(rule) or name in data.selected)
     if not refused:
         return []
+    own = declared_directives(data, snapshot)
     return [
         code_hit(rule, path, line, name, snapshot)
         for path in paths
-        for name, line in named_waivers(snapshot, path)
+        for name, line in named_waivers(snapshot, path, own)
         if name in refused
     ]
 
 
-def named_waivers(snapshot, path: str) -> list:
+def named_waivers(snapshot, path: str, own) -> list:
     """
     Args:
         snapshot: Snapshot holding the file.
         path: One file of the run.
+        own: Predicate on a comment's text, True for a declared directive.
 
     Returns:
         (name, line) per waiver the file holds: its `.nocheck` lines, or
-        its inline nochecks plus, for the ignore file, its entries.
+        its inline nochecks, leaving out declared directives, plus, for the
+        ignore file, its entries.
     """
     data = snapshot.data(path)
     if posixpath.basename(path) == NOCHECK_FILE:
@@ -167,7 +209,7 @@ def named_waivers(snapshot, path: str) -> list:
     entries = entry_lines(data) if path == IGNORE_FILE else []
     if NOCHECK_BYTES not in data:
         return entries
-    return entries + [(nocheck_rule(comment), line) for line, comment in snapshot.comments(path).items()]
+    return entries + [(nocheck_rule(comment), line) for line, comment in waiver_comments(snapshot, path, own).items()]
 
 
 def refusal_note(hit) -> str:

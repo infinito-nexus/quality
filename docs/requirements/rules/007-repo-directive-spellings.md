@@ -10,7 +10,8 @@ As the operator, I want a repository to declare its own directive spellings and 
 2. **Accepted, never waiving**: a declared directive is a legitimate comment and nothing more. Core's `# nocheck: <slug>` names core's own tests, not catalogue rules; quality waivers stay `nocheck: <rule.id> -- <reason>`. Rejected: a slug-to-rule-id map (a second source for waiver semantics).
 3. **Validated like rule data**: an unknown key, a group without `spellings`, a regex that does not compile for Python and for Rust's regex crate, or a `languages` entry quality does not know exits 2 with the file and the key. A missing file changes nothing.
 4. **Read from the target**: the file is read from the snapshot under check (`--base` reads the base's), so the declaration a commit adds applies to that commit. Amended 2026-11-26: quality keeps no result cache, so no cache key carries the file.
-5. **Release**: ships in 1.1.0 together with 008, so core can widen `make lint-quality` (Stage 2.0, test optimisation wave 4).
+5. **Declared means no quality waiver** (operator pick, decision ddc095a716f009e7): a comment that matches a directive the repository declares, with or without a ` -- <reason>` tail, is no quality nocheck, so `clean.unused-nocheck` and `clean.refused-waiver` leave it out. A name that no declared spelling matches, such as a misspelled rule id, is still judged. Rejected: a slug allowlist beside the declaration (a second source for the same names).
+6. **Release**: ships in 1.1.0 together with 008, so core can widen `make lint-quality` (Stage 2.0, test optimisation wave 4).
 
 ## Approach
 
@@ -40,6 +41,7 @@ flowchart TD
 - [x] A declared `# nocheck: <slug>` on a line with a catalogue hit leaves that hit reported.
 - [x] A group limited to `languages: [python]` accepts the spelling in a `.py` file and not in a `.sh` file.
 - [x] An unknown key, a group without `spellings` and a regex that fails to compile each exit 2 naming `.quality/comments.yml` and the key.
+- [x] A declared `# nocheck: <slug> -- <reason>` gets no `clean.unused-nocheck` and no `clean.refused-waiver` hit; without the declaration it gets `clean.unused-nocheck`, and an undeclared misspelled rule name stays one beside it.
 - [x] With `--base`, a declaration added in the change applies to the change's added lines.
 
 ### Core probe

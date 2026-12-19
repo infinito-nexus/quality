@@ -340,6 +340,28 @@ def marker_comments(lines: list, marker: str) -> dict:
     return found
 
 
+def declared_comment(comments: dict, data: bytes | None) -> re.Pattern | None:
+    """
+    Args:
+        comments: Content of the catalogue's comments.yml.
+        data: Content of the repository's .quality/comments.yml, or None
+            when it has none.
+
+    Returns:
+        A pattern a whole comment matches when it is a declared directive,
+        with or without a ` -- <reason>` tail, whatever language the group
+        names; None when the repository declares no directive.
+
+    Raises:
+        QualityError: The declaration is malformed, as for declaration().
+    """
+    groups = declaration(data, None, spellings(comments, PATTERN_STEPS))[DIRECTIVES]
+    if not groups:
+        return None
+    marker = spellings(comments, "marker")
+    return re.compile(f"(?:{'|'.join(directive_form(marker, group) for group in groups)})(?:--\\s+\\S.*)?")
+
+
 def nocheck_rule(comment: str) -> str | None:
     """
     Args:
