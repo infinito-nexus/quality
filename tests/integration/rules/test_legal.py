@@ -152,6 +152,18 @@ def test_license_declared_agrees_with_the_licence_file(target, mode, before, aft
     assert legal(judged(target, mode, before, after)) == expected
 
 
+def test_a_missing_licence_file_fails_code_scanning(target, tmp_path):
+    rules = rules_copy(tmp_path / "rules")
+    keep_rules(rules, lambda rule: rule["id"] == DECLARED or isinstance(rule.get("enforcer"), str))
+    target.write("pyproject.toml", PYPROJECT)
+    target.commit()
+    sarif = tmp_path / "out.sarif"
+    result = target.check("--all", "--sarif", str(sarif), "--rules", str(rules))
+    assert result.returncode == 1, result.stderr
+    runs = json.loads(sarif.read_text(encoding="utf-8"))["runs"]
+    assert [item["level"] for run in runs for item in run["results"] if item["ruleId"] == DECLARED] == ["error"]
+
+
 REUSE_READY = "# SPDX-FileCopyrightText: 2026 Example\n# SPDX-License-Identifier: MIT\ny = 1\n"
 
 
