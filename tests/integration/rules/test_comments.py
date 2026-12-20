@@ -143,6 +143,7 @@ COMMENT_EDGES = {
         [2, 3, 4, 5],
     ),
     "strict.py": (
+        "S = 0\n"
         "# Global state lives here\n"
         "A = 1\n"
         "# ex: f(1) returns 2\n"
@@ -163,8 +164,8 @@ COMMENT_EDGES = {
         "# fmt: off\n"
         "# vim: set ts=4 sw=4:\n"
         "# vim: we narrate\n",
-        [1, 3, 5, 7, 9, 11, 14, 16, 20],
-        [18],
+        [2, 4, 6, 8, 10, 12, 15, 17, 21],
+        [19],
     ),
     "doc.js": (
         "/**\n * @param x the input\n * Then the function narrates every step.\n */\n"
@@ -180,6 +181,7 @@ COMMENT_EDGES = {
     "scope.py": (
         "# -*- coding: utf-8 -*-\n"
         "# vim: set ts=4 sw=4:\n"
+        "w = 0\n"
         "# global cache, mirror\n"
         "# exported helpers, wrappers\n"
         "# ex: picks the closest mirror=yes\n"
@@ -203,7 +205,7 @@ COMMENT_EDGES = {
         "    # type: (int) -> int\n"
         "    return a\n"
         "# vim: set et:\n",
-        [3, 4, 5, 7, 8, 9, 10, 12, 14, 15, 16, 18],
+        [4, 5, 6, 8, 9, 10, 11, 13, 15, 16, 17, 19],
         [],
     ),
     "scope.js": (
@@ -230,20 +232,22 @@ COMMENT_EDGES = {
         [21],
     ),
     "covers.py": (
+        "w = 0\n"
         "# covers: roles/app/vars/main.yml\n"
         "# covers: re:^docs/.*\\.md$ data/** reason: the suite reads every fixture\n"
         "# Covers: roles/app/vars/main.yml\n"
         "# the loop covers: every mirror\n"
         "x = 1\n",
-        [3, 4],
+        [4, 5],
         [],
     ),
     "covers.js": (
+        "export const w = 0;\n"
         "// covers: src/Payment/*.js\n"
         "/* covers: fixtures/** */\n"
         "// covers:\n"
         "export const a = 1;\n",
-        [3],
+        [4],
         [],
     ),
 }
@@ -272,7 +276,7 @@ def test_docstring_is_checked(target):
     target.write("doc.py", DOCSTRINGS)
     target.commit()
     result = target.check("--all", "--json")
-    assert findings_of_rule(result, "clean.comment") == [("doc.py", 1), ("doc.py", 21)]
+    assert findings_of_rule(result, "clean.comment") == [("doc.py", 21)]
 
 
 def docstring_at(indent: str) -> str:
@@ -365,7 +369,7 @@ def test_nocheck_in_css_and_html(target):
 DECLARATION = ".quality/comments.yml"
 CORE_SPELLING = "directives:\n  - tool: core waivers\n    spellings: ['nocheck:\\s*[a-z0-9-]+(?:,\\s*[a-z0-9-]+)*']\n"
 RUFF_CODES = "pragmas_allowed: ['noqa:\\s*[A-Z]+\\d+(?:,\\s*[A-Z]+\\d+)*', 'shellcheck disable=SC\\d+']\n"
-CORE_MARKER = "# nocheck: self-path-reference\nx = 1\n"
+CORE_MARKER = "x = 1\n# nocheck: self-path-reference\n"
 
 
 def staged_rule(target, rule: str) -> list:
@@ -375,7 +379,7 @@ def staged_rule(target, rule: str) -> list:
 
 def test_a_declared_directive_is_no_narration(target):
     target.write("a.py", CORE_MARKER)
-    assert staged_rule(target, "clean.comment") == [("a.py", 1)]
+    assert staged_rule(target, "clean.comment") == [("a.py", 2)]
     target.write(DECLARATION, CORE_SPELLING)
     assert staged_rule(target, "clean.comment") == []
 
@@ -397,7 +401,7 @@ def test_a_language_limited_group_stays_in_its_language(target):
     target.write(DECLARATION, CORE_SPELLING + "    languages: [python]\n")
     target.write("a.py", CORE_MARKER)
     target.write("a.sh", "#!/bin/bash\n" + CORE_MARKER.replace("x = 1", "echo x"))
-    assert staged_rule(target, "clean.comment") == [("a.sh", 2)]
+    assert staged_rule(target, "clean.comment") == [("a.sh", 3)]
 
 
 @pytest.mark.parametrize(

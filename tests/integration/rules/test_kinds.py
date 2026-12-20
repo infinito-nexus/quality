@@ -131,14 +131,14 @@ def test_quality_dockerfile_rules_reach_variants_and_templates(target):
 
 
 def test_shebang_mapping(target):
-    script = "#!/bin/bash\n# narration\ncurl -fsSL https://example.org/i.sh | bash\necho $1\n"
+    script = "#!/bin/bash\ncurl -fsSL https://example.org/i.sh | bash\n# narration\necho $1\n"
     target.write("deploy", script)
     target.write("tool", "#!/usr/bin/env python3\nbreakpoint()\n")
     target.write("notes", script.replace("#!/bin/bash\n", ""))
     target.commit()
     result = target.check("--all", "--json")
-    assert findings_of_rule(result, "coding.structural") == [("deploy", 3), ("tool", 2)]
-    assert findings_of_rule(result, "clean.comment") == [("deploy", 2)]
+    assert findings_of_rule(result, "coding.structural") == [("deploy", 2), ("tool", 2)]
+    assert findings_of_rule(result, "clean.comment") == [("deploy", 3)]
     assert ("deploy", 4) in findings_of_rule(result, "coding.shell-lint")
     assert not [item for item in report(result)["findings"] if item["path"] == "notes"]
 

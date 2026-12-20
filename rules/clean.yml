@@ -321,7 +321,7 @@
     sql: *todo-text
 - id: clean.comment
   severity: low
-  summary: Comment is neither a tool directive, a parameter doc nor an Exception
+  summary: Comment is neither a tool directive, a short file header, a one-line docstring summary, a parameter doc nor an Exception
   enforcer:
     python: {tool: ast-grep, language: python}
     shell: {tool: ast-grep, language: bash}

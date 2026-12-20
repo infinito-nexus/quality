@@ -75,6 +75,42 @@ documents:
           - regex: '@starter'
           - regex: '@doc-block'
           - regex: '@block-sections'
+          - matches: header
+      header:
+        all:
+          - regex: '@header-text'
+          - not:
+              regex: '@header-list'
+          - inside:
+              kind: '@root'
+          - not:
+              follows:
+                not:
+                  matches: comment
+                stopBy: end
+          - any:
+              - all:
+                  - not:
+                      regex: '\n'
+                  - not:
+                      follows:
+                        all:
+                          - matches: comment
+                          - regex: '\n'
+                        stopBy: end
+                  - not:
+                      follows:
+                        matches: comment
+                        follows:
+                          matches: comment
+                          follows:
+                            matches: comment
+              - all:
+                  - regex: '\n'
+                  - not:
+                      follows:
+                        matches: comment
+                        stopBy: end
       opener:
         all:
           - matches: comment
@@ -133,7 +169,7 @@ documents:
   - id: clean.comment/docstring
     languages: [python]
     severity: warning
-    message: docstring is neither a parameter doc nor an exception
+    message: docstring is neither one summary line with a parameter doc nor an exception
     metadata:
       unless: '@docstring'
     rule:
@@ -146,14 +182,29 @@ documents:
             not:
               kind: comment
         inside:
-          any:
-            - kind: module
-            - kind: block
-              inside:
-                field: body
-                any:
-                  - kind: function_definition
-                  - kind: class_definition
+          kind: block
+          inside:
+            field: body
+            any:
+              - kind: function_definition
+              - kind: class_definition
+  - id: clean.comment/header
+    languages: [python]
+    severity: warning
+    message: module docstring is longer than the file header allows or lists steps
+    metadata:
+      unless: '@header-docstring'
+    rule:
+      kind: string
+      inside:
+        kind: expression_statement
+        nthChild:
+          position: 1
+          ofRule:
+            not:
+              kind: comment
+        inside:
+          kind: module
   - id: clean.inline-sql/rust
     languages: [rust]
     severity: warning
