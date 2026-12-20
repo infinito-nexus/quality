@@ -1,11 +1,11 @@
 import hashlib
 import json
-import os
 import subprocess
 
 import pytest
 
 from quality.agent import ledger
+from tests.skills.gitcase import committed
 
 RULE = "clean.function-length"
 TEXT = "import os\n\ndef long():\n    return 1\n\nx = 2\n"
@@ -239,21 +239,11 @@ def test_lf_lines_split_text_without_other_breaks_as_splitlines_does(text):
     assert ledger.lf_lines(text) == text.splitlines()
 
 
-def git_repo(path, name):
-    path.mkdir()
-    env = {"PATH": os.environ["PATH"], "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
-    subprocess.run(["git", "init", "-q"], cwd=path, check=True, env=env)
-    (path / "f").write_text(name)
-    subprocess.run(["git", "add", "f"], cwd=path, check=True, env=env)
-    subprocess.run(["git", "commit", "-qm", name], cwd=path, check=True, env=env)
-    return str(path)
-
-
 def test_a_row_holds_only_for_the_repository_it_names(tmp_path):
-    here = git_repo(tmp_path / "a", "one")
+    here = committed(tmp_path / "a", "one")
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", here, str(clone)], check=True)
-    other = git_repo(tmp_path / "b", "two")
+    other = committed(tmp_path / "b", "two")
     assert ledger.identity(here) == ledger.identity(str(clone)) != ledger.identity(other)
     rows = [
         {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": ledger.identity(here)},

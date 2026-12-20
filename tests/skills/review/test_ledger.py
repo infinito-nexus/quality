@@ -1,12 +1,11 @@
 import hashlib
 import json
-import os
-import subprocess
 
 import pytest
 
 from quality import QualityError
 from quality.agent.ledger import fingerprint, readable
+from tests.skills.gitcase import committed
 from tests.skills.review.support import module
 
 ledger = module("ledger")
@@ -66,17 +65,9 @@ def roots(tmp_path, monkeypatch) -> tuple:
     return council, kept
 
 
-def repository(path):
-    path.mkdir()
-    env = {"PATH": os.environ["PATH"], "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
-    subprocess.run(["git", "init", "-q"], cwd=path, check=True, env=env)
-    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "base"], cwd=path, check=True, env=env)
-    return str(path)
-
-
 def test_rows_read_the_shared_ledger_and_its_kept_copy(tmp_path, monkeypatch):
     council, kept = roots(tmp_path, monkeypatch)
-    repo = repository(tmp_path / "work")
+    repo = committed(tmp_path / "work", "base")
     assert ledger.rows(repo) == set()
     rows = [
         {"rule": RULE, "path": "a.py", "sha1": "1" * 40, "repo": repo, "reason": "by design"},
@@ -93,4 +84,4 @@ def test_a_malformed_row_is_an_error(tmp_path, monkeypatch, line):
     council, _kept = roots(tmp_path, monkeypatch)
     (council / LEDGER).write_text(line + "\n")
     with pytest.raises(QualityError, match="security-accepted.jsonl:1"):
-        ledger.rows(repository(tmp_path / "work"))
+        ledger.rows(committed(tmp_path / "work", "base"))
