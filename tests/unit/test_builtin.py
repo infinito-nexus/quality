@@ -242,7 +242,7 @@ def test_a_makefile_recipe_after_the_target_line_semicolon_is_kept():
 
 def test_an_anchor_first_reached_under_another_key_is_reported_under_its_script_key():
     text = "x-cmd: &cmd \"bash -c 'a'\"\nservices:\n  app:\n    command: *cmd\n    shell: *cmd\n"
-    assert [labels for labels, _, _ in yamlscripts.script_nodes(text.encode())] == [("services", "app", "command")]
+    assert [labels for labels, _, _ in yamlscripts.script_nodes(text.encode(), keyed=False)] == [("services", "app", "command")]
 
 
 def test_python_and_javascript_argument_lists_carrying_sh_c_are_one_finding_each():

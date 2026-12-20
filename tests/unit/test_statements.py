@@ -36,6 +36,21 @@ from quality.embedded.statements import statements
         ("if [ -f x ]; then y; fi", (3, "if")),
         ("! while read l; do :; done", (3, "while")),
         ("echo if for", (1, None)),
+        ("echo foo\\;bar", (1, None)),
+        ("foo\\\nbar", (1, None)),
+        ('cat <<E"OF"\nx\nEOF\nprintf done', (2, None)),
+        ("cat <<E\\OF\nx\nEOF\nprintf done", (2, None)),
+        ("cat <<EOF\n\tEOF\nx; y\nEOF", (1, None)),
+        ("cat <<-EOF\n\tx\n\tEOF\nnext", (2, None)),
+        ("printf '%s' $'a\\';b'", (1, None)),
+        ('echo "$(printf "%s;%s" a b)"', (1, None)),
+        ("echo ${x:-a;b}", (1, None)),
+        ("x=$((1 + 2)); y", (2, None)),
+        ("printf x |& cat", (1, None)),
+        ("{ a; }", (1, None)),
+        ("{ a; b; }", (2, None)),
+        ("printf x | (cat)\nprintf y", (2, None)),
+        ("a || (b)\nc", (2, None)),
         ("", (0, None)),
     ],
 )
@@ -76,6 +91,22 @@ def test_shell_texts_read_module_values_shell_bodies_argv_and_named_vars():
         (10, "one | two"),
         (13, "read x; echo $x"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("document", "rows"),
+    [
+        ("- script: [\"sh -c 'a; b'\"]\n", [1]),
+        ("- command: sh -c 'sh -c \"a; b\"'\n", [1]),
+        ('- command:\n    argv: [sh, -c, "{{ body }}"]\n  vars:\n    body: "a; b"\n', [4]),
+        ('- debug:\n    msg: "sh -c {{ message }}"\n  vars:\n    message: "hello; goodbye"\n', []),
+        ("common: &s 'printf a; echo b'\ntask:\n  command: *s\n  shell: *s\n", [1]),
+        ('- shell:\n    cmd: "{{ exe }} read"\n  vars:\n    exe: "x sh -c {{ script | quote }} y"\n    script: "a; b"\n', [5]),
+    ],
+)
+def test_shell_texts_follow_what_the_file_runs(document, rows):
+    found = {row for row, text in shell_texts(document.encode()) if script_reason(text)}
+    assert sorted(found) == rows
 
 
 def test_shell_texts_of_broken_yaml_are_empty():

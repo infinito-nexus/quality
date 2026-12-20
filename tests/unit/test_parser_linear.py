@@ -39,7 +39,7 @@ def test_aliased_sequence_items_read_their_mapping_once(monkeypatch):
 
     monkeypatch.setattr(workflow, "mapping_items", counting)
     monkeypatch.setattr(yamlscripts, "mapping_items", counting)
-    yamlscripts.script_nodes(data)
+    yamlscripts.script_nodes(data, keyed=False)
     assert total["keys"] <= 4 * (SIZE + SIZE)
 
 
@@ -48,14 +48,14 @@ def test_script_values_are_recorded_without_scanning_the_found_list():
     root = next(yaml.compose_all(data, Loader=yaml.SafeLoader))
     found = Visits()
     Visits.visits = 0
-    yamlscripts.walk_scripts(root, (), set(), found)
+    yamlscripts.walk_scripts(root, (), set(), found, False)
     assert len(found) == SIZE
     assert Visits.visits <= 2 * SIZE
 
 
 def test_a_script_node_under_two_keys_is_recorded_once():
     data = b"a: &s echo\nb:\n  run: *s\nc:\n  run: *s\n"
-    found = yamlscripts.script_nodes(data)
+    found = yamlscripts.script_nodes(data, keyed=False)
     assert [entry[0] for entry in found] == [("b", "run")]
 
 

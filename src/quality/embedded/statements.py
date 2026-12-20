@@ -2,9 +2,70 @@ import re
 
 from quality.embedded.logic import KEYWORDS, NEGATION
 
-WORD = re.compile(r"""[^\s;&|<>()'"`]+""")
-HEREDOC = re.compile(r"""<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"]+))""")
+WORD = re.compile(r"""(?:[^\s;&|<>()'"`\\$]|\$(?![{('"]))+""")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)""")
+UNQUOTE = re.compile(r"""'([^']*)'|"([^"]*)"|\\(.)""")
+OPEN = {"$'": "$'", '$"': '"', "$(": "(", "${": "{", "'": "'", '"': '"', "`": "`", "(": "("}
+CLOSE = {"'": "'", "$'": "'", '"': '"', "`": "`", "(": ")", "{": "}"}
+LITERAL = frozenset({"'", "$'", "`"})
 COMMENT_AFTER = frozenset(" \t\n;&|(")
+BRACE_CLOSE = "}"
+
+
+def closing(text: str, pos: int, opener: str) -> int:
+    """
+    Args:
+        text: Shell text.
+        pos: Position right after the opener.
+        opener: A key of CLOSE: a quote, `$'`, `(` or `{`.
+
+    Returns:
+        The position after the character that closes it, the end of the
+        text when none does. Quotes, `$( )`, `${ }` and backticks nested in
+        it open contexts of their own; a backslash escapes everywhere but
+        inside single quotes. One pass, no recursion.
+    """
+    stack = [opener]
+    while pos < len(text):
+        top, char = stack[-1], text[pos]
+        if char == "\\" and top != "'":
+            pos += 2
+        elif char == CLOSE[top]:
+            pos += 1
+            stack.pop()
+        else:
+            pos, inner = opened(text, pos, top)
+            if inner is not None:
+                stack.append(inner)
+        if not stack:
+            return pos
+    return len(text)
+
+
+def opened(text: str, pos: int, top: str) -> tuple:
+    """
+    Args:
+        text: Shell text.
+        pos: Position of a character that does not close top.
+        top: The innermost open context.
+
+    Returns:
+        (position after the character or the opener there, the context it
+        opens or None).
+    """
+    if top in LITERAL:
+        return pos + 1, None
+    pair = text[pos : pos + 2]
+    if pair in ("$(", "${") or (pair == "$'" and top != '"'):
+        return pos + 2, OPEN[pair]
+    char = text[pos]
+    if char == "`" or (top != '"' and char in "'\"") or (top == "(" and char == "("):
+        return pos + 1, char
+    return pos + 1, None
+
+
+def unquoted(word: str) -> str:
+    return UNQUOTE.sub(lambda hit: next(group for group in hit.groups() if group is not None), word)
 
 
 class Shape:
@@ -15,7 +76,6 @@ class Shape:
         """
         self.text = script
         self.pos = 0
-        self.depth = 0
         self.count = 0
         self.keyword = None
         self.pending = False
@@ -30,36 +90,18 @@ class Shape:
         self.pending = False
         self.command = True
 
-    def quoted(self, quote: str) -> int:
-        """
-        Args:
-            quote: The quote that opens at pos.
-
-        Returns:
-            The position after the quote that closes it, the end of the text
-            when none does; a backslash escapes inside double quotes and
-            backticks only.
-        """
-        pos = self.pos + 1
-        while pos < len(self.text):
-            char = self.text[pos]
-            if char == "\\" and quote != "'":
-                pos += 2
-                continue
-            if char == quote:
-                return pos + 1
-            pos += 1
-        return len(self.text)
+    def filled(self) -> None:
+        self.pending, self.joined, self.command = True, False, False
 
     def past_heredocs(self) -> None:
         pos = self.pos
-        for word in self.heredocs:
+        for word, strip in self.heredocs:
             while pos < len(self.text):
                 end = self.text.find("\n", pos)
                 end = len(self.text) if end < 0 else end
                 line = self.text[pos:end]
                 pos = end + 1
-                if line.lstrip("\t") == word:
+                if (line.lstrip("\t") if strip else line) == word:
                     break
         self.heredocs = []
         self.pos = pos
@@ -68,11 +110,15 @@ class Shape:
         text, pos = self.text, self.pos
         return text.startswith(">", pos + 1) or text[pos - 1 : pos] in ("<", ">")
 
+    def pipe(self) -> None:
+        self.joined, self.command = True, True
+        self.pos += 2 if self.text.startswith("|&", self.pos) else 1
+
     def operator(self, char: str) -> None:
         pos = self.pos
         doubled = self.text.startswith(char * 2, pos)
         if char == "|" and not doubled:
-            self.joined, self.command, self.pos = True, True, pos + 1
+            self.pipe()
             return
         if char == "&" and not doubled and self.redirect():
             self.pending, self.pos = True, pos + 1
@@ -97,36 +143,38 @@ class Shape:
         if found is None:
             self.pending, self.pos = True, self.pos + 1
             return
-        if self.command and self.keyword is None and found.group() in KEYWORDS:
-            self.keyword = found.group()
-        self.command = found.group() == NEGATION and self.command
-        self.pending, self.joined, self.pos = True, False, found.end()
+        word = found.group()
+        self.pos = found.end()
+        if self.command and word == BRACE_CLOSE:
+            return
+        if self.command and self.keyword is None and word in KEYWORDS:
+            self.keyword = word
+        command = word == NEGATION and self.command
+        self.filled()
+        self.command = command
 
     def escape(self) -> None:
-        self.pending = self.pending or self.text[self.pos + 1 : self.pos + 2] not in ("\n", "")
+        if self.text[self.pos + 1 : self.pos + 2] not in ("\n", ""):
+            self.filled()
         self.pos += 2
 
     def comment(self) -> None:
         end = self.text.find("\n", self.pos)
         self.pos = len(self.text) if end < 0 else end
 
-    def nest(self, char: str) -> None:
-        self.depth = self.depth + 1 if char == "(" else max(0, self.depth - 1)
-        self.pending = self.pending or char == "("
-        self.pos += 1
+    def enclosed(self, token: str) -> None:
+        self.pos = closing(self.text, self.pos + len(token), OPEN[token])
+        self.filled()
 
     def step(self) -> None:
         char = self.text[self.pos]
+        pair = self.text[self.pos : self.pos + 2]
         if char == "\\":
             self.escape()
-        elif char in "'\"`":
-            self.pos, self.pending, self.joined, self.command = self.quoted(char), True, False, False
+        elif pair in OPEN or char in OPEN:
+            self.enclosed(pair if pair in OPEN else char)
         elif char == "#" and (self.pos == 0 or self.text[self.pos - 1] in COMMENT_AFTER):
             self.comment()
-        elif char in "()":
-            self.nest(char)
-        elif self.depth:
-            self.pos += 1
         else:
             self.top(char)
 
@@ -136,7 +184,7 @@ class Shape:
             return
         heredoc = HEREDOC.match(self.text, self.pos)
         if heredoc is not None:
-            self.heredocs.append(next(group for group in heredoc.groups() if group is not None))
+            self.heredocs.append((unquoted(heredoc.group(2)), heredoc.group(1) == "-"))
             self.pending, self.pos = True, heredoc.end()
         elif char in ";&|":
             self.operator(char)
@@ -162,10 +210,11 @@ def statements(script: str) -> tuple:
     Returns:
         (count, keyword): how many commands the text runs one after another
         at its top level, split by `;`, `&`, a line break or every `&&` and
-        `||` but its first, outside quotes, comments, substitutions and
-        parentheses; a pipeline counts once, the first `&&` or `||` joins
-        its fallback to it, a heredoc's lines are its command's input; and
-        the first control keyword such as `if`, `case` or `for` where a
-        command starts, or None. One pass over the text.
+        `||` but its first, outside quotes, comments, escapes, substitutions,
+        parameter expansions and parentheses; a pipeline counts once, the
+        first `&&` or `||` joins its fallback to it, a heredoc's lines are
+        its command's input, a closing `}` is no command; and the first
+        control keyword such as `if`, `case` or `for` where a command
+        starts, or None. One pass over the text.
     """
     return Shape(script).measure()

@@ -18,6 +18,7 @@ from quality.suppress import waived_row
 
 SHELL_TEXT_KEYS = frozenset({"shell", "raw", "cmd"})
 REFERENCE = re.compile(r"""\b(?:sh|bash|dash|zsh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c[A-Za-z]*\s+["']?\{\{-?\s*([A-Za-z_]\w*)""")
+JINJA = re.compile(r"\{\{-?\s*([A-Za-z_]\w*)")
 WORKFLOW = "workflow"
 
 
@@ -65,16 +66,32 @@ def shell_texts(data: bytes) -> list:
         or an `argv` list, and each value of the file under a key that an
         `sh -c {{ NAME }}` of the file names; line is that of the value.
     """
-    found = []
-    for _, key, node in script_nodes(data):
-        row = node.start_mark.line + 1
-        if isinstance(node, yaml.SequenceNode):
-            found += [(row, body) for body in argv_body([scalar(item) for item in node.value])]
-            continue
-        if key in SHELL_TEXT_KEYS:
-            found.append((row, node.value))
-        found += [(row, body) for body in shell_bodies(node.value)]
-    return found + referenced_scripts(data)
+    found, starts = [], []
+    for _, key, node in script_nodes(data, keyed=True):
+        texts, start = node_scripts(key, node)
+        found += [(node.start_mark.line + 1, text) for text in texts]
+        starts.append(start)
+    return found + referenced_scripts(data, starts)
+
+
+def node_scripts(key: str, node) -> tuple:
+    """
+    Args:
+        key: The script key or `argv` the node sits under.
+        node: Its scalar or sequence node.
+
+    Returns:
+        (shell texts in the node, the text it runs): for a list, the body
+        its shell runs after `-c` and the shell bodies in each item, and the
+        items joined by spaces; for a scalar, the whole value under
+        `shell:`, `raw:` or `cmd:`, and the shell bodies in it.
+    """
+    if isinstance(node, yaml.SequenceNode):
+        items = [scalar(item) for item in node.value]
+        texts = [item for item in items if item is not None]
+        return argv_body(items) + [body for text in texts for body in shell_bodies(text)], " ".join(texts)
+    own = [node.value] if key in SHELL_TEXT_KEYS else []
+    return own + shell_bodies(node.value), node.value
 
 
 def argv_body(argv: list) -> list:
@@ -86,26 +103,71 @@ def argv_body(argv: list) -> list:
 
 
 def shell_bodies(text: str) -> list:
+    """
+    Args:
+        text: Shell text.
+
+    Returns:
+        Each body a shell runs as text in it, nested ones included, every
+        level read from the lines the Scanner split once.
+    """
     source = Scanner(text)
-    return [body.text for body in source.part(0, len(source.lines)) if body.name is not None and runs_shell(body.name)]
+    found = []
+    work = [(source, 0, len(source.lines))]
+    while work:
+        scanner, first, last = work.pop()
+        for body in scanner.part(first, last):
+            if runs_shell(body.name):
+                work.append((body.source, body.first, body.last))
+                if body.name is not None:
+                    found.append(body.text)
+    return found
 
 
-def referenced_scripts(data: bytes) -> list:
+def referenced_scripts(data: bytes, starts: list) -> list:
     """
     Args:
         data: YAML file content.
+        starts: Texts the file runs: script key values and `argv` lists.
 
     Returns:
-        (line, text) per scalar of the file under a key whose name a scalar
-        of the same file hands to a shell as `sh -c {{ NAME }}`.
+        (line, text) per scalar of the file under a key that a run text, or
+        a value it reaches through `{{ NAME }}`, hands to a shell as
+        `sh -c {{ NAME }}`; each name is followed once.
     """
     try:
         roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
     except yaml.YAMLError:
         return []
-    scalars = [(name, value) for name, value in mapping_pairs(roots) if isinstance(value, yaml.ScalarNode)]
-    named = {hit.group(1) for _, value in scalars for hit in REFERENCE.finditer(value.value)}
-    return [(value.start_mark.line + 1, value.value) for name, value in scalars if name in named]
+    values = {}
+    for name, value in mapping_pairs(roots):
+        if isinstance(value, yaml.ScalarNode):
+            values.setdefault(name, []).append(value)
+    found = []
+    for name in script_names(starts, values):
+        found += [(value.start_mark.line + 1, value.value) for value in values.get(name, [])]
+    return found
+
+
+def script_names(starts: list, values: dict) -> set:
+    """
+    Args:
+        starts: Texts the file runs.
+        values: Scalar nodes of the file by key.
+
+    Returns:
+        Names an `sh -c {{ NAME }}` hands to a shell in the starts or in a
+        value they reach through `{{ NAME }}`, each name followed once.
+    """
+    followed, scripts = set(), set()
+    work = list(starts)
+    while work:
+        text = work.pop()
+        scripts.update(hit.group(1) for hit in REFERENCE.finditer(text))
+        for name in {hit.group(1) for hit in JINJA.finditer(text)} - followed:
+            followed.add(name)
+            work += [value.value for value in values.get(name, [])]
+    return scripts
 
 
 def mapping_pairs(roots: list) -> list:

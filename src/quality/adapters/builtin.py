@@ -111,7 +111,7 @@ def script_blocks(data: bytes, kinds: frozenset) -> list:
 def yaml_scripts(data: bytes) -> list:
     return [
         ("/".join(labels), node.start_mark.line + 1, node.value)
-        for labels, key, node in script_nodes(data)
+        for labels, key, node in script_nodes(data, keyed=False)
         if key in SCRIPT_KEYS and isinstance(node, yaml.ScalarNode)
     ]
 
@@ -158,7 +158,7 @@ def file_bodies(snapshot, path: str) -> list:
 
 def yaml_bodies(data: bytes) -> list:
     found = []
-    for _, key, node in script_nodes(data):
+    for _, key, node in script_nodes(data, keyed=False):
         if isinstance(node, yaml.SequenceNode):
             found += argv_findings([scalar(item) for item in node.value], node.start_mark.line + 1)
         elif key != ARGV_KEY:
