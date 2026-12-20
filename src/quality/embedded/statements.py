@@ -9,7 +9,7 @@ OPEN = {"$'": "$'", '$"': '"', "$(": "(", "${": "{", "'": "'", '"': '"', "`": "`
 CLOSE = {"'": "'", "$'": "'", '"': '"', "`": "`", "(": ")", "{": "}"}
 LITERAL = frozenset({"'", "$'", "`"})
 COMMENT_AFTER = frozenset(" \t\n;&|(")
-BRACE_CLOSE = "}"
+BRACES = frozenset("{}")
 
 
 def closing(text: str, pos: int, opener: str) -> int:
@@ -23,7 +23,8 @@ def closing(text: str, pos: int, opener: str) -> int:
         The position after the character that closes it, the end of the
         text when none does. Quotes, `$( )`, `${ }` and backticks nested in
         it open contexts of their own; a backslash escapes everywhere but
-        inside single quotes. One pass, no recursion.
+        inside single quotes, and a `#` that starts a word inside `( )`
+        comments out the rest of its line. One pass, no recursion.
     """
     stack = [opener]
     while pos < len(text):
@@ -33,6 +34,8 @@ def closing(text: str, pos: int, opener: str) -> int:
         elif char == CLOSE[top]:
             pos += 1
             stack.pop()
+        elif commented(text, pos, top):
+            pos = line_end(text, pos)
         else:
             pos, inner = opened(text, pos, top)
             if inner is not None:
@@ -40,6 +43,15 @@ def closing(text: str, pos: int, opener: str) -> int:
         if not stack:
             return pos
     return len(text)
+
+
+def commented(text: str, pos: int, top: str) -> bool:
+    return top == "(" and text[pos] == "#" and text[pos - 1] in COMMENT_AFTER
+
+
+def line_end(text: str, pos: int) -> int:
+    end = text.find("\n", pos)
+    return len(text) if end < 0 else end
 
 
 def opened(text: str, pos: int, top: str) -> tuple:
@@ -145,7 +157,7 @@ class Shape:
             return
         word = found.group()
         self.pos = found.end()
-        if self.command and word == BRACE_CLOSE:
+        if self.command and word in BRACES:
             return
         if self.command and self.keyword is None and word in KEYWORDS:
             self.keyword = word
@@ -159,8 +171,7 @@ class Shape:
         self.pos += 2
 
     def comment(self) -> None:
-        end = self.text.find("\n", self.pos)
-        self.pos = len(self.text) if end < 0 else end
+        self.pos = line_end(self.text, self.pos)
 
     def enclosed(self, token: str) -> None:
         self.pos = closing(self.text, self.pos + len(token), OPEN[token])
@@ -213,7 +224,7 @@ def statements(script: str) -> tuple:
         `||` but its first, outside quotes, comments, escapes, substitutions,
         parameter expansions and parentheses; a pipeline counts once, the
         first `&&` or `||` joins its fallback to it, a heredoc's lines are
-        its command's input, a closing `}` is no command; and the first
+        its command's input, a group's `{` or `}` is no command; and the first
         control keyword such as `if`, `case` or `for` where a command
         starts, or None. One pass over the text.
     """

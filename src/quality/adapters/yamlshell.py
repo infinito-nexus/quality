@@ -1,3 +1,4 @@
+import itertools
 import re
 from pathlib import PurePosixPath
 
@@ -12,13 +13,16 @@ from quality.embedded.shell import (
 )
 from quality.embedded.statements import statements
 from quality.embedded.workflow import mapping_items, scalar
-from quality.embedded.yamlscripts import script_nodes
+from quality.embedded.yamlscripts import walk_scripts
 from quality.gate import code_hit
 from quality.suppress import waived_row
 
 SHELL_TEXT_KEYS = frozenset({"shell", "raw", "cmd"})
-REFERENCE = re.compile(r"""\b(?:sh|bash|dash|zsh)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c[A-Za-z]*\s+["']?\{\{-?\s*([A-Za-z_]\w*)""")
+ARGV_KEYS = frozenset({"argv", "command", "entrypoint"})
+EXPRESSION = re.compile(r"\{\{.*?\}\}", re.DOTALL)
 JINJA = re.compile(r"\{\{-?\s*([A-Za-z_]\w*)")
+MASK = re.compile(r"__jinja(\d+)__")
+QUOTES = "'\""
 WORKFLOW = "workflow"
 
 
@@ -63,15 +67,24 @@ def shell_texts(data: bytes) -> list:
     Returns:
         (line, text) per shell text: the value of a `shell:`, `raw:` or
         `cmd:` key, each body a shell runs with `-c` in a script key's value
-        or an `argv` list, and each value of the file under a key that an
-        `sh -c {{ NAME }}` of the file names; line is that of the value.
+        or an `argv` list, and each value an `sh -c {{ NAME }}` there hands
+        to a shell, NAME read in the innermost mapping around the run text
+        that defines it; line is that of the value.
     """
-    found, starts = [], []
-    for _, key, node in script_nodes(data, keyed=True):
+    try:
+        roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
+    except yaml.YAMLError:
+        return []
+    nodes, seen = [], set()
+    for root in roots:
+        walk_scripts(root, (), seen, nodes, True)
+    parents, tables = parent_links(roots), {}
+    found = []
+    for _, key, node in nodes:
         texts, start = node_scripts(key, node)
         found += [(node.start_mark.line + 1, text) for text in texts]
-        starts.append(start)
-    return found + referenced_scripts(data, starts)
+        found += referenced_scripts(start, [scalar_table(tables, scope) for scope in ancestors(node, parents)])
+    return found
 
 
 def node_scripts(key: str, node) -> tuple:
@@ -81,15 +94,19 @@ def node_scripts(key: str, node) -> tuple:
         node: Its scalar or sequence node.
 
     Returns:
-        (shell texts in the node, the text it runs): for a list, the body
-        its shell runs after `-c` and the shell bodies in each item, and the
-        items joined by spaces; for a scalar, the whole value under
-        `shell:`, `raw:` or `cmd:`, and the shell bodies in it.
+        (shell texts in the node, the text it runs): for an argument vector
+        (`argv`, `command`, `entrypoint`), the body its shell runs after
+        `-c` and the shell bodies in that; for another list, the shell
+        bodies in each item; for a scalar, the whole value under `shell:`,
+        `raw:` or `cmd:` and the shell bodies in it. The run text joins a
+        list's items by spaces.
     """
     if isinstance(node, yaml.SequenceNode):
         items = [scalar(item) for item in node.value]
         texts = [item for item in items if item is not None]
-        return argv_body(items) + [body for text in texts for body in shell_bodies(text)], " ".join(texts)
+        runs = argv_body(items) if key in ARGV_KEYS else []
+        searched = runs if key in ARGV_KEYS else texts
+        return runs + [body for text in searched for body in shell_bodies(text)], " ".join(texts)
     own = [node.value] if key in SHELL_TEXT_KEYS else []
     return own + shell_bodies(node.value), node.value
 
@@ -108,8 +125,9 @@ def shell_bodies(text: str) -> list:
         text: Shell text.
 
     Returns:
-        Each body a shell runs as text in it, nested ones included, every
-        level read from the lines the Scanner split once.
+        Each body a named shell runs as text in it, nested ones included,
+        every level read from the lines the Scanner split once; a heredoc
+        fed to no interpreter is data, not read.
     """
     source = Scanner(text)
     found = []
@@ -117,63 +135,133 @@ def shell_bodies(text: str) -> list:
     while work:
         scanner, first, last = work.pop()
         for body in scanner.part(first, last):
-            if runs_shell(body.name):
+            if body.name is not None and runs_shell(body.name):
                 work.append((body.source, body.first, body.last))
-                if body.name is not None:
-                    found.append(body.text)
+                found.append(body.text)
     return found
 
 
-def referenced_scripts(data: bytes, starts: list) -> list:
+def referenced_scripts(start: str, scopes: list) -> list:
     """
     Args:
-        data: YAML file content.
-        starts: Texts the file runs: script key values and `argv` lists.
+        start: A text the file runs: a script key value or an `argv` list.
+        scopes: Scalar values by key of each mapping around it, innermost
+            first.
 
     Returns:
-        (line, text) per scalar of the file under a key that a run text, or
-        a value it reaches through `{{ NAME }}`, hands to a shell as
-        `sh -c {{ NAME }}`; each name is followed once.
+        (line, text) per value a shell runs as `sh -c {{ NAME }}` in start
+        or in a value start reaches through `{{ NAME }}`.
     """
-    try:
-        roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
-    except yaml.YAMLError:
-        return []
-    values = {}
-    for name, value in mapping_pairs(roots):
-        if isinstance(value, yaml.ScalarNode):
-            values.setdefault(name, []).append(value)
     found = []
-    for name in script_names(starts, values):
-        found += [(value.start_mark.line + 1, value.value) for value in values.get(name, [])]
+    for name in script_names(start, scopes):
+        found += [(value.start_mark.line + 1, value.value) for value in resolved(name, scopes)]
     return found
 
 
-def script_names(starts: list, values: dict) -> set:
+def script_names(start: str, scopes: list) -> set:
     """
     Args:
-        starts: Texts the file runs.
-        values: Scalar nodes of the file by key.
+        start: A text the file runs.
+        scopes: As for referenced_scripts().
 
     Returns:
-        Names an `sh -c {{ NAME }}` hands to a shell in the starts or in a
-        value they reach through `{{ NAME }}`, each name followed once.
+        Names that open the `-c` body a shell runs in start or in a value it
+        reaches through `{{ NAME }}`, each name followed once.
     """
     followed, scripts = set(), set()
-    work = list(starts)
+    work = [start]
     while work:
         text = work.pop()
-        scripts.update(hit.group(1) for hit in REFERENCE.finditer(text))
+        scripts.update(invoked_names(text))
         for name in {hit.group(1) for hit in JINJA.finditer(text)} - followed:
             followed.add(name)
-            work += [value.value for value in values.get(name, [])]
+            work += [value.value for value in resolved(name, scopes)]
     return scripts
+
+
+def invoked_names(text: str) -> set:
+    """
+    Args:
+        text: Shell text with Jinja expressions.
+
+    Returns:
+        The variable each `{{ NAME ... }}` names that opens a body a shell
+        runs; every expression is read as one word first, so a
+        filter's `|` splits nothing and a printed `sh -c` runs nothing.
+    """
+    expressions = [JINJA.match(hit.group()) for hit in EXPRESSION.finditer(text)]
+    counter = itertools.count()
+    masked = EXPRESSION.sub(lambda hit: mask_word(text, hit.start(), next(counter)), text)
+    names = set()
+    for body in shell_bodies(masked):
+        hit = MASK.match(body.lstrip().lstrip(QUOTES))
+        if hit is not None and expressions[int(hit.group(1))] is not None:
+            names.add(expressions[int(hit.group(1))].group(1))
+    return names
+
+
+def mask_word(text: str, start: int, index: int) -> str:
+    word = f"__jinja{index}__"
+    return word if text[start - 1 : start] in QUOTES else f'"{word}"'
+
+
+def resolved(name: str, scopes: list) -> list:
+    return next((scope[name] for scope in scopes if name in scope), [])
+
+
+def ancestors(node, parents: dict) -> list:
+    chain = []
+    while id(node) in parents:
+        node = parents[id(node)]
+        chain.append(node)
+    return chain
+
+
+def parent_links(roots: list) -> dict:
+    """
+    Args:
+        roots: Composed YAML documents.
+
+    Returns:
+        id of each node to the node it was first reached from; an alias
+        keeps its first parent, so the links form a tree.
+    """
+    parents, stack, seen = {}, list(roots), set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        children = node.value if isinstance(node, yaml.SequenceNode) else [value for _, value in mapping_items(node)]
+        for child in children:
+            if id(child) not in seen:
+                parents.setdefault(id(child), node)
+            stack.append(child)
+    return parents
+
+
+def scalar_table(tables: dict, node) -> dict:
+    """
+    Args:
+        tables: Tables already built, by node id.
+        node: A mapping or sequence node.
+
+    Returns:
+        Scalar value nodes under node by their key, built once per node.
+    """
+    if id(node) not in tables:
+        values = {}
+        for name, value in mapping_pairs([node]):
+            if isinstance(value, yaml.ScalarNode):
+                values.setdefault(name, []).append(value)
+        tables[id(node)] = values
+    return tables[id(node)]
 
 
 def mapping_pairs(roots: list) -> list:
     """
     Args:
-        roots: Composed YAML documents.
+        roots: Composed YAML nodes.
 
     Returns:
         (key, value node) of every mapping in them, each node read once.
