@@ -321,7 +321,9 @@ def file_outcome(root: Path, source: str, declaration: str) -> list:
 
 
 def test_a_declared_spelling_with_a_global_flag_composes_and_exempts_case_insensitively(tmp_path):
-    assert file_outcome(tmp_path, "x = 1  # NoCheck: skip-group -- reason\n", FLAGGED_SPELLING) == []
+    source = "x = 1  # nocheck: SKIP-GROUP -- reason\n"
+    assert file_outcome(tmp_path / "flagged", source, FLAGGED_SPELLING) == []
+    assert file_outcome(tmp_path / "plain", source, SLUG_SPELLING) == [(UNUSED, SLUG_FILE, 1)]
 
 
 def test_a_positional_directive_inside_its_window_is_no_unused_nocheck(tmp_path):
