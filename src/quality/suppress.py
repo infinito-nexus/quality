@@ -154,44 +154,6 @@ def alternatives(groups: dict) -> str:
     return "|".join(spelling for found in groups.values() for spelling in found)
 
 
-def comment_patterns(raw: dict) -> dict:
-    """
-    Args:
-        raw: Content of comments.yml: the comment marker, each tool's pragma
-            spellings, the parameter-doc sections, doc tags and the
-            `pattern_steps` cap of allowed pragma regexes.
-
-    Returns:
-        Placeholder to pattern for every language alike. Every pattern
-        compiles for Rust's regex crate and for Python; `@docstring` alone
-        needs Python's lookahead and backreferences. `@pattern-steps` holds
-        the cap, for the rg rules that set `declared_pragmas`.
-    """
-    marker = spellings(raw, "marker")
-    sections = "|".join(spellings(raw, "sections"))
-    tag = f"@(?:{'|'.join(spellings(raw, 'doc_tags'))})"
-    suppressing = alternatives(spellings(raw, "pragmas"))
-    entries = "(?:(?P=i)[ \\t]+\\S[^\\n]*\\n|[ \\t]*\\n)*"
-    return {
-        "@pattern-steps": spellings(raw, PATTERN_STEPS),
-        "@pragma": f"(?i)(?:(?:^|\\s){marker}\\s*(?:{suppressing})|{alternatives(spellings(raw, 'pragmas_anywhere'))})",
-        "@doc-block": (
-            f"^(?:/\\*\\*[ \\t]*{tag}[^\\n]*?\\*/|/\\*\\*[ \\t]*(?:{tag}[^\\n]*\\n"
-            f"|\\n(?:[ \\t]*\\*[ \\t]*\\n)*[ \\t]*\\*[ \\t]+{tag}[^\\n]*\\n)"
-            f"(?:[ \\t]*\\*[^\\n]*\\n)*[ \\t]*\\*/)$"
-        ),
-        "@block-sections": (
-            f"^/\\*+[ \\t]*\\n(?:[ \\t]*\\*[ \\t]*\\n)*(?:[ \\t]*\\*[ \\t]?(?:{sections}):[ \\t]*\\n"
-            f"(?:[ \\t]*\\*(?:[ \\t]{{2,}}\\S[^\\n]*|[ \\t]*)\\n)*)+[ \\t]*\\*/$"
-        ),
-        "@docstring": (
-            f"[rRuU]{{0,2}}(?P<q>\"\"\"|''')(?:\\s*Exception:[\\s\\S]*"
-            f"|(?=[\\s\\S]*\\n(?P<i>[ \\t]*)(?P=q)\\Z)(?:[ \\t]*\\n(?:[ \\t]*\\n)*(?P=i))?"
-            f"(?:{sections}):[ \\t]*\\n{entries}(?:(?P=i)(?:{sections}):[ \\t]*\\n{entries})*(?P=i)(?P=q))"
-        ),
-    }
-
-
 def nocheck_names(rule_ids: list) -> list:
     """
     Args:

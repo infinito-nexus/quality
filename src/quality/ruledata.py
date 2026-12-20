@@ -6,12 +6,11 @@ from pathlib import Path
 import pathspec
 import yaml
 
-from quality import QualityError
+from quality import QualityError, comment_patterns, suppress
 from quality.kinds import CODE_KIND, TEMPLATE_KIND, KindMap
-from quality.suppress import COMMENTS_FILE, comment_patterns, nocheck_names
 
 BOTS_FILE = "bots.yml"
-RESERVED_FILES = ("tools.yml", "limits.yml", "kinds.yml", COMMENTS_FILE, BOTS_FILE)
+RESERVED_FILES = ("tools.yml", "limits.yml", "kinds.yml", suppress.COMMENTS_FILE, BOTS_FILE)
 ANY_KIND = "any"
 BUILTIN = "builtin"
 SIZE_GUARD = "size-guard"
@@ -483,9 +482,9 @@ def load(directory: Path) -> RuleData:
         if path.name not in RESERVED_FILES
         for raw in read_yaml(path) or []
     ]
-    comments = read_yaml(directory / COMMENTS_FILE)
-    placeholders = comment_patterns(comments)
-    names = nocheck_names([require(raw, "id", where) for where, raw in entries])
+    comments = read_yaml(directory / suppress.COMMENTS_FILE)
+    placeholders = comment_patterns.comment_patterns(comments)
+    names = suppress.nocheck_names([require(raw, "id", where) for where, raw in entries])
     shared = {PLACEHOLDERS: placeholders, COMMENTS: comments, NOCHECK_NAMES: names}
     tools = anchor_rule_dirs(read_yaml(directory / "tools.yml"), directory, shared)
     rules = [build_rule(raw, where, placeholders) for where, raw in entries]

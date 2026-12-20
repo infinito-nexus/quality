@@ -22,6 +22,7 @@ from quality.embedded.workflow import (
     workflow_scripts,
 )
 from quality.embedded.yamlscripts import ARGV_KEY, SCRIPT_KEYS, script_nodes
+from quality.export.drift import BUILTINS as EXPORT_BUILTINS
 from quality.gate import code_hit, metric_hit
 from quality.ids.checks import BUILTINS as IDS_BUILTINS
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
@@ -389,6 +390,7 @@ BUILTINS = {
     "value-pinning": value_pinning,
     "duplicate-key": duplicate_keys,
 }
+RESOURCE_BUILTINS = {**LEGAL_BUILTINS, **EXPORT_BUILTINS}
 
 
 def run_builtin(item, snapshot, resources: dict) -> list:
@@ -396,7 +398,8 @@ def run_builtin(item, snapshot, resources: dict) -> list:
     Args:
         item: Bound rule with its files.
         snapshot: Snapshot holding the files.
-        resources: The run's values, which only the legal builtins read.
+        resources: The run's values, which only the legal and export
+            builtins read.
 
     Returns:
         The findings of the builtin the enforcer names.
@@ -405,8 +408,8 @@ def run_builtin(item, snapshot, resources: dict) -> list:
         QualityError: No builtin has that name.
     """
     name = item.binding.settings["builtin"]
-    if name in LEGAL_BUILTINS:
-        return LEGAL_BUILTINS[name](item, snapshot, resources)
+    if name in RESOURCE_BUILTINS:
+        return RESOURCE_BUILTINS[name](item, snapshot, resources)
     if name not in BUILTINS:
         raise QualityError(f"rule {item.binding.rule.id}: unknown builtin {name!r}")
     return BUILTINS[name](item, snapshot)

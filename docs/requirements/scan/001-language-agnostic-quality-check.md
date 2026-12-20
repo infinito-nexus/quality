@@ -146,7 +146,7 @@ flowchart TD
 
 ### Hardening
 
-- [x] `test_repo_config_ignored`: `.shellcheckrc`, `actionlint.yaml`, `whitelizard.txt`, `.ignore` and `[tool.ruff]` in the target change no result.
+- [x] `test_repo_config_ignored`: `.shellcheckrc`, `actionlint.yaml`, `whitelizard.txt`, `.ignore` and `[tool.ruff]` in the target change no result; the one exception is the `self-hosted-runner.labels` of `.github/actionlint.yaml`, which names the repository's own runners and is all of that file Quality reads (`tests/integration/rules/test_workflow_lint.py`).
 - [x] `test_tracked_gitignored_file_checked`: a tracked file matched by `.gitignore`, and one under `venv/`, are both checked.
 - [x] `test_export_ignore_checked`: a file with `export-ignore` is still checked.
 - [x] `test_git_config_not_executed`: canaries in `core.fsmonitor` and a `filter.x.smudge` in the target's `.git/config` do not run.
