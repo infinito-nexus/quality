@@ -235,3 +235,15 @@ def test_a_cr_before_lf_leaves_the_fingerprint_alone():
 @pytest.mark.parametrize("text", ["", "\n", "a", "a\n", "a\n\n", TEXT])
 def test_lf_lines_split_text_without_other_breaks_as_splitlines_does(text):
     assert ledger.lf_lines(text) == text.splitlines()
+
+
+@pytest.mark.parametrize("text", ["a\rb\r", "a\rb", "\r\r", "a\r\nb\rc\n"])
+def test_lf_lines_end_a_line_at_every_cr_crlf_and_lf(text):
+    assert ledger.lf_lines(text) == text.splitlines()
+
+
+def test_a_lone_cr_before_the_finding_does_not_shift_its_line():
+    text = "x\n\r\r\ry = 1  # MARK-CRITICAL\na\nb\nc\nd\ne\nf\n"
+    assert ledger.lf_lines(text)[4] == "y = 1  # MARK-CRITICAL"
+    assert ledger.fingerprint(text, 5)[0] == sha1("y = 1  # MARK-CRITICAL")
+    assert ledger.refusal(text, "app.py", 5, sha1("c")) is not None
