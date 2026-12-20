@@ -252,3 +252,15 @@ def test_a_row_at_a_file_edge_stays_bound_to_that_edge(side, lines, line):
     assert accepts(lines, line, reviewed)
     grown = ["new", *lines] if side == "top" else [*lines, "new"]
     assert not accepts(grown, line + 1 if side == "top" else line, reviewed)
+
+
+@pytest.mark.parametrize("text", ["a\rb\r", "a\rb", "\r\r", "a\r\nb\rc\n"])
+def test_lf_lines_end_a_line_at_every_cr_crlf_and_lf(text):
+    assert ledger.lf_lines(text) == text.splitlines()
+
+
+def test_a_lone_cr_before_the_finding_does_not_shift_its_line():
+    text = "x\n\r\r\ry = 1  # MARK-CRITICAL\na\nb\nc\nd\ne\nf\n"
+    assert ledger.lf_lines(text)[4] == "y = 1  # MARK-CRITICAL"
+    assert ledger.fingerprint(text, 5)[0] == sha1("y = 1  # MARK-CRITICAL")
+    assert ledger.refusal(text, "app.py", 5, sha1("c")) is not None
