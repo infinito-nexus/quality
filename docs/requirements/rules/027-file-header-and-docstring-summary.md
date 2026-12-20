@@ -42,7 +42,7 @@ flowchart TD
 
 ### Caps
 
-- [ ] `rules/comments.yml` holds `header_lines: 3` and `summary_width: 100`; `suppress.comment_patterns` builds `@docstring`, `@header-docstring`, `@header-text` and `@header-list` from them.
+- [ ] `rules/comments.yml` holds `header_lines: 3` and `summary_width: 100`; `comment_patterns.comment_patterns` builds `@docstring`, `@header-docstring`, `@header-text` and `@header-list` from them.
 
 ### Python docstrings
 

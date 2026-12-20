@@ -3,7 +3,7 @@ import re
 import pytest
 import yaml
 
-from quality.suppress import comment_patterns
+from quality.comment_patterns import comment_patterns
 from tests.unit.deep.support import RULES
 
 PATTERNS = comment_patterns(yaml.safe_load((RULES / "comments.yml").read_text(encoding="utf-8")))
