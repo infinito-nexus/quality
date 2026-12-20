@@ -131,7 +131,10 @@ class Shape:
             self.top(char)
 
     def top(self, char: str) -> None:
-        heredoc = None if self.text.startswith("<<<", self.pos) else HEREDOC.match(self.text, self.pos)
+        if self.text.startswith("<<<", self.pos):
+            self.pending, self.pos = True, self.pos + 3
+            return
+        heredoc = HEREDOC.match(self.text, self.pos)
         if heredoc is not None:
             self.heredocs.append(next(group for group in heredoc.groups() if group is not None))
             self.pending, self.pos = True, heredoc.end()

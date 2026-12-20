@@ -30,6 +30,8 @@ from quality.embedded.statements import statements
         ("a & b", (2, None)),
         ("set -eu\nread value", (2, None)),
         ("cat <<EOF\nx\nEOF\nnext", (2, None)),
+        ('cat <<< "$x"\na\nb', (3, None)),
+        ("cat <<<word\nnext", (2, None)),
         ("case $x in a) b;; esac", (2, "case")),
         ("if [ -f x ]; then y; fi", (3, "if")),
         ("! while read l; do :; done", (3, "while")),
