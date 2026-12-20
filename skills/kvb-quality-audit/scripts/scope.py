@@ -197,12 +197,19 @@ def put(folder: Path, name: str, text: str) -> None:
         os.close(directory)
 
 
-def signed(root: Path, tag: str) -> bool:
-    verified = subprocess.run(["git", "verify-tag", f"refs/tags/{tag}"], cwd=root, capture_output=True, check=False)
+def signed(root: Path, tag: str, oid: str) -> bool:
+    """
+    Args:
+        root: The repository.
+        tag: The tag name its header must carry.
+        oid: The tag object id, resolved once, so verification, header and
+            the peeled commit all read the same object.
+    """
+    verified = subprocess.run(["git", "verify-tag", oid], cwd=root, capture_output=True, check=False)
     if verified.returncode != 0:
         return False
-    header = subprocess.run(["git", "cat-file", "tag", f"refs/tags/{tag}"], cwd=root, capture_output=True, text=True, check=False)
-    return header.returncode == 0 and f"\ntag {tag}\n" in f"\n{header.stdout.partition(chr(10) * 2)[0]}\n"
+    header = subprocess.run(["git", "cat-file", "tag", oid], cwd=root, capture_output=True, check=False)
+    return header.returncode == 0 and b"\ntag " + tag.encode() + b"\n" in b"\n" + header.stdout.partition(b"\n\n")[0] + b"\n"
 
 
 def release_start(root: Path) -> str:
@@ -220,8 +227,9 @@ def release_start(root: Path) -> str:
     for tag in git(root, "tag", "--merged", "HEAD", "--list", TAGS, "--sort=-v:refname").split():
         if not RELEASE.fullmatch(tag):
             continue
-        commit = git(root, "rev-parse", f"refs/tags/{tag}^{{commit}}").strip()
-        if commit in line and signed(root, tag):
+        oid = git(root, "rev-parse", f"refs/tags/{tag}").strip()
+        commit = git(root, "rev-parse", f"{oid}^{{commit}}").strip()
+        if commit in line and signed(root, tag, oid):
             return commit
     raise Usage("no vX.Y.Z tag that git verify-tag accepts lies on the first-parent line of HEAD: pass --range <a>..<b>")
 

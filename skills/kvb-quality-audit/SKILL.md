@@ -12,12 +12,13 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 
 ## Steps
 
-1. **MEDUSA first.** With `<start>` the newest plain `vX.Y.Z` tag (no
-   prerelease, nightly or four-part tag) on the
-   first-parent line of HEAD whose signature `git verify-tag` accepts (the
-   `range` start of the plan that step 2 prints; an unsigned or
-   unverifiable tag never counts, and without a verifiable one pass
-   `--range`) or the start of the range you were given:
+1. **MEDUSA first.** With `<start>` the commit id of the newest plain
+   `vX.Y.Z` tag (no prerelease, nightly or four-part tag) on the
+   first-parent line of HEAD whose signature `git verify-tag` accepts,
+   `git rev-parse 'refs/tags/<tag>^{commit}'` and never the bare name a
+   same-named ref can shadow (the `range` start of the plan that step 2
+   prints; an unsigned or unverifiable tag never counts, and without a
+   verifiable one pass `--range`) or the start of the range you were given:
    `security.py --repo <root> --base <start> --json` of `kvb-quality-security`,
    run on a clean checkout of the range end, its output saved to a file
    outside the work tree.

@@ -216,9 +216,25 @@ def audit_folder(tmp_path: Path, findings: list) -> Path:
     folder = tmp_path / f"run-{TREE}"
     folder.mkdir()
     (folder / "findings.json").write_text(json.dumps(findings), encoding="utf-8")
+    (folder / "audit-binding.json").write_text(json.dumps({"range": "v1.2.0..HEAD"}), encoding="utf-8")
     attestation = {"tree": TREE, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     return folder
+
+
+def test_a_run_left_by_another_range_never_lends_its_findings_to_a_newer_attestation(tmp_path):
+    folder = audit_folder(tmp_path, [audit_finding("confirmed", "high", "a:1")])
+    skipped = {"tree": TREE, "range": "a1b2c3..HEAD", "verdict": "skipped: docs-only", "profile": "quick"}
+    (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(skipped), encoding="utf-8")
+    with pytest.raises(QualityError, match="another request than its attestation"):
+        audit_run(folder)
+
+
+def test_a_run_without_its_binding_is_refused(tmp_path):
+    folder = audit_folder(tmp_path, [])
+    (folder / "audit-binding.json").unlink()
+    with pytest.raises(QualityError, match="no attested audit run"):
+        audit_run(folder)
 
 
 def test_an_audit_run_converts_to_its_own_run_with_the_attestation_in_properties(tmp_path):
