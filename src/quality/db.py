@@ -430,9 +430,19 @@ def retire(work: Path, root: Path) -> None:
     if retired.is_symlink() or not retired.is_dir():
         raise QualityError(f"{root} turned into a link or file during the update, left it at {retired}")
     work.rename(root)
-    for directory in [retired, *(path for path in retired.rglob("*") if path.is_dir() and not path.is_symlink())]:
-        directory.chmod(directory.stat().st_mode | stat.S_IWUSR)
+    writable(retired)
     shutil.rmtree(retired)
+
+
+def writable(tree: Path) -> None:
+    """
+    Args:
+        tree: A directory of this user, made writable to its owner in every
+            directory level so it can be renamed into another parent or removed,
+            also when it was copied from a read-only bundle.
+    """
+    for directory in [tree, *(path for path in tree.rglob("*") if path.is_dir() and not path.is_symlink())]:
+        directory.chmod(directory.stat().st_mode | stat.S_IWUSR)
 
 
 def update(root: Path, data: RuleData, path_value: str, environ: dict, licenses=None) -> Bundle:

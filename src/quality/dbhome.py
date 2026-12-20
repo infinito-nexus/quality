@@ -81,8 +81,11 @@ def migrate_legacy(root: Path, environ: dict) -> None:
     old = legacy_location(environ)
     if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink() or not intact(old):
         return
-    db.guard_cache(root.parent)
-    copy_legacy(old, root)
+    try:
+        db.guard_cache(root.parent)
+        copy_legacy(old, root)
+    except OSError:
+        return
 
 
 def copy_legacy(old: Path, root: Path) -> None:
@@ -96,11 +99,11 @@ def copy_legacy(old: Path, root: Path) -> None:
     try:
         copy = staging / root.name
         shutil.copytree(old, copy, symlinks=True)
+        db.writable(copy)
         if intact(copy):
             copy.rename(root)
-    except OSError:
-        return
     finally:
+        db.writable(staging)
         shutil.rmtree(staging, ignore_errors=True)
 
 
@@ -112,7 +115,8 @@ def bundle_root(option: str | None, environ: dict) -> Path:
 
     Returns:
         location(), after a valid bundle at the legacy cache location was
-        copied to an empty default location, once. --db never migrates.
+        copied to a missing default location, once. A copy that cannot be
+        written leaves the default location missing. --db never migrates.
 
     Raises:
         QualityError: As location() and migrate_legacy().

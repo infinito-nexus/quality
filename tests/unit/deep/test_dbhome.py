@@ -68,6 +68,32 @@ def test_legacy_copy_that_changed_while_copying_is_dropped(tmp_path, monkeypatch
     assert dbhome.intact(old)
 
 
+def test_read_only_legacy_bundle_is_copied_without_leaving_staging_behind(tmp_path):
+    cache = tmp_path / "cache"
+    old = bundle_at(cache / "quality" / "db", NOW)
+    for directory in [*(path for path in old.rglob("*") if path.is_dir()), old]:
+        directory.chmod(0o555)
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(tmp_path / "state"), "HOME": str(tmp_path)}
+    root = dbhome.bundle_root(None, environ)
+    assert db.open_bundle(root, 7, NOW).digest == db.tree_digest(old)
+    assert sorted(path.name for path in root.parent.iterdir()) == ["db"]
+    db.writable(old)
+
+
+def test_unwritable_state_directory_leaves_the_bundle_missing_without_crashing(tmp_path):
+    cache = tmp_path / "cache"
+    bundle_at(cache / "quality" / "db", NOW)
+    parent = tmp_path / "state" / "quality"
+    parent.mkdir(parents=True, mode=0o700)
+    parent.chmod(0o500)
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(tmp_path / "state"), "HOME": str(tmp_path)}
+    try:
+        root = dbhome.bundle_root(None, environ)
+        assert not root.exists()
+    finally:
+        parent.chmod(0o700)
+
+
 def test_option_never_migrates(tmp_path):
     cache = tmp_path / "cache"
     old = bundle_at(cache / "quality" / "db", NOW)
