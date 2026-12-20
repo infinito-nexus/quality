@@ -257,6 +257,23 @@ def test_a_row_holds_only_for_the_repository_it_names(tmp_path):
     assert ledger.parse(text, "l", ledger.identity(other)) == {(RULE, "c.py", SHA, None)}
 
 
+def test_an_inherited_git_dir_never_lends_another_repository_its_identity(tmp_path, monkeypatch):
+    here = committed(tmp_path / "a", "one")
+    other = committed(tmp_path / "b", "two")
+    own = ledger.identity(here)
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "b" / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", other)
+    assert ledger.identity(here) == own != ledger.identity(other)
+
+
+@pytest.mark.parametrize("field", ["repo", "repo_id"])
+@pytest.mark.parametrize("value", [["a"], {"a": 1}, 7])
+def test_a_repository_that_is_no_string_is_a_malformed_row(field, value):
+    row = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, field: value})
+    with pytest.raises(ValueError, match="^l:1: repo_id and repo must be strings$"):
+        ledger.parse(row, "l", "id")
+
+
 def test_a_directory_outside_a_repository_has_no_identity(tmp_path):
     assert ledger.identity(str(tmp_path)) is None
     assert ledger.identity(str(tmp_path / "gone")) is None

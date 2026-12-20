@@ -145,7 +145,7 @@ def identity(root: str | None) -> str | None:
     if not isinstance(root, str) or not Path(root).is_dir():
         return None
     try:
-        names = sorted(diff.git(Path(root), "rev-list", "--max-parents=0", "HEAD").split())
+        names = sorted(diff.isolated_git(Path(root), "rev-list", "--max-parents=0", "HEAD").split())
     except (OSError, diff.DiffError):
         return None
     return ",".join(names) or None
@@ -168,8 +168,8 @@ def parse(text: str, source: str, ident: str) -> set[Key]:
 
     Raises:
         ValueError: naming source and line, for a row without rule, path and
-            sha1, or whose before or after is not a list of strings or
-            comes without a context.
+            sha1, whose repo_id or repo is not a string, or whose before or
+            after is not a list of strings or comes without a context.
     """
     keys = set()
     known: dict = {}
@@ -184,8 +184,10 @@ def parse(text: str, source: str, ident: str) -> set[Key]:
             raise ValueError(f"{source}:{number}: want a JSON row with rule, path and sha1") from None
         around = recorded_neighbours(row, key[3], f"{source}:{number}")
         named = row.get("repo_id")
+        path = row.get("repo")
+        if not all(value is None or isinstance(value, str) for value in (named, path)):
+            raise ValueError(f"{source}:{number}: repo_id and repo must be strings")
         if named is None:
-            path = row.get("repo")
             named = known[path] if path in known else known.setdefault(path, identity(path))
         if named == ident:
             keys.add(key + around)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -43,7 +44,27 @@ def revisions(staged: bool, base: str | None) -> list[str]:
 
 
 def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False)
+    return output(subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False), args)
+
+
+def isolated_git(repo: Path, *args: str) -> str:
+    """
+    Args:
+        repo: Directory git runs in.
+        args: The git command and its arguments.
+
+    Returns:
+        git's output for the repository at repo alone: no inherited GIT_*
+        variable, such as GIT_DIR, may point it at another repository.
+
+    Raises:
+        DiffError: git exits non-zero.
+    """
+    clean = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    return output(subprocess.run(["git", *args], cwd=repo, env=clean, capture_output=True, check=False), args)
+
+
+def output(result: subprocess.CompletedProcess, args: tuple) -> str:
     if result.returncode != 0:
         raise DiffError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout.decode("utf-8", "replace")
