@@ -88,13 +88,32 @@ class TestBlockValued(unittest.TestCase):
             (tree / name).write_text(text, encoding="utf-8")
             line = next(number for number, row in enumerate(text.split("\n"), 1) if row.rstrip("\r") == "password:")
             entries.append({"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / name), "line": line})
+        self.assertEqual(self.block_valued(tree, entries), [dropped for _, dropped in cases.values()])
+
+    def test_a_line_led_by_a_unicode_space_and_a_hash_is_no_comment_and_keeps_the_finding(self):
+        tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        leads = {"nbsp.yml": chr(0xA0), "ideographic.yml": chr(0x3000), "emsp.yml": chr(0x2003), "tab.yml": "\t"}
+        entries = []
+        for name, lead in leads.items():
+            (tree / name).write_text(f"model: m\npassword:\n{lead}# x:\n  - a\n", encoding="utf-8")
+            entries.append({"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / name), "line": 2})
+        self.assertEqual(self.block_valued(tree, entries), [False, False, False, True])
+
+    def block_valued(self, tree, entries):
+        """Args:
+            tree: Directory holding the scanned YAML files.
+            entries: MEDUSA rule-004 findings to judge.
+
+        Returns:
+            Per entry whether verdict drops it as block-valued.
+        """
         result = subprocess.run(
             [sys.executable, "-I", "-c", BLOCK_VALUED, str(support.SCRIPTS), str(support.SOURCE), str(tree),
              json.dumps(entries)],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [dropped for _, dropped in cases.values()])
+        return json.loads(result.stdout)
 
 
 class TestScoring(support.SecurityCase):

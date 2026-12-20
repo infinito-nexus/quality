@@ -22,6 +22,7 @@ SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
 YAML_SUFFIXES = (".yml", ".yaml")
+YAML_SPACE = " \t"
 YAML11_BREAK = re.compile(r"[\r\x85\u2028\u2029]")
 
 
@@ -130,13 +131,13 @@ def opens_block(lines: tuple[str, ...], line: int, key: re.Pattern) -> bool:
     head = key.match(lines[line - 1]) if 0 < line <= len(lines) else None
     if head is None:
         return False
-    below = next((index for index in range(line, len(lines)) if lines[index].strip() and not lines[index].lstrip().startswith("#")), None)
+    below = next((index for index in range(line, len(lines)) if lines[index].strip(YAML_SPACE) and not lines[index].lstrip(YAML_SPACE).startswith("#")), None)
     if below is None or BLOCK_ENTRY.match(lines[below]) is None:
         return False
     if any(YAML11_BREAK.search(text) for text in lines[line : below + 1]):
         return False
     first = lines[below]
-    return len(first) - len(first.lstrip()) > len(head["indent"])
+    return len(first) - len(first.lstrip(YAML_SPACE)) > len(head["indent"])
 
 
 def block_valued(entry: object, tree: Path) -> bool:
