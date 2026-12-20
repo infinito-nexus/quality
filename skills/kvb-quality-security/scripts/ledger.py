@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import json
 import re
 from pathlib import Path
@@ -16,13 +17,28 @@ SHA1 = re.compile(r"[0-9a-f]{40}")
 FILE_MODE = 0o600
 
 
+@functools.cache
+def text_at(path: Path) -> str:
+    """
+    Args:
+        path: A file of the scan tree.
+
+    Returns:
+        shared.text_of(path), read once per path and run.
+
+    Raises:
+        OSError: path cannot be read.
+    """
+    return shared.text_of(path)
+
+
 def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, str | None]:
     """Returns:
         shared.fingerprint() of the LF lines of the file at tree/path, the
         lines MEDUSA numbers; (None, None) for an unreadable file.
     """
     try:
-        text = shared.text_of(tree / path)
+        text = text_at(tree / path)
     except OSError:
         return None, None
     return shared.fingerprint(text, line)
@@ -34,7 +50,7 @@ def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...]
         empty tuples for an unreadable file.
     """
     try:
-        text = shared.text_of(tree / path)
+        text = text_at(tree / path)
     except OSError:
         return (), ()
     return shared.neighbours(text, line)
