@@ -53,7 +53,7 @@ FETCH_SCRIPT = (
     f'*"No space left on device"*) exit {TOO_LARGE_EXIT};; esac; done </tmp/fetch.log; exit 1; }}'
 )
 PREPARE_SCRIPT = 'git init -q /src/repo && cat > "/src/repo/$1" && git -C /src/repo add -- "$1"'
-SCAN_COMMAND = ("sh", "-c", 'cd "$1" && exec quality check --all --json --db "$2" --threads "$3"', "sh")
+SCAN_COMMAND = ("sh", "-c", 'cd "$1" && exec quality check --all --json --db "$2" --no-db-update --threads "$3"', "sh")
 BUNDLE_DIR, STAMP = "/db/bundle", ".updated"
 FETCH_ENVIRONMENT = ("--env=GIT_ALLOW_PROTOCOL=https", "--env=GIT_TERMINAL_PROMPT=0", "--env=LC_ALL=C")
 FETCH_ENVIRONMENT += ("--env=GIT_CONFIG_NOSYSTEM=1", "--env=GIT_CONFIG_GLOBAL=/dev/null")

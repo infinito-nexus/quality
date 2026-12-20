@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quality import QualityError, __version__, db, printable
+from quality import QualityError, __version__, db, dbhome, printable
 from quality.environment import tool_environment, validated_path
 from quality.process import run
 from quality.ruledata import RuleData, load, locate
@@ -164,7 +164,7 @@ def tool_line(name: str, timeout: float, context: Context) -> str:
 
 def database_line(option: str | None, environ: dict, data: RuleData, gaps: list) -> str:
     try:
-        root = db.location(option, environ)
+        root = dbhome.bundle_root(option, environ)
         bundle = db.open_bundle(root, data.limit("db_max_age_days"), datetime.now(timezone.utc))
     except QualityError as error:
         gaps.append(f"vulnerability database: {error}")
