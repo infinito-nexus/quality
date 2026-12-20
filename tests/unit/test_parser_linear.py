@@ -3,8 +3,7 @@ import ast
 import pytest
 import yaml
 
-from quality.adapters import builtin
-from quality.embedded import program, recipes, workflow
+from quality.embedded import program, recipes, workflow, yamlscripts
 from tests.unit.test_pytaint_memo import Counting, analyzer
 
 SIZE = 300
@@ -39,8 +38,8 @@ def test_aliased_sequence_items_read_their_mapping_once(monkeypatch):
         return found
 
     monkeypatch.setattr(workflow, "mapping_items", counting)
-    monkeypatch.setattr(builtin, "mapping_items", counting)
-    builtin.script_nodes(data)
+    monkeypatch.setattr(yamlscripts, "mapping_items", counting)
+    yamlscripts.script_nodes(data)
     assert total["keys"] <= 4 * (SIZE + SIZE)
 
 
@@ -49,14 +48,14 @@ def test_script_values_are_recorded_without_scanning_the_found_list():
     root = next(yaml.compose_all(data, Loader=yaml.SafeLoader))
     found = Visits()
     Visits.visits = 0
-    builtin.walk_scripts(root, (), set(), found)
+    yamlscripts.walk_scripts(root, (), set(), found)
     assert len(found) == SIZE
     assert Visits.visits <= 2 * SIZE
 
 
 def test_a_script_node_under_two_keys_is_recorded_once():
     data = b"a: &s echo\nb:\n  run: *s\nc:\n  run: *s\n"
-    found = builtin.script_nodes(data)
+    found = yamlscripts.script_nodes(data)
     assert [entry[0] for entry in found] == [("b", "run")]
 
 
