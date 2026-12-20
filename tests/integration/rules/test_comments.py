@@ -419,6 +419,27 @@ def test_a_malformed_declaration_exits_2(target, content, key):
     assert f"{DECLARATION}: {key}" in result.stderr
 
 
+def test_a_declaration_the_parent_side_cannot_read_does_not_abort_the_comparison(target):
+    target.write(DECLARATION, "directive: []\n")
+    target.write("b.py", "y = 2\n")
+    target.start_feature("base")
+    target.write(DECLARATION, CORE_SPELLING)
+    target.write("a.py", "# narration of the next line\nx = 1\n")
+    target.advance("base")
+    result = target.judge("base", "--json")
+    assert result.returncode == 1, result.stderr
+    assert findings_of_rule(result, "clean.comment") == [("a.py", 1)]
+
+
+def test_a_declaration_the_head_side_cannot_read_still_exits_2(target):
+    target.write("b.py", "y = 2\n")
+    target.start_feature("base")
+    target.write(DECLARATION, "directive: []\n")
+    target.write("a.py", "x = 1\n")
+    target.advance("base")
+    assert target.judge("base", "--json").returncode == 2
+
+
 def test_a_declaration_added_in_the_change_applies_to_it(target):
     target.write("b.py", "y = 2\n")
     target.start_feature("base")

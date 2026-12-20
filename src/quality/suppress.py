@@ -20,6 +20,7 @@ PATTERN_STEPS = "pattern_steps"
 STEPS = "steps"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
+LEADING_FLAGS = re.compile(r"\(\?(?P<flags>[aiLmsux]+)\)")
 
 
 def refuse(key: str, problem: str) -> NoReturn:
@@ -206,10 +207,24 @@ def nocheck_names(rule_ids: list) -> list:
     return sorted(names)
 
 
+def scoped(spelling: str) -> str:
+    """
+    Args:
+        spelling: One declared regex.
+
+    Returns:
+        The spelling, a leading global inline flag group `(?i)rest` turned
+        into the scoped `(?i:rest)`, since a global flag stops compiling
+        once the spelling stands inside a larger pattern.
+    """
+    found = LEADING_FLAGS.match(spelling)
+    return f"(?{found['flags']}:{spelling[found.end():]})" if found else spelling
+
+
 def directive_form(marker: str, group: dict) -> str:
     own = group["marker"] if "marker" in group else marker
     gap = "" if group.get("tight") else "\\s*"
-    return f"{own}{gap}(?:{'|'.join(group['spellings'])})\\s*(?:\\*/|-->)?\\s*"
+    return f"{own}{gap}(?:{'|'.join(scoped(spelling) for spelling in group['spellings'])})\\s*(?:\\*/|-->)?\\s*"
 
 
 def positional_patterns(marker: str, groups: list) -> list:

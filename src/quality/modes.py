@@ -330,7 +330,11 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
         Every rule runs, hard ones included.
     """
     hits = session.collect(snapshot, paths, None, True)
-    unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
+    try:
+        unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
+    except QualityError as error:
+        session.notes.append(f"base side failed, so its unused nochecks are not judged: {error}")
+        unused = []
     return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
 
 
