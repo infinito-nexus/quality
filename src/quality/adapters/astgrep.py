@@ -151,7 +151,7 @@ def composed(rule_dir: Path, language: str, settings: dict) -> list:
 
 
 def prepared(data: bytes) -> bytes:
-    return SUPPRESSION.sub(NEUTRAL, SHEBANG.sub(b"", data, count=1))
+    return SUPPRESSION.sub(NEUTRAL, SHEBANG.sub(b"", data, count=1)).replace(b"\r\n", b"\n")
 
 
 def operands(command: Command, snapshot, work: Path) -> list:

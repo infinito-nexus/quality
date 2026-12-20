@@ -47,6 +47,10 @@ HEADERS = {
         "const x = 1;\n",
         [1],
     ),
+    "crlf.js": (
+        "/*\r\n * One.\r\n * Two.\r\n * Three.\r\n */\r\nconst x = 1;\r\n",
+        [],
+    ),
     "list.js": (
         "/*\n"
         "- read the file\n"
@@ -81,7 +85,8 @@ DOCSTRINGS = (
 
 def test_a_docstring_may_carry_one_summary_line(target):
     target.write("doc.py", DOCSTRINGS)
+    target.write("crlf.py", DOCSTRINGS.replace("\n", "\r\n"))
     target.write("module.py", '"""\nOne.\nTwo.\nThree.\nFour.\n"""\nx = 1\n')
     target.commit()
     result = target.check("--all", "--json")
-    assert findings_of_rule(result, "clean.comment") == [("doc.py", 22), ("module.py", 1)]
+    assert findings_of_rule(result, "clean.comment") == [("crlf.py", 22), ("doc.py", 22), ("module.py", 1)]
