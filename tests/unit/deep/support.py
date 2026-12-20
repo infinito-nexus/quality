@@ -1,5 +1,7 @@
+from datetime import datetime, timezone
 from pathlib import Path
 
+from quality import db
 from quality.adapters.base import Bound
 from quality.ruledata import load, rule_bindings
 from quality.snapshot import Snapshot
@@ -7,6 +9,15 @@ from quality.snapshot import Snapshot
 RULES = Path(__file__).resolve().parents[3] / "rules"
 DATA = load(RULES)
 VULNERABLE = "security.vulnerable-dependency"
+NOW = datetime(2026, 11, 11, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def bundle_at(root: Path, date: datetime) -> Path:
+    (root / db.TRIVY_DIR / "db").mkdir(parents=True)
+    (root / db.TRIVY_DIR / "db" / "trivy.db").write_bytes(b"trivy")
+    (root / db.OSV_DIR).mkdir()
+    db.write_manifest(root, date, db.tree_digest(root))
+    return root
 
 
 def binding(rule_id: str, tool: str):

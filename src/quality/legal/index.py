@@ -17,7 +17,7 @@ from quality.db import (
     read_manifest,
     unreadable,
 )
-from quality.dbhome import location
+from quality.dbhome import bundle_root
 
 LATEST = "*"
 REBUILD_HINT = "run `quality db update --licenses <repo>`, which rebuilds it"
@@ -141,7 +141,7 @@ def source(option: str | None, environ: dict):
         A function without arguments that reads the index there on its first
         call and returns the same result on every later one.
     """
-    return functools.cache(lambda: read_index(location(option, environ)))
+    return functools.cache(lambda: read_index(bundle_root(option, environ)))
 
 
 def entry(mapping, key: str):

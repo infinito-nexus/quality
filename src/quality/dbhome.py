@@ -1,4 +1,3 @@
-import errno
 import json
 import os
 import shutil
@@ -83,17 +82,14 @@ def migrate_legacy(root: Path, environ: dict) -> None:
     if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink() or not intact(old):
         return
     db.guard_cache(root.parent)
-    try:
-        old.rename(root)
-    except OSError as error:
-        if error.errno == errno.EXDEV:
-            copy_legacy(old, root)
+    copy_legacy(old, root)
 
 
 def copy_legacy(old: Path, root: Path) -> None:
     """
     Args:
-        old: The valid legacy bundle on another filesystem.
+        old: The valid legacy bundle, which older releases go on reading and
+            therefore stays where it is.
         root: The default bundle directory, which does not exist yet.
     """
     staging = Path(tempfile.mkdtemp(prefix=f".{root.name}.", dir=root.parent))
@@ -102,7 +98,6 @@ def copy_legacy(old: Path, root: Path) -> None:
         shutil.copytree(old, copy, symlinks=True)
         if intact(copy):
             copy.rename(root)
-            shutil.rmtree(old, ignore_errors=True)
     except OSError:
         return
     finally:
@@ -116,8 +111,8 @@ def bundle_root(option: str | None, environ: dict) -> Path:
         environ: The caller's environment.
 
     Returns:
-        location(), after a valid bundle at the legacy cache location moved
-        to an empty default location, once. --db never migrates.
+        location(), after a valid bundle at the legacy cache location was
+        copied to an empty default location, once. --db never migrates.
 
     Raises:
         QualityError: As location() and migrate_legacy().
@@ -139,12 +134,13 @@ def open_healed(root: Path, max_age_days: int, now: datetime, heal: Callable | N
 
     Returns:
         The bundle db.open_bundle() returns; a missing one is fetched once by
-        heal() and opened again. A corrupt, stale or foreign bundle is never
+        heal() and opened again, also when heal() failed because a parallel
+        check fetched it first. A corrupt, stale or foreign bundle is never
         healed.
 
     Raises:
-        QualityError: As db.open_bundle(); when heal() fails, the missing-bundle
-            message with the failure appended.
+        QualityError: As db.open_bundle(); when heal() fails and the bundle is
+            still missing, the missing-bundle message with the failure appended.
     """
     try:
         return db.open_bundle(root, max_age_days, now)
@@ -154,6 +150,9 @@ def open_healed(root: Path, max_age_days: int, now: datetime, heal: Callable | N
         sys.stderr.write(f"quality: no vulnerability database at {root}, running `quality db update` now\n")
         try:
             heal()
-        except QualityError as failure:
-            raise QualityError(f"{missing} (automatic update failed: {failure})") from None
+        except (QualityError, OSError) as failure:
+            try:
+                return db.open_bundle(root, max_age_days, now)
+            except db.MissingBundle:
+                raise QualityError(f"{missing} (automatic update failed: {failure})") from None
     return db.open_bundle(root, max_age_days, now)
