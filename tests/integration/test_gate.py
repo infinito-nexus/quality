@@ -91,21 +91,21 @@ def test_gate_reports_the_added_comment_not_the_legacy_one(target, mode):
     body = "".join(f"value_{index} = {index}\n" for index in range(8)) + "# shared note\n"
     target.write("a.py", body)
     target.start_feature(mode)
-    target.write("a.py", "# fresh note\n" + body)
-    target.write("0.py", "# shared note\nzero = 0\n")
+    target.write("a.py", "head = 0\n# fresh note\n" + body)
+    target.write("0.py", "zero = 0\n# shared note\n")
     target.advance(mode)
     result = target.judge(mode, "--json")
-    assert sorted(findings_of_rule(result, "clean.comment")) == [("0.py", 1), ("a.py", 1)]
+    assert sorted(findings_of_rule(result, "clean.comment")) == [("0.py", 2), ("a.py", 2)]
 
 
 def test_gate_reports_the_added_copy_of_a_legacy_comment(target, mode):
     body = "".join(f"value_{index} = {index}\n" for index in range(8)) + "# shared note\n"
     target.write("a.py", body)
     target.start_feature(mode)
-    target.write("a.py", "# shared note\n" + body)
+    target.write("a.py", "head = 0\n# shared note\n" + body)
     target.advance(mode)
     result = target.judge(mode, "--json")
-    assert findings_of_rule(result, "clean.comment") == [("a.py", 1)]
+    assert findings_of_rule(result, "clean.comment") == [("a.py", 2)]
 
 
 def test_gate_reports_the_added_comment_beside_an_edited_one(target, mode):
@@ -114,10 +114,10 @@ def test_gate_reports_the_added_comment_beside_an_edited_one(target, mode):
     target.write("a.py", body)
     target.start_feature(mode)
     target.write("z.py", "zero = 0\n# shared note\n")
-    target.write("a.py", "# fresh note\n" + body)
+    target.write("a.py", "head = 0\n# fresh note\n" + body)
     target.advance(mode)
     result = target.judge(mode, "--json")
-    assert findings_of_rule(result, "clean.comment") == [("a.py", 1)]
+    assert findings_of_rule(result, "clean.comment") == [("a.py", 2)]
 
 
 def test_gate_same_file_swap(target, mode):
