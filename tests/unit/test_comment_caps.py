@@ -24,6 +24,7 @@ def passes(placeholder: str, text: str) -> bool:
         '"""\n    Resolve the bundle directory.\n\n    Args:\n        a: value.\n\n    Returns:\n        The path.\n    """',
         '"""\n    Args:\n        a: value.\n    """',
         '"""Exception: the loader calls it by name."""',
+        '"""\n    Run the task."""',
     ],
 )
 def test_a_function_docstring_may_hold_one_summary_line(text):
@@ -39,6 +40,8 @@ def test_a_function_docstring_may_hold_one_summary_line(text):
         '"""\n    Resolve the bundle.\n    Args:\n        a: value.\n    """',
         '"""\n    - read the file\n    """',
         '"""\n    Args:\n        a: value.\n\n    Narration after the sections.\n    """',
+        '"""\n    Run the task.\n    Then copy the legacy one."""',
+        f'"""\n    {WIDE}x"""',
     ],
 )
 def test_a_function_docstring_refuses_more_than_one_summary_line(text):
@@ -51,6 +54,7 @@ def test_a_function_docstring_refuses_more_than_one_summary_line(text):
         '"""Vulnerability bundle location, legacy copy and self-heal."""',
         '"""\nVulnerability bundle location.\nLegacy copy.\nSelf-heal.\n"""',
         '"""Vulnerability bundle location.\n\nArgs:\n    --db: the bundle.\n"""',
+        '"""\nVulnerability bundle location.\nLegacy copy.\nSelf-heal."""',
     ],
 )
 def test_a_module_docstring_may_hold_a_header_of_up_to_three_lines(text):
@@ -63,6 +67,8 @@ def test_a_module_docstring_may_hold_a_header_of_up_to_three_lines(text):
         '"""\nOne.\nTwo.\nThree.\nFour.\n"""',
         '"""\n1. read the file\n2. write the report\n"""',
         f'"""\n{WIDE}x\n"""',
+        '"""\nOne.\nTwo.\nThree.\nFour."""',
+        '"""\n- read the file"""',
     ],
 )
 def test_a_module_docstring_refuses_a_longer_header_or_a_step_list(text):
@@ -90,7 +96,11 @@ def test_a_leading_comment_is_a_header_within_the_line_caps(text, header):
         ("# 1. read the file", True),
         ("// - read the file", True),
         ("/*\n * - read the file\n */", True),
+        ("/*\n- read the file\n*/", True),
+        ("/*\n2) write the report\n*/", True),
         ("/*\n * Bundle location.\n */", False),
+        ("/*\nBundle location -1 offset.\n*/", False),
+        ("/**\n * Bundle location.\n * Legacy copy.\n */", False),
         ("# Bundle location, 2. edition", False),
     ],
 )

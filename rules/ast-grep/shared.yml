@@ -98,13 +98,8 @@ documents:
                           - matches: comment
                           - regex: '\n'
                         stopBy: end
-                  - not:
-                      follows:
-                        matches: comment
-                        follows:
-                          matches: comment
-                          follows:
-                            matches: comment
+                  - nthChild:
+                      position: '@header-position'
               - all:
                   - regex: '\n'
                   - not:

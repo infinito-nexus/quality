@@ -47,6 +47,13 @@ HEADERS = {
         "const x = 1;\n",
         [1],
     ),
+    "list.js": (
+        "/*\n"
+        "- read the file\n"
+        "*/\n"
+        "const x = 1;\n",
+        [1],
+    ),
     "wide.rs": (
         "// " + "x" * 98 + "\n"
         "fn f() {}\n",

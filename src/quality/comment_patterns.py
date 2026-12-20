@@ -43,7 +43,8 @@ def comment_patterns(raw: dict) -> dict:
             f"^(?:[ \\t]*/\\*+!?[ \\t]*\\n)?[^\\n]{{0,{width}}}(?:\\n[^\\n]{{0,{width}}}){{0,{lines - 1}}}"
             f"(?:\\n[ \\t]*\\*+/[ \\t]*)?$"
         ),
-        "@header-list": f"(?m)^[ \\t]*(?:{marker}|\\*)[ \\t]*(?:[-+*]|\\d+[.)])[ \\t]",
+        "@header-list": f"(?m)^[ \\t]*(?:(?:{marker}|\\*)[ \\t]*(?:[-+*]|\\d+[.)])|[-+]|\\d+[.)])[ \\t]",
+        "@header-position": f"-n+{lines}",
     }
 
 
@@ -67,7 +68,7 @@ def docstring_pattern(sections: str, entries: str, lines: int, width: int) -> st
     block = f"(?:{sections}):[ \\t]*\\n{entries}(?:(?P=i)(?:{sections}):[ \\t]*\\n{entries})*(?P=i)(?P=q)"
     return (
         f"[rRuU]{{0,2}}(?P<q>\"\"\"|''')(?:\\s*Exception:[\\s\\S]*"
-        f"|{summary}(?P=q)\\Z"
+        f"|(?:[ \\t]*\\n[ \\t]*)?(?:{summary}\\n[ \\t]*){{0,{lines - 1}}}{summary}(?P=q)\\Z"
         f"|(?=[\\s\\S]*\\n(?P<i>[ \\t]*)(?P=q)\\Z)(?:[ \\t]*\\n(?:[ \\t]*\\n)*(?P=i))?"
         f"(?:{summary}\\n(?:(?P=i){summary}\\n){{0,{lines - 1}}}"
         f"(?:(?P=i)(?P=q)|(?:[ \\t]*\\n)+(?P=i){block})|{block}))"
