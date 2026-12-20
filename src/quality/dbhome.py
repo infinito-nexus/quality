@@ -1,0 +1,159 @@
+import errno
+import json
+import os
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from quality import QualityError, db
+
+
+def location(option: str | None, environ: dict) -> Path:
+    """
+    Args:
+        option: The --db value, or None.
+        environ: The caller's environment.
+
+    Returns:
+        The bundle directory: --db, else $XDG_STATE_HOME/quality/db.
+
+    Raises:
+        QualityError: Neither --db, an absolute XDG_STATE_HOME nor an absolute HOME is given.
+    """
+    if option:
+        return Path(option).absolute()
+    state = environ.get("XDG_STATE_HOME", "")
+    if os.path.isabs(state):
+        return Path(state) / "quality" / "db"
+    home = environ.get("HOME", "")
+    if not os.path.isabs(home):
+        raise QualityError("environment is missing key 'XDG_STATE_HOME' and --db is not given")
+    return Path(home) / ".local" / "state" / "quality" / "db"
+
+
+def legacy_location(environ: dict) -> Path | None:
+    """
+    Args:
+        environ: The caller's environment.
+
+    Returns:
+        Where releases before the move to the state directory kept the bundle,
+        $XDG_CACHE_HOME/quality/db, or None when neither an absolute
+        XDG_CACHE_HOME nor an absolute HOME is given.
+    """
+    cache = environ.get("XDG_CACHE_HOME", "")
+    if os.path.isabs(cache):
+        return Path(cache) / "quality" / "db"
+    home = environ.get("HOME", "")
+    if os.path.isabs(home):
+        return Path(home) / ".cache" / "quality" / "db"
+    return None
+
+
+def intact(root: Path) -> bool:
+    """
+    Args:
+        root: Bundle directory.
+
+    Returns:
+        True when its manifest has the known format and its content matches
+        the manifest digest.
+    """
+    try:
+        document = json.loads((root / db.MANIFEST).read_bytes())
+        return isinstance(document, dict) and document.get("format") == db.FORMAT and db.tree_digest(root) == document.get("digest")
+    except (OSError, ValueError, QualityError):
+        return False
+
+
+def migrate_legacy(root: Path, environ: dict) -> None:
+    """
+    Args:
+        root: The default bundle directory, $XDG_STATE_HOME/quality/db.
+        environ: The caller's environment.
+
+    Raises:
+        QualityError: The state directory is a link, belongs to another user
+            or is writable by others.
+    """
+    old = legacy_location(environ)
+    if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink() or not intact(old):
+        return
+    db.guard_cache(root.parent)
+    try:
+        old.rename(root)
+    except OSError as error:
+        if error.errno == errno.EXDEV:
+            copy_legacy(old, root)
+
+
+def copy_legacy(old: Path, root: Path) -> None:
+    """
+    Args:
+        old: The valid legacy bundle on another filesystem.
+        root: The default bundle directory, which does not exist yet.
+    """
+    staging = Path(tempfile.mkdtemp(prefix=f".{root.name}.", dir=root.parent))
+    try:
+        copy = staging / root.name
+        shutil.copytree(old, copy, symlinks=True)
+        if intact(copy):
+            copy.rename(root)
+            shutil.rmtree(old, ignore_errors=True)
+    except OSError:
+        return
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def bundle_root(option: str | None, environ: dict) -> Path:
+    """
+    Args:
+        option: The --db value, or None.
+        environ: The caller's environment.
+
+    Returns:
+        location(), after a valid bundle at the legacy cache location moved
+        to an empty default location, once. --db never migrates.
+
+    Raises:
+        QualityError: As location() and migrate_legacy().
+    """
+    root = location(option, environ)
+    if not option:
+        migrate_legacy(root, environ)
+    return root
+
+
+def open_healed(root: Path, max_age_days: int, now: datetime, heal: Callable | None) -> db.Bundle:
+    """
+    Args:
+        root: Bundle directory.
+        max_age_days: Age from limits.yml after which the bundle is refused.
+        now: Current UTC time.
+        heal: Function without arguments that runs the database update, or
+            None to refuse a missing bundle as db.open_bundle() does.
+
+    Returns:
+        The bundle db.open_bundle() returns; a missing one is fetched once by
+        heal() and opened again. A corrupt, stale or foreign bundle is never
+        healed.
+
+    Raises:
+        QualityError: As db.open_bundle(); when heal() fails, the missing-bundle
+            message with the failure appended.
+    """
+    try:
+        return db.open_bundle(root, max_age_days, now)
+    except db.MissingBundle as missing:
+        if heal is None:
+            raise
+        sys.stderr.write(f"quality: no vulnerability database at {root}, running `quality db update` now\n")
+        try:
+            heal()
+        except QualityError as failure:
+            raise QualityError(f"{missing} (automatic update failed: {failure})") from None
+    return db.open_bundle(root, max_age_days, now)

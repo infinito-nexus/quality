@@ -13,11 +13,11 @@ from quality.db import (
     LICENSE_KEY,
     MANIFEST,
     file_digest,
-    location,
     locked_manifest,
     read_manifest,
     unreadable,
 )
+from quality.dbhome import location
 
 LATEST = "*"
 REBUILD_HINT = "run `quality db update --licenses <repo>`, which rebuilds it"

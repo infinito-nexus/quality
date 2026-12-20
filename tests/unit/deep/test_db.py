@@ -1,3 +1,4 @@
+import errno
 import os
 import stat
 from datetime import datetime, timedelta, timezone
@@ -5,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from quality import QualityError, db, modes
+from quality import QualityError, db, dbhome, modes
 from quality.environment import tool_environment
 from quality.legal import index
 from quality.process import Completed
 from quality.ruledata import load
-from tests.unit.deep.support import RULES
+from tests.unit.deep.support import DATA, RULES
 
 NOW = datetime(2026, 11, 11, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -23,18 +24,108 @@ def bundle_at(root: Path, date: datetime) -> Path:
     return root
 
 
-def test_location_prefers_option_then_xdg_then_home(tmp_path):
-    assert db.location(str(tmp_path / "x"), {}) == tmp_path / "x"
-    cache = {"XDG_CACHE_HOME": "/c", "HOME": "/h"}
-    assert db.location(None, cache) == Path("/c/quality/db")
-    assert db.location(None, {"XDG_CACHE_HOME": "rel", "HOME": "/h"}) == Path(
-        "/h/.cache/quality/db"
-    )
+def test_location_prefers_option_then_xdg_state_then_home(tmp_path):
+    assert dbhome.location(str(tmp_path / "x"), {}) == tmp_path / "x"
+    state = {"XDG_STATE_HOME": "/s", "XDG_CACHE_HOME": "/c", "HOME": "/h"}
+    assert dbhome.location(None, state) == Path("/s/quality/db")
+    assert dbhome.location(None, {"XDG_STATE_HOME": "rel", "HOME": "/h"}) == Path("/h/.local/state/quality/db")
 
 
 def test_location_without_any_root_names_the_key():
-    with pytest.raises(QualityError, match="XDG_CACHE_HOME"):
-        db.location(None, {"HOME": "relative"})
+    with pytest.raises(QualityError, match="XDG_STATE_HOME"):
+        dbhome.location(None, {"HOME": "relative"})
+
+
+def test_legacy_bundle_moves_once_to_the_state_directory(tmp_path):
+    cache = tmp_path / "cache"
+    state = tmp_path / "state"
+    old = bundle_at(cache / "quality" / "db", NOW)
+    digest = db.tree_digest(old)
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(state), "HOME": str(tmp_path)}
+    root = dbhome.bundle_root(None, environ)
+    assert root == state / "quality" / "db"
+    assert not old.exists()
+    assert db.open_bundle(root, 7, NOW).digest == digest
+    (root / db.TRIVY_DIR / "db" / "trivy.db").write_bytes(b"newer")
+    db.write_manifest(root, NOW, db.tree_digest(root))
+    bundle_at(old, NOW)
+    assert dbhome.bundle_root(None, environ) == root
+    assert (root / db.TRIVY_DIR / "db" / "trivy.db").read_bytes() == b"newer"
+    assert old.exists()
+
+
+def test_legacy_bundle_that_is_corrupt_stays_and_is_not_moved(tmp_path):
+    cache = tmp_path / "cache"
+    old = bundle_at(cache / "quality" / "db", NOW)
+    (old / db.TRIVY_DIR / "db" / "trivy.db").write_bytes(b"tampered")
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(tmp_path / "state"), "HOME": str(tmp_path)}
+    root = dbhome.bundle_root(None, environ)
+    assert not root.exists()
+    assert old.exists()
+
+
+def test_legacy_bundle_crossing_filesystems_is_copied_verified_and_removed(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    old = bundle_at(cache / "quality" / "db", NOW)
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(tmp_path / "state"), "HOME": str(tmp_path)}
+    real_rename = Path.rename
+
+    def rename(self, target):
+        if self == old:
+            raise OSError(errno.EXDEV, "cross-device")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    root = dbhome.bundle_root(None, environ)
+    assert db.open_bundle(root, 7, NOW).digest == db.tree_digest(root)
+    assert not old.exists()
+    assert sorted(path.name for path in root.parent.iterdir()) == ["db"]
+
+
+def test_option_never_migrates(tmp_path):
+    cache = tmp_path / "cache"
+    old = bundle_at(cache / "quality" / "db", NOW)
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(tmp_path / "state")}
+    assert dbhome.bundle_root(str(tmp_path / "other"), environ) == tmp_path / "other"
+    assert old.exists()
+
+
+def test_missing_bundle_runs_the_update_once_then_opens_it(tmp_path):
+    root = tmp_path / "db"
+    calls = []
+
+    def heal():
+        calls.append(1)
+        bundle_at(root, NOW)
+
+    assert dbhome.open_healed(root, 7, NOW, heal).root == root
+    assert calls == [1]
+
+
+def test_failed_update_keeps_the_loud_error_with_the_hint(tmp_path):
+    def heal():
+        raise QualityError("could not fetch https://x: URLError")
+
+    with pytest.raises(QualityError, match="no vulnerability database at .*run `quality db update`.*could not fetch"):
+        dbhome.open_healed(tmp_path / "absent", 7, NOW, heal)
+
+
+def test_without_an_update_function_a_missing_bundle_is_refused(tmp_path):
+    with pytest.raises(QualityError, match="run `quality db update`"):
+        dbhome.open_healed(tmp_path / "absent", 7, NOW, None)
+
+
+def test_stale_bundle_is_not_healed(tmp_path):
+    root = bundle_at(tmp_path / "db", NOW - timedelta(days=30))
+    with pytest.raises(QualityError, match="older than"):
+        dbhome.open_healed(root, 7, NOW, lambda: pytest.fail("healed a stale bundle"))
+
+
+def test_corrupt_bundle_is_not_healed(tmp_path):
+    root = bundle_at(tmp_path / "db", NOW)
+    (root / db.TRIVY_DIR / "db" / "trivy.db").write_bytes(b"tampered")
+    with pytest.raises(QualityError, match="does not match its digest"):
+        dbhome.open_healed(root, 7, NOW, lambda: pytest.fail("healed a corrupt bundle"))
 
 
 def test_missing_bundle_names_the_update_command(tmp_path):
@@ -318,7 +409,7 @@ def test_update_without_db_guards_the_default_cache(tmp_path, monkeypatch):
     target = tmp_path / "elsewhere"
     target.mkdir()
     (tmp_path / "quality").symlink_to(target)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(db, "update", lambda *_args: pytest.fail("fetched into a linked cache"))
     with pytest.raises(QualityError, match="is a link"):
         modes.update_database(None, None)
@@ -383,3 +474,27 @@ def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):
     target.symlink_to(tmp_path / "moved.json")
     with pytest.raises(QualityError, match="unreadable"):
         index.read_index(root)
+
+
+def database_options(root: Path, update_missing: bool) -> modes.Options:
+    return modes.Options("all", None, None, str(root), False, str(root.parent), None, None, update_missing)
+
+
+def test_check_updates_a_missing_bundle_exactly_once(tmp_path, monkeypatch):
+    root = tmp_path / "db"
+    calls = []
+
+    def fake_update(option, rules):
+        calls.append((option, rules))
+        bundle_at(root, datetime.now(timezone.utc).replace(microsecond=0))
+
+    monkeypatch.setattr(modes, "update_database", fake_update)
+    bundle = modes.open_database(database_options(root, True), DATA, modes.ALL_TIERS)
+    assert bundle.root == root.resolve()
+    assert calls == [(str(root), None)]
+
+
+def test_check_without_update_refuses_a_missing_bundle(tmp_path, monkeypatch):
+    monkeypatch.setattr(modes, "update_database", lambda *_args: pytest.fail("updated although refused"))
+    with pytest.raises(QualityError, match="no vulnerability database .*quality db update"):
+        modes.open_database(database_options(tmp_path / "db", False), DATA, modes.ALL_TIERS)
