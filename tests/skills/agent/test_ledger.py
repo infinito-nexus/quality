@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import subprocess
 
 import pytest
@@ -244,26 +245,26 @@ def test_a_row_holds_only_for_the_repository_it_names(tmp_path):
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", here, str(clone)], check=True)
     other = committed(tmp_path / "b", "two")
-    assert ledger.identity(here) == ledger.identity(str(clone)) != ledger.identity(other)
+    assert ledger.identity(here, "HEAD") == ledger.identity(str(clone), "HEAD") != ledger.identity(other, "HEAD")
     rows = [
-        {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": ledger.identity(here)},
+        {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": ledger.identity(here, "HEAD")},
         {"rule": RULE, "path": "b.py", "sha1": SHA, "repo_id": "unrelated"},
         {"rule": RULE, "path": "c.py", "sha1": SHA, "repo": other},
         {"rule": RULE, "path": "d.py", "sha1": SHA, "repo": str(tmp_path / "gone")},
         {"rule": RULE, "path": "e.py", "sha1": SHA},
     ]
     text = "\n".join(json.dumps(row) for row in rows)
-    assert ledger.parse(text, "l", ledger.identity(str(clone))) == {(RULE, "a.py", SHA, None)}
-    assert ledger.parse(text, "l", ledger.identity(other)) == {(RULE, "c.py", SHA, None)}
+    assert ledger.parse(text, "l", ledger.identity(str(clone), "HEAD")) == {(RULE, "a.py", SHA, None)}
+    assert ledger.parse(text, "l", ledger.identity(other, "HEAD")) == {(RULE, "c.py", SHA, None)}
 
 
 def test_an_inherited_git_dir_never_lends_another_repository_its_identity(tmp_path, monkeypatch):
     here = committed(tmp_path / "a", "one")
     other = committed(tmp_path / "b", "two")
-    own = ledger.identity(here)
+    own = ledger.identity(here, "HEAD")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "b" / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", other)
-    assert ledger.identity(here) == own != ledger.identity(other)
+    assert ledger.identity(here, "HEAD") == own != ledger.identity(other, "HEAD")
 
 
 @pytest.mark.parametrize("field", ["repo", "repo_id"])
@@ -274,10 +275,20 @@ def test_a_repository_that_is_no_string_is_a_malformed_row(field, value):
         ledger.parse(row, "l", "id")
 
 
+def test_a_revision_names_the_repository_of_its_own_history(tmp_path):
+    here = committed(tmp_path / "a", "one")
+    tip = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
+    author = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+    subprocess.run(["git", "checkout", "-q", "--orphan", "fresh"], cwd=here, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "fresh"], cwd=here, check=True, env={**os.environ, **author})
+    assert ledger.identity(here, tip) != ledger.identity(here, "HEAD")
+    assert ledger.identity(here, "--all") is None
+
+
 def test_a_directory_outside_a_repository_has_no_identity(tmp_path):
-    assert ledger.identity(str(tmp_path)) is None
-    assert ledger.identity(str(tmp_path / "gone")) is None
-    assert ledger.identity(None) is None
+    assert ledger.identity(str(tmp_path), "HEAD") is None
+    assert ledger.identity(str(tmp_path / "gone"), "HEAD") is None
+    assert ledger.identity(None, "HEAD") is None
 
 
 def test_a_row_from_a_one_line_file_never_accepts_the_line_inside_new_code():

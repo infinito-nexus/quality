@@ -132,20 +132,22 @@ def refusal(text: str, path: str, line: int | None, sha1: str) -> str | None:
     return f"--sha1 names no line of {path} and is not the sha1 of the whole file"
 
 
-def identity(root: str | None) -> str | None:
+def identity(root: str | None, revision: str) -> str | None:
     """
     Args:
         root: A directory, or None.
+        revision: The commit whose history names the repository.
 
     Returns:
-        The repository's identity: the sorted root commit ids of the git
-        repository at root, joined by commas; None for no directory, a
-        directory outside a repository, or a repository without a commit.
+        The repository's identity: the sorted root commit ids of revision's
+        history in the git repository at root, joined by commas; None for no
+        directory, a directory outside a repository, or a revision that does
+        not resolve.
     """
     if not isinstance(root, str) or not Path(root).is_dir():
         return None
     try:
-        names = sorted(diff.isolated_git(Path(root), "rev-list", "--max-parents=0", "HEAD").split())
+        names = sorted(diff.isolated_git(Path(root), "rev-list", "--max-parents=0", "--end-of-options", revision).split())
     except (OSError, diff.DiffError):
         return None
     return ",".join(names) or None
@@ -162,7 +164,7 @@ def parse(text: str, source: str, ident: str) -> set[Key]:
         (rule, path, sha1, context or None) of every row recorded for the
         repository ident, extended by its before and after hashes as tuples
         when it has them. A row names its repository in repo_id; one
-        without gets identity() of its repo path. A row of another
+        without gets identity() of its repo path's HEAD. A row of another
         repository, or whose repository cannot be identified, is read and
         checked but left out: an acceptance holds per repository.
 
@@ -188,7 +190,7 @@ def parse(text: str, source: str, ident: str) -> set[Key]:
         if not all(value is None or isinstance(value, str) for value in (named, path)):
             raise ValueError(f"{source}:{number}: repo_id and repo must be strings")
         if named is None:
-            named = known[path] if path in known else known.setdefault(path, identity(path))
+            named = known[path] if path in known else known.setdefault(path, identity(path, "HEAD"))
         if named == ident:
             keys.add(key + around)
     return keys
@@ -234,18 +236,19 @@ def listing(root: Path, ident: str) -> set[Key]:
     return parse(text, str(path), ident)
 
 
-def rows(repo: str) -> set[Key]:
+def rows(repo: str, revision: str) -> set[Key]:
     """
     Args:
         repo: The root of the repository being scanned.
+        revision: The commit the scanned findings come from.
 
     Returns:
-        The rows recorded for the repository at repo, whichever checkout of
-        it they were recorded in, in the shared ledger under the council
-        root and in its kept copy under the host-only root; none when repo
-        cannot be identified.
+        The rows recorded for the repository revision belongs to, whichever
+        checkout of it they were recorded in, in the shared ledger under the
+        council root and in its kept copy under the host-only root; none
+        when it cannot be identified.
     """
-    ident = identity(repo)
+    ident = identity(repo, revision)
     return set() if ident is None else listing(state.root(), ident) | listing(state.durable(), ident)
 
 

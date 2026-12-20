@@ -2,20 +2,21 @@ from quality import QualityError
 from quality.agent import ledger
 
 
-def rows(repo: str) -> set:
+def rows(repo: str, revision: str) -> set:
     """
     Args:
         repo: The reviewed repository's root.
+        revision: The commit the reviewed change ends at.
 
     Returns:
-        ledger.rows(repo): the shared accepted-findings ledger and its kept
-        copy, the two listings security.py reads.
+        ledger.rows(repo, revision): the shared accepted-findings ledger and
+        its kept copy, the two listings security.py reads.
 
     Raises:
         QualityError: A ledger is unreadable or holds a malformed row.
     """
     try:
-        return ledger.rows(repo)
+        return ledger.rows(repo, revision)
     except ValueError as error:
         raise QualityError(str(error)) from None
     except OSError as error:

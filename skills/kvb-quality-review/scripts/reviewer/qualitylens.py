@@ -13,7 +13,7 @@ from quality.ruledata import RuleData
 from . import ledger
 from .document import Result, failed, skipped
 from .options import ALL, BASE, RANGE, STAGED, Request
-from .target import Change, PinnedRepo, blob_text, finding_blobs
+from .target import HEAD, Change, PinnedRepo, blob_text, finding_blobs
 
 QUALITY = "quality"
 DEEP = "quality-deep"
@@ -136,7 +136,7 @@ def accepted_out(change: Change, pairs: list) -> list:
         The pairs without the legal and architecture findings a row of the
         shared accepted-findings ledger accepts.
     """
-    reviewed = ledger.rows(change.repo.root)
+    reviewed = ledger.rows(change.repo.root, HEAD if change.pin is None else change.pin)
     bound = [index for index, (_hit, item) in enumerate(pairs) if item["lens"] in LEDGER_LENSES]
     items = [pairs[index][1] for index in bound]
     flags = ledger.kept(items, ledger_texts(change, items, reviewed), reviewed)
