@@ -10,31 +10,7 @@ from quality.environment import tool_environment
 from quality.legal import index
 from quality.process import Completed
 from quality.ruledata import load
-from tests.unit.deep.support import RULES
-
-NOW = datetime(2026, 11, 11, 12, 0, 0, tzinfo=timezone.utc)
-
-
-def bundle_at(root: Path, date: datetime) -> Path:
-    (root / db.TRIVY_DIR / "db").mkdir(parents=True)
-    (root / db.TRIVY_DIR / "db" / "trivy.db").write_bytes(b"trivy")
-    (root / db.OSV_DIR).mkdir()
-    db.write_manifest(root, date, db.tree_digest(root))
-    return root
-
-
-def test_location_prefers_option_then_xdg_then_home(tmp_path):
-    assert db.location(str(tmp_path / "x"), {}) == tmp_path / "x"
-    cache = {"XDG_CACHE_HOME": "/c", "HOME": "/h"}
-    assert db.location(None, cache) == Path("/c/quality/db")
-    assert db.location(None, {"XDG_CACHE_HOME": "rel", "HOME": "/h"}) == Path(
-        "/h/.cache/quality/db"
-    )
-
-
-def test_location_without_any_root_names_the_key():
-    with pytest.raises(QualityError, match="XDG_CACHE_HOME"):
-        db.location(None, {"HOME": "relative"})
+from tests.unit.deep.support import DATA, NOW, RULES, bundle_at
 
 
 def test_missing_bundle_names_the_update_command(tmp_path):
@@ -318,7 +294,7 @@ def test_update_without_db_guards_the_default_cache(tmp_path, monkeypatch):
     target = tmp_path / "elsewhere"
     target.mkdir()
     (tmp_path / "quality").symlink_to(target)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(db, "update", lambda *_args: pytest.fail("fetched into a linked cache"))
     with pytest.raises(QualityError, match="is a link"):
         modes.update_database(None, None)
@@ -373,6 +349,15 @@ def test_license_index_is_absent_without_a_bundle_or_an_index(tmp_path):
     assert index.read_index(bundle_at(tmp_path / "old", NOW)) is None
 
 
+def test_license_index_source_reads_a_legacy_bundle_after_copying_it(tmp_path):
+    cache = tmp_path / "cache"
+    licensed_bundle(cache / "quality" / "db", PACKAGES)
+    state = tmp_path / "state"
+    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(state), "HOME": str(tmp_path)}
+    assert index.source(None, environ)() == PACKAGES
+    assert index.read_index(state / "quality" / "db") == PACKAGES
+
+
 def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):
     root = licensed_bundle(tmp_path / "bundle", PACKAGES)
     (tmp_path / "link").symlink_to(root)
@@ -383,3 +368,27 @@ def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):
     target.symlink_to(tmp_path / "moved.json")
     with pytest.raises(QualityError, match="unreadable"):
         index.read_index(root)
+
+
+def database_options(root: Path, update_missing: bool) -> modes.Options:
+    return modes.Options("all", None, None, str(root), False, str(root.parent), None, None, update_missing)
+
+
+def test_check_updates_a_missing_bundle_exactly_once(tmp_path, monkeypatch):
+    root = tmp_path / "db"
+    calls = []
+
+    def fake_update(option, rules):
+        calls.append((option, rules))
+        bundle_at(root, datetime.now(timezone.utc).replace(microsecond=0))
+
+    monkeypatch.setattr(modes, "update_database", fake_update)
+    bundle = modes.open_database(database_options(root, True), DATA, modes.ALL_TIERS)
+    assert bundle.root == root.resolve()
+    assert calls == [(str(root), None)]
+
+
+def test_check_without_update_refuses_a_missing_bundle(tmp_path, monkeypatch):
+    monkeypatch.setattr(modes, "update_database", lambda *_args: pytest.fail("updated although refused"))
+    with pytest.raises(QualityError, match="no vulnerability database .*quality db update"):
+        modes.open_database(database_options(tmp_path / "db", False), DATA, modes.ALL_TIERS)

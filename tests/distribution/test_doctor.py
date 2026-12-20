@@ -142,7 +142,7 @@ def test_built_doctor_runs_under_env_i(tmp_path):
         assert f"{name} {pins[name]['version']} {pins[name]['path']}" in result.stdout.splitlines(), name
     unset = subprocess.run(["env", "-i", str(quality), "doctor"], capture_output=True, text=True, check=False)
     assert unset.returncode == 2
-    assert "quality: gap: vulnerability database: environment is missing key 'XDG_CACHE_HOME'" in unset.stderr
+    assert "quality: gap: vulnerability database: environment is missing key 'XDG_STATE_HOME'" in unset.stderr
     assert unset.stdout.splitlines()[:-1] == result.stdout.splitlines()[:-1]
 
 

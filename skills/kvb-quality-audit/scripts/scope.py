@@ -197,15 +197,26 @@ def put(folder: Path, name: str, text: str) -> None:
         os.close(directory)
 
 
-def signed(root: Path, tag: str) -> bool:
-    verified = subprocess.run(["git", "verify-tag", f"refs/tags/{tag}"], cwd=root, capture_output=True, check=False)
-    return verified.returncode == 0
+def signed(root: Path, tag: str, oid: str) -> bool:
+    """
+    Args:
+        root: The repository.
+        tag: The tag name its header must carry.
+        oid: The tag object id, resolved once, so verification, header and
+            the peeled commit all read the same object.
+    """
+    verified = subprocess.run(["git", "verify-tag", oid], cwd=root, capture_output=True, check=False)
+    if verified.returncode != 0:
+        return False
+    header = subprocess.run(["git", "cat-file", "tag", oid], cwd=root, capture_output=True, check=False)
+    return header.returncode == 0 and b"\ntag " + tag.encode() + b"\n" in b"\n" + header.stdout.partition(b"\n\n")[0] + b"\n"
 
 
 def release_start(root: Path) -> str:
     """
     Returns:
-        The newest vX.Y.Z tag on the first-parent line of HEAD whose
+        The commit id, read from refs/tags/ so no same-named ref can
+        shadow it, of the newest vX.Y.Z tag on the first-parent line of HEAD whose
         signature `git verify-tag` accepts: a tag on a merged side commit
         never moves the start past that commit, a prerelease, nightly or
         four-part tag never counts as a release, and neither does an
@@ -214,8 +225,12 @@ def release_start(root: Path) -> str:
     """
     line = set(git(root, "rev-list", "--first-parent", "HEAD").split())
     for tag in git(root, "tag", "--merged", "HEAD", "--list", TAGS, "--sort=-v:refname").split():
-        if RELEASE.fullmatch(tag) and git(root, "rev-parse", f"{tag}^{{commit}}").strip() in line and signed(root, tag):
-            return tag
+        if not RELEASE.fullmatch(tag):
+            continue
+        oid = git(root, "rev-parse", f"refs/tags/{tag}").strip()
+        commit = git(root, "rev-parse", f"{oid}^{{commit}}").strip()
+        if commit in line and signed(root, tag, oid):
+            return commit
     raise Usage("no vX.Y.Z tag that git verify-tag accepts lies on the first-parent line of HEAD: pass --range <a>..<b>")
 
 

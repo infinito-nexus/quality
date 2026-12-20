@@ -145,6 +145,8 @@ quality-check:
     run_seconds: 3600
     concurrency: 2
     session_hours: 8
+    sessions_per_subject: 5
+    sessions_total: 10000
     captcha_cost: 5000
     captcha_seconds: 300
     state_bytes: 268435456

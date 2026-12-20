@@ -22,6 +22,7 @@ GZIP_BYTES_KEY = "sarif_max_gzip_bytes"
 AUDIT_TOOL = "kvb-quality-audit"
 AUDIT_PREFIX = "run-"
 AUDIT_PROPERTIES = ("verdict", "range", "tree")
+AUDIT_BINDING = "audit-binding.json"
 AUDIT_RULES = {
     "confirmed": "A vulnerability the release audit confirmed",
     "needs_validation": "A suspected vulnerability the release audit has not validated yet",
@@ -174,8 +175,11 @@ def audit_run(folder: Path) -> dict:
         `properties`. Rejected findings refute a suspicion and stay out.
 
     Raises:
-        QualityError: The directory is no audit run or a file in it does not
-            follow the audit's schema.
+        QualityError: The directory is no audit run, a file in it does not
+            follow the audit's schema, or the range its `audit-binding.json`
+            names differs from the attestation's: a run left by an earlier
+            request under the same tree, beside a newer attestation such as a
+            docs-only skip, never lends it findings.
     """
     tree = folder.name.removeprefix(AUDIT_PREFIX)
     if not folder.name.startswith(AUDIT_PREFIX) or not tree:
@@ -183,6 +187,10 @@ def audit_run(folder: Path) -> dict:
         raise QualityError(message)
     try:
         attestation = json.loads((folder.parent / f"attestation-{tree}.json").read_text(encoding="utf-8"))
+        bound = json.loads((folder / AUDIT_BINDING).read_text(encoding="utf-8"))
+        if bound["range"] != attestation["range"]:
+            message = f"--audit {folder} holds the run of another request than its attestation: {bound['range']}"
+            raise QualityError(message)
         findings = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
         if not isinstance(findings, list):
             raise TypeError(findings)

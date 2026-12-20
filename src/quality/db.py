@@ -56,6 +56,10 @@ CREDENTIAL_PATTERNS = (
 )
 
 
+class MissingBundle(QualityError):
+    pass
+
+
 @dataclass(frozen=True)
 class Bundle:
     """
@@ -80,29 +84,6 @@ class Bundle:
 
     def osv_cache(self) -> Path:
         return self.root / OSV_DIR
-
-
-def location(option: str | None, environ: dict) -> Path:
-    """
-    Args:
-        option: The --db value, or None.
-        environ: The caller's environment.
-
-    Returns:
-        The bundle directory: --db, else $XDG_CACHE_HOME/quality/db.
-
-    Raises:
-        QualityError: Neither --db, an absolute XDG_CACHE_HOME nor an absolute HOME is given.
-    """
-    if option:
-        return Path(option).absolute()
-    cache = environ.get("XDG_CACHE_HOME", "")
-    if os.path.isabs(cache):
-        return Path(cache) / "quality" / "db"
-    home = environ.get("HOME", "")
-    if not os.path.isabs(home):
-        raise QualityError("environment is missing key 'XDG_CACHE_HOME' and --db is not given")
-    return Path(home) / ".cache" / "quality" / "db"
 
 
 def write_manifest(root: Path, date: datetime, digest: str, licenses: str | None = None) -> None:
@@ -140,7 +121,7 @@ def locked_manifest(root: Path):
     try:
         handle = path.open("rb")
     except (FileNotFoundError, NotADirectoryError):
-        raise QualityError(f"no vulnerability database at {root}: {UPDATE_HINT}") from None
+        raise MissingBundle(f"no vulnerability database at {root}: {UPDATE_HINT}") from None
     except OSError:
         raise unreadable(root) from None
     fcntl.flock(handle, fcntl.LOCK_SH)
@@ -449,9 +430,19 @@ def retire(work: Path, root: Path) -> None:
     if retired.is_symlink() or not retired.is_dir():
         raise QualityError(f"{root} turned into a link or file during the update, left it at {retired}")
     work.rename(root)
-    for directory in [retired, *(path for path in retired.rglob("*") if path.is_dir() and not path.is_symlink())]:
-        directory.chmod(directory.stat().st_mode | stat.S_IWUSR)
+    writable(retired)
     shutil.rmtree(retired)
+
+
+def writable(tree: Path) -> None:
+    """
+    Args:
+        tree: A directory of this user, made writable to its owner in every
+            directory level so it can be renamed into another parent or removed,
+            also when it was copied from a read-only bundle.
+    """
+    for directory in [tree, *(path for path in tree.rglob("*") if path.is_dir() and not path.is_symlink())]:
+        directory.chmod(directory.stat().st_mode | stat.S_IWUSR)
 
 
 def update(root: Path, data: RuleData, path_value: str, environ: dict, licenses=None) -> Bundle:

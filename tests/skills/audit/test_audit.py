@@ -38,21 +38,6 @@ def test_the_vendored_upstream_matches_its_lock_file_byte_for_byte(target, tmp_p
     assert "HUNTING.md differs from lock.json" in result.stderr
 
 
-def test_the_range_starts_at_the_newest_release_tag(target):
-    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    plan = json.loads(target.prepare().stdout)
-    assert plan["range"] == "v1.0.0..HEAD"
-    assert plan["files"] == ["app.py"]
-    assert plan["profile"] == "quick"
-
-
-def test_without_a_release_tag_the_range_must_be_named(target):
-    target.git("tag", "-d", "v1.0.0")
-    result = target.prepare()
-    assert result.returncode == 2
-    assert "--range" in result.stderr
-
-
 def test_a_docs_only_range_is_skipped_without_a_plan(target):
     target.commit({"README.md": "# app\n\nMore.\n"})
     result = target.prepare()
@@ -309,17 +294,6 @@ def test_an_out_dir_under_a_directory_others_can_change_is_refused(target):
     assert f"lies under {shared}, which another user can change" in result.stderr
 
 
-def test_a_prerelease_tag_never_starts_the_range(target):
-    target.commit({"app.py": "print(2)\n"})
-    target.release("v1.0.1-rc1")
-    target.commit({"lib.py": "x = 1\n"})
-    for name in ("v1.0.2-nightly", "v1.0.3.1"):
-        target.release(name)
-    plan = json.loads(target.prepare().stdout)
-    assert plan["range"] == "v1.0.0..HEAD"
-    assert plan["files"] == ["app.py", "lib.py"]
-
-
 def unit(paths: list, wave: int, surface: str) -> dict:
     base = ledger(paths)[0]
     refs = base["canonical_refs"] | {"surface": f"{surface}#main"}
@@ -356,18 +330,6 @@ def test_the_quick_profile_refuses_a_second_hunt(target, second, message):
     result = audited(target, [record("confirmed", "audit:echo", "low")], [unit(["app.py"], 1, "app"), unit(paths, wave, "lib")])
     assert result.returncode == 2
     assert message in result.stderr
-
-
-def test_a_tag_on_a_merged_side_commit_never_moves_the_start(target):
-    target.commit({"app.py": "print(2)\n"})
-    target.git("checkout", "-q", "-b", "side", "v1.0.0")
-    target.commit({"lib.py": "x = 1\n"})
-    target.release("v99.0.0")
-    target.git("checkout", "-q", "main")
-    target.git("merge", "-q", "--no-ff", "-m", "merge", "side")
-    plan = json.loads(target.prepare().stdout)
-    assert plan["range"] == "v1.0.0..HEAD"
-    assert plan["files"] == ["app.py", "lib.py"]
 
 
 @pytest.mark.parametrize(

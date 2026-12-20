@@ -13,7 +13,7 @@ from quality_web.settings import load
 from quality_web.spool import Spool
 
 FORM_OVERHEAD_BYTES = 65536
-ERRORS = (400, 403, 404, 413, 429)
+ERRORS = (400, 403, 404, 413, 429, 503)
 SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow",

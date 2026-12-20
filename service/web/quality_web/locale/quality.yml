@@ -46,5 +46,6 @@
   "error.404": "There is no such page or report.",
   "error.413": "The submission is larger than the upload limit.",
   "error.429": "Too many submissions right now. Please try again later.",
+  "error.503": "Sign-in is full right now. Please try again later.",
   "message.back": "Back"
 }
