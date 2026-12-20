@@ -27,6 +27,15 @@ def thread_count(text: str) -> int:
     return int(text)
 
 
+def add_database_options(command: argparse.ArgumentParser) -> None:
+    """
+    Args:
+        command: The check or image subparser that reads the vulnerability bundle.
+    """
+    command.add_argument("--db", metavar="DIR")
+    command.add_argument("--no-db-update", action="store_true")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="quality", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=f"quality {__version__}")
@@ -39,10 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--json", action="store_true", dest="as_json")
     check.add_argument("--verbose", action="store_true")
     check.add_argument("--rules", metavar="DIR")
-    check.add_argument("--db", metavar="DIR")
+    add_database_options(check)
     check.add_argument("--threads", metavar="N", type=thread_count)
     check.add_argument("--rule", metavar="ID", action="append")
     check.add_argument("--sarif", metavar="FILE")
+    check.add_argument("--waivers-from", metavar="REF")
     check.add_argument("--audit", metavar="DIR")
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
@@ -72,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     image = commands.add_parser("image", allow_abbrev=False)
     image.add_argument("targets", nargs="+", metavar="REF")
     image.add_argument("--json", action="store_true", dest="as_json")
-    image.add_argument("--db", metavar="DIR")
+    add_database_options(image)
     image.add_argument("--rules", metavar="DIR")
     return parser
 
@@ -130,7 +140,7 @@ def execute_check(args: argparse.Namespace) -> int:
         on_github = checked_hosted(cwd, args.rules, os.environ)
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, visibility)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, not args.no_db_update, visibility, args.waivers_from)
     outcome = check(options)
     if args.github:
         from quality.bots.online import online_outcome
@@ -153,8 +163,10 @@ def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
     Raises:
         QualityError: --sarif comes without --all, whose full scan alone may
             replace a tool's earlier upload, or with --rule, or --audit
-            without --sarif.
+            without --sarif, or --waivers-from without --all.
     """
+    if args.waivers_from is not None and mode != "all":
+        raise QualityError("--waivers-from needs --all: --base already takes hard-rule waivers from the base")
     if args.sarif is not None and mode != "all":
         message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
         raise QualityError(message)
@@ -172,7 +184,7 @@ def execute_image(args: argparse.Namespace) -> int:
         return report(args.targets[1:], args.as_json)
     from quality.image.scan import scan
 
-    return scan(args.targets, args.rules, args.db, args.as_json)
+    return scan(args.targets, args.rules, args.db, not args.no_db_update, args.as_json)
 
 
 def execute_coverage(args: argparse.Namespace) -> int:
@@ -185,7 +197,7 @@ def execute_coverage(args: argparse.Namespace) -> int:
 
     scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
     try:
-        session = open_session(Options(COVERAGE, None, args.rules, None, False, os.getcwd(), None, None), scratch)
+        session = open_session(Options(COVERAGE, None, args.rules, None, False, os.getcwd(), None, None, False), scratch)
         snapshot = session.snapshot(session.repo.index_entries(), "head")
         counted = snapshot.census()
         files = {path: snapshot.kinds_of(path) for path in snapshot.paths()}

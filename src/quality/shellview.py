@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from quality import heredoc
+from quality.shellgroups import simple_command
 
 CODE = "code"
 DOUBLE = "double"
@@ -30,13 +31,11 @@ PRINTERS = (b"echo", b"printf", b"print", b":")
 SHELL = re.compile(rb"(?:[^=]*/)?(?:(?:ba|da|z|k|a|mk|ya|tc|c|fi)?sh|su|runuser)")
 CODE_FLAG = re.compile(rb"-[A-Za-z]*c[A-Za-z]*")
 OPTION = re.compile(rb"[-+][A-Za-z]+|--[A-Za-z-]*")
-REDIRECT = re.compile(rb"[0-9]*(?:&>>?|[<>]+&?[0-9-]*)")
-GROUP = re.compile(rb"\$?\([^()]*\)|`[^`]*`")
 POSITIONAL = b"\x1f"
 SIMPLE_COMMAND = rb"(?:[^;&|<>]|[<>]&|[<>](?!&)|&>)*"
 PIPED = re.compile(SIMPLE_COMMAND + rb"\|(?!\|)")
 CONTINUED = re.compile(SIMPLE_COMMAND + rb"\\$")
-TRAILING = re.compile(rb"[\s;]*(?:" + heredoc.COMMENT + rb")?$")
+TRAILING = b" \t\n\r\f\v;"
 STARTS = rb"""
     (?P<escape>\\(?:[^\n]|\Z))
     | (?P<ansi>\$')
@@ -97,6 +96,8 @@ class Lex:
     floor: int = 0
     closed_at: int = -1
     closed_out: int = 0
+    argued_out: int = -1
+    argued: bytes | None = None
 
 
 def code_view(data: bytes, levels: int, window: int) -> bytes:
@@ -154,13 +155,13 @@ class Script:
             body = self.bodies.pop()
             head, line, self.carried = line[: body[1]], line[body[1] :], body[2]
         heredocs, stack = self.shown(index, head, line, body is not None)
-        found = body[3] if body else []
-        if heredocs and not found:
+        found, at = body[3:] if body else ([], 0)
+        if heredocs and at == len(found):
             limit = self.bodies[-1][0] if self.bodies else len(self.lines)
             enclosed = any(kind not in (CODE, PAREN) for kind in stack)
-            found = heredoc.ends_of(self.ends, index, heredocs, limit, enclosed)
-        if found:
-            self.bodies.append((*found[0], self.carried, found[1:]))
+            found, at = heredoc.ends_of(self.ends, index, heredocs, limit, enclosed), 0
+        if at < len(found):
+            self.bodies.append((*found[at], self.carried, found, at + 1))
             self.carried = None
 
     def shown(self, index: int, head: bytes, line: bytes, ended: bool) -> tuple:
@@ -205,7 +206,8 @@ def continued(view: bytes) -> bytes:
         That view without a trailing comment or `;`, then a copy of it that
         continues into the next line.
     """
-    code = TRAILING.sub(b"", view, count=1)
+    comment = heredoc.COMMENT_TEXT.search(view)
+    code = (view if comment is None else view[: comment.start()]).rstrip(TRAILING)
     return code + SEPARATOR + code + b" \\"
 
 
@@ -286,7 +288,21 @@ def argument_end(lex: Lex) -> bytes | None:
         view, is no code. Otherwise what follows its view: nothing after an
         argument of `eval` or `trap` in command position, and POSITIONAL, the
         unit separator 0x1F, after the code argument of a shell, `su` or
-        `runuser`, see code_argument().
+        `runuser`, see code_argument(). Read once per length of the view,
+        so quotes that add nothing to it, as a run of `""`, read it once.
+    """
+    if lex.argued_out != len(lex.out):
+        lex.argued_out, lex.argued = len(lex.out), command_end(lex)
+    return lex.argued
+
+
+def command_end(lex: Lex) -> bytes | None:
+    """
+    Args:
+        lex: As for argument_end().
+
+    Returns:
+        argument_end() of the view as it stands.
     """
     tail = bytes(lex.out[-lex.window :])
     hinted = any(word in tail for word in HEAD_HINTS)
@@ -299,14 +315,6 @@ def argument_end(lex: Lex) -> bytes | None:
     if evaluated(words):
         return b""
     return POSITIONAL if code_argument(words) else None
-
-
-def simple_command(tail: bytes) -> bytes:
-    tail = REDIRECT.sub(b" ", tail)
-    count = 1
-    while count:
-        tail, count = GROUP.subn(b"_", tail)
-    return tail
 
 
 def evaluated(words: list) -> bool:

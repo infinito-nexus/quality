@@ -401,6 +401,35 @@ def test_markup_blocks_and_attributes_alike_in_every_format(target):
     assert markup_check(target) == sorted((rule, f"hit/{path}", line, value) for path in MARKUP_FORMATS for rule, line, value in expected)
 
 
+@pytest.mark.parametrize(("lines", "expected"), [(12, [("clean.inline-style", "page.html", 1, 12)]), (11, [])])
+def test_a_html_style_of_twelve_logical_lines_is_one_finding_and_eleven_none(target, lines, expected):
+    target.write("page.html", style_block(lines, "<style>"))
+    target.commit()
+    assert markup_check(target) == expected
+
+
+def script_block(lines: int, opening: str) -> str:
+    return opening + "\n" + "".join(f"call{index}();\n" for index in range(lines)) + "</script>\n"
+
+
+def test_a_page_with_the_measured_skills_index_blocks_flags_the_three_large_ones(target):
+    page = (
+        style_block(543, '<style nonce="{{ nonce }}">')
+        + script_block(189, '<script nonce="{{ nonce }}">')
+        + script_block(103, '<script nonce="{{ nonce }}">')
+        + script_block(11, '<script nonce="{{ nonce }}">')
+        + script_block(2, '<script nonce="{{ nonce }}">')
+    )
+    target.write("orchestrator/templates/index.html.j2", page)
+    target.commit()
+    path = "orchestrator/templates/index.html.j2"
+    assert markup_check(target) == [
+        ("clean.inline-script", path, 546, 189),
+        ("clean.inline-script", path, 737, 103),
+        ("clean.inline-style", path, 1, 543),
+    ]
+
+
 def test_a_jinja_page_measures_its_blocks_with_template_tags_as_text(target):
     includes = "".join(f'{{% include "part{index}.js" %}}\n\n' for index in range(12))
     page = (

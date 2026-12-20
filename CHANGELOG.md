@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.6.0] - 2026-12-19
+
+Added:
+
+- Rules: *clean.inline-sql* flags SQL statements written inline in DB calls
+- Rules: *clean.inline-style* and *clean.inline-handler* flag inline CSS, JS
+- Rules: *clean.inline-shell-logic* flags shell logic in workflow run blocks
+- Rules: *clean.duplicate-port* defines each port in one place
+- Rules: *clean.duplicate-id* flags repeated user and group ids in Dockerfiles
+- Rules: *test.fixture-copy* flags fixtures that copy a static file
+- Rules: *test.value-pinning* flags tests that restate repository config
+- Rules: *test.declares-inputs* runs passledger lint
+- SARIF: *quality check --all --sarif* writes one code scanning run per tool
+- Report: a clone finding names every other side of the clone
+- Score: the score block prints branch and history awareness
+- Score: *--pr-table* prints a per-commit table for pull request bodies
+- Bots: Dependabot updates are grouped weekly and wait a cooldown
+
+Changed:
+
+- Rules: text-presence findings take no waivers; unwaivable rules refuse them
+- SARIF: waived findings leave the code scanning upload
+- Audit: a docs-only range is audited when a file or doc chain reaches it
+
+Fixed:
+
+- Rules: shell, heredoc, markup, Jinja and glob scans stay linear in input
+- Rules: PCRE2 patterns are bounded against hostile lines
+- Rules: a timed-out tool chunk reruns in halves instead of failing the run
+- Check: tool threads and parallelism follow the available memory
+- Check: SIGTERM kills tool processes and cleans up temporary directories
+- Security: MEDUSA findings keep YAML line numbers and accepted rows
+- Audit: runs are bound to their tree; accept commands stay exact
+- Release: the tag is verified with the default branch's gate and signers
+- Web: login flows are signed; renders, quotas and report storage are bounded
+- Web: stored reports are charged their real inode cost
+- Install: build backend and runtime dependencies are pinned by hash
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, audit, web, SARIF
+
 ## [1.5.0] - 2026-12-01
 
 Added:

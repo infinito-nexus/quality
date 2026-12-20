@@ -6,6 +6,7 @@ from pathlib import Path
 
 from quality import QualityError, __version__
 from quality.modes import FAST, Options, check, check_base, open_session, tier_of
+from quality.optout import TOOL_OFF
 from quality.report import architecture_of, legal_of, public_finding
 from quality.ruledata import RuleData
 
@@ -22,6 +23,7 @@ LENSES = (QUALITY, LEGAL, ARCHITECTURE)
 LEDGER_LENSES = (LEGAL, ARCHITECTURE)
 CHECK_MODES = {STAGED: "staged", ALL: "all", BASE: "base", RANGE: "base"}
 DATABASE_NOTE = "vulnerability database:"
+NOT_COVERED = "not_covered: "
 UNCHECKED_MARK = "~"
 DIGEST_LENGTH = 16
 STAGED_DEEP = "quality check --staged runs the fast tier only"
@@ -63,7 +65,7 @@ def options_of(request: Request, change: Change, data: RuleData, deep: bool) -> 
         fast tier's rules, so it needs no database.
     """
     fast = None if deep or request.mode == STAGED else [rule.id for rule in data.rules if tier_of(rule) == FAST]
-    return Options(CHECK_MODES[request.mode], change.base, None, request.db, False, change.repo.root, None, fast)
+    return Options(CHECK_MODES[request.mode], change.base, None, request.db, False, change.repo.root, None, fast, False)
 
 
 def outcome_of(options: Options, pin: str | None):
@@ -234,7 +236,8 @@ def lens_results(outcome, pairs: list, version: str) -> list:
 
     Returns:
         The results of the quality, legal and architecture lenses; rules the
-        check left pending are a tool error of the quality lens.
+        check left pending are a tool error of the quality lens, and every
+        rule a not_covered note names is skipped with its reason.
     """
     pending = f"pending rules: {', '.join(outcome.incomplete)}" if outcome.incomplete else None
     scores = scores_of(outcome, [hit for hit, _item in pairs])
@@ -243,4 +246,19 @@ def lens_results(outcome, pairs: list, version: str) -> list:
         Result(QUALITY, version, grouped[QUALITY], {}, None, pending),
         Result(LEGAL, version, grouped[LEGAL], {LEGAL: scores[LEGAL]}, None, None),
         Result(ARCHITECTURE, version, grouped[ARCHITECTURE], {ARCHITECTURE: scores[ARCHITECTURE]}, None, None),
+        *uncovered_rules(outcome.notes),
     ]
+
+
+def uncovered_rules(notes: list) -> list:
+    """
+    Args:
+        notes: The notes of `quality check`.
+
+    Returns:
+        One skipped result per rule a not_covered note names, such as one
+        whose unbundled tool is not on PATH, named after the rule with the
+        note's reason; a tool the repository switched off stays out.
+    """
+    found = [note.removeprefix(NOT_COVERED) for note in notes if note.startswith(NOT_COVERED) and not note.startswith(TOOL_OFF)]
+    return [skipped(*note.partition(": ")[::2]) for note in dict.fromkeys(found)]

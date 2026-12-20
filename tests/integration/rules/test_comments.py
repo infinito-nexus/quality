@@ -229,6 +229,23 @@ COMMENT_EDGES = {
         [4, 6, 9, 11, 15, 16, 18, 19],
         [21],
     ),
+    "covers.py": (
+        "# covers: roles/app/vars/main.yml\n"
+        "# covers: re:^docs/.*\\.md$ data/** reason: the suite reads every fixture\n"
+        "# Covers: roles/app/vars/main.yml\n"
+        "# the loop covers: every mirror\n"
+        "x = 1\n",
+        [3, 4],
+        [],
+    ),
+    "covers.js": (
+        "// covers: src/Payment/*.js\n"
+        "/* covers: fixtures/** */\n"
+        "// covers:\n"
+        "export const a = 1;\n",
+        [3],
+        [],
+    ),
 }
 
 
@@ -400,6 +417,27 @@ def test_a_malformed_declaration_exits_2(target, content, key):
     result = target.check("--staged", "--json")
     assert result.returncode == 2
     assert f"{DECLARATION}: {key}" in result.stderr
+
+
+def test_a_declaration_the_parent_side_cannot_read_does_not_abort_the_comparison(target):
+    target.write(DECLARATION, "directive: []\n")
+    target.write("b.py", "y = 2\n")
+    target.start_feature("base")
+    target.write(DECLARATION, CORE_SPELLING)
+    target.write("a.py", "# narration of the next line\nx = 1\n")
+    target.advance("base")
+    result = target.judge("base", "--json")
+    assert result.returncode == 1, result.stderr
+    assert findings_of_rule(result, "clean.comment") == [("a.py", 1)]
+
+
+def test_a_declaration_the_head_side_cannot_read_still_exits_2(target):
+    target.write("b.py", "y = 2\n")
+    target.start_feature("base")
+    target.write(DECLARATION, "directive: []\n")
+    target.write("a.py", "x = 1\n")
+    target.advance("base")
+    assert target.judge("base", "--json").returncode == 2
 
 
 def test_a_declaration_added_in_the_change_applies_to_it(target):

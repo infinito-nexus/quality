@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from quality import QualityError
+from quality.patch import parse_added_lines
 from quality.process import kill_group, run
 
 CONFIG_OVERRIDES = (
@@ -52,6 +53,7 @@ class Change:
     old_path: str
     mode: str
     oid: str
+    old_oid: str
 
 
 def hardened_env(path_value: str, inherited: dict, trusted: Path | None) -> dict:
@@ -99,7 +101,8 @@ def parse_raw_diff(raw: bytes) -> list:
 
     Returns:
         Change records. `path` is the new path, or the old one when deleted.
-        `old_path` is empty when added.
+        `old_path` is empty when added; `old_oid` is the object the change
+        starts from, all zeros when added.
     """
     tokens = iter(raw.split(b"\0"))
     changes = []
@@ -114,7 +117,7 @@ def parse_raw_diff(raw: bytes) -> list:
         if letter == "M" and old_oid == new_oid and old_mode != new_mode:
             status = "mode"
         old_path = "" if old_mode == ZERO_MODE else first
-        changes.append(Change(status, second, old_path, new_mode, new_oid))
+        changes.append(Change(status, second, old_path, new_mode, new_oid, old_oid))
     return changes
 
 
@@ -149,41 +152,6 @@ def parse_index_listing(raw: bytes) -> list:
             mode, oid, _stage = meta.decode("ascii").split(" ")
             entries.append(Entry(mode, oid, os.fsdecode(path)))
     return entries
-
-
-def parse_added_lines(raw: bytes) -> dict:
-    """
-    Args:
-        raw: `git diff-* -p -U0` output.
-
-    Returns:
-        Per new-side path the line numbers the patch adds. The lines a hunk
-        header counts are content, never a header, and a `+++ ` line counts
-        as a file header only right after a `--- ` line; the tab git appends
-        to a name holding a space is dropped. A path git quotes in that
-        header is left out, and so is a deleted file.
-    """
-    added = {}
-    lines = None
-    previous = b""
-    content = 0
-    for line in raw.split(b"\n"):
-        if content:
-            content -= not line.startswith(b"\\")
-        elif line.startswith(b"+++ ") and previous.startswith(b"--- "):
-            lines = added.setdefault(os.fsdecode(line[6:].removesuffix(b"\t")), set()) if line.startswith(b"+++ b/") else None
-        elif line.startswith(b"@@ "):
-            (_, removed), (start, count) = (hunk_range(field) for field in line.split(b" ")[1:3])
-            content = removed + count
-            if lines is not None:
-                lines.update(range(start, start + count))
-        previous = line
-    return added
-
-
-def hunk_range(field: bytes) -> tuple:
-    start, _, count = field[1:].partition(b",")
-    return int(start), int(count or b"1")  # nocheck: clean.default-value -- git omits the count of a one-line hunk
 
 
 def parse_tree_listing(raw: bytes) -> list:
@@ -313,10 +281,12 @@ class Repo:
                 belong in it.
 
         Returns:
-            parse_added_lines of the patch between both sides.
+            parse_added_lines of the patch between both sides; every file
+            is diffed as text, so a `-diff` or `binary` attribute hides
+            none of its lines.
         """
         command = ("diff-index", "--cached", old) if new is None else ("diff-tree", "-r", old, new)
-        flags = ("-p", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv")
+        flags = ("-p", "-U0", "-M", "--text", "--no-color", "--no-ext-diff", "--no-textconv")
         result = self._capture("--literal-pathspecs", command[0], *flags, *command[1:], "--", *paths)
         if result.code != 0:
             raise QualityError(f"git {command[0]} failed with exit {result.code}")

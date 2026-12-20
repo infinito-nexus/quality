@@ -16,6 +16,10 @@ Args:
     --legal-blockers: count of legal blockers, `legal_blockers` of `quality check --json`.
     --architecture: architecture in percent, 0 to 100, `architecture` of
         `quality check --json`.
+    --branch, --history: awareness in percent, 0 to 100, from `aware.py score` of
+        kvb-git-merge-fix; left out each shows `–`; under 80 the gate asks.
+    --branch-match <branch>:<path>, --history-match "<sha> <why>": with its value,
+        the match behind it, named in the note and the gate line.
     --note <metric>=<text>: a note on one metric key of ../labels.json, at most one
         per metric, one line of text; repeatable.
     --message-block: print the block and append one row to the score journal of
@@ -46,8 +50,9 @@ Exit codes:
     0 gate passed, 1 fix under 90 or break over 5, 2 usage error, a malformed
     labels.json, a --commit-table repository or --commits range git cannot read, one stderr line
     and nothing on stdout (4 still wins with a critical finding or a legal
-    blocker), 3 tokens or velocity over 100 or new, or security, legal or
-    architecture under 100: ask the operator before the commit, 4 a critical
+    blocker), 3 tokens or velocity over 100 or new, security, legal or
+    architecture under 100, or branch or history under 80: ask the operator
+    before the commit, 4 a critical
     security finding or a legal blocker: do not commit.
 """
 
@@ -63,6 +68,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import awareness
 from journal import (
     LABEL_ERRORS,
     LABELS,
@@ -75,6 +81,7 @@ from journal import (
     load_labels,
     origin,
 )
+from lead import commit_lines as lead_lines
 from prtable import COLUMNS, LOG_FORMAT, commits, names, per_commit, table, well_formed
 
 DASH = "-"
@@ -88,18 +95,11 @@ ESTIMATE = "~"
 HEAD = "Metrics:"
 RULE = "---"
 METRICS = ("fix", "break", "tokens", "velocity", "security", "score")
-SCORED_EXTRAS = ("legal", "architecture")
-EXTRAS = ("value", "gate", *SCORED_EXTRAS)
-NOTED = (*METRICS, *SCORED_EXTRAS)
+BLOCK_EXTRAS = ("legal", "architecture", "branch", "history")
+EXTRAS = ("value", "gate", *BLOCK_EXTRAS)
+NOTED = (*METRICS, *BLOCK_EXTRAS)
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
-WORKTREE = "📁 Worktree"
-BRANCH = "🌿 Branch"
-DIFFSTAT = "📊 Diff stat"
-COMMIT = "🔖 Commit"
 QUOTIENT = re.compile(r"\d+(?:\.\d+)?:\d+(?:\.\d+)?")
-SHORTSTAT = re.compile(
-    r"(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?"
-)
 
 
 class Scored(NamedTuple):
@@ -256,6 +256,8 @@ def asks(args: argparse.Namespace, metrics: dict, extras: dict) -> list[str]:
         below(word(metrics, "security"), *args.security),
         below(word(extras, "legal"), *args.legal),
         below(word(extras, "architecture"), args.architecture, ""),
+        awareness.below(word(extras, "branch"), args.branch, args.branch_match),
+        awareness.below(word(extras, "history"), args.history, args.history_match),
     )
     return [text for text in causes if text]
 
@@ -272,27 +274,6 @@ def gate(args: argparse.Namespace, metrics: dict, extras: dict) -> tuple[str, st
     return "✅", f"{FIX_MIN}/{BREAK_MAX}, {word(metrics, 'tokens')} and {word(metrics, 'velocity')} <= {COST_MAX}, {rule}", 0
 
 
-def diffstat(shortstat: str) -> str:
-    match = SHORTSTAT.search(shortstat)
-    files, added, removed = (int(group) if group else 0 for group in match.groups()) if match else (0, 0, 0)
-    return f"{files} file{'' if files == 1 else 's'} +{added}/-{removed}"
-
-
-def branch_name(repo: str) -> str:
-    branch = git(repo, "branch", "--show-current")
-    return branch if branch else f"detached at {git(repo, 'rev-parse', '--short', 'HEAD')}"
-
-
-def commit_lines(repo: str, commit: str | None) -> list[str]:
-    branch = branch_name(repo)
-    if commit is None:
-        lines = [f"{BRANCH}: {branch}", f"{DIFFSTAT}: {diffstat(git(repo, 'diff', '--cached', '--shortstat'))}"]
-    else:
-        stat = git(repo, "show", "--shortstat", "--format=", commit)
-        lines = [f"{BRANCH}: {branch}", f"{DIFFSTAT}: {diffstat(stat)}", f"{COMMIT}: {git(repo, 'rev-parse', '--short', commit)}"]
-    return [f"{WORKTREE}: {git(repo, 'rev-parse', '--show-toplevel')}", *lines]
-
-
 def label(item: dict) -> str:
     return f"{item['emoji']} {item['label']}"
 
@@ -300,9 +281,9 @@ def label(item: dict) -> str:
 def order(scored: Scored) -> list[str]:
     keys = []
     for key in scored.metrics:
-        keys.extend(name for name in SCORED_EXTRAS if scored.extras[name].get("before") == key)
+        keys.extend(name for name in BLOCK_EXTRAS if scored.extras[name].get("before") == key)
         keys.append(key)
-    keys.extend(name for name in SCORED_EXTRAS if name not in keys)
+    keys.extend(name for name in BLOCK_EXTRAS if name not in keys)
     if scored.args.value:
         keys.insert(keys.index("security") + 1, "value")
     return keys
@@ -370,6 +351,7 @@ def displayed(args: argparse.Namespace, total: int) -> dict:
         "fix": f"{number(args.fix)} %", "break": f"{number(args.risk)} %", "tokens": shown(args.efficiency),
         "velocity": shown(args.speed), "security": f"{guess}{number(security)} %", "value": args.value,
         "legal": f"{legal_guess}{number(legal)} %", "architecture": f"{number(args.architecture)} %", "score": str(total),
+        "branch": awareness.shown(args.branch), "history": awareness.shown(args.history),
     }
 
 
@@ -384,6 +366,10 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--legal", type=estimate, required=True)
     parser.add_argument("--legal-blockers", type=count, required=True)
     parser.add_argument("--architecture", type=percent, required=True)
+    parser.add_argument("--branch", type=percent)
+    parser.add_argument("--branch-match", type=awareness.branch_match)
+    parser.add_argument("--history", type=percent)
+    parser.add_argument("--history-match", type=awareness.history_match)
     parser.add_argument("--note", type=note, action="append", default=[])
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--commit-table", metavar="REPO")
@@ -397,6 +383,7 @@ def parse() -> argparse.Namespace:
         parser.error("--commit needs --commit-table")
     if args.commits and not args.pr_table:
         parser.error("--commits needs --pr-table")
+    awareness.attach(args, parser)
     keys = [key for key, _ in args.note]
     if len(set(keys)) != len(keys):
         parser.error("--note: at most one note per metric")
@@ -410,7 +397,7 @@ def blocked(args: argparse.Namespace) -> bool:
 def commit_table(scored: Scored) -> int:
     args, code = scored.args, scored.verdict[2]
     try:
-        lead = commit_lines(args.commit_table, args.commit)
+        lead = lead_lines(args.commit_table, args.commit, git)
     except LookupError as error:
         print(f"score: {error}", file=sys.stderr)
         return 4 if code == 4 else 2

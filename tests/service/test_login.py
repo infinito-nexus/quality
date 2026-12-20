@@ -1,12 +1,17 @@
 import time
+from collections import Counter
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
+from quality_web import access
+from quality_web import login as login_module
 
-from tests.service.webapp import OIDC, build, headers, session_cookie, text_job
+from tests.service.webapp import BASE, OIDC, build, headers, session_cookie, text_job
 
 ISSUER = OIDC["issuer"]
 KEY = RSAKey.generate_key(2048, parameters={"kid": "test", "alg": "RS256", "use": "sig"})
@@ -59,6 +64,7 @@ def claims(flow_nonce, **changes):
         "nonce": flow_nonce,
         "exp": now + 300,
         "iat": now,
+        "sub": "subject-alice",
         "preferred_username": "alice",
         "groups": [],
     }
@@ -79,7 +85,7 @@ def provider(tmp_path, monkeypatch):
 def test_token_checks(provider):
     app, state, fake = provider
     client = app.test_client(use_cookies=False)
-    for wrong in ({"iss": "https://evil.example"}, {"aud": "other"}, {"nonce": "other"}, {"exp": 1}):
+    for wrong in ({"iss": "https://evil.example"}, {"aud": "other"}, {"nonce": "other"}, {"exp": 1}, {"sub": None}):
         flow, login_state, nonce = start(client)
         fake.claims = claims(nonce, **wrong)
         assert callback(client, flow, login_state).status_code == 403
@@ -89,9 +95,10 @@ def test_token_checks(provider):
     response = client.post("/account/submit", data=text_job(), headers=headers(**session_cookie(member_session)))
     assert response.status_code == 303
     flow, login_state, nonce = start(client)
-    fake.claims = claims(nonce, preferred_username="bob", groups=[OIDC["member_group"].lstrip("/")])
+    fake.claims = claims(nonce, sub="subject-bob", preferred_username="bob", groups=[OIDC["member_group"].lstrip("/")])
     registered, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
-    assert app.extensions["quality"]["login"].identity(registered) == {"name": "bob", "member": False}
+    identity = app.extensions["quality"]["login"].identity(registered)
+    assert identity == {"name": "bob", "subject": "subject-bob", "member": False}
     tiers = sorted(path.name[0] for path in (state / "spool").iterdir())
     assert tiers == ["0"]
 
@@ -118,13 +125,17 @@ def test_login_state_bound(provider):
     assert client.get(f"/account/callback?state={second_state}&code=c", headers=headers()).status_code == 403
 
 
-def test_logout(provider):
-    app, _state, fake = provider
-    client = app.test_client(use_cookies=False)
+def signed_in_logout(client, fake):
     flow, login_state, nonce = start(client)
     fake.claims = claims(nonce)
     session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
-    response = client.get("/account/logout", headers=headers(**session_cookie(session)))
+    return session, client.get("/account/logout", headers=headers(**session_cookie(session)))
+
+
+def test_logout(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    session, response = signed_in_logout(client, fake)
     assert response.status_code == 302
     location = urlsplit(response.headers["Location"])
     assert f"{location.scheme}://{location.netloc}{location.path}" == DISCOVERY["end_session_endpoint"]
@@ -138,3 +149,203 @@ def test_login_off_without_oidc(tmp_path):
     client = app.test_client(use_cookies=False)
     assert client.get("/account/login", headers=headers()).status_code == 404
     assert "Log in" not in client.get("/", headers=headers()).get_data(as_text=True)
+
+
+def test_login_start_limited_per_address(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
+    app, _state = build(tmp_path, rate_limits=rates)
+    FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/login", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [302, 302, 429]
+    assert client.get("/account/login", headers=headers(address="203.0.113.8")).status_code == 302
+
+
+def test_ten_thousand_waiting_logins_refuse_no_further_sign_in(provider):
+    app, _state, fake = provider
+    login = app.extensions["quality"]["login"]
+    for _ in range(10000):
+        login.start()
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    assert callback(client, flow, login_state).status_code == 302
+
+
+def test_login_flow_older_than_its_lifetime_is_refused(provider, monkeypatch):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    later = time.time() + login_module.FLOW_SECONDS + 1
+    monkeypatch.setattr(login_module, "time", SimpleNamespace(time=lambda: later))
+    assert callback(client, flow, login_state).status_code == 403
+
+
+def test_login_flow_with_a_forged_signature_is_refused(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    payload, _dot, signature = flow.partition(".")
+    assert callback(client, f"{payload}.{'0' * len(signature)}", login_state).status_code == 403
+    assert callback(client, flow, login_state).status_code == 302
+
+
+def test_registered_quota_follows_the_subject_across_a_renamed_account(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "registered_per_user_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    statuses = []
+    for name in ("carol", "carol-renamed"):
+        flow, login_state, nonce = start(client)
+        fake.claims = claims(nonce, sub="subject-carol", preferred_username=name)
+        session, _header = cookie_value(callback(client, flow, login_state), "__Host-quality-session")
+        response = client.post("/account/submit", data=text_job(), headers=headers(**session_cookie(session)))
+        statuses.append(response.status_code)
+    assert statuses == [303, 429]
+
+
+class Unscannable(Counter):
+    def items(self):
+        raise AssertionError("the limiter walked every bucket")
+
+    def __iter__(self):
+        raise AssertionError("the limiter walked every bucket")
+
+
+def test_logins_from_many_addresses_count_without_walking_every_bucket(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    FakeProvider(monkeypatch, app)
+    monkeypatch.setattr(access, "time", SimpleNamespace(time=lambda: 7200.5, strftime=time.strftime, gmtime=time.gmtime))
+    client = app.test_client(use_cookies=False)
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    limiter = app.extensions["quality"]["limiter"]
+    limiter.counts = Unscannable(limiter.counts)
+    addresses = [f"203.0.113.{n}" for n in range(10, 20)] + ["203.0.113.10"]
+    statuses = [client.get("/account/login", headers=headers(address=address)).status_code for address in addresses]
+    assert statuses == [302] * 10 + [429]
+
+
+def test_failed_discovery_is_not_refetched_while_the_negative_cache_holds(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    login = app.extensions["quality"]["login"]
+    fetches = []
+
+    def stalled(url):
+        fetches.append(url)
+        raise OSError("issuer stalled")
+
+    monkeypatch.setattr(login, "fetch", stalled)
+    client = app.test_client(use_cookies=False)
+    for _ in range(5):
+        with pytest.raises((OSError, login_module.DiscoveryUnavailable)):
+            login.discovery()
+        client.get("/account/logout", headers=headers())
+    assert len(fetches) == 1
+
+
+def test_logout_without_cached_metadata_never_fetches_and_is_limited_per_address(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fetches = []
+    monkeypatch.setattr(app.extensions["quality"]["login"], "fetch", lambda url: fetches.append(url))
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get("/account/logout", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [302, 302, 429]
+    assert fetches == []
+
+
+def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_cookie(tmp_path, monkeypatch):
+    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
+    app, _state = build(tmp_path, rate_limits=rates)
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    _session, response = signed_in_logout(client, fake)
+    assert response.status_code == 429
+    _value, cleared = cookie_value(response, "__Host-quality-session")
+    assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
+    assert app.extensions["quality"]["login"].sessions == {}
+
+
+def test_a_stalled_token_exchange_gives_up_after_the_http_timeout(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    deadlines = []
+
+    def stalled(_session, _method, _url, **kwargs):
+        deadlines.append(kwargs.get("timeout"))
+        raise requests.Timeout("issuer stalled")
+
+    monkeypatch.setattr(requests.Session, "request", stalled)
+    with pytest.raises(requests.Timeout):
+        app.extensions["quality"]["login"].client().fetch_token("https://idp.invalid/token", code="c", code_verifier="v")
+    assert deadlines == [login_module.HTTP_TIMEOUT]
+
+
+def sign_in(client, fake, **changes):
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce, **changes)
+    return callback(client, flow, login_state)
+
+
+def test_login_flow_is_single_use(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    assert callback(client, flow, login_state).status_code == 302
+    assert callback(client, flow, login_state).status_code == 403
+    assert len(app.extensions["quality"]["login"].sessions) == 1
+
+
+def test_failed_callback_consumes_the_flow(provider):
+    app, _state, fake = provider
+    client = app.test_client(use_cookies=False)
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    assert callback(client, flow, "wrong-state").status_code == 403
+    assert callback(client, flow, login_state).status_code == 403
+    assert app.extensions["quality"]["login"].sessions == {}
+
+
+def test_sessions_per_subject_are_capped_and_the_oldest_is_evicted(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    cap = app.extensions["quality"]["settings"]["limits"]["sessions_per_subject"]
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    tokens = []
+    for _ in range(cap + 3):
+        token, _header = cookie_value(sign_in(client, fake), "__Host-quality-session")
+        tokens.append(token)
+    login = app.extensions["quality"]["login"]
+    assert sorted(login.sessions) == sorted(tokens[-cap:])
+    assert login.identity(tokens[0]) is None
+    sign_in(client, fake, sub="subject-bob", preferred_username="bob")
+    assert len([s for s in login.sessions.values() if s["subject"] == "subject-alice"]) == cap
+
+
+def test_session_table_refuses_new_logins_when_full(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    app.extensions["quality"]["login"].sessions_total = 2
+    fake = FakeProvider(monkeypatch, app)
+    client = app.test_client(use_cookies=False)
+    for name in ("a", "b"):
+        assert sign_in(client, fake, sub=f"subject-{name}", preferred_username=name).status_code == 302
+    refused = sign_in(client, fake, sub="subject-c", preferred_username="c")
+    assert refused.status_code == 503
+    assert len(app.extensions["quality"]["login"].sessions) == 2
+
+
+def test_sweep_runs_once_per_interval(tmp_path):
+    app, _state = build(tmp_path)
+    login = app.extensions["quality"]["login"]
+    client = app.test_client(use_cookies=False)
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    login.sessions["token-old"] = {"name": "o", "subject": "o", "member": False, "created": time.time() - 9 * 3600}
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    assert "token-old" in login.sessions
+    login.swept = 0.0
+    assert client.get("/healthz", headers=headers()).status_code == 200
+    assert "token-old" not in login.sessions

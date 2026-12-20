@@ -2,6 +2,7 @@ import ast
 import posixpath
 import re
 from dataclasses import dataclass
+from functools import cached_property
 
 SOURCE_ROOTS = ("", "src/")
 TEST_MODULE = re.compile(r"(?:^|/)(?:tests?/|test_[^/]*\.py$|[^/]*_test\.py$|conftest\.py$)")
@@ -32,6 +33,18 @@ class Module:
     @property
     def test(self) -> bool:
         return TEST_MODULE.search(self.path) is not None
+
+    @cached_property
+    def assigned(self) -> dict:
+        found = {}
+        for node in self.assignments:
+            for name in assigned_names(node):
+                found.setdefault(name, []).append(node)
+        return found
+
+    @cached_property
+    def constants(self) -> dict:
+        return {}
 
 
 def package_of(path: str) -> str:
@@ -143,7 +156,7 @@ class Index:
             return ("class", module, module.classes[name])
         if name in module.imports and depth < LOOKUP_DEPTH:
             return self.imported(*module.imports[name], depth)
-        if any(name in assigned_names(node) for node in module.assignments):
+        if name in module.assigned:
             return ("constant", module, name)
         return None
 

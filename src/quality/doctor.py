@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quality import QualityError, __version__, db, printable
+from quality import QualityError, __version__, db, dbhome, printable
 from quality.environment import tool_environment, validated_path
 from quality.process import run
 from quality.ruledata import RuleData, load, locate
@@ -126,6 +126,25 @@ def probe(name: str, timeout: float, context: Context) -> tuple:
     return found, (result.stdout + result.stderr).decode("utf-8", errors="replace")
 
 
+def unbundled_line(name: str, timeout: float, context: Context) -> str:
+    """
+    Args:
+        name: Executable of a tool tools.yml marks `unbundled`.
+        timeout: Seconds the version call may take.
+        context: The running diagnosis.
+
+    Returns:
+        The tool with its version and where it resolves, or why it is not
+        usable. The flake pins no such tool and its rules report
+        not_covered without it, so neither is a gap.
+    """
+    try:
+        found, output = probe(name, timeout, context)
+    except QualityError as error:
+        return f"{name}: {error}, not bundled"
+    return f"{name} {reported_version(output, '')} {found}"
+
+
 def tool_line(name: str, timeout: float, context: Context) -> str:
     pin = pin_of(name, context)
     try:
@@ -145,7 +164,7 @@ def tool_line(name: str, timeout: float, context: Context) -> str:
 
 def database_line(option: str | None, environ: dict, data: RuleData, gaps: list) -> str:
     try:
-        root = db.location(option, environ)
+        root = dbhome.bundle_root(option, environ)
         bundle = db.open_bundle(root, data.limit("db_max_age_days"), datetime.now(timezone.utc))
     except QualityError as error:
         gaps.append(f"vulnerability database: {error}")
@@ -165,7 +184,7 @@ def diagnose(rules: str | None, option: str | None, environ: dict, pins_path: Pa
     Returns:
         The report lines and the gap lines: git and every tool of tools.yml
         with the version it reports and where it resolves, then the
-        database state.
+        database state. An unbundled tool is never a gap.
     """
     data = load(locate(rules))
     gaps = []
@@ -181,7 +200,10 @@ def diagnose(rules: str | None, option: str | None, environ: dict, pins_path: Pa
     scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
     try:
         context = Context(pins, path_value, scratch, gaps)
-        lines += [tool_line(name, timeouts[name], context) for name in sorted(timeouts)]
+        lines += [
+            (unbundled_line if name != GIT and data.tool(name).get("unbundled") else tool_line)(name, timeouts[name], context)
+            for name in sorted(timeouts)
+        ]
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     lines.append(database_line(option, environ, data, gaps))

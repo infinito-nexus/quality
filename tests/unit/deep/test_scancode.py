@@ -17,7 +17,7 @@ MIT = "MIT License\n\nCopyright (c) 2026 Example Project\n"
 
 
 def entry(index: int, name: str, errors: list) -> dict:
-    return {"path": f"{index}/{name}", "type": "file", "scan_errors": errors, "license_detections": [], "holders": []}
+    return {"path": f"{index}/{name}", "type": "file", "scan_errors": errors, "license_detections": [], "copyrights": [], "holders": []}
 
 
 def report(files: list, header_errors: list) -> bytes:
@@ -52,6 +52,7 @@ def test_a_timed_out_licence_file_leaves_the_holders_of_its_files_unchecked(tmp_
     snapshot = snapshot_of(tmp_path, {"LICENSE": MIT, "a.py": "# Copyright (c) 2026 Someone\ny = 1\n"})
     files = {"a.py": "python"}
     scanned = entry(0, "file.py", [])
+    scanned["copyrights"] = [{"copyright": "Copyright (c) 2026 Someone", "start_line": 1}]
     scanned["holders"] = [{"holder": "Someone", "start_line": 1}]
     document = report([scanned, entry(1, "file", [TIMEOUT])], ["Path: in/1/file"])
     hits = judged(snapshot, files, document)
@@ -114,3 +115,62 @@ def test_scancode_keeps_its_process_pool_where_a_unix_socket_opens(monkeypatch, 
     monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
     prefix = scancode_prefix(threads)
     assert [prefix[index + 1] for index, arg in enumerate(prefix) if arg == "--processes"] == [str(threads)]
+
+
+def holding(index: int, name: str, statement: str, holder: str) -> dict:
+    found = entry(index, name, [])
+    found["copyrights"] = [{"copyright": statement, "start_line": 1}]
+    found["holders"] = [{"holder": holder, "start_line": 1}]
+    return found
+
+
+def holder_findings(tmp_path, files: dict, entries: list) -> list:
+    snapshot = snapshot_of(tmp_path, files)
+    hits = judged(snapshot, {"a.py": "python"}, report(entries, []))
+    return [(hit.rule.id, hit.path, hit.ids) for hit in hits]
+
+
+@pytest.mark.parametrize(
+    ("statement", "holder", "expected"),
+    [
+        ("(c)", "c", False),
+        ("(c) => c.version", "c.version", False),
+        ("_own_currency(c)", "c", False),
+        ("(c) 2024 Foo GmbH", "Foo GmbH", True),
+        ("(C) Foo GmbH", "Foo GmbH", True),
+        ("Copyright Foo GmbH", "Foo GmbH", True),
+        ("\u00a9 2024 Foo GmbH", "Foo GmbH", True),
+    ],
+    ids=["bare-c", "arrow-function", "call-argument", "year", "name", "copyright-word", "copyright-sign"],
+)
+def test_only_a_copyright_sign_with_a_year_or_name_makes_a_holder(tmp_path, statement, holder, expected):
+    files = {"LICENSE": MIT, "a.py": "y = 1\n"}
+    found = holder_findings(tmp_path, files, [holding(0, "file.py", statement, holder), entry(1, "file", [])])
+    assert [hit[:2] for hit in found] == ([("legal.foreign-copyright", "a.py")] if expected else [])
+
+
+def own_file_findings(tmp_path, holder: str, licence_holder: str, notice_holder: str | None) -> list:
+    files = {"LICENSE.txt": MIT, "a.py": "y = 1\n"}
+    scans = [holding(0, "file.py", f"Copyright 2024 {holder}", holder), holding(1, "file.txt", "Copyright 1991 X", licence_holder)]
+    if notice_holder is not None:
+        files["NOTICE"] = f"Copyright 2026 {notice_holder}\n"
+        scans.append(holding(2, "file", "Copyright 2026 X", notice_holder))
+    return holder_findings(tmp_path, files, scans)
+
+
+@pytest.mark.parametrize(
+    ("holder", "licence_holder", "notice_holder", "foreign"),
+    [
+        ("Unicode, Inc.", "Unicode, Inc.", None, False),
+        ("Unicode, Inc.", "Example Project", "Unicode, Inc.", False),
+        ("Unicode®, Inc.", "Unicode, Inc.", None, False),
+        ("Unicode, Inc.", "Example Project", "Other", True),
+        ("Unicode, Inc.", "Example Project", None, True),
+    ],
+    ids=["licence-txt-names-holder", "notice-names-holder", "trademark-sign-ignored", "neither-names-holder", "no-notice"],
+)
+def test_a_holder_named_by_the_licence_txt_or_notice_of_its_folder_is_own(tmp_path, holder, licence_holder, notice_holder, foreign):
+    found = own_file_findings(tmp_path, holder, licence_holder, notice_holder)
+    assert [hit[:2] for hit in found] == ([("legal.foreign-copyright", "a.py")] if foreign else [])
+
+

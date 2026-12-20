@@ -1,3 +1,4 @@
+import bisect
 import json
 import re
 
@@ -70,15 +71,42 @@ def instruction_end(lines: list, start: int) -> int:
     return end
 
 
-def terminator(lines: list, start: int, delimiter: str) -> int | None:
-    return next((place for place in range(start, len(lines)) if lines[place].strip() == delimiter), None)
+def terminator_index(lines: list) -> dict:
+    """
+    Args:
+        lines: Lines of a Dockerfile.
+
+    Returns:
+        Per stripped line text the ascending indexes of the lines that read
+        it, built in one pass so a delimiter search is a bisect.
+    """
+    places = {}
+    for place, line in enumerate(lines):
+        places.setdefault(line.strip(), []).append(place)
+    return places
 
 
-def run_script(lines: list, start: int) -> tuple:
+def terminator(places: dict, start: int, delimiter: str) -> int | None:
+    """
+    Args:
+        places: Lines by stripped text, see terminator_index().
+        start: Index the search starts at.
+        delimiter: Heredoc delimiter to find.
+
+    Returns:
+        Index of the first line from start that is the delimiter, else None.
+    """
+    found = places.get(delimiter, ())
+    at = bisect.bisect_left(found, start)
+    return found[at] if at < len(found) else None
+
+
+def run_script(lines: list, start: int, places: dict) -> tuple:
     """
     Args:
         lines: Lines of a Dockerfile.
         start: Index of a line opening a RUN instruction.
+        places: Lines by stripped text, see terminator_index().
 
     Returns:
         The script the instruction runs, its heredoc bodies where it opens
@@ -93,7 +121,7 @@ def run_script(lines: list, start: int) -> tuple:
     bodies = []
     place = end + 1
     for delimiter in delimiters:
-        close = terminator(lines, place, delimiter)
+        close = terminator(places, place, delimiter)
         if close is None:
             return instruction, end + 1
         bodies += lines[place:close]
@@ -112,12 +140,13 @@ def run_bodies(text: str) -> list:
     """
     lines = text.split("\n")
     found = []
+    places = terminator_index(lines)
     index = 0
     while index < len(lines):
         if dropped_line(lines[index]):
             index += 1
             continue
-        script, after = run_script(lines, index)
+        script, after = run_script(lines, index, places)
         if RUN.match(lines[index]):
             found.append((index + 1, script))
         index = after

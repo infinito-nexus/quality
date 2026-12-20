@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from launch import TIMED
-from ledger import fingerprint
+from ledger import fingerprint, neighbours
 from staging import located
+
+from quality.agent import ledger as shared
 
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
@@ -22,6 +24,8 @@ SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
 YAML_SUFFIXES = (".yml", ".yaml")
+YAML_SPACE = " \t"
+YAML11_BREAK = re.compile(r"[\r\x85\u2028\u2029]")
 
 
 class Unreadable(Exception):
@@ -89,6 +93,7 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
     named = entry.get("file")
     scratch = located(str(named) if named else UNKNOWN, tree)
     sha1, context = fingerprint(tree, scratch, line)
+    before, after = neighbours(tree, scratch, line)
     return {
         "severity": severity,
         "rule": entry.get("rule_id") if isinstance(entry.get("rule_id"), str) else None,
@@ -96,20 +101,23 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
         "line": line,
         "sha1": sha1,
         "context": context,
+        "before": list(before),
+        "after": list(after),
     }
 
 
 @functools.cache
 def yaml_lines(name: str, tree: Path) -> tuple[str, ...]:
     """Returns:
-        the lines of the copied YAML file name, none for another or an
-        unreadable file and for one outside tree.
+        the LF lines of the copied YAML file name without the CR that ends a
+        CRLF line, none for another or an unreadable file and for one outside
+        tree.
     """
     scratch = located(name, tree)
     if not name.lower().endswith(YAML_SUFFIXES) or Path(scratch).is_absolute():
         return ()
     try:
-        return tuple((tree / scratch).read_text(encoding="utf-8", errors="replace").split("\n"))
+        return tuple(line.removesuffix("\r") for line in shared.text_of(tree / scratch).split("\n"))
     except OSError:
         return ()
 
@@ -118,13 +126,18 @@ def opens_block(lines: tuple[str, ...], line: int, key: re.Pattern) -> bool:
     """Returns:
         True when line, counted from 1, is a key matching key whose value is
         the more indented mapping or list below it. A plain or quoted scalar
-        on the next line is no block.
+        on the next line is no block, and neither is anything when a YAML 1.1
+        line break (CR inside a line, NEL, LS, PS) stands between the key and that entry: a
+        YAML 1.1 loader ends a comment there and may read another key.
     """
     head = key.match(lines[line - 1]) if 0 < line <= len(lines) else None
-    below = [text for text in lines[line:] if text.strip() and not text.lstrip().startswith("#")]
-    if head is None or not below or BLOCK_ENTRY.match(below[0]) is None:
+    below = [index for index in range(line, len(lines)) if lines[index].strip(YAML_SPACE) and not lines[index].lstrip(YAML_SPACE).startswith("#")]
+    if head is None or not below or BLOCK_ENTRY.match(lines[below[0]]) is None:
         return False
-    return len(below[0]) - len(below[0].lstrip()) > len(head["indent"])
+    if any(YAML11_BREAK.search(text) for text in lines[line : below[0] + 1]):
+        return False
+    first = lines[below[0]]
+    return len(first) - len(first.lstrip(YAML_SPACE)) > len(head["indent"])
 
 
 def block_valued(entry: object, tree: Path) -> bool:

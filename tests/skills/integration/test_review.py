@@ -9,7 +9,7 @@ import pytest
 
 from quality.agent import ledger
 from tests.integration.hard.support import SECRET_LINE, SECRET_RULE
-from tests.integration.support import NO_BUNDLE_CACHE, SRC, TEST_CACHE, TEST_DB
+from tests.integration.support import SRC, TEST_CACHE, TEST_DB
 
 ROOT = Path(__file__).resolve().parents[3]
 REVIEW = ROOT / "skills" / "kvb-quality-review" / "scripts" / "review.py"
@@ -40,8 +40,7 @@ def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.
         "TMPDIR": tempfile.gettempdir(),
         "PYTHONPATH": str(SRC),
         "HOME": str(scratch / "home"),
-        "XDG_STATE_HOME": str(scratch / "state"),
-        "XDG_CACHE_HOME": str(TEST_CACHE if deep else NO_BUNDLE_CACHE),
+        "XDG_STATE_HOME": str(TEST_CACHE if deep else scratch / "state"),
         "AGENTS_COUNCIL_ROOT": str(scratch / "council"),
     }
     return subprocess.run(
@@ -79,8 +78,8 @@ def accept(scratch: Path, target, rule: str, path: str, line: int | None) -> Non
     """
     council = scratch / "council"
     council.mkdir(exist_ok=True)
-    text = (target.path / path).read_text(encoding="utf-8")
-    row = {"rule": rule, "path": path, "sha1": ledger.fingerprint(text, line)[0], "reason": "fixture"}
+    sha1, context = ledger.fingerprint(ledger.readable(target.path / path), line)
+    row = {"rule": rule, "path": path, "sha1": sha1, "context": context, "reason": "fixture"}
     with (council / LEDGER).open("a", encoding="utf-8") as listing:
         listing.write(json.dumps(row) + "\n")
 
@@ -150,7 +149,8 @@ def test_waived_and_accepted_findings_are_absent(target, tmp_path):
     assert rows(before, "quality") == [(UNUSED_RULE, "c.py")]
     assert rows(before, "architecture") == [(LENGTH_RULE, "long.py")]
     assert before["scores"]["architecture"] == 90
-    accept(tmp_path, target, LENGTH_RULE, "long.py", 1)
+    (long_line,) = [item["line"] for item in before["findings"] if item["path"] == "long.py"]
+    accept(tmp_path, target, LENGTH_RULE, "long.py", long_line)
     after = parsed(review(target, tmp_path, "--staged", "--json"))
     assert rows(after, "quality") == [(UNUSED_RULE, "c.py")]
     assert rows(after, "architecture") == []

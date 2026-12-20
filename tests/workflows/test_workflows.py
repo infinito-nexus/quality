@@ -274,6 +274,14 @@ def test_publish_uses_trusted_publishing_behind_an_environment():
     assert not any("password" in step.get("with", {}) for step in publish["steps"])
 
 
+def test_every_job_that_can_publish_waits_for_the_protected_environment():
+    jobs = load("release.yml")["jobs"]
+    protected = {name for name, job in jobs.items() if job.get("environment")}
+    writers = {name for name, job in jobs.items() if "write" in (job.get("permissions") or {}).values()}
+    assert protected and writers
+    assert [name for name in writers if not ({name} | ancestors(jobs, name)) & protected] == []
+
+
 def test_tag_signature_is_verified_before_anything_ships():
     workflow = load("release.yml")
     on = triggers(workflow)
@@ -288,12 +296,16 @@ def test_tag_signature_is_verified_before_anything_ships():
 
 def test_the_tag_is_verified_against_the_signers_of_the_default_branch():
     jobs = load("release.yml")["jobs"]
-    step = jobs[verifier_of(jobs)]["steps"][-1]
+    *_, fetch, step = jobs[verifier_of(jobs)]["steps"]
     ref, path = step["env"]["SIGNERS"].rsplit(":", 1)
     assert ROOT / path == SIGNERS_FILE and SIGNERS_FILE.is_file()
-    assert ref.startswith("origin/") and contexts(ref) and contexts(ref) <= {DEFAULT_BRANCH}
-    assert starts(step["run"], "git", "show", "$SIGNERS")
-    assert starts(step["run"], "git", "tag", "-v")
+    assert ref.startswith("refs/remotes/origin/") and contexts(ref) and contexts(ref) <= {DEFAULT_BRANCH}
+    gate_ref, gate_path = fetch["env"]["GATE"].rsplit(":", 1)
+    assert gate_ref == ref and (ROOT / gate_path).is_file()
+    fetched = words(fetch["run"])
+    script = fetched[fetched.index(">") + 1]
+    assert "$GATE" in fetched and script.startswith("$RUNNER_TEMP/")
+    assert words(step["run"])[-1] == script
 
 
 def test_image_is_gated_and_built_from_the_flake_for_every_architecture():

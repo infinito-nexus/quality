@@ -70,6 +70,13 @@
     any:
       builtin: duplicate-port
       size_guard: false
+      declared_globs:
+        count: 256
+        length: 256
+        wildcards: 2
+        recursive: 2
+        star_run: 2
+        total: 6
       sources:
         - "*.env*"
         - env.example
@@ -84,6 +91,7 @@
         - "**/roles/*/meta/*.yml"
         - "!**/roles/*/meta/main.yml"
         - "**/roles/*/templates/*.j2"
+        - /.quality/ports.yml
 - id: clean.duplicate-id
   severity: medium
   summary: One user or group id literal repeats in a Dockerfile; define it once with ARG or ENV and reference it

@@ -71,6 +71,50 @@ class TestBlockValued(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [False])
 
+    def test_a_yaml11_line_break_between_key_and_block_keeps_the_finding(self):
+        tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cases = {
+            "nel.yml": (f"password:\n#{chr(0x85)}name: |\n  - y\n", False),
+            "ls.yml": (f"password:\n#{chr(0x2028)}name: |\n  - y\n", False),
+            "ps.yml": (f"password:\n  - y{chr(0x2029)}\n", False),
+            "cr.yml": ("password:\n#\rname: |\n  - y\n", False),
+            "crlf.yml": ("password:\r\n# note\r\n  - y\r\n", True),
+            "mixed.yml": ("password:\n  - y\r\n", True),
+            "before.yml": (f"a: 1{chr(0x2028)}\npassword:\n  - y\n", True),
+            "comment.yml": ("password:\n# note\n  - y\n", True),
+        }
+        entries = []
+        for name, (text, _) in cases.items():
+            (tree / name).write_text(text, encoding="utf-8")
+            line = next(number for number, row in enumerate(text.split("\n"), 1) if row.rstrip("\r") == "password:")
+            entries.append({"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / name), "line": line})
+        self.assertEqual(self.block_valued(tree, entries), [dropped for _, dropped in cases.values()])
+
+    def test_a_line_led_by_a_unicode_space_and_a_hash_is_no_comment_and_keeps_the_finding(self):
+        tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        leads = {"nbsp.yml": chr(0xA0), "ideographic.yml": chr(0x3000), "emsp.yml": chr(0x2003), "tab.yml": "\t"}
+        entries = []
+        for name, lead in leads.items():
+            (tree / name).write_text(f"model: m\npassword:\n{lead}# x:\n  - a\n", encoding="utf-8")
+            entries.append({"rule_id": "MEDUSA-INFRA-SCAN-004", "file": str(tree / name), "line": 2})
+        self.assertEqual(self.block_valued(tree, entries), [False, False, False, True])
+
+    def block_valued(self, tree, entries):
+        """Args:
+            tree: Directory holding the scanned YAML files.
+            entries: MEDUSA rule-004 findings to judge.
+
+        Returns:
+            Per entry whether verdict drops it as block-valued.
+        """
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", BLOCK_VALUED, str(support.SCRIPTS), str(support.SOURCE), str(tree),
+             json.dumps(entries)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
 
 class TestScoring(support.SecurityCase):
     def test_changed_and_untracked_files_are_weighted(self):
@@ -104,6 +148,8 @@ class TestScoring(support.SecurityCase):
                 "severity": "high", "rule": "FAKE-HIGH", "path": "app.py", "line": 2,
                 "sha1": hashlib.sha1(f"token = '{support.PLACEHOLDER}'  # MARK-HIGH".encode()).hexdigest(),
                 "context": hashlib.sha1(f"print(1)\ntoken = '{support.PLACEHOLDER}'  # MARK-HIGH".encode()).hexdigest(),
+                "before": [hashlib.sha1(b"print(1)").hexdigest()],
+                "after": [],
             },
         )
         self.assertEqual(found["accepted"], [])

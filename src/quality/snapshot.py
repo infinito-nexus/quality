@@ -92,10 +92,14 @@ class Snapshot:
     repo: Repo
     pending: dict
     line_cache: dict = field(default_factory=dict)
+    key_cache: dict = field(default_factory=dict)
     comment_cache: dict = field(default_factory=dict)
+    blank_cache: dict = field(default_factory=dict)
+    markup_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
+    uncovered: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def paths(self) -> list:
@@ -182,14 +186,39 @@ class Snapshot:
             self.line_cache[path] = [piece.decode("utf-8", "replace") for piece in pieces]
         return self.line_cache[path]
 
+    def next_blank(self, path: str, start: int) -> int:
+        """
+        Args:
+            path: The file.
+            start: Index of the first line to look at.
+
+        Returns:
+            The index of the first blank line at or after start, or the line
+            count when none follows. The table behind it is built once per
+            file.
+        """
+        if path not in self.blank_cache:
+            lines = self.lines(path)
+            table = [len(lines)] * (len(lines) + 1)
+            for index in range(len(lines) - 1, -1, -1):
+                table[index] = index if not lines[index].strip() else table[index + 1]
+            self.blank_cache[path] = table
+        table = self.blank_cache[path]
+        return table[min(start, len(table) - 1)]
+
     def line_count(self, path: str) -> int:
         data = self.data(path)
         breaks = data.count(b"\n")
         return breaks if not data or data.endswith(b"\n") else breaks + 1
 
     def source_key(self, path: str, row: int) -> str:
-        lines = self.lines(path)
-        return BLANKS.sub("", lines[row - 1]) if 0 < row <= len(lines) else ""
+        key = (path, row)
+        if key not in self.key_cache:
+            lines = self.lines(path)
+            self.key_cache[key] = (
+                BLANKS.sub("", lines[row - 1]) if 0 < row <= len(lines) else ""
+            )
+        return self.key_cache[key]
 
     def kinds_of(self, path: str) -> frozenset:
         if path in self.links:

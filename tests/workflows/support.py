@@ -252,9 +252,9 @@ def anchored(pattern) -> bool:
 def verifier_of(jobs: dict) -> str:
     """
     Returns:
-        The one job that runs git tag -v.
+        The one job that runs the gate script of the default branch.
     """
-    [name] = [name for name, job in jobs.items() if starts(script_of(job), "git", "tag", "-v")]
+    [name] = [name for name, job in jobs.items() if starts(script_of(job), "git", "show", "$GATE")]
     return name
 
 

@@ -1,6 +1,5 @@
 import ast
 
-from quality.adapters.pybookkeeping import skip_steps
 from quality.adapters.pylabels import (
     ABSENT,
     ARITY,
@@ -151,7 +150,12 @@ class Analyzer(Expressions):
         self.listed = None
         self.reset = None
         self.steps = None
+        self.indexed = None
         self.fills = None
+        self.memo = {}
+        self.supplied = {}
+        self.bound = 0
+        self.depth = 0
 
     def record(self, check) -> None:
         self.checks.append(frozenset(check))
@@ -206,12 +210,15 @@ class Analyzer(Expressions):
         return found | (self.implicit() - TAGS)
 
     def bind(self, target, taint) -> None:
+        self.memo.clear()
         if isinstance(target, ast.Name):
+            self.bound += target.id not in self.env or bool(taint - self.env[target.id])
             self.env[target.id] = self.env.get(target.id, frozenset()) | taint
         elif isinstance(target, (ast.Tuple, ast.List)):
             for element in target.elts:
                 self.bind(element, taint)
         elif isinstance(target, ast.Attribute) and is_name(target.value, SELF):
+            self.bound += target.attr not in self.own or bool(taint - self.own[target.attr])
             self.own[target.attr] = self.own.get(target.attr, frozenset()) | taint
         elif isinstance(target, (ast.Starred, ast.Attribute, ast.Subscript)):
             self.bind(target.value, taint)
@@ -278,7 +285,7 @@ class Analyzer(Expressions):
 
     def skip_step(self, node) -> bool:
         if self.steps is None:
-            self.steps = skip_steps(self.root or [])
+            self.steps = self.index().steps
         return id(node) in self.steps
 
     def step_condition(self):

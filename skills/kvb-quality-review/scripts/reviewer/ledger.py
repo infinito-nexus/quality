@@ -20,7 +20,7 @@ def rows() -> set:
 
 
 def wanted(reviewed: set) -> set:
-    return {(rule, path) for rule, path, _sha1, _context in reviewed}
+    return {row[:2] for row in reviewed}
 
 
 def kept(findings: list, texts: dict, reviewed: set) -> list:
@@ -34,7 +34,12 @@ def kept(findings: list, texts: dict, reviewed: set) -> list:
         A flag per finding, True when ledger.accepted() finds no row for it.
     """
     keys = [
-        (item["rule"], item["path"], *ledger.fingerprint(texts[item["path"]], item["line"]))
+        (
+            item["rule"],
+            item["path"],
+            *ledger.fingerprint(texts[item["path"]], item["line"]),
+            *ledger.neighbours(texts[item["path"]], item["line"]),
+        )
         if item["path"] in texts
         else None
         for item in findings

@@ -1,8 +1,11 @@
+import importlib
 import json
 import re
+import threading
 import time
 
 import pytest
+from quality_web.pages import VIEW_BYTES
 
 from tests.service.support import ACCEPTED_URLS, REJECTED_URLS
 from tests.service.webapp import (
@@ -15,6 +18,7 @@ from tests.service.webapp import (
     text_job,
 )
 
+pages_module = importlib.import_module("quality_web.pages")
 ANONYMOUS_OFF = {"access": {"anonymous": False, "captcha": True}}
 CAPTCHA_OFF = {"access": {"anonymous": True, "captcha": False}}
 
@@ -25,6 +29,8 @@ def limits(**values):
         "anonymous_hourly_total": 100,
         "per_host_hour": 100,
         "registered_per_user_hour": 100,
+        "login_per_ip_hour": 100,
+        "report_views_per_ip_hour": 100,
     }
     return {"rate_limits": {**base, **values}}
 
@@ -139,6 +145,17 @@ def test_anonymous_queue_cap(tmp_path):
     assert client.post("/submit", data=text_job(), headers=headers("198.51.100.1")).status_code == 303
     assert client.post("/submit", data=text_job(), headers=headers("198.51.100.2")).status_code == 429
     cookie = session_cookie(login(app, member=True))
+    assert client.post("/account/submit", data=text_job(), headers=headers(**cookie)).status_code == 303
+
+
+def test_registered_queue_cap(tmp_path):
+    app, _state = build(tmp_path)
+    app.extensions["quality"]["settings"]["limits"]["registered_queue"] = 1
+    client = app.test_client(use_cookies=False)
+    registered = [session_cookie(login(app, name=name)) for name in ("alice", "bob")]
+    codes = [client.post("/account/submit", data=text_job(), headers=headers(**cookie)).status_code for cookie in registered]
+    assert codes == [303, 429]
+    cookie = session_cookie(login(app, name="carol", member=True))
     assert client.post("/account/submit", data=text_job(), headers=headers(**cookie)).status_code == 303
 
 
@@ -266,6 +283,117 @@ def test_report_without_digest(tmp_path):
     assert "digest" not in page
 
 
+def test_report_lists_files_that_were_not_fully_parsed(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "notes", "incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    result = {key: [] for key in keys} | {"parse_incomplete": ["gap.ts", "<b>x</b>.js"]}
+    document.update(database=None, result=result, finished=0)
+    (state / "reports" / f"{'e' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'e' * 32}", headers=headers()).get_data(as_text=True)
+    unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
+    assert "<li><code>gap.ts</code> could not be fully parsed, so rules may have missed findings in it.</li>" in unchecked
+    assert "&lt;b&gt;x&lt;/b&gt;.js" in unchecked
+
+
+def test_report_lists_files_a_tool_read_only_in_part(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete")
+    notes = ["parse incomplete: lock/<b>big</b>.lock", "unchecked: src/a.py: scancode timed out", "vulnerability database: 2026-12-06 abc"]
+    result = {key: [] for key in keys} | {"notes": notes, "parse_incomplete": ["gap.ts", "lock/<b>big</b>.lock"]}
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result=result, finished=0)
+    (state / "reports" / f"{'f' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'f' * 32}", headers=headers()).get_data(as_text=True)
+    unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
+    assert unchecked.count("&lt;b&gt;big&lt;/b&gt;.lock") == 1
+    assert "<li><code>gap.ts</code> could not be fully parsed" in unchecked
+    assert "<li><code>src/a.py: scancode timed out</code></li>" in unchecked
+    assert "vulnerability database" not in unchecked
+
+
+def test_report_views_are_limited_per_address(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=2))
+    keys = ("findings", "ignored", "nocheck", "unchecked", "notes", "incomplete", "parse_incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={key: [] for key in keys}, finished=0)
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    (state / "reports" / f"{'2' * 32}.running").write_text("", encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [200, 200, 429]
+    assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
+    for _ in range(5):
+        assert client.get(f"/r/{'2' * 32}", headers=headers()).status_code == 200
+        assert client.get(f"/r/{'3' * 32}", headers=headers()).status_code == 404
+
+
+def test_report_published_after_the_early_check_still_counts_once(tmp_path, monkeypatch):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=2))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr(app.extensions["quality"]["spool"], "stored", lambda _job_id: None)
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
+    assert statuses == [200, 200, 429]
+
+
+def test_a_large_report_takes_one_more_view_per_full_view_bytes(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=3))
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={key: [] for key in keys} | {"notes": ["n" * 2 * VIEW_BYTES]}, finished=0)
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(2)]
+    assert statuses == [200, 429]
+    assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
+
+
+class HeldRenders:
+    def __init__(self, held):
+        self.held = held
+        self.active = self.peak = 0
+        self.changed = threading.Condition()
+        self.release = threading.Event()
+
+    def render(self, *_template, **_values):
+        with self.changed:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            self.changed.notify_all()
+            hold = self.active <= self.held
+        if hold:
+            self.release.wait(10)
+        with self.changed:
+            self.active -= 1
+        return "rendered"
+
+
+def test_report_renders_beyond_the_cap_are_refused_while_the_others_run(tmp_path, monkeypatch):
+    app, state = build(tmp_path)
+    cap = app.extensions["quality"]["settings"]["limits"]["report_renders"]
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    renders = HeldRenders(cap)
+    monkeypatch.setattr(importlib.import_module("quality_web.pages"), "render_template", renders.render)
+    statuses = []
+
+    def view():
+        statuses.append(app.test_client(use_cookies=False).get(f"/r/{'1' * 32}", headers=headers()).status_code)
+
+    workers = [threading.Thread(target=view) for _ in range(cap)]
+    for worker in workers:
+        worker.start()
+    with renders.changed:
+        assert renders.changed.wait_for(lambda: renders.active == cap, timeout=10)
+    extra = app.test_client(use_cookies=False).get(f"/r/{'1' * 32}", headers=headers()).status_code
+    renders.release.set()
+    for worker in workers:
+        worker.join()
+    assert (extra, renders.peak, statuses) == (429, cap, [200] * cap)
+
+
 def test_report_lists_switched_off_tools(tmp_path):
     app, state = build(tmp_path)
     keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
@@ -280,6 +408,21 @@ def test_report_lists_switched_off_tools(tmp_path):
     assert "None." not in exclusions
     assert "vulnerability database" not in exclusions
     assert "repo.bots" not in exclusions
+
+
+def test_report_lists_rules_a_missing_tool_left_unchecked(tmp_path):
+    app, state = build(tmp_path)
+    keys = ("findings", "ignored", "nocheck", "unchecked", "incomplete", "parse_incomplete")
+    notes = ["not_covered: test.declares-inputs: <b>passledger</b> not on PATH", "not_covered: tool gitleaks: off"]
+    document = {"status": "done", "reason": None, "kind": "url", "commit": "0123abc", "history": None, "quality": "local"}
+    document.update(database=None, result={**{key: [] for key in keys}, "notes": notes}, finished=0)
+    (state / "reports" / f"{'f' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{'f' * 32}", headers=headers()).get_data(as_text=True)
+    unchecked = page.split("Not checked</h2>")[1].split("</ul>")[0]
+    assert unchecked.count("<li>") == 1
+    assert "<code>test.declares-inputs</code>" in unchecked
+    assert "&lt;b&gt;passledger&lt;/b&gt; not on PATH" in unchecked
+    assert "gitleaks" not in unchecked
 
 
 def test_every_template_escapes(tmp_path):
@@ -318,3 +461,31 @@ def test_spool_full(tmp_path):
     finally:
         (state / "spool").chmod(0o700)
     assert response.status_code == 429
+
+
+def test_report_page_renders_once_for_many_views_of_one_stored_report(tmp_path, monkeypatch):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=1000))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    path = state / "reports" / f"{'1' * 32}.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    renders = []
+    original = pages_module.render_template
+    monkeypatch.setattr(pages_module, "render_template", lambda name, **context: renders.append(name) or original(name, **context))
+    client = app.test_client(use_cookies=False)
+    for _ in range(20):
+        assert client.get(f"/r/{'1' * 32}", headers=headers()).status_code == 200
+    assert renders == ["report.html.j2"]
+    path.write_text(json.dumps({**document, "reason": "invalid report"}), encoding="utf-8")
+    assert client.get(f"/r/{'1' * 32}", headers=headers()).status_code == 200
+    assert renders == ["report.html.j2", "report.html.j2"]
+
+
+def test_report_page_cache_separates_an_explicit_language_choice(tmp_path):
+    app, state = build(tmp_path, **limits(report_views_per_ip_hour=1000))
+    document = {"status": "failed", "reason": "timeout", "finished": 0}
+    (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
+    client = app.test_client(use_cookies=False)
+    implicit = client.get(f"/r/{'1' * 32}", headers=headers(**{"Accept-Language": "en"})).get_data(as_text=True)
+    explicit = client.get(f"/r/{'1' * 32}?lang=en", headers=headers(**{"Accept-Language": "en"})).get_data(as_text=True)
+    assert "lang=en" not in implicit
+    assert "lang=en" in explicit

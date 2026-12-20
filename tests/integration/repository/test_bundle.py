@@ -38,17 +38,17 @@ def test_db_missing_exits_2(target, tmp_path):
     target.write("b.py", "y = 1\n")
     target.stage()
     missing = tmp_path / "no-db"
-    empty_cache = {"XDG_CACHE_HOME": str(tmp_path / "empty-cache")}
+    empty_cache = {"XDG_STATE_HOME": str(tmp_path / "empty-cache")}
     for flags in (("--base", "main"), ("--all",)):
         for result in (
-            target.check(*flags, "--db", str(missing)),
-            target.check(*flags, extra_env=empty_cache),
+            target.check(*flags, "--no-db-update", "--db", str(missing)),
+            target.check(*flags, "--no-db-update", extra_env=empty_cache),
         ):
             assert result.returncode == 2
             assert "quality db update" in result.stderr
-    unset = target.check("--all", extra_env={"XDG_CACHE_HOME": ""})
+    unset = target.check("--all", extra_env={"XDG_STATE_HOME": ""})
     assert unset.returncode == 2
-    assert "XDG_CACHE_HOME" in unset.stderr
+    assert "XDG_STATE_HOME" in unset.stderr
     assert target.check("--staged", "--db", str(missing)).returncode == 0
     assert target.check("--staged", extra_env=empty_cache).returncode == 0
 
@@ -121,7 +121,7 @@ def test_hosted_scan_command_reads_the_bundle_it_names(target, tmp_path):
     env = {
         "PATH": path_with(tmp_path / "shims"),
         "HOME": str(tmp_path),
-        "XDG_CACHE_HOME": str(tmp_path),
+        "XDG_STATE_HOME": str(tmp_path),
         "TMPDIR": tempfile.gettempdir(),
         "PYTHON": sys.executable,
         "LAUNCHER": LAUNCHER,

@@ -1,3 +1,5 @@
+import threading
+
 from flask import Flask, abort, render_template, request
 from jinja2 import ChoiceLoader, FileSystemLoader, PrefixLoader
 
@@ -6,11 +8,12 @@ from quality_web.access import Limiter, client_address
 from quality_web.captcha import Captcha
 from quality_web.login import Login
 from quality_web.pages import pages
+from quality_web.render_cache import RenderCache
 from quality_web.settings import load
 from quality_web.spool import Spool
 
 FORM_OVERHEAD_BYTES = 65536
-ERRORS = (400, 403, 404, 413, 429)
+ERRORS = (400, 403, 404, 413, 429, 503)
 SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow",
@@ -41,6 +44,8 @@ def create_app(config_path):
         "captcha": Captcha(settings),
         "login": Login(settings),
         "spool": Spool(settings),
+        "renders": threading.BoundedSemaphore(settings["limits"]["report_renders"]),
+        "pages": RenderCache(settings["limits"]["retention_hours"] * 3600),
         "languages": i18n.load(i18n.LOCALE),
     }
     legal = PrefixLoader({"legal": FileSystemLoader(settings["legal_dir"])})

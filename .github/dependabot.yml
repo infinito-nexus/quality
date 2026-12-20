@@ -9,31 +9,39 @@ updates:
       - "/tests/service"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
     groups:
-      pip-security:
-        applies-to: security-updates
+      pip:
+        applies-to: version-updates
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
     directories:
       - "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         applies-to: version-updates
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "docker"
     directories:
       - "**/*"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       docker:
         applies-to: version-updates
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "docker-compose"
     directories:
@@ -43,7 +51,10 @@ updates:
       - "**/*.j2"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       docker-compose:
         applies-to: version-updates
         patterns: ["*"]
+        update-types: ["minor", "patch"]

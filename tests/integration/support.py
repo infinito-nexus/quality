@@ -94,8 +94,8 @@ def quality(
         cwd: Directory quality runs in.
         args: Command line after the program name.
         path_value: PATH, or None for the caller's.
-        extra_env: Variables added to or replacing PATH, TMPDIR and XDG_CACHE_HOME,
-            or None. XDG_CACHE_HOME names a directory without a bundle.
+        extra_env: Variables added to or replacing PATH, TMPDIR and XDG_STATE_HOME,
+            or None. XDG_STATE_HOME names a directory without a bundle.
 
     Returns:
         The finished process.
@@ -103,7 +103,7 @@ def quality(
     env = {
         "PATH": path_value if path_value is not None else os.environ["PATH"],
         "TMPDIR": tempfile.gettempdir(),
-        "XDG_CACHE_HOME": str(NO_BUNDLE_CACHE),
+        "XDG_STATE_HOME": str(NO_BUNDLE_CACHE),
         **(extra_env or {}),
     }
     return subprocess.run(
@@ -160,7 +160,7 @@ class Target:
         self, *args: str, path_value: str | None = None, extra_env: dict | None = None
     ) -> subprocess.CompletedProcess:
         cache = TEST_CACHE if self.deep else NO_BUNDLE_CACHE
-        env = {"XDG_CACHE_HOME": str(cache), **(extra_env or {})}
+        env = {"XDG_STATE_HOME": str(cache), **(extra_env or {})}
         argv = ("check", *args, "--threads", str(TOOL_THREADS), *self.rule_args(args))
         return quality(self.path, *argv, path_value=path_value, extra_env=env)
 
@@ -198,6 +198,16 @@ def catalogue() -> list:
 
 def tools() -> dict:
     return yaml.safe_load((RULES / "tools.yml").read_text(encoding="utf-8"))
+
+
+def bundled_tools() -> dict:
+    """
+    Returns:
+        The tools of tools.yml the flake pins and every test host carries:
+        all but those marked `unbundled`, which come from PATH or not at all.
+    """
+    catalogue = tools()
+    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled")}
 
 
 def rule_for(code: str) -> str:
@@ -302,7 +312,7 @@ def path_with(directory: Path) -> str:
 
 def path_without(directory: Path, missing: str) -> str:
     directory.mkdir()
-    for name in ("git", *tools()):
+    for name in ("git", *bundled_tools()):
         if name != missing:
             (directory / name).symlink_to(shutil.which(name))
     return str(directory)

@@ -5,7 +5,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from quality import QualityError, __version__
-from quality.report import sorted_hits
+from quality.adapters import REGISTRY
+from quality.adapters.unbundled import reads_repository
+from quality.report import related_of, sorted_hits
 from quality.ruledata import BUILTIN, locate, read_yaml, require
 
 VERSION = "2.1.0"
@@ -20,6 +22,7 @@ GZIP_BYTES_KEY = "sarif_max_gzip_bytes"
 AUDIT_TOOL = "kvb-quality-audit"
 AUDIT_PREFIX = "run-"
 AUDIT_PROPERTIES = ("verdict", "range", "tree")
+AUDIT_BINDING = "audit-binding.json"
 AUDIT_RULES = {
     "confirmed": "A vulnerability the release audit confirmed",
     "needs_validation": "A suspected vulnerability the release audit has not validated yet",
@@ -27,6 +30,7 @@ AUDIT_RULES = {
 UNVALIDATED_LEVEL = "warning"
 SINK = "sink"
 AUDIT_FAILURES = (OSError, ValueError, LookupError, TypeError)
+WORK_TREE_RUN = {"input": "worktree"}
 
 
 def category(tool: str) -> str:
@@ -64,16 +68,14 @@ def message_of(hit) -> str:
     return hit.rule.summary if hit.value is None else f"{hit.rule.summary} (value {hit.value})"
 
 
-def result_of(hit, entry) -> dict:
+def result_of(hit) -> dict:
     """
     Args:
         hit: A finding.
-        entry: The ignore entry that waives it, or None.
 
     Returns:
         The SARIF result: rule id, level, the rule's summary and the
-        finding's place; a waived finding carries an external suppression
-        whose justification is the entry's reason.
+        finding's place.
     """
     result = {
         "ruleId": hit.rule.id,
@@ -81,9 +83,23 @@ def result_of(hit, entry) -> dict:
         "message": {"text": message_of(hit)},
         "locations": [location(hit.path, start_line(hit))],
     }
-    if entry is not None:
-        result["suppressions"] = [{"kind": "external", "justification": entry.reason}]
+    if hit.group:
+        result["relatedLocations"] = [related_location(index, side) for index, side in enumerate(related_of(hit))]
     return result
+
+
+def related_location(index: int, side: dict) -> dict:
+    """
+    Args:
+        index: Position of the side among the finding's related sides.
+        side: Path, first and last line of one other side of its group.
+
+    Returns:
+        The SARIF related location of that side with its line range.
+    """
+    found = location(side["path"], side["start"])
+    found["physicalLocation"]["region"]["endLine"] = side["end"]
+    return {"id": index, **found}
 
 
 def descriptor(rule_id: str, text: str) -> dict:
@@ -92,7 +108,10 @@ def descriptor(rule_id: str, text: str) -> dict:
 
 def run_of(tool: str, results: list, rules: list) -> dict:
     driver = {"name": tool, "version": __version__, "informationUri": INFORMATION_URI, "rules": rules}
-    return {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+    run = {"tool": {"driver": driver}, "automationDetails": {"id": category(tool)}, "results": results}
+    if reads_repository(REGISTRY.get(tool)):
+        run["properties"] = dict(WORK_TREE_RUN)
+    return run
 
 
 def run_name(hit) -> str:
@@ -106,19 +125,19 @@ def tool_runs(outcome) -> list:
 
     Returns:
         One run per tool that ran and one for the runner's own checks, in
-        name order, each holding its findings and its waived findings but
-        those of changed_only rules, which --all does not report.
+        name order, each holding its open findings. A waived finding is
+        left out, since code scanning keeps a suppressed result open as an
+        alert. The run of a tool that lints the work tree instead of the
+        index carries WORK_TREE_RUN in `properties`, so it never claims the
+        tree an audit run attests.
     """
-    pairs = [(hit, None) for hit in sorted_hits(outcome.findings)]
-    waived = [pair for pair in outcome.waived if not pair[0].rule.changed_only]
-    pairs += sorted(waived, key=lambda pair: (pair[0].path, start_line(pair[0]), pair[0].rule.id))
     grouped = {tool: [] for tool in (*outcome.ran, BUILTIN)}
-    for hit, entry in pairs:
-        grouped.setdefault(run_name(hit), []).append((hit, entry))
+    for hit in sorted_hits(outcome.findings):
+        grouped.setdefault(run_name(hit), []).append(hit)
     runs = []
-    for tool, items in sorted(grouped.items()):
-        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit, _entry in items}
-        runs.append(run_of(tool, [result_of(hit, entry) for hit, entry in items], [rules[key] for key in sorted(rules)]))
+    for tool, hits in sorted(grouped.items()):
+        rules = {hit.rule.id: descriptor(hit.rule.id, hit.rule.summary) for hit in hits}
+        runs.append(run_of(tool, [result_of(hit) for hit in hits], [rules[key] for key in sorted(rules)]))
     return runs
 
 
@@ -156,8 +175,11 @@ def audit_run(folder: Path) -> dict:
         `properties`. Rejected findings refute a suspicion and stay out.
 
     Raises:
-        QualityError: The directory is no audit run or a file in it does not
-            follow the audit's schema.
+        QualityError: The directory is no audit run, a file in it does not
+            follow the audit's schema, or the range its `audit-binding.json`
+            names differs from the attestation's: a run left by an earlier
+            request under the same tree, beside a newer attestation such as a
+            docs-only skip, never lends it findings.
     """
     tree = folder.name.removeprefix(AUDIT_PREFIX)
     if not folder.name.startswith(AUDIT_PREFIX) or not tree:
@@ -165,6 +187,10 @@ def audit_run(folder: Path) -> dict:
         raise QualityError(message)
     try:
         attestation = json.loads((folder.parent / f"attestation-{tree}.json").read_text(encoding="utf-8"))
+        bound = json.loads((folder / AUDIT_BINDING).read_text(encoding="utf-8"))
+        if bound["range"] != attestation["range"]:
+            message = f"--audit {folder} holds the run of another request than its attestation: {bound['range']}"
+            raise QualityError(message)
         findings = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
         if not isinstance(findings, list):
             raise TypeError(findings)

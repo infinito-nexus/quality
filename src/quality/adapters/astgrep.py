@@ -7,7 +7,9 @@ import yaml
 from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
+from quality.directives import BLANK, at_place
 from quality.gate import code_hit
+from quality.linearre import searches
 from quality.ruledata import (
     COMMENTS,
     NOCHECK_NAMES,
@@ -18,9 +20,13 @@ from quality.ruledata import (
     require,
 )
 from quality.suppress import (
+    COMMENTS_FILE,
     DECLARATION_FILE,
+    PATTERN_STEPS,
+    STEPS,
     declaration,
     language_patterns,
+    waived_row,
     with_declaration,
 )
 
@@ -28,6 +34,7 @@ CONFIG_NAME = "sgconfig.yml"
 SHARED_FILE = "shared.yml"
 RULE_SEPARATOR = "/"
 INCOMPLETE = "coding.parse-incomplete"
+NOCHECK_ABOVE = "nocheck_above"
 IGNORE_SOURCES = ("hidden", "dot", "exclude", "global", "parent", "vcs")
 FLAGS = [
     "--json=stream",
@@ -41,7 +48,6 @@ FLAGS = [
 SUPPRESSION = re.compile(rb"ast-grep-ignore")
 NEUTRAL = b"ast_grep_ignore"
 SHEBANG = re.compile(rb"\A#!(?!\[)[^\r\n]*")
-BLANK = re.compile(r"\s*")
 HOSTS = {"php": phpmode.unhosted}
 
 
@@ -91,8 +97,9 @@ def declared(settings: dict, snapshot) -> dict:
         return settings
     shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
     languages = set(require(shared, "languages", SHARED_FILE))
-    found = declaration(snapshot.data(DECLARATION_FILE), languages)
-    return {**settings, COMMENTS: with_declaration(require(settings, COMMENTS, "tools.yml ast-grep"), found)}
+    comments = require(settings, COMMENTS, "tools.yml ast-grep")
+    found = declaration(snapshot.data(DECLARATION_FILE), languages, require(comments, PATTERN_STEPS, COMMENTS_FILE))
+    return {**settings, COMMENTS: with_declaration(comments, found)}
 
 
 def prefix(rule_id: str) -> str:
@@ -229,7 +236,14 @@ def pattern_rows(text: str, pattern: str, first: int) -> list:
     Returns:
         The line of every match of the pattern in the text, in order.
     """
-    return sorted({first + text[: found.start()].count("\n") for found in re.finditer(pattern, text)})
+    rows = set()
+    line = first
+    done = 0
+    for found in re.finditer(pattern, text):
+        line += text.count("\n", done, found.start())
+        done = found.start()
+        rows.add(line)
+    return sorted(rows)
 
 
 def broken(snapshot, path: str, above: dict, row: int) -> bool:
@@ -248,7 +262,7 @@ def broken(snapshot, path: str, above: dict, row: int) -> bool:
     start = above["range"]["start"]
     if not BLANK.fullmatch(lines[start["line"]][: start["column"]]):
         return True
-    return any(BLANK.fullmatch(lines[index]) for index in range(above["range"]["end"]["line"] + 1, row - 1))
+    return snapshot.next_blank(path, above["range"]["end"]["line"] + 1) < row - 1
 
 
 def placed(entry: dict, match: dict, lines: list) -> bool:
@@ -262,13 +276,13 @@ def placed(entry: dict, match: dict, lines: list) -> bool:
     Returns:
         True where the comment is that directive at its place.
     """
-    if not re.fullmatch(entry["pattern"], match["text"]):
+    if STEPS in entry:
+        if not searches(entry["pattern"], match["text"], entry[STEPS]):
+            return False
+    elif not re.fullmatch(entry["pattern"], match["text"]):
         return False
     start = match["range"]["start"]
-    if entry["position"] == "trailing":
-        return not BLANK.fullmatch(lines[start["line"]][: start["column"]])
-    window = entry["position"]
-    return start["line"] < window["first"] or start["line"] >= len(lines) - window["last"]
+    return at_place(entry["position"], start["line"], start["column"], lines)
 
 
 def stands(match: dict, snapshot, path: str, row: int) -> bool:
@@ -301,7 +315,8 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         snapshot: Snapshot holding the files.
 
     Returns:
-        The findings, on the lines reported_rows names. A file the parser
+        The findings, on the lines reported_rows names, or waivable_rows()
+        for a rule that takes its nocheck above the match. A file the parser
         could not read in full, or that is no UTF-8, is recorded in the
         snapshot's `unparsed` for every language; it is a finding only where
         coding.parse-incomplete binds the language.
@@ -316,6 +331,27 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         if prefix(match["ruleId"]) == INCOMPLETE:
             snapshot.unparsed.add(path)
         if owner is not None and rows and path in owner[1] and stands(match, snapshot, path, rows[0]):
+            rows = waivable_rows(match, rows, snapshot, path, owner[0].id)
             hits.extend(code_hit(owner[0], path, row, match["ruleId"], snapshot) for row in rows)
     snapshot.unparsed.update(path for path in command.files if not decodes(snapshot.data(path)))
     return hits
+
+
+def waivable_rows(match: dict, rows: list, snapshot, path: str, rule_id: str) -> list:
+    """
+    Args:
+        match: One ast-grep match.
+        rows: Its reported_rows().
+        snapshot: Snapshot holding the file.
+        path: The file.
+        rule_id: The catalogue rule owning the match.
+
+    Returns:
+        The rows, or for a rule document whose metadata sets nocheck_above,
+        the line above the first one where a nocheck naming the rule stands
+        alone there (waived_row()), since no comment can follow the opening
+        quote of a multi-line string on the match's own line.
+    """
+    if not match.get("metadata", {}).get(NOCHECK_ABOVE):
+        return rows
+    return [waived_row(snapshot, path, rows[0], rule_id, set())]

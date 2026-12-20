@@ -74,7 +74,8 @@ def login(app, name="alice", member=False, created=None) -> str:  # nocheck: cle
     """
     Args:
         app: Flask app whose login service holds the session.
-        name: User name; "alice" by default, since only tests comparing two users need a second name.
+        name: User name; "alice" by default, since only tests comparing two users need a second name. The session's
+            subject derives from it.
         member: Whether the user holds the member group.
         created: Session start in epoch seconds; None means now.
 
@@ -83,7 +84,8 @@ def login(app, name="alice", member=False, created=None) -> str:  # nocheck: cle
     """
     login_service = app.extensions["quality"]["login"]
     token = f"token-{name}"
-    login_service.sessions[token] = {"name": name, "member": member, "created": created or time.time()}
+    session = {"name": name, "subject": f"subject-{name}", "member": member}
+    login_service.sessions[token] = {**session, "created": created or time.time()}
     return token
 
 

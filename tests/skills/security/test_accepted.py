@@ -4,12 +4,45 @@ import json
 from . import support
 
 
+def digest(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
 class TestAccepted(support.SecurityCase):
+    def test_a_row_with_a_line_records_its_neighbours_and_survives_inserted_lines(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"a\nb\n{line}\nc\nd\ne\n")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "3", "--reason", "fixture marker"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = json.loads((self.base / "council" / "security-accepted.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((row["before"], row["after"]), ([digest("b"), digest("a")], [digest("c"), digest("d")]))
+        self.write("app.py", f"a\nnew\nb\n{line}\nc\nnew\nd\ne\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
+        self.write("app.py", f"a\nnew\nb\n{line}\nc\nnew\ne\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
+
+    def test_a_lone_cr_in_a_neighbour_keeps_the_row_across_inserted_lines(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.write("app.py", f"{line}\n# a\r# b\n# c\n")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "1", "--reason", "fixture marker"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write("app.py", f"{line}\nnew\n# a\r# b\n# c\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
+
     def test_accepted_false_positive_leaves_the_score_until_its_line_changes(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.write("app.py", f"print(1)\n{line}\n")
         sha1 = hashlib.sha1(line.encode()).hexdigest()
-        result = self.accept("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--reason", "fixture marker")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--line", "2", "--reason", "fixture marker"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         listing = self.base / "council" / "security-accepted.jsonl"
         self.assertEqual(listing.stat().st_mode & 0o777, 0o600)
@@ -46,7 +79,7 @@ class TestAccepted(support.SecurityCase):
         listing.unlink()
         refused = self.accept("--rule", "FAKE-HIGH", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
         self.assertEqual(refused.returncode, 2)
-        self.assertIn("the line occurs 2 times in app.py; name the reviewed one with --line", refused.stderr)
+        self.assertIn("--sha1 names a line of app.py; name it with --line", refused.stderr)
         self.assertFalse(listing.exists())
         wrong = self.accept("--rule", "FAKE-HIGH", "--path", "app.py", "--sha1", sha1, "--line", "3", "--reason", "fixture")
         self.assertEqual(wrong.returncode, 2)
@@ -63,12 +96,12 @@ class TestAccepted(support.SecurityCase):
         self.assertEqual((result.stdout, result.returncode), both)
 
     def test_kept_rows_count_and_broken_rows_stop(self):
-        line = "y = other()  # MARK-HIGH"
-        self.write("app.py", f"{line}\n")
+        text = "FROM debian  # MARK-FILE\n"
+        self.write("Dockerfile", text)
         kept = self.base / ".local" / "state" / "agents-council" / "security-accepted.jsonl"
         kept.parent.mkdir(parents=True)
-        sha1 = hashlib.sha1(line.encode()).hexdigest()
-        kept.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1}) + "\n", encoding="utf-8")
+        sha1 = hashlib.sha1(text.encode()).hexdigest()
+        kept.write_text(json.dumps({"rule": "FAKE-FILE", "path": "Dockerfile", "sha1": sha1}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
         self.assertEqual(result.stdout, "🛡️ security 100 % critical 0 (medusa: 0 findings, 1 accepted in 1 file)\n")
         kept.write_text('{"rule": "FAKE-HIGH"}\n', encoding="utf-8")
@@ -110,7 +143,9 @@ class TestAccepted(support.SecurityCase):
             with self.subTest(name):
                 listing = council / "security-accepted.jsonl"
                 listing.symlink_to(points_to)
-                result = self.accept("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
+                result = self.accept(
+                    "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--line", "1", "--reason", "fixture"
+                )
                 listing.unlink()
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("security: accepted-findings ledger", result.stderr)
@@ -125,7 +160,9 @@ class TestAccepted(support.SecurityCase):
         elsewhere.mkdir()
         (self.base / "council").symlink_to(elsewhere)
         sha1 = hashlib.sha1(line.encode()).hexdigest()
-        result = self.accept("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
+        result = self.accept(
+            "--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", sha1, "--line", "1", "--reason", "fixture"
+        )
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(list(elsewhere.iterdir()), [])
 
@@ -134,7 +171,7 @@ class TestAccepted(support.SecurityCase):
         self.write("app.py", f"{line}\n")
         sha1 = hashlib.sha1(line.encode()).hexdigest()
         result = self.accept(
-            "--rule", "FAKE-HIGH", "--rule", "FAKE-LOW", "--path", "app.py", "--sha1", sha1, "--reason", "fixture"
+            "--rule", "FAKE-HIGH", "--rule", "FAKE-LOW", "--path", "app.py", "--sha1", sha1, "--line", "1", "--reason", "fixture"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("accepted FAKE-HIGH, FAKE-LOW app.py", result.stdout)

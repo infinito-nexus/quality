@@ -25,5 +25,8 @@ jobs:
       - name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
+      - name: Put the hash-pinned passledger on PATH, which quality does not bundle
+        run: bash .github/tests/passledger.sh
+
       - name: Run the unit, workflow, integration and service tests with the flake's tools
         run: nix develop --command make test-unit test-integration test-service

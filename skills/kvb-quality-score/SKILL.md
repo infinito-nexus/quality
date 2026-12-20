@@ -9,7 +9,7 @@ Run it wherever fix confidence and break risk are reported: every
 Paste its block verbatim; it replaces prose numbers.
 
 ```bash
-kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/score.py --fix <0-100> --break <0-100> --efficiency <n|-|new> --speed <n|-> --security <n|~n> --critical <count> --legal <n|~n> --legal-blockers <count> --architecture <n> [--note <metric>=<text>]...
+kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/score.py --fix <0-100> --break <0-100> --efficiency <n|-|new> --speed <n|-> --security <n|~n> --critical <count> --legal <n|~n> --legal-blockers <count> --architecture <n> [--branch <n> [--branch-match <branch>:<path>]] [--history <n> [--history-match "<sha> <why>"]] [--note <metric>=<text>]...
 ```
 
 | Emoji | Value | Source |
@@ -21,6 +21,8 @@ kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/score.py --fix <0-100> --break <0
 | 🛡️ | security, critical count | `security.py` of `kvb-quality-security`; `~<n>` from a review by hand |
 | ⚖️ | legal, blocker count | `legal` and `legal_blockers` of `quality check --staged --json`; `~<n>` with review findings or unchecked dependencies (`kvb-quality-legal`) |
 | 🏛️ | architecture | `architecture` of `quality check --staged --json` |
+| 🌿 | branch, `--branch`, `--branch-match` | `aware.py score` of `kvb-git-merge-fix`; `–` when left out; below 80 asks and names the match |
+| 📜 | history, `--history`, `--history-match` | same call; `–` when left out; below 80 asks and names the match |
 | 💰 | cost:value quotient, `--value` | 💰 line of the skill-token count |
 | 🏆 | score | this script |
 

@@ -179,6 +179,10 @@ msgctxt "quality:error.429"
 msgid "Too many submissions right now. Please try again later."
 msgstr ""
 
+msgctxt "quality:error.503"
+msgid "Sign-in is full right now. Please try again later."
+msgstr ""
+
 msgctxt "quality:index.legend"
 msgid "What to check"
 msgstr ""
@@ -204,6 +208,11 @@ msgstr ""
 #, python-brace-format
 msgctxt "quality:report.oversized"
 msgid "{path} is over the size limit."
+msgstr ""
+
+#, python-brace-format
+msgctxt "quality:report.parse_incomplete"
+msgid "{path} could not be fully parsed, so rules may have missed findings in it."
 msgstr ""
 
 #, python-brace-format
