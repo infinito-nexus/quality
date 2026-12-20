@@ -9,6 +9,7 @@ from quality import QualityError
 from quality.adapters.textpresence import text_presence
 from quality.adapters.valuepinning import value_pinning
 from quality.adapters.yamlkeys import duplicate_keys
+from quality.adapters.yamlshell import inline_shell_scripts
 from quality.embedded.inline import inline_handlers, inline_styles, markup_scripts
 from quality.embedded.logic import logic_lines
 from quality.embedded.program import javascript_bodies, python_bodies
@@ -16,13 +17,11 @@ from quality.embedded.recipes import dockerfile_bodies, make_recipes, run_bodies
 from quality.embedded.shell import argv_findings, embedded_bodies
 from quality.embedded.workflow import (
     LITERAL_STYLE,
-    first_visit,
-    mapping_items,
-    mapping_value,
     scalar,
     shell_runs,
     workflow_scripts,
 )
+from quality.embedded.yamlscripts import ARGV_KEY, SCRIPT_KEYS, script_nodes
 from quality.export.drift import BUILTINS as EXPORT_BUILTINS
 from quality.gate import code_hit, metric_hit
 from quality.ids.checks import BUILTINS as IDS_BUILTINS
@@ -35,10 +34,6 @@ from quality.version.checks import BUILTINS as VERSION_BUILTINS
 ROOT_FOLDER = "."
 SEPARATOR = re.compile(r"[_-]")
 CONTINUATION = "\\"
-SCRIPT_KEYS = frozenset({"run", "shell", "command", "script", "raw", "win_shell", "cmd", "entrypoint"})
-ARGV_KEY = "argv"
-RECORDED = "recorded"
-MODULE_PREFIX = re.compile(r"(?:ansible\.(?:builtin|legacy|windows)|community\.\w+)\.")
 
 
 def file_lines(item, snapshot) -> list:
@@ -117,60 +112,9 @@ def script_blocks(data: bytes, kinds: frozenset) -> list:
 def yaml_scripts(data: bytes) -> list:
     return [
         ("/".join(labels), node.start_mark.line + 1, node.value)
-        for labels, key, node in script_nodes(data)
+        for labels, key, node in script_nodes(data, keyed=False)
         if key in SCRIPT_KEYS and isinstance(node, yaml.ScalarNode)
     ]
-
-
-def script_nodes(data: bytes) -> list:
-    """
-    Args:
-        data: YAML file content.
-
-    Returns:
-        (labels, key, node) per scalar or sequence under a script key or
-        `argv`, an Ansible module prefix such as `ansible.builtin.` dropped
-        from the key; labels name the mapping keys above it and each list
-        item by its `name` or position. Each node is visited once.
-    """
-    try:
-        roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
-    except yaml.YAMLError:
-        return []
-    found = []
-    seen = set()
-    for index, root in enumerate(roots):
-        walk_scripts(root, (str(index),) if index else (), seen, found)
-    return found
-
-
-def walk_scripts(node, labels: tuple, seen: set, found: list) -> None:
-    if not first_visit(seen, node):
-        return
-    if isinstance(node, yaml.SequenceNode):
-        for index, item in enumerate(node.value):
-            if item not in seen:
-                walk_scripts(item, (*labels, scalar(mapping_value(item, "name")) or str(index)), seen, found)
-    for name, value in mapping_items(node):
-        key = script_key(name)
-        script = key is not None and isinstance(value, (yaml.ScalarNode, yaml.SequenceNode))
-        if script and first_visit(seen, (RECORDED, value)):
-            found.append(((*labels, name), key, value))
-        walk_scripts(value, (*labels, name), seen, found)
-
-
-def script_key(name: str) -> str | None:
-    """
-    Args:
-        name: A mapping key.
-
-    Returns:
-        The script key or `argv` it names, an Ansible module prefix dropped,
-        or None.
-    """
-    prefix = MODULE_PREFIX.match(name)
-    key = name[prefix.end() :] if prefix else name
-    return key if key in SCRIPT_KEYS or key == ARGV_KEY else None
 
 
 def embedded_code(item, snapshot) -> list:
@@ -215,7 +159,7 @@ def file_bodies(snapshot, path: str) -> list:
 
 def yaml_bodies(data: bytes) -> list:
     found = []
-    for _, key, node in script_nodes(data):
+    for _, key, node in script_nodes(data, keyed=False):
         if isinstance(node, yaml.SequenceNode):
             found += argv_findings([scalar(item) for item in node.value], node.start_mark.line + 1)
         elif key != ARGV_KEY:
@@ -433,6 +377,7 @@ BUILTINS = {
     "file-lines": file_lines,
     "inline-script": inline_scripts,
     "shell-logic": shell_logic_steps,
+    "inline-shell-script": inline_shell_scripts,
     "embedded-code": embedded_code,
     "markup-script": markup_scripts,
     "inline-style": inline_styles,

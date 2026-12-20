@@ -138,6 +138,12 @@
   enforcer:
     workflow:
       builtin: shell-logic
+- id: clean.inline-shell-script
+  severity: medium
+  summary: Shell script written inside YAML; move it into a shell file the task runs
+  enforcer:
+    yaml:
+      builtin: inline-shell-script
 - id: clean.embedded-code
   severity: medium
   summary: Program handed to an interpreter as text; move it into a file of its own
