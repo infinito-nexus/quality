@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quality import QualityError, db
+from quality import QualityError, db, dbhome
 from quality.adapters import REGISTRY, Collector, Runtime, reads_by_name
 from quality.adapters.base import thread_environment
 from quality.adapters.builtin import (
@@ -80,6 +80,7 @@ class Options:
     cwd: str
     threads: int | None
     selected: list | None
+    update_missing: bool
     visibility: str | None = None
     waivers: str | None = None
 
@@ -234,7 +235,8 @@ def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle |
     if not needs_database(data, tiers):
         return None
     now = datetime.now(timezone.utc)
-    bundle = db.open_bundle(db.location(options.db, os.environ), data.limit("db_max_age_days"), now)
+    heal = (lambda: update_database(options.db, options.rules)) if options.update_missing else None
+    bundle = dbhome.open_healed(dbhome.bundle_root(options.db, os.environ), data.limit("db_max_age_days"), now, heal)
     db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), now)
     return bundle
 
@@ -287,7 +289,7 @@ def update_database(option: str | None, rules: str | None, repositories: list | 
         licence data.
     """
     data = load(locate(rules))
-    root = db.location(option, os.environ)
+    root = dbhome.bundle_root(option, os.environ)
     if not option:
         db.guard_cache(root.parent)
     path_value = validated_path(os.environ)
@@ -328,7 +330,11 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
         Every rule runs, hard ones included.
     """
     hits = session.collect(snapshot, paths, None, True)
-    unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
+    try:
+        unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
+    except QualityError as error:
+        session.notes.append(f"base side failed, so its unused nochecks are not judged: {error}")
+        unused = []
     return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
 
 

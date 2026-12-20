@@ -1,6 +1,7 @@
 import functools
 import hashlib
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -10,6 +11,7 @@ REACH = 2
 EDGE = " \t\r"
 WINDOW = 10
 Key = tuple
+BREAK = re.compile(r"\r\n|\r|\n")
 
 
 def digest(text: str) -> str:
@@ -23,9 +25,11 @@ def split_lf(text: str) -> tuple[str, ...]:
         text: Content of a file.
 
     Returns:
-        Its LF lines like lf_lines(), split once per text for the last few texts.
+        Its lines as lf_lines() numbers them, split once per text for the
+        last few texts.
     """
-    return tuple(text.removesuffix("\n").split("\n")) if text else ()
+    lines = BREAK.split(text) if text else []
+    return tuple(lines[:-1] if lines and lines[-1] == "" else lines)
 
 
 def lf_lines(text: str) -> list[str]:
@@ -34,10 +38,11 @@ def lf_lines(text: str) -> list[str]:
         text: Content of a file.
 
     Returns:
-        Its LF lines, the lines MEDUSA and quality number. Every other break
-        str.splitlines() honours (VT, FF, FS, GS, RS, NEL, LS, PS) stays in
-        its line's text, so a change among them changes the line's
-        fingerprint; for text without them this equals str.splitlines().
+        Its lines, numbered as MEDUSA and quality number them: CR, CRLF and
+        LF each end a line. Every other break str.splitlines() honours (VT,
+        FF, FS, GS, RS, NEL, LS, PS) stays in its line's text, so a change
+        among them changes the line's fingerprint; for text without them
+        this equals str.splitlines().
     """
     return list(split_lf(text))
 
@@ -97,8 +102,12 @@ def neighbours(text: str, line: int | None) -> tuple[tuple[str, ...], tuple[str,
 def inside(window: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
     """
     Returns:
-        Whether the hashes of wanted occur in window in that order.
+        Whether the hashes of wanted occur in window in that order; for an
+        empty wanted, whether window is empty too, since a row records no
+        neighbour on a side only where its line stood at the file's edge.
     """
+    if not wanted:
+        return not window
     rest = iter(window)
     return all(name in rest for name in wanted)
 

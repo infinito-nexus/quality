@@ -20,9 +20,14 @@ HTTP_TIMEOUT = 10
 DISCOVERY_RETRY_SECONDS = 30
 CLOCK_LEEWAY = 30
 ID_TOKEN_ALGORITHMS = ["RS256", "ES256", "PS256"]
+SWEEP_SECONDS = 60
 
 
 class DiscoveryUnavailable(RuntimeError):
+    pass
+
+
+class SessionsFull(RuntimeError):
     pass
 
 
@@ -30,6 +35,10 @@ class Login:
     def __init__(self, settings):
         self.oidc = settings["oidc"]
         self.session_seconds = settings["limits"]["session_hours"] * 3600
+        self.sessions_per_subject = settings["limits"]["sessions_per_subject"]
+        self.sessions_total = settings["limits"]["sessions_total"]
+        self.consumed = {}
+        self.swept = 0.0
         self.flow_key = hmac.new(settings["secret"], FLOW_KEY_LABEL, hashlib.sha256).digest()
         self.lock = threading.Lock()
         self.sessions = {}
@@ -119,23 +128,81 @@ class Login:
             code: Authorization code of the callback, or None.
 
         Returns:
-            A new session token, or None when the flow, the state or the ID token does not check out.
+            A new session token, or None when the flow, the state or the ID token does not check out, or when the flow was already used.
+
+        Raises:
+            SessionsFull: The service holds sessions_total live sessions.
         """
         flow = self.unseal(sealed)
-        if flow is None or not state or not code or not secrets.compare_digest(state, flow["state"]):
+        if flow is None or not self.consume(flow):
+            return None
+        if not state or not code or not secrets.compare_digest(state, flow["state"]):
             return None
         endpoint = self.discovery()["token_endpoint"]
         token = self.client().fetch_token(endpoint, code=code, code_verifier=flow["verifier"])
-        claims = self.claims(token.get("id_token"), flow["nonce"])
+        record = self.record(self.claims(token.get("id_token"), flow["nonce"]))
+        if record is None:
+            return None
+        session = secrets.token_urlsafe(32)
+        self.admit(session, record)
+        return session
+
+    def record(self, claims):
+        """
+        Args:
+            claims: Validated ID token claims, or None.
+
+        Returns:
+            name, subject and member of the new session, or None when a name claim is missing.
+        """
         if claims is None or not all(isinstance(claims.get(key), str) for key in ("sub", "preferred_username")):
             return None
         groups = claims.get(self.oidc["group_claim"]) or []
         member = isinstance(groups, list) and self.oidc["member_group"] in groups
-        session = secrets.token_urlsafe(32)
-        record = {"name": claims["preferred_username"], "subject": claims["sub"], "member": member}
+        return {"name": claims["preferred_username"], "subject": claims["sub"], "member": member}
+
+    def consume(self, flow):
+        """
+        Args:
+            flow: A flow unseal() returned.
+
+        Returns:
+            True for the first callback that presents the flow, success or failure; False for every later one.
+        """
+        now = time.time()
         with self.lock:
-            self.sessions[session] = {**record, "created": time.time()}
-        return session
+            self.consumed = {state: expires for state, expires in self.consumed.items() if expires > now}
+            if flow["state"] in self.consumed:
+                return False
+            self.consumed[flow["state"]] = flow["created"] + FLOW_SECONDS
+        return True
+
+    def admit(self, token, record):
+        """
+        Args:
+            token: The new session token.
+            record: name, subject and member of the new session.
+
+        Raises:
+            SessionsFull: sessions_total live sessions remain after the subject's oldest sessions beyond sessions_per_subject - 1 are evicted.
+        """
+        now = time.time()
+        with self.lock:
+            self.expire(now)
+            own = [key for key, session in self.sessions.items() if session["subject"] == record["subject"]]
+            for key in own[: max(0, len(own) - self.sessions_per_subject + 1)]:
+                del self.sessions[key]
+            if len(self.sessions) >= self.sessions_total:
+                raise SessionsFull("session table is full")
+            self.sessions[token] = {**record, "created": now}
+
+    def expire(self, now):
+        """
+        Args:
+            now: Epoch seconds; the caller holds self.lock.
+        """
+        cutoff = now - self.session_seconds
+        self.sessions = {token: session for token, session in self.sessions.items() if session["created"] >= cutoff}
 
     def claims(self, id_token, nonce):
         if not isinstance(id_token, str):
@@ -156,9 +223,12 @@ class Login:
         return token.claims
 
     def sweep(self):
-        cutoff = time.time() - self.session_seconds
+        now = time.time()
         with self.lock:
-            self.sessions = {token: session for token, session in self.sessions.items() if session["created"] >= cutoff}
+            if now - self.swept < SWEEP_SECONDS:
+                return
+            self.swept = now
+            self.expire(now)
 
     def identity(self, token):
         """

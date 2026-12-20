@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quality import QualityError, db, printable, ruledata
+from quality import QualityError, db, dbhome, printable, ruledata
 from quality.adapters.trivy import offline_flags
 from quality.environment import tool_environment, validated_path
 from quality.image import engines
@@ -293,20 +293,26 @@ def rendered(document: dict, as_json: bool) -> str:
     return "\n".join(printable(line) for line in lines)
 
 
-def scan(targets: list, rules_option: str | None, db_option: str | None, as_json: bool) -> int:
+def scan(targets: list, rules_option: str | None, db_option: str | None, update_missing: bool, as_json: bool) -> int:
     """
     Args:
         targets: References of local images, `docker save` archives and OCI
             layout directories.
         rules_option: The --rules value, or None.
         db_option: The --db value, or None.
+        update_missing: True runs the database update once when the bundle is
+            missing; False refuses (--no-db-update).
         as_json: Print JSON instead of text.
 
     Returns:
         0 when every image scanned clean, 1 with findings or unscanned images.
     """
+    from quality.modes import update_database
+
     data = ruledata.load(ruledata.locate(rules_option))
-    bundle = db.open_bundle(db.location(db_option, os.environ), data.limit("db_max_age_days"), datetime.now(timezone.utc))
+    heal = (lambda: update_database(db_option, rules_option)) if update_missing else None
+    root = dbhome.bundle_root(db_option, os.environ)
+    bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), datetime.now(timezone.utc), heal)
     path_value = validated_path(os.environ)
     programs = {name: executable(name, path_value) for name in (TRIVY, OSV)}
     scratch = Path(tempfile.mkdtemp(prefix="quality-image-")).resolve()

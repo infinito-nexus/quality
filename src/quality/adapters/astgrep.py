@@ -7,6 +7,7 @@ import yaml
 from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
+from quality.directives import BLANK, at_place
 from quality.gate import code_hit
 from quality.linearre import searches
 from quality.ruledata import (
@@ -47,7 +48,6 @@ FLAGS = [
 SUPPRESSION = re.compile(rb"ast-grep-ignore")
 NEUTRAL = b"ast_grep_ignore"
 SHEBANG = re.compile(rb"\A#!(?!\[)[^\r\n]*")
-BLANK = re.compile(r"\s*")
 HOSTS = {"php": phpmode.unhosted}
 
 
@@ -282,10 +282,7 @@ def placed(entry: dict, match: dict, lines: list) -> bool:
     elif not re.fullmatch(entry["pattern"], match["text"]):
         return False
     start = match["range"]["start"]
-    if entry["position"] == "trailing":
-        return not BLANK.fullmatch(lines[start["line"]][: start["column"]])
-    window = entry["position"]
-    return start["line"] < window["first"] or start["line"] >= len(lines) - window["last"]
+    return at_place(entry["position"], start["line"], start["column"], lines)
 
 
 def stands(match: dict, snapshot, path: str, row: int) -> bool:

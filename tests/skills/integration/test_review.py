@@ -9,7 +9,7 @@ import pytest
 
 from quality.agent import ledger
 from tests.integration.hard.support import SECRET_LINE, SECRET_RULE
-from tests.integration.support import NO_BUNDLE_CACHE, SRC, TEST_CACHE, TEST_DB
+from tests.integration.support import SRC, TEST_CACHE, TEST_DB
 
 ROOT = Path(__file__).resolve().parents[3]
 REVIEW = ROOT / "skills" / "kvb-quality-review" / "scripts" / "review.py"
@@ -40,8 +40,7 @@ def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.
         "TMPDIR": tempfile.gettempdir(),
         "PYTHONPATH": str(SRC),
         "HOME": str(scratch / "home"),
-        "XDG_STATE_HOME": str(scratch / "state"),
-        "XDG_CACHE_HOME": str(TEST_CACHE if deep else NO_BUNDLE_CACHE),
+        "XDG_STATE_HOME": str(TEST_CACHE if deep else scratch / "state"),
         "AGENTS_COUNCIL_ROOT": str(scratch / "council"),
     }
     return subprocess.run(
