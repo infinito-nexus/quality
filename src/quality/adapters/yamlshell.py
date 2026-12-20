@@ -23,6 +23,7 @@ EXPRESSION = re.compile(r"\{\{.*?\}\}", re.DOTALL)
 JINJA = re.compile(r"\{\{-?\s*([A-Za-z_]\w*)")
 MASK = re.compile(r"__jinja(\d+)__")
 QUOTES = "'\""
+VARS = "vars"
 WORKFLOW = "workflow"
 
 
@@ -247,27 +248,31 @@ def scalar_table(tables: dict, node) -> dict:
         node: A mapping or sequence node.
 
     Returns:
-        Scalar value nodes under node by their key, built once per node.
+        Scalar value nodes in scope at node by their key, built once per
+        node.
     """
     if id(node) not in tables:
         values = {}
-        for name, value in mapping_pairs([node]):
+        for name, value in scope_pairs(node):
             if isinstance(value, yaml.ScalarNode):
                 values.setdefault(name, []).append(value)
         tables[id(node)] = values
     return tables[id(node)]
 
 
-def mapping_pairs(roots: list) -> list:
+def scope_pairs(scope) -> list:
     """
     Args:
-        roots: Composed YAML nodes.
+        scope: A composed YAML node around a run text.
 
     Returns:
-        (key, value node) of every mapping in them, each node read once.
+        (key, value node) of every mapping under scope, each node read
+        once; the `vars:` of a mapping below scope are that task's or
+        block's own and are left out, scope's own `vars:` and a `set_fact`
+        anywhere stay in.
     """
     pairs = []
-    stack = list(roots)
+    stack = [scope]
     seen = set()
     while stack:
         node = stack.pop()
@@ -277,6 +282,8 @@ def mapping_pairs(roots: list) -> list:
         if isinstance(node, yaml.SequenceNode):
             stack += node.value
         for name, value in mapping_items(node):
+            if name == VARS and node is not scope:
+                continue
             pairs.append((name, value))
             stack.append(value)
     return pairs

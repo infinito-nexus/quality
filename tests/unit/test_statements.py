@@ -111,6 +111,8 @@ def test_shell_texts_read_module_values_shell_bodies_argv_and_named_vars():
         ("- shell: |\n    bash <<EOF\n    sh -c 'a; b'\n    EOF\n", [1]),
         ('- shell: sh -c "{{ body }}"\n  vars:\n    body: echo x\n- debug:\n    msg: hi\n  vars:\n    body: "x; y"\n', []),
         ('- set_fact:\n    body: "x; y"\n- shell: sh -c "{{ body }}"\n', [2]),
+        ('- shell: sh -c "{{ body }}"\n- debug:\n    msg: hi\n  vars:\n    body: "x; y"\n', []),
+        ('- hosts: all\n  vars:\n    body: "x; y"\n  tasks:\n    - shell: sh -c "{{ body }}"\n', [3]),
         ("- shell: sh -c '{{ body }} --flag'\n  vars:\n    body: \"a; b\"\n", [3]),
         ("- shell: bash -c 'sh -c {{ body | quote }}'\n  vars:\n    body: \"a; b\"\n", [3]),
     ],
