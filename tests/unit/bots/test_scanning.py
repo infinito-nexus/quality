@@ -25,9 +25,17 @@ def test_disabled_tool_carries_its_reason_and_enabled_tool_opts_in():
     assert scanning.excludes("src/lib.py") is False
 
 
+def test_docstring_style_is_read_trimmed_and_absent_means_none():
+    assert parse(b"docstring_style: ' args-returns '\n").docstring_style == "args-returns"
+    assert parse(b"paths: {exclude: [vendor/]}\n").docstring_style is None
+    assert EMPTY.docstring_style is None
+
+
 @pytest.mark.parametrize(
     ("data", "message"),
     [
+        (b"docstring_style: ''\n", "docstring_style must be a non-empty style name"),
+        (b"docstring_style: [google]\n", "docstring_style must be a non-empty style name"),
         (b"tools:\n  coderabbit: {enabled: false}\n", "missing key 'reason'"),
         (b"tools:\n  coderabbit: {enabled: false, reason: '  '}\n", "missing key 'reason'"),
         (b"tools:\n  coderabbit: {reason: why}\n", "missing key 'enabled'"),
