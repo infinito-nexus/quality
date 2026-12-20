@@ -149,7 +149,7 @@ def identity(root: str | None, revision: str) -> str | None:
     try:
         if not Path(root).is_dir():
             return None
-        top = diff.isolated_git(Path(root), "rev-parse", "--show-toplevel").strip()
+        top = diff.isolated_git(Path(root), "rev-parse", "--show-toplevel").removesuffix("\n")
         if Path(top).resolve() != Path(root).resolve():
             return None
         names = sorted(diff.isolated_git(Path(root), "rev-list", "--max-parents=0", "--end-of-options", revision).split())

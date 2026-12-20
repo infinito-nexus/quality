@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from quality.environment import trusted_worktree
 from quality.repo import hardened_env
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -59,12 +60,13 @@ def isolated_git(repo: Path, *args: str) -> str:
         git's output for the repository at repo alone, run with
         repo.hardened_env and nothing inherited: no GIT_DIR may point it at
         another repository, and it neither fetches lazily nor follows
-        replace objects.
+        replace objects. Another user's work tree is trusted only when repo
+        is its exact root, as review trusts it.
 
     Raises:
         DiffError: git exits non-zero.
     """
-    env = hardened_env(os.environ["PATH"], {}, None)
+    env = hardened_env(os.environ["PATH"], {}, trusted_worktree(str(repo)))
     return output(subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False), args)
 
 

@@ -324,6 +324,22 @@ def test_an_unreadable_legacy_path_skips_its_row(tmp_path):
         locked.chmod(0o700)
 
 
+def test_a_root_whose_name_ends_in_a_space_keeps_its_identity(tmp_path):
+    here = committed(tmp_path / "repo ", "one")
+    assert ledger.identity(here, "HEAD") not in (None, ledger.identity(committed(tmp_path / "repo", "two"), "HEAD"))
+
+
+def test_another_users_work_tree_keeps_its_identity_at_its_exact_root(tmp_path, monkeypatch):
+    here = committed(tmp_path / "a", "one")
+    own = ledger.identity(here, "HEAD")
+    wrapper = tmp_path / "bin" / "git"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f'#!/bin/sh\nGIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec {shutil.which("git")} "$@"\n')
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}")
+    assert ledger.identity(here, "HEAD") == own
+
+
 def test_a_directory_outside_a_repository_has_no_identity(tmp_path):
     assert ledger.identity(str(tmp_path), "HEAD") is None
     assert ledger.identity(str(tmp_path / "gone"), "HEAD") is None
