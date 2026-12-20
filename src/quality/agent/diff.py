@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from quality.repo import hardened_env
+
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 OPTIONS = (
     "--no-color",
@@ -54,14 +56,16 @@ def isolated_git(repo: Path, *args: str) -> str:
         args: The git command and its arguments.
 
     Returns:
-        git's output for the repository at repo alone: no inherited GIT_*
-        variable, such as GIT_DIR, may point it at another repository.
+        git's output for the repository at repo alone, run with
+        repo.hardened_env and nothing inherited: no GIT_DIR may point it at
+        another repository, and it neither fetches lazily nor follows
+        replace objects.
 
     Raises:
         DiffError: git exits non-zero.
     """
-    clean = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    return output(subprocess.run(["git", *args], cwd=repo, env=clean, capture_output=True, check=False), args)
+    env = hardened_env(os.environ["PATH"], {}, None)
+    return output(subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False), args)
 
 
 def output(result: subprocess.CompletedProcess, args: tuple) -> str:

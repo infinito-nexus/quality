@@ -140,13 +140,18 @@ def identity(root: str | None, revision: str) -> str | None:
 
     Returns:
         The repository's identity: the sorted root commit ids of revision's
-        history in the git repository at root, joined by commas; None for no
-        directory, a directory outside a repository, or a revision that does
-        not resolve.
+        history in the git repository whose top level root is, joined by
+        commas; None for no directory, one that cannot be read, one that is
+        not a repository's top level, or a revision that does not resolve.
     """
-    if not isinstance(root, str) or not Path(root).is_dir():
+    if not isinstance(root, str):
         return None
     try:
+        if not Path(root).is_dir():
+            return None
+        top = diff.isolated_git(Path(root), "rev-parse", "--show-toplevel").strip()
+        if Path(top).resolve() != Path(root).resolve():
+            return None
         names = sorted(diff.isolated_git(Path(root), "rev-list", "--max-parents=0", "--end-of-options", revision).split())
     except (OSError, diff.DiffError):
         return None

@@ -1,7 +1,9 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -283,6 +285,43 @@ def test_a_revision_names_the_repository_of_its_own_history(tmp_path):
     subprocess.run(["git", "commit", "-q", "-m", "fresh"], cwd=here, check=True, env={**os.environ, **author})
     assert ledger.identity(here, tip) != ledger.identity(here, "HEAD")
     assert ledger.identity(here, "--all") is None
+
+
+def test_a_replace_object_never_lends_a_repository_another_history(tmp_path):
+    here = committed(tmp_path / "a", "one")
+    other = committed(tmp_path / "b", "two")
+    own = ledger.identity(other, "HEAD")
+    tip = subprocess.run(["git", "rev-parse", "HEAD"], cwd=other, capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(["git", "fetch", "-q", here, "HEAD:refs/foreign"], cwd=other, check=True)
+    author = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+    grafted = subprocess.run(
+        ["git", "commit-tree", f"{tip}^{{tree}}", "-p", "refs/foreign", "-m", "graft"],
+        cwd=other, capture_output=True, text=True, check=True, env={**os.environ, **author},
+    ).stdout.strip()
+    subprocess.run(["git", "replace", tip, grafted], cwd=other, check=True)
+    assert ledger.identity(other, "HEAD") == own != ledger.identity(here, "HEAD")
+
+
+def test_a_directory_that_lost_its_repository_borrows_no_enclosing_identity(tmp_path):
+    outer = committed(tmp_path / "outer", "one")
+    inner = committed(tmp_path / "outer" / "inner", "two")
+    assert ledger.identity(inner, "HEAD") not in (None, ledger.identity(outer, "HEAD"))
+    shutil.rmtree(Path(inner) / ".git")
+    assert ledger.identity(inner, "HEAD") is None
+    row = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo": inner})
+    assert ledger.parse(row, "l", ledger.identity(outer, "HEAD")) == set()
+
+
+def test_an_unreadable_legacy_path_skips_its_row(tmp_path):
+    here = committed(tmp_path / "a", "one")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        row = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo": str(locked / "repo")})
+        assert ledger.parse(row, "l", ledger.identity(here, "HEAD")) == set()
+    finally:
+        locked.chmod(0o700)
 
 
 def test_a_directory_outside_a_repository_has_no_identity(tmp_path):
