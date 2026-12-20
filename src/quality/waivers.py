@@ -1,7 +1,10 @@
 import posixpath
+from pathlib import Path
 
 from quality import QualityError
+from quality.adapters.astgrep import SHARED_FILE
 from quality.adapters.unbundled import uncovered_ids
+from quality.directives import declared_comment, declares
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
 from quality.ignorefile import entry_lines, folder_lines, split_ignored
@@ -12,20 +15,17 @@ from quality.ruledata import (
     COMMENTS,
     FIXTURE_COPY,
     REFUSED_WAIVER,
+    RULE_DIR,
     UNUSED_NOCHECK,
     RuleData,
     gitignore_spec,
+    read_yaml,
     require,
 )
-from quality.suppress import (
-    DECLARATION_FILE,
-    declared_comment,
-    idle,
-    nocheck_rule,
-    split_nocheck,
-)
+from quality.suppress import DECLARATION_FILE, idle, nocheck_rule, split_nocheck
 
 NOCHECK_BYTES = b"nocheck:"
+AST_GREP = "ast-grep"
 
 
 def base_side_entries(repo, data: RuleData, base: str) -> list:
@@ -120,13 +120,53 @@ def declared_directives(data: RuleData, snapshot):
         snapshot: Snapshot under check.
 
     Returns:
-        A predicate on a comment's text: True where the comment is a
-        directive the snapshot's .quality/comments.yml declares.
+        A predicate on a file, a comment's 1-based line and its text: True
+        where the comment is a directive the snapshot's
+        .quality/comments.yml declares, for a file of a language its group
+        names, at the place its group allows.
+
+    Raises:
+        QualityError: The declaration is malformed, names an unknown
+            language or holds a spelling without a linear-time match.
     """
-    found = None
-    if DECLARATION_FILE in snapshot.files:
-        found = declared_comment(require(data.tool("ast-grep"), COMMENTS, "tools.yml ast-grep"), snapshot.data(DECLARATION_FILE))
-    return lambda comment: found is not None and found.fullmatch(comment) is not None
+    if DECLARATION_FILE not in snapshot.files:
+        return lambda *_: False
+    settings = data.tool(AST_GREP)
+    shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
+    entries = declared_comment(
+        require(settings, COMMENTS, "tools.yml ast-grep"),
+        snapshot.data(DECLARATION_FILE),
+        set(require(shared, "languages", SHARED_FILE)),
+    )
+
+    held = {}
+
+    def own(path: str, line: int, comment: str) -> bool:
+        if path not in held:
+            held[path] = ast_languages(data, path, snapshot.kinds_of(path))
+        lines = snapshot.lines(path)
+        return declares(entries, comment, (line - 1, max(lines[line - 1].rfind(comment), 0), lines), held[path])
+
+    return own
+
+
+def ast_languages(data: RuleData, path: str, kinds: frozenset) -> set:
+    """
+    Args:
+        data: Rule data of the run.
+        path: One file.
+        kinds: Every kind of the file.
+
+    Returns:
+        The ast-grep languages whose rules bind the file.
+    """
+    return {
+        binding.settings["language"]
+        for binding in data.every_binding()
+        if binding.tool == AST_GREP
+        and not binding.rule.excludes(path)
+        and binding.binds(data.visible_kinds(binding, path, kinds))
+    }
 
 
 def waiver_comments(snapshot, path: str, own) -> dict:
@@ -134,13 +174,14 @@ def waiver_comments(snapshot, path: str, own) -> dict:
     Args:
         snapshot: Snapshot holding the file.
         path: One file of the run.
-        own: Predicate on a comment's text, True for a declared directive.
+        own: Predicate on a path, a line and a comment's text, True for a
+            declared directive.
 
     Returns:
         Line to comment text of the file's comments that are no declared
         directive.
     """
-    return {line: comment for line, comment in snapshot.comments(path).items() if not own(comment)}
+    return {line: comment for line, comment in snapshot.comments(path).items() if not own(path, line, comment)}
 
 
 def able_ids(data: RuleData, files: dict) -> dict:
