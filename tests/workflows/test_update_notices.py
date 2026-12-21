@@ -11,7 +11,9 @@ SPEC.loader.exec_module(notices)
 
 LOCK = json.loads((ROOT / "flake.lock").read_text(encoding="utf-8"))
 TEMPLATE = ROOT / "service" / "web" / "quality_web" / "templates" / "notices.html.j2"
-MOVED = {"nixpkgs": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6", "nixpkgs-stable": "048a61b1bf7f1d58f3103da0f7f4b2da8e5c261c"}
+NAMES = ("nixpkgs", "nixpkgs-stable")
+CURRENT = {LOCK["nodes"][name]["locked"]["rev"] for name in NAMES}
+MOVED = dict(zip(NAMES, [revision for revision in (digit * 40 for digit in "1234") if revision not in CURRENT]))
 
 
 def updated(lock: dict, revisions: dict) -> dict:
