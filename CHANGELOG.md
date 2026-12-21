@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+Added:
+
+- Rules: *test.presence-assertion* flags each assertion that only finds text in a repository file
+- Rules: *ux.\** flags raw px or colours, unlabelled icon buttons, word buttons, missing button states, off-token control heights and vague CLI errors
+- Score: `--ux` and the ✨ UX field, weighted like architecture
+
 ## [1.6.0] - 2026-12-19
 
 Added:

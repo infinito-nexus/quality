@@ -19,7 +19,7 @@ from tests.integration.support import (
     rules_without_tool,
 )
 
-PREFIXES = ("security.", "coding.", "clean.", "legal.", "architecture.", "test.", "version.", "repo.")
+PREFIXES = ("security.", "coding.", "clean.", "legal.", "architecture.", "test.", "version.", "repo.", "ux.")
 PRINT_CALL = {"python": {"tool": "ruff", "codes": ["T201"]}}
 
 LIMIT_LEAK = re.compile(r"500|(?<!\.)MAX_")

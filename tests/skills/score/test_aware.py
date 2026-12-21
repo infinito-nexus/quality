@@ -12,7 +12,7 @@ NOTE = "meta/lifecycle.yml on feature/iam-profile-rbac"
 class TestAwareFields(ScoreCase):
     def test_both_values_print_in_the_line_order_after_architecture(self):
         lines, code = self._score("--branch", "100", "--history", "100", "--message-block")
-        self.assertEqual((lines.index("🌿 Branch: 100 %") - lines.index("🏛️ Architecture: 100 %"), lines.index("📜 History: 100 %") - lines.index("🌿 Branch: 100 %"), lines.index("🏆 Score: 93") - lines.index("📜 History: 100 %")), (1, 1, 1))
+        self.assertEqual((lines.index("🌿 Branch: 100 %") - lines.index("✨ UX: –"), lines.index("📜 History: 100 %") - lines.index("🌿 Branch: 100 %"), lines.index("🏆 Score: 93") - lines.index("📜 History: 100 %")), (1, 1, 1))
         self.assertEqual((lines[-1], code), (PASS, 0))
 
     def test_a_missing_flag_prints_a_dash_and_leaves_the_gate_unchanged(self):

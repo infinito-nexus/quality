@@ -16,6 +16,9 @@ Args:
     --legal-blockers: count of legal blockers, `legal_blockers` of `quality check --json`.
     --architecture: architecture in percent, 0 to 100, `architecture` of
         `quality check --json`.
+    --ux: UX in percent, 0 to 100, from the `ux.*` rules and the `ux` lens of
+        kvb-quality-review; `~<n>` when it includes lens findings; left out it
+        shows `–` and the score is unchanged; under 100 the gate asks.
     --branch, --history: awareness in percent, 0 to 100, from `aware.py score` of
         kvb-git-merge-fix; left out each shows `–`; under 80 the gate asks.
     --branch-match <branch>:<path>, --history-match "<sha> <why>": with its value,
@@ -51,7 +54,7 @@ Exit codes:
     labels.json, a --commit-table repository or --commits range git cannot read, one stderr line
     and nothing on stdout (4 still wins with a critical finding or a legal
     blocker), 3 tokens or velocity over 100 or new, security, legal or
-    architecture under 100, or branch or history under 80: ask the operator
+    architecture or ux under 100, or branch or history under 80: ask the operator
     before the commit, 4 a critical
     security finding or a legal blocker: do not commit.
 """
@@ -60,7 +63,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import re
 import sys
 import time
 from pathlib import Path
@@ -69,6 +71,18 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import awareness
+from argtypes import (
+    BLOCK_EXTRAS,
+    DASH,
+    METRICS,
+    NEW,
+    cost,
+    count,
+    estimate,
+    note,
+    percent,
+    worth,
+)
 from journal import (
     LABEL_ERRORS,
     LABELS,
@@ -84,22 +98,14 @@ from journal import (
 from lead import commit_lines as lead_lines
 from prtable import COLUMNS, LOG_FORMAT, commits, names, per_commit, table, well_formed
 
-DASH = "-"
-NEW = "new"
-UNKNOWN = "?"
 FIX_MIN = 90
 BREAK_MAX = 5
 COST_MAX = 100
 SAFE = 100
-ESTIMATE = "~"
 HEAD = "Metrics:"
 RULE = "---"
-METRICS = ("fix", "break", "tokens", "velocity", "security", "score")
-BLOCK_EXTRAS = ("legal", "architecture", "branch", "history")
 EXTRAS = ("value", "gate", *BLOCK_EXTRAS)
-NOTED = (*METRICS, *BLOCK_EXTRAS)
 SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
-QUOTIENT = re.compile(r"\d+(?:\.\d+)?:\d+(?:\.\d+)?")
 
 
 class Scored(NamedTuple):
@@ -120,59 +126,6 @@ class Scored(NamedTuple):
     verdict: tuple[str, str, int]
 
 
-def percent(text: str) -> float:
-    """
-    Args:
-        text: a command-line value meant as a percentage.
-
-    Returns:
-        The value as a float within 0..100; argparse.ArgumentTypeError otherwise.
-    """
-    try:
-        value = float(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
-    if not 0 <= value <= 100:
-        raise argparse.ArgumentTypeError(f"{text!r} is outside 0..100")
-    return value
-
-
-def cost(text: str) -> float | str:
-    if text in (DASH, NEW):
-        return text
-    try:
-        value = float(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is neither a number, {DASH!r} nor {NEW!r}") from None
-    if not math.isfinite(value) or value <= 0:
-        raise argparse.ArgumentTypeError(f"{text!r} must be a positive number")
-    return value
-
-
-def estimate(text: str) -> tuple[float, str]:
-    mark = ESTIMATE if text.startswith(ESTIMATE) else ""
-    return percent(text.removeprefix(ESTIMATE)), mark
-
-
-def worth(text: str) -> str:
-    if text == UNKNOWN or QUOTIENT.fullmatch(text):
-        return text
-    raise argparse.ArgumentTypeError(f"{text!r} is neither n:n nor {UNKNOWN!r}")
-
-
-def count(text: str) -> int:
-    if not text.isdigit():
-        raise argparse.ArgumentTypeError(f"{text!r} is not a count")
-    return int(text)
-
-
-def note(text: str) -> tuple[str, str]:
-    key, sep, body = text.partition("=")
-    if not sep or key not in NOTED or not body.strip() or not body.isprintable():
-        raise argparse.ArgumentTypeError(f"{text!r} is not <metric>=<one line of text>, metric one of {', '.join(NOTED)}")
-    return key, body.strip()
-
-
 def number(value: float) -> str:
     return f"{value:g}"
 
@@ -189,10 +142,28 @@ def factor(value: float | str) -> float:
     return 100 / value if isinstance(value, float) else 1.0
 
 
+def interface(args: argparse.Namespace) -> float:
+    """
+    Args:
+        args: the parsed arguments.
+
+    Returns:
+        The share --ux leaves of the score, 1.0 when the flag was left out.
+    """
+    return 1.0 if args.ux is None else args.ux[0] / 100
+
+
+def interface_shown(args: argparse.Namespace) -> str:
+    if args.ux is None:
+        return "–"
+    value, guess = args.ux
+    return f"{guess}{number(value)} %"
+
+
 def score(args: argparse.Namespace) -> int:
     raw = (
         args.fix * (100 - args.risk) / 100 * factor(args.efficiency) * factor(args.speed)
-        * args.security[0] / 100 * args.legal[0] / 100 * args.architecture / 100
+        * args.security[0] / 100 * args.legal[0] / 100 * args.architecture / 100 * interface(args)
     )
     return math.floor(min(max(raw, 0.0), 100.0) + 0.5)
 
@@ -256,6 +227,7 @@ def asks(args: argparse.Namespace, metrics: dict, extras: dict) -> list[str]:
         below(word(metrics, "security"), *args.security),
         below(word(extras, "legal"), *args.legal),
         below(word(extras, "architecture"), args.architecture, ""),
+        None if args.ux is None else below(word(extras, "ux"), *args.ux),
         awareness.below(word(extras, "branch"), args.branch, args.branch_match),
         awareness.below(word(extras, "history"), args.history, args.history_match),
     )
@@ -351,7 +323,7 @@ def displayed(args: argparse.Namespace, total: int) -> dict:
         "fix": f"{number(args.fix)} %", "break": f"{number(args.risk)} %", "tokens": shown(args.efficiency),
         "velocity": shown(args.speed), "security": f"{guess}{number(security)} %", "value": args.value,
         "legal": f"{legal_guess}{number(legal)} %", "architecture": f"{number(args.architecture)} %", "score": str(total),
-        "branch": awareness.shown(args.branch), "history": awareness.shown(args.history),
+        "ux": interface_shown(args), "branch": awareness.shown(args.branch), "history": awareness.shown(args.history),
     }
 
 
@@ -366,6 +338,7 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--legal", type=estimate, required=True)
     parser.add_argument("--legal-blockers", type=count, required=True)
     parser.add_argument("--architecture", type=percent, required=True)
+    parser.add_argument("--ux", type=estimate)
     parser.add_argument("--branch", type=percent)
     parser.add_argument("--branch-match", type=awareness.branch_match)
     parser.add_argument("--history", type=percent)

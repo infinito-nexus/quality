@@ -13,6 +13,12 @@
     go: {tool: ast-grep, language: go}
     ruby: {tool: ast-grep, language: ruby}
     php: {tool: ast-grep, language: php}
+- id: test.presence-assertion
+  severity: low
+  summary: "Assertion only finds text in a repository file; delete the line or assert on parsed, rendered or run output"
+  waivable: false
+  enforcer:
+    python: {builtin: presence-assertion}
 - id: test.value-pinning
   severity: medium
   summary: "Test asserts that configuration read from the repository equals values written into it; assert logic or an invariant instead"

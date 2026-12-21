@@ -43,17 +43,17 @@ flowchart TD
 
 ### Rule
 
-- [ ] `rules/test.yml` holds `test.presence-assertion` with severity low and `waivable: false`; a `# nocheck: test.presence-assertion` comment and a `.qualityignore.yml` entry are refused as in 021.
-- [ ] A test that asserts behaviour and then `assertIn('if (entry.held)', (HUB / "page-tree.js").read_text())` gets one finding on the `assertIn` line, none on the behaviour line.
-- [ ] A test that runs a subprocess and asserts `assertIn(f'release {dir}\n', Path('Dockerfile').read_text())` is reported on that line.
-- [ ] `assert RE.search(Path('Dockerfile').read_text()).group(1) == value` is reported.
-- [ ] A haystack read in `setUp` into `self.text` and asserted in the test is reported on the assertion line.
-- [ ] `assertIn(x, source)` directly followed by `source.replace(x, ...)` whose result is used (assigned or passed on) is not reported.
-- [ ] `assertIn(x, source)` followed by a `source.replace(x, ...)` whose result is discarded is reported, since `source` does not change.
-- [ ] A test file in a language other than Python, such as a JavaScript `assert.match` on a repository file, is not checked: decision 2 lists Python forms only, and another language needs its own requirement.
-- [ ] `assertIn('ok', result.stdout)`, an assertion on a rendered template and one on a file under `tmp_path` are not reported.
-- [ ] `assertNotIn('python -c', text)` on read file text is not reported.
-- [ ] A presence-only test reported by `test.text-presence` gets no `test.presence-assertion` finding.
+- [x] `rules/test.yml` holds `test.presence-assertion` with severity low and `waivable: false`; a `# nocheck: test.presence-assertion` comment and a `.qualityignore.yml` entry are refused as in 021.
+- [x] A test that asserts behaviour and then `assertIn('if (entry.held)', (HUB / "page-tree.js").read_text())` gets one finding on the `assertIn` line, none on the behaviour line.
+- [x] A test that runs a subprocess and asserts `assertIn(f'release {dir}\n', Path('Dockerfile').read_text())` is reported on that line.
+- [x] `assert RE.search(Path('Dockerfile').read_text()).group(1) == value` is reported.
+- [x] A haystack read in `setUp` into `self.text` and asserted in the test is reported on the assertion line.
+- [x] `assertIn(x, source)` directly followed by `source.replace(x, ...)` whose result is used (assigned or passed on) is not reported.
+- [x] `assertIn(x, source)` followed by a `source.replace(x, ...)` whose result is discarded is reported, since `source` does not change.
+- [x] A test file in a language other than Python, such as a JavaScript `assert.match` on a repository file, is not checked: decision 2 lists Python forms only, and another language needs its own requirement.
+- [x] `assertIn('ok', result.stdout)`, an assertion on a rendered template and one on a file under `tmp_path` are not reported.
+- [x] `assertNotIn('python -c', text)` on read file text is not reported.
+- [x] A presence-only test reported by `test.text-presence` gets no `test.presence-assertion` finding.
 
 ### Hit lists
 

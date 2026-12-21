@@ -12,6 +12,7 @@
     "gate": {"emoji": "🚦", "label": "Gate", "former": [], "meaning": "Verdict: commit, ask the operator, or do not commit"},
     "legal": {"emoji": "⚖️", "label": "Legal", "former": [], "before": "score", "meaning": "Licences, attribution and data protection; below 100 means findings"},
     "architecture": {"emoji": "🏛️", "label": "Architecture", "former": [], "before": "score", "meaning": "Layer and cycle contracts; below 100 means violations"},
+    "ux": {"emoji": "✨", "label": "UX", "former": [], "before": "score", "meaning": "Interface and interaction quality of UI and user-facing text; below 100 means findings"},
     "branch": {"emoji": "🌿", "label": "Branch", "former": [], "before": "score", "meaning": "Awareness of other branches' work on the same files; below 80 means a likely conflict"},
     "history": {"emoji": "📜", "label": "History", "former": [], "before": "score", "meaning": "Awareness of earlier commits on the same lines; below 80 means a likely revert of settled work"}
   }

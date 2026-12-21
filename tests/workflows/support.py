@@ -31,9 +31,7 @@ PIN_CHECK = 'image="$(python3 .github/ort/pin.py check .github/ort/image)"'
 PIN_UPDATE = "python3 .github/ort/pin.py update .github/ort/image"
 ORT_EXCLUDES = "yq -o=json 'explode(.)' rules/legal.yml | python3 .github/ort/excludes.py > \"$RUNNER_TEMP/ort-project/.ort.yml\""
 SUITE = "nix develop --command make test-unit test-integration test-service"
-PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}$")
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
-VERSION_COMMENT = re.compile(r"^ # v\d+(?:\.\d+)*$")
 PIP = re.compile(r"\bpip3?\s+install\b|-m\s+pip\b")
 FLAKE_BUILD = 'nix build "github:infinito-nexus/quality/${QUALITY_REF}#default"'
 FLAKE_RUN = 'nix shell "github:infinito-nexus/quality/${QUALITY_REF}#${TOOL}" --command "$TOOL" "${words[@]}"'

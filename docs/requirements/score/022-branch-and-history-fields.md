@@ -41,9 +41,9 @@ flowchart TD
 
 ### Scorer
 
-- [ ] `score.py … --branch 100 --history 100 --message-block` prints `🌿 Branch: 100 %` and `📜 History: 100 %` in the block's line order.
-- [ ] `score.py … --branch 35 --branch-match "feature/iam-profile-rbac:meta/lifecycle.yml"` exits 3 and its gate line names that match.
-- [ ] A missing `--branch` or `--history` prints `–` for that field and does not change the gate.
+- [x] `score.py … --branch 100 --history 100 --message-block` prints `🌿 Branch: 100 %` and `📜 History: 100 %` in the block's line order.
+- [x] `score.py … --branch 35 --branch-match "feature/iam-profile-rbac:meta/lifecycle.yml"` exits 3 and its gate line names that match.
+- [x] A missing `--branch` or `--history` prints `–` for that field and does not change the gate.
 
 ### Commit chain
 
