@@ -206,6 +206,22 @@ class TestAccepted(support.SecurityCase):
         self.repo = first
         self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
 
+    def test_an_acceptance_in_a_root_ending_in_a_space_never_lands_on_its_trimmed_sibling(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        sibling = self.repo
+        self.repo = self.base / f"{sibling.name} "
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("seed.py", "print(2)\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "spaced")
+        self.accept_marker(line)
+        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
+        self.repo = sibling
+        self.write("app.py", f"print(1)\n{line}\n")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
+
     def test_an_acceptance_holds_in_every_checkout_of_its_repository(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.accept_marker(line)

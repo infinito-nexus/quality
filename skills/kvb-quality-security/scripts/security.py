@@ -202,7 +202,7 @@ def repository(repo: str, base: str) -> Path:
     folder = Path(repo)
     if not folder.is_dir():
         fail(f"{folder} is not a directory")
-    root = Path(git(folder, "rev-parse", "--show-toplevel").strip())
+    root = Path(git(folder, "rev-parse", "--show-toplevel").removesuffix("\n"))
     probe = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], cwd=root, capture_output=True, check=False
     )

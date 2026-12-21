@@ -136,7 +136,7 @@ def accept(argv: list[str], listing: Path) -> int:
         parser.error("--sha1 must be 40 lowercase hex digits")
     if not args.reason.strip() or "\n" in args.reason:
         parser.error("--reason must be one non-empty line")
-    root = git(Path(args.repo), "rev-parse", "--show-toplevel").strip()
+    root = git(Path(args.repo), "rev-parse", "--show-toplevel").removesuffix("\n")
     bound = reviewed_context(parser, Path(root), args)
     ident = shared.identity(root, "HEAD")
     if ident is None:
