@@ -169,7 +169,7 @@ class Expressions(Calls):
         return self.taint(node.value)
 
     def expr_Subscript(self, node):
-        return self.taint(node.value)
+        return self.taint(node.value) - TAGS
 
     def expr_Starred(self, node):
         return self.taint(node.value)
