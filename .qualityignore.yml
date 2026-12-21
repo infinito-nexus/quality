@@ -37,11 +37,6 @@
 - rule: clean.clones
   paths: ["tests/service/web/test_web.py"]
   reason: each rate-limit test spells out its own request sequence, so the repeated client setup and first two submissions keep every test readable on its own
-- rule: clean.clones
-  paths:
-    - skills/kvb-quality-score/scripts/score.py
-    - src/quality/agent/score.py
-  reason: score.py runs without the quality package, as its guard tests require, while skills' block.py imports quality.agent.score; tests/skills/agent/test_values.py keeps the two percent parsers and value markers equal
 - rule: legal.external-request
   paths: ["tests/integration/rules/test_legal.py"]
   reason: the fixtures of legal.external-request write the third-party web font link the rule must find into a template of the fixture repository; the test file itself requests nothing
