@@ -29,6 +29,11 @@ DOCKER_RUNS = (("docker", "run"), ("docker", "container", "run"))
 CALLER_CONTEXTS = ("inputs", "github")
 PIN_CHECK = 'image="$(python3 .github/ort/pin.py check .github/ort/image)"'
 PIN_UPDATE = "python3 .github/ort/pin.py update .github/ort/image"
+NOTICES_KEEP = 'cp -- flake.lock "$RUNNER_TEMP/flake.lock.before"'
+NOTICES_MOVE = (
+    'python3 .github/update/notices.py "$RUNNER_TEMP/flake.lock.before" flake.lock'
+    " service/web/quality_web/templates/notices.html.j2"
+)
 ORT_EXCLUDES = "yq -o=json 'explode(.)' rules/legal.yml | python3 .github/ort/excludes.py > \"$RUNNER_TEMP/ort-project/.ort.yml\""
 SUITE = "nix develop --command make test-unit test-integration test-service"
 PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w./-]+)?@[0-9a-f]{40}$")
