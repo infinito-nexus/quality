@@ -17,12 +17,13 @@
     - ansible/roles/web-app-cst-quality-check/files/python/reports.py
     - service/verify/extra_vars.py
     - .github/update/inputs.py
+    - .github/update/notices.py
     - .github/ort/pin.py
     - .github/ort/excludes.py
     - skills/kvb-quality-score/scripts/prtable.py
     - skills/kvb-quality-score/scripts/awareness.py
     - skills/kvb-quality-score/scripts/lead.py
-  reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py, awareness.py and lead.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
+  reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py and notices.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py, awareness.py and lead.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
 - rule: clean.folder-items
   paths: ["src/quality"]
   reason: requirement 001 decision 24 adds db.py as the thirteenth item of the runner package, its Distribution criteria add doctor.py for `quality doctor`, and kinds.py, waivers.py and environment.py keep ruledata.py and modes.py under the file line limit, requirement 004 adds the legal/ subpackage, requirement 005 the architecture/ subpackage of the layer tool adapters, since src/quality/adapters is past the item limit already, and requirement 003 decision 8 the stdlib-only quality.agent subpackage under agent/, the helpers the kvb-quality-* skill scripts share, requirement 010 the image/ subpackage of `quality image`, clean.duplicate-id the ids/ subpackage of its Dockerfile owner ids, requirement 017 the declared/ subpackage that reads a repository's .quality/ settings and finds its pins, requirement 013 sarif.py and optout.py of `quality check --all --sarif`, requirement 020 fixturecopy.py, which keeps modes.py under the file line limit, and requirement 015 the export/ subpackage of `quality export` for the tool configs; moving modules into subpackages would change every import and is a refactor of its own

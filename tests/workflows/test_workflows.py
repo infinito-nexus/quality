@@ -15,6 +15,8 @@ from tests.workflows.support import (
     FULL_SHA,
     NOT_SHAS,
     NOT_TOOL_NAMES,
+    NOTICES_KEEP,
+    NOTICES_MOVE,
     ORT_COMMANDS,
     ORT_EXCLUDES,
     ORT_PIN,
@@ -350,11 +352,14 @@ def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     [tested] = [name for name, job in jobs.items() if starts(script_of(job), *words(SUITE))]
     job = jobs[tested]
     inputs = step_index(job, lambda step: calls(run_of(step), "python3", ".github/update/inputs.py", "flake.nix"))
+    kept = step_index(job, lambda step: step.get("run") == NOTICES_KEEP)
     update = step_index(job, lambda step: step.get("run") == "nix flake update")
+    notices = step_index(job, lambda step: step.get("run") == NOTICES_MOVE)
     pin = step_index(job, lambda step: step.get("run") == PIN_UPDATE)
     suite = step_index(job, lambda step: step.get("run") == SUITE)
     handed = step_index(job, lambda step: step.get("uses", "").startswith("actions/upload-artifact@"))
-    assert inputs < update < pin < suite < handed == len(job["steps"]) - 1
+    assert inputs < kept < update < notices < suite < handed == len(job["steps"]) - 1
+    assert update < pin < suite
     assert ("--inputs-from", ".") in pairs(job["steps"][inputs]["run"])
     assert job["steps"][handed]["with"]["include-hidden-files"] is True
     assert "permissions" not in job
