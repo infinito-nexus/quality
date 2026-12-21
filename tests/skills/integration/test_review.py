@@ -17,7 +17,7 @@ UNUSED_RULE = "coding.unused-import"
 LENGTH_RULE = "clean.function-length"
 UNUSED = "import os\n"
 CLEAN = "x = 1\n"
-LONG = "def long():\n" + "".join(f"    value_{index} = {index}\n" for index in range(60)) + "    return value_0\n"
+LONG = "def long():\n    value = 0\n" + "".join(f"    value += {index}\n" for index in range(60)) + "    return value\n"
 LEDGER = "security-accepted.jsonl"
 JUDGED = {"kvb-quality-break-risk", "kvb-quality-confidence"}
 DEEP = "quality-deep"
@@ -79,7 +79,7 @@ def accept(scratch: Path, target, rule: str, path: str, line: int | None) -> Non
     council = scratch / "council"
     council.mkdir(exist_ok=True)
     sha1, context = ledger.fingerprint(ledger.readable(target.path / path), line)
-    row = {"rule": rule, "path": path, "sha1": sha1, "context": context, "reason": "fixture"}
+    row = {"rule": rule, "path": path, "sha1": sha1, "context": context, "reason": "fixture", "repo": str(target.path.resolve())}
     with (council / LEDGER).open("a", encoding="utf-8") as listing:
         listing.write(json.dumps(row) + "\n")
 

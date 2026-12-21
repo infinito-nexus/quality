@@ -42,22 +42,22 @@ flowchart TD
 
 ### Caps
 
-- [ ] `rules/comments.yml` holds `header_lines: 3` and `summary_width: 100`; `comment_patterns.comment_patterns` builds `@docstring`, `@header-docstring`, `@header-text` and `@header-list` from them.
+- [x] `rules/comments.yml` holds `header_lines: 3` and `summary_width: 100`; `comment_patterns.comment_patterns` builds `@docstring`, `@header-docstring`, `@header-text` and `@header-list` from them.
 
 ### Python docstrings
 
-- [ ] A function or class docstring of one summary line passes, alone or followed by a blank line and its sections (`tests/unit/test_comment_caps.py::test_a_function_docstring_may_hold_one_summary_line`).
-- [ ] A second summary line, prose after the summary, a list item and a summary wider than 100 characters are findings (`test_a_function_docstring_refuses_more_than_one_summary_line`).
-- [ ] A module docstring of up to 3 lines of text passes; 4 lines, a step list or a line wider than 100 characters are a finding of `clean.comment/header` (`test_a_module_docstring_may_hold_a_header_of_up_to_three_lines`, `test_a_module_docstring_refuses_a_longer_header_or_a_step_list`).
+- [x] A function or class docstring of one summary line passes, alone or followed by a blank line and its sections (`tests/unit/test_comment_caps.py::test_a_function_docstring_may_hold_one_summary_line`).
+- [x] A second summary line, prose after the summary, a list item and a summary wider than 100 characters are findings (`test_a_function_docstring_refuses_more_than_one_summary_line`).
+- [x] A module docstring of up to 3 lines of text passes; 4 lines, a step list or a line wider than 100 characters are a finding of `clean.comment/header` (`test_a_module_docstring_may_hold_a_header_of_up_to_three_lines`, `test_a_module_docstring_refuses_a_longer_header_or_a_step_list`).
 
 ### File headers in every language
 
-- [ ] Up to 3 comment lines before the first code pass in Python, shell, JavaScript and Rust; a fourth line, a list item, a line wider than 100 characters and a comment after code are findings (`tests/integration/rules/test_comment_headers.py::test_a_file_header_is_no_narration_within_its_caps`).
-- [ ] A block comment header counts its lines of text, not its delimiter lines (`test_a_leading_comment_is_a_header_within_the_line_caps`).
+- [x] Up to 3 comment lines before the first code pass in Python, shell, JavaScript and Rust; a fourth line, a list item, a line wider than 100 characters and a comment after code are findings (`tests/integration/rules/test_comment_headers.py::test_a_file_header_is_no_narration_within_its_caps`).
+- [x] A block comment header counts its lines of text, not its delimiter lines (`test_a_leading_comment_is_a_header_within_the_line_caps`).
 
 ### Unchanged
 
-- [ ] Every fixture of `tests/integration/rules/test_comments.py` keeps its findings, apart from the module docstring of `test_docstring_is_checked`, now a header.
+- [x] Every fixture of `tests/integration/rules/test_comments.py` keeps its findings, apart from the module docstring of `test_docstring_is_checked`, now a header.
 
 ### Tests
 

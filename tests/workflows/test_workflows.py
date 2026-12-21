@@ -98,8 +98,10 @@ def test_quality_checks_out_full_history():
 
 
 def test_no_workflow_installs_with_pip():
-    every_job = [each for name in FILES for each in load(name)["jobs"].values()]
-    assert not any(PIP.search(script_of(each)) for each in every_job)
+    assert not any(PIP.search(path.read_text(encoding="utf-8")) for path in WORKFLOWS.glob("*.yml"))
+    called = [path for folder in ("quality", "release", "ort") for path in (WORKFLOWS.parent / folder).glob("*.sh")]
+    assert called
+    assert not any(PIP.search(path.read_text(encoding="utf-8")) for path in called)
 
 
 def test_every_quality_ref_is_a_trusted_commit_checked_before_use():

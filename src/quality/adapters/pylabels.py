@@ -36,7 +36,9 @@ DATA_ONLY = frozenset({DATA})
 ORIGINS = frozenset({REAL, DATA})
 OWN = frozenset({OWN_FILE, OWN_FOLDER})
 WRITTEN_ONLY = frozenset({WRITTEN})
-CARRIED = frozenset({TEMP, REAL, DATA, WRITTEN}) | OWN
+ENUMERATED = "J"
+ENUMERATED_ONLY = frozenset({ENUMERATED})
+CARRIED = frozenset({TEMP, REAL, DATA, WRITTEN, ENUMERATED}) | OWN
 SELF = ("self", "cls")
 TEMP_NAME = re.compile(r"^_?(?:tmp|temp)(?![le])|^td$", re.IGNORECASE)
 WRITE_MODE = re.compile(r"[wax+]")
@@ -86,6 +88,7 @@ BUILTIN_NAMES = frozenset(dir(builtins))
 SHAPER_NAME = re.compile(r"(?:^|_)(?:pars|load|read|decode|render|template|from_string)|(?:Pars|Load|Read|Decode|Render|Template)")
 PATH_MAKERS = frozenset({"Path", "PurePath", "PosixPath", "PurePosixPath", "open"})
 ENUMERATORS = frozenset({"glob", "iglob", "rglob", "iterdir", "walk", "listdir", "scandir"})
+GLOBS = frozenset({"glob", "iglob", "rglob"})
 
 
 def read_data(source) -> frozenset:

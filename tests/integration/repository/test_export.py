@@ -1,5 +1,7 @@
+import shutil
 import tomllib
 
+import pytest
 import yaml
 
 from quality.export.render import drift_settings, limit_of
@@ -76,6 +78,18 @@ def test_lizard_loads_the_exported_arguments(target):
     assert sorted(arguments) == sorted(f"{key}={limit(rule_id)}" for key, rule_id in limits.items())
     result = raw_tool(target.path, "lizard", *arguments, "sample.py")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(shutil.which("bandit") is None, reason="bandit is not installed")
+def test_bandit_loads_the_export_and_judges_code_by_it(target):
+    export(target, "bandit", "--write")
+    target.write("sample.py", PKGMGR_STYLE)
+    passed = raw_tool(target.path, "bandit", "-q", "-c", ".bandit.yml", "-r", "sample.py")
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    target.write("risky.py", "import subprocess\n\n\ndef run(cmd):\n    subprocess.call(cmd, shell=True)\n")
+    failed = raw_tool(target.path, "bandit", "-q", "-c", ".bandit.yml", "-r", "risky.py")
+    assert failed.returncode == 1, failed.stdout + failed.stderr
+    assert "B602" in failed.stdout
 
 
 def test_bandit_and_prospector_exports_are_yaml_mappings(target):

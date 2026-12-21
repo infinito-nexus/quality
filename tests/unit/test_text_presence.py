@@ -184,7 +184,7 @@ BOOKKEEPING = {
     ),
     "sentinel of a named file gating an offender": (
         "def test_install_sets_errexit():\n    offenders = []\n" + NAMED_SCAN + "    if found is None:\n        offenders.append('install.sh')\n    assert not offenders\n",
-        ("found is None", "found is not None"),
+        ("if 'set -e' in line:", "if not line:"),
     ),
     "sentinel after break gating self.fail": (
         ("class TestScripts(unittest.TestCase):\n    def test_every_script_sets_errexit(self):\n        missing = []\n"
@@ -197,7 +197,7 @@ BOOKKEEPING = {
         ("def sets_errexit(text):\n    found = None\n    for line in text.splitlines():\n        if 'set -e' in line:\n            found = line\n"
         "    if found is None:\n        return False\n    return True\n\n\n"
         "def test_install_sets_errexit():\n    assert sets_errexit((ROOT / 'install.sh').read_text())\n"),
-        ("    if found is None:\n        return False\n    return True\n", "    return found is None\n"),
+        ("if 'set -e' in line:", "if not line:"),
     ),
     "sentinel of a search gating an offender": (
         ("def test_every_script_sets_errexit():\n    offenders = []\n    for path in sorted(ROOT.rglob('*.sh')):\n"
@@ -207,13 +207,13 @@ BOOKKEEPING = {
     ),
     "sentinel gating pytest.fail": (
         "def test_install_sets_errexit():\n" + NAMED_SCAN + "    if found is None:\n        print('missing')\n        pytest.fail('install.sh lacks set -e')\n",
-        ("found is None", "found is not None"),
+        ("if 'set -e' in line:", "if not line:"),
     ),
     "sentinel gating a nested self.fail": (
         "class TestScripts(unittest.TestCase):\n    def test_install_sets_errexit(self):\n"
         + NAMED_SCAN.replace("\n    ", "\n        ").replace("    found", "        found", 1)
         + "        if found is None:\n            with self.subTest(path='install.sh'):\n                self.fail('lacks set -e')\n",
-        ("found is None", "found is not None"),
+        ("if 'set -e' in line:", "if not line:"),
     ),
     "cursor stopped by a break": (
         ("def test_every_script_sets_errexit():\n    offenders = []\n    for path in sorted(ROOT.rglob('*.sh')):\n"
@@ -360,7 +360,7 @@ BOOKKEEPING = {
     "counter aliased": (
         ("def test_install_sets_errexit():\n    lines = (ROOT / 'install.sh').read_text().splitlines()\n    count = 0\n"
         "    for line in lines:\n        if 'set -e' in line:\n            count += 1\n    total = count\n    assert total > 0\n"),
-        ("total > 0", "total == 0"),
+        ("if 'set -e' in line:", "if not line:"),
     ),
 }
 TRACKED = (
@@ -388,10 +388,15 @@ def flagged(source: str) -> list:
     return flagged_by(Tests, PATH, {PATH: HEAD + source, "tools/files.py": TOOLS})
 
 
+def control(files: str, source: str) -> list:
+    return [] if files in LISTINGS else def_lines(HEAD + source)
+
+
 @pytest.mark.parametrize("helper", ["bookkept", "plain"])
 @pytest.mark.parametrize("files", sorted(FILE_SETS))
-def test_a_lint_whose_sentinel_and_cursor_carry_no_text_is_not_reported(helper, files):
-    assert flagged(SCAN.format(files=FILE_SETS[files], helper=helper)) == []
+def test_a_lint_whose_sentinel_and_cursor_carry_no_text_is_reported_for_a_named_path_only(helper, files):
+    source = SCAN.format(files=FILE_SETS[files], helper=helper)
+    assert flagged(source) == control(files, source)
 
 
 @pytest.mark.parametrize("files", sorted(FILE_SETS))
@@ -403,7 +408,8 @@ def test_a_lint_pairing_a_pattern_with_an_exception_text_is_reported(files):
 @pytest.mark.parametrize("files", sorted(FILE_SETS))
 def test_every_file_holding_a_text_is_reported(shape, files):
     assert flagged(shape.format(files=FILE_SETS[files], operator="not in")) == def_lines(HEAD + shape)
-    assert flagged(shape.format(files=FILE_SETS[files], operator="in")) == []
+    absent = shape.format(files=FILE_SETS[files], operator="in")
+    assert flagged(absent) == control(files, shape)
 
 
 @pytest.mark.parametrize("shape", sorted(SCOPED))
@@ -411,7 +417,7 @@ def test_every_file_holding_a_text_is_reported(shape, files):
 def test_every_file_of_a_scope_holding_a_text_is_reported(shape, files):
     source = SCOPED[shape]
     assert flagged(source.format(files=FILE_SETS[files], flag="-e", operator="not in")) == def_lines(HEAD + source)
-    assert flagged(source.format(files=FILE_SETS[files], flag="-x", operator="in")) == []
+    assert flagged(source.format(files=FILE_SETS[files], flag="-x", operator="in")) == control(files, source)
 
 
 @pytest.mark.parametrize("tracker", sorted(TRACKERS))
@@ -420,7 +426,8 @@ def test_an_asserted_sentinel_or_counter_of_a_text_is_reported(tracker, files):
     start, step, present, absent = TRACKERS[tracker]
     source = TRACKED.format(files=FILE_SETS[files], start=start, step=step, assertion=present)
     assert flagged(source) == def_lines(HEAD + source)
-    assert flagged(TRACKED.format(files=FILE_SETS[files], start=start, step=step, assertion=absent)) == []
+    unwanted = TRACKED.format(files=FILE_SETS[files], start=start, step=step, assertion=absent)
+    assert flagged(unwanted) == control(files, unwanted)
 
 
 @pytest.mark.parametrize("shape", sorted(BOOKKEEPING))

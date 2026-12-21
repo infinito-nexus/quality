@@ -1,4 +1,23 @@
+import os
 import subprocess
+from pathlib import Path
+
+
+def committed(path: Path, text: str) -> str:
+    """
+    Args:
+        path: Directory to create as a git repository.
+        text: Content of its one file, which also names its one commit.
+
+    Returns:
+        path as a string, a repository with that single commit.
+    """
+    path.mkdir()
+    env = {"PATH": os.environ["PATH"], "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+    (path / "f").write_text(text)
+    for args in (["init", "-q"], ["add", "f"], ["commit", "-qm", text]):
+        subprocess.run(["git", *args], cwd=path, check=True, env=env)
+    return str(path)
 
 
 class GitCase:

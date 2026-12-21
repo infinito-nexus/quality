@@ -133,7 +133,6 @@ import argparse
 import json
 import os
 import signal
-import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -146,7 +145,7 @@ from sweep import scan
 from verdict import Result, Uncovered, Unreadable, document, exit_code, summary_line
 
 import quality
-from quality.agent import state
+from quality.agent import diff, state
 
 DESCRIPTION = "Scan the files a change touches with MEDUSA and fold the findings into one security percentage."
 HAND = (
@@ -202,11 +201,10 @@ def repository(repo: str, base: str) -> Path:
     folder = Path(repo)
     if not folder.is_dir():
         fail(f"{folder} is not a directory")
-    root = Path(git(folder, "rev-parse", "--show-toplevel").strip())
-    probe = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], cwd=root, capture_output=True, check=False
-    )
-    if probe.returncode != 0:
+    root = Path(git(folder, "rev-parse", "--show-toplevel").removesuffix("\n"))
+    try:
+        diff.isolated_git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    except diff.DiffError:
         fail(f"unknown ref {base!r}")
     return root
 
@@ -220,7 +218,7 @@ def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
     found = places()
-    reviewed = accepted()
+    reviewed = accepted(root)
     tool = medusa(found.pins)
     if tool is None:
         return problem("medusa missing", args.json)

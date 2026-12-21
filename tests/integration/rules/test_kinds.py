@@ -106,7 +106,7 @@ def test_hadolint_never_reads_a_template(target, tmp_path):
     target.write("seed.py", "x = 1\n")
     target.commit()
     for name in ("Dockerfile.j2", "templates/Dockerfile.frontend.j2", "Dockerfile"):
-        target.write(name, "FROM {{ image }}\n" if name.endswith(".j2") else UNTAGGED_DOCKERFILE)
+        target.write(name, "FROM {{ image }}\n" if name.endswith(".j2") else "FROM debian:13\nRUN echo $1\n")
     target.stage()
     result = target.check("--staged", "--json", "--verbose", "--rules", str(rules))
     assert result.returncode == 1, result.stderr
