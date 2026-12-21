@@ -189,51 +189,57 @@ class TestAccepted(support.SecurityCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def fresh_repository(self, name):
+        """Args:
+            name: The folder under the test base that becomes self.repo, a
+                new repository with one commit of its own.
+        """
+        self.repo = self.base / name
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("seed.py", f"print({name!r})\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", name)
+
+    def scanned(self, env):
+        """Args:
+            env: The environment the scan runs with.
+
+        Returns:
+            The scan's JSON report of self.repo.
+        """
+        return json.loads(self.scan("--json", env=env).stdout)
+
     def test_an_acceptance_holds_for_its_repository_only(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.accept_marker(line)
         first = self.repo
-        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
-        self.repo = self.base / "other"
-        self.repo.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.write("seed.py", "print(0)\n")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "base")
+        self.assertEqual(len(self.scanned(self.env)["accepted"]), 1)
+        self.fresh_repository("other")
         self.write("app.py", f"print(1)\n{line}\n")
-        found = json.loads(self.scan("--json", env=self.env).stdout)
+        found = self.scanned(self.env)
         self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
         self.repo = first
-        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
+        self.assertEqual(len(self.scanned(self.env)["accepted"]), 1)
 
     def test_an_acceptance_in_a_root_ending_in_a_space_never_lands_on_its_trimmed_sibling(self):
         line = "x = compute()  # MARK-CRITICAL"
         sibling = self.repo
-        self.repo = self.base / f"{sibling.name} "
-        self.repo.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.write("seed.py", "print(2)\n")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "spaced")
+        self.fresh_repository(f"{sibling.name} ")
         self.accept_marker(line)
-        self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
+        self.assertEqual(len(self.scanned(self.env)["accepted"]), 1)
         self.repo = sibling
         self.write("app.py", f"print(1)\n{line}\n")
-        found = json.loads(self.scan("--json", env=self.env).stdout)
+        found = self.scanned(self.env)
         self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
 
     def test_an_inherited_git_dir_never_swaps_the_history_the_scan_reads(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.accept_marker(line)
         first = self.repo
-        self.repo = self.base / "other"
-        self.repo.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.write("seed.py", "print(0)\n")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "other")
+        self.fresh_repository("other")
         self.repo = first
-        found = json.loads(self.scan("--json", env={**self.env, "GIT_DIR": str(self.base / "other" / ".git")}).stdout)
+        found = self.scanned({**self.env, "GIT_DIR": str(self.base / "other" / ".git")})
         self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
 
     def test_an_acceptance_holds_in_every_checkout_of_its_repository(self):
