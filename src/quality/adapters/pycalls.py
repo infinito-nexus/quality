@@ -127,7 +127,8 @@ class Calls:
         if found is not None:
             return found
         if os_path(node.func):
-            return PATHS | (self.arguments(node) & CARRIED)
+            found = self.arguments(node)
+            return PATHS | (found & CARRIED) | texts(found)
         parsed = self.parsed(node) if PARSE_NAME.search(name) else None
         if parsed is not None:
             return parsed
@@ -181,9 +182,9 @@ class Calls:
         """
         counted = isinstance(source, ast.Call) and is_name(source.func, ("enumerate",)) and source.args
         if counted and isinstance(target, ast.Tuple) and len(target.elts) == 2:
-            self.bind(target.elts[1], self.taint(source.args[0]))
+            self.bind(target.elts[1], self.taint(source.args[0]) - TAGS)
             return
-        self.bind(target, self.taint(source))
+        self.bind(target, self.taint(source) - TAGS)
 
     def call_range(self, node):
         self.arguments(node)
