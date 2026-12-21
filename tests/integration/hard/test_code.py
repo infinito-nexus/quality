@@ -62,7 +62,7 @@ def test_legacy_hadolint_shell_pragma_does_not_hide_shellcheck(target, name, pre
         ),
         (
             "Dockerfile",
-            "# hadolint ignore=DL3006\nFROM debian\n",
+            "FROM debian:13\n# hadolint ignore=SC2086\nRUN echo $1\n",
             "coding.dockerfile",
             ("hadolint", "--format", "json"),
         ),

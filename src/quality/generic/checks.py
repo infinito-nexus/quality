@@ -16,15 +16,7 @@ def per_file(rows_of):
     Returns:
         The builtin that applies it to every file of the rule.
     """
-
-    def check(item, snapshot) -> list:
-        hits = []
-        for path in item.files:
-            text = snapshot.data(path).decode("utf-8", "replace")
-            hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows_of(text)]
-        return hits
-
-    return check
+    return per_path(lambda text, _path: rows_of(text))
 
 
 def per_path(rows_of):

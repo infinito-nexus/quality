@@ -17,7 +17,7 @@ UNUSED_RULE = "coding.unused-import"
 LENGTH_RULE = "clean.function-length"
 UNUSED = "import os\n"
 CLEAN = "x = 1\n"
-LONG = "def long():\n" + "".join(f"    value_{index} = {index}\n" for index in range(60)) + "    return value_0\n"
+LONG = "def long():\n    value = 0\n" + "".join(f"    value += {index}\n" for index in range(60)) + "    return value\n"
 LEDGER = "security-accepted.jsonl"
 JUDGED = {"kvb-quality-break-risk", "kvb-quality-confidence"}
 DEEP = "quality-deep"
