@@ -13,7 +13,7 @@ CASES = {
     "ux.icon-only-control": (
         "html", "page.html", "ux-icon-only",
         '<div>\n<button class="x"><svg viewBox="0 0 1 1"></svg></button>\n<button\n  class="y">&#215;</button>\n</div>\n',
-        [2],
+        [2, 3],
         '<button aria-label="Close"><svg></svg></button>\n<button title="Close"><svg></svg></button>\n<button>Close now</button>\n',
     ),
     "ux.symbol-word": (
@@ -56,6 +56,30 @@ def lines_reported(tmp_path, rule: str, source: str) -> list:
     kind, path, builtin, *_ = CASES[rule]
     hits = UX_BUILTINS[builtin](bound_of(rule, "builtin", {path: kind}), snapshot_of(tmp_path, {path: source}))
     return [hit.line for hit in hits]
+
+
+EDGES = {
+    "a custom property on the selector line": ("ux.raw-value", ":root { --gap: 8px; }\n", []),
+    "a selector that spells a colour": ("ux.raw-value", "#abc { color: var(--ink); }\n", []),
+    "a size beside a selector on one line": ("ux.raw-value", ".a { padding: 12px; }\n", [1]),
+    "a value after a comment": ("ux.raw-value", "/* 12px */\n.a {\n  /* #fff */\n  color: #fff;\n}\n", [4]),
+    "a data attribute is no name": ("ux.icon-only-control", '<button data-title="x"><svg></svg></button>\n', [1]),
+    "a title attribute names it": ("ux.icon-only-control", '<button title="x"><svg></svg></button>\n', []),
+    "a symbol spelled as a reference": ("ux.icon-only-control", "<button>&#215;</button>\n", [1]),
+    "a suffix of a class is no button state": ("ux.button-states", "button {\n}\n.otherbutton:hover {\n}\n.otherbutton:focus-visible {\n}\n", [1]),
+    "both states of the button": ("ux.button-states", "button {\n}\nbutton:hover {\n}\na button:focus-visible {\n}\n", []),
+    "a height on the selector line": ("ux.control-height", "button { height: 31px; }\n", [1]),
+    "another custom property as height": ("ux.control-height", "button {\n  height: var(--control-h-small);\n}\n", [2]),
+    "the shared height with a fallback": ("ux.control-height", "button {\n  height: var(--control-h, 2rem);\n}\n", []),
+    "a print whose later argument names the step": ("ux.cli-message", "import sys\nprint('Invalid configuration.', 'Run tool --init.', file=sys.stderr)\n", []),
+    "a print of two vague parts": ("ux.cli-message", "import sys\nprint('Invalid configuration.', 'Stopped.', file=sys.stderr)\n", [2]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(EDGES))
+def test_an_edge_is_reported_on_exactly_its_lines(tmp_path, name):
+    rule, source, expected = EDGES[name]
+    assert lines_reported(tmp_path, rule, source) == expected
 
 
 @pytest.mark.parametrize("rule", sorted(CASES))

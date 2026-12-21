@@ -3,6 +3,7 @@ from itertools import pairwise
 
 import pytest
 
+from tests.workflows.pins import commit_pinned, runs_unless_cancelled, version_commented
 from tests.workflows.support import (
     CALLER_CONTEXTS,
     CONTEXT,
@@ -208,8 +209,8 @@ def test_every_action_is_pinned_to_a_commit_with_its_version(name: str):
     pins = [match.groups() for match in map(USES_LINE.match, lines) if match]
     assert pins
     assert len(pins) == len(parsed_uses(load(name)))
-    assert [ref for ref, _ in pins if len(ref.rpartition("@")[2]) != 40] == []
-    assert [ref for ref, comment in pins if not comment.removeprefix(" # v").replace(".", "").isdigit()] == []
+    assert [ref for ref, _ in pins if not commit_pinned(ref)] == []
+    assert [ref for ref, comment in pins if not version_commented(comment)] == []
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -357,7 +358,7 @@ def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     handed = step_index(job, lambda step: step.get("uses", "").startswith("actions/upload-artifact@"))
     assert inputs < update < pin < suite < handed == len(job["steps"]) - 1
     sources = {value for flag, value in pairs(job["steps"][inputs]["run"]) if flag == "--inputs-from"}
-    assert sources and all((ROOT / value).is_dir() for value in sources)
+    assert sources and all((ROOT / value).resolve() == ROOT.resolve() for value in sources)
     assert job["steps"][handed]["with"]["include-hidden-files"] is True
     assert "permissions" not in job
     assert [name for name in jobs if name != tested and tested not in ancestors(jobs, name)] == []
@@ -432,7 +433,7 @@ def test_ort_uploads_the_folder_its_report_writes():
     assert report < upload
     uploaded = as_shell(job["steps"][upload]["with"]["path"])
     assert uploaded in [volume.split(":")[0] for command in docker_runs(job["steps"][report]) for volume in volumes(command)]
-    assert job["steps"][upload]["if"].split()[1].startswith("!")
+    assert runs_unless_cancelled(job["steps"][upload]["if"])
 
 
 def test_ort_analyzes_a_writable_copy_and_mounts_the_checkout_read_only():

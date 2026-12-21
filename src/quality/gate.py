@@ -202,6 +202,21 @@ def touches_added(hit: Hit, added: dict) -> bool:
     return hit.line in added.get(hit.path, ())
 
 
+def on_changed_lines(hit: Hit, added: dict) -> bool:
+    """
+    Args:
+        hit: A head-side finding.
+        added: Per head-side path the line numbers the change adds.
+
+    Returns:
+        False for a line finding of a changed_only rule on a line the change
+        does not add; True for every other finding.
+    """
+    if not hit.rule.changed_only or hit.line is None:
+        return True
+    return touches_added(hit, added)
+
+
 def new_fingerprint_hits(hits: list, baseline: Baseline, added: dict) -> list:
     ordered = sorted(hits, key=lambda hit: (hit.path, hit.line or 0), reverse=True)  # nocheck: clean.default-value -- a finding without a line sorts as line 0
     preferred = sorted(ordered, key=lambda hit: not touches_added(hit, added))
@@ -364,7 +379,7 @@ def new_hits(hits: list, baseline: Baseline, added: dict) -> list:
         vulnerability id the same lockfile and package lacked on the base side.
     """
     packages = [hit for hit in hits if hit.ids]
-    plain = [hit for hit in hits if not hit.ids and hit.rule.metric is None]
+    plain = [hit for hit in hits if not hit.ids and hit.rule.metric is None and on_changed_lines(hit, added)]
     metric = [hit for hit in hits if not hit.ids and hit.rule.metric is not None]
     return (
         new_package_hits(packages, baseline)

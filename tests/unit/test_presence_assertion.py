@@ -88,6 +88,71 @@ CASES = {
         "        subprocess.run(['check', source], check=True)\n",
         ["self.assertIn('held', source)"],
     ),
+    "a guard followed by an uncalled function that replaces": (
+        "class PageTest(unittest.TestCase):\n"
+        "    def test_page(self):\n"
+        "        source = Path('page.js').read_text()\n"
+        "        self.assertIn('held', source)\n"
+        "        def later():\n"
+        "            return source.replace('held', 'free')\n"
+        "        subprocess.run(['check'], check=True)\n",
+        ["self.assertIn('held', source)"],
+    ),
+    "a regex extract held in a name": (
+        "def test_release():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    release = RE.search(Path('Dockerfile').read_text()).group(1)\n"
+        "    assert release == 'v1'\n",
+        ["assert release == 'v1'"],
+    ),
+    "a plain name compared with a value": (
+        "def test_release():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    release = Path('Dockerfile').read_text().strip()\n"
+        "    assert release == 'v1'\n",
+        [],
+    ),
+    "a patch of an unrelated target": (
+        "class PageTest(unittest.TestCase):\n"
+        "    @patch('time.time')\n"
+        "    def test_page(self, clock):\n"
+        "        subprocess.run(['build'], check=True)\n"
+        "        self.assertIn('held', Path('page.js').read_text())\n",
+        ["self.assertIn('held', Path('page.js').read_text())"],
+    ),
+    "a patch of the read": (
+        "class PageTest(unittest.TestCase):\n"
+        "    @patch('builtins.open')\n"
+        "    def test_page(self, opened):\n"
+        "        subprocess.run(['build'], check=True)\n"
+        "        self.assertIn('held', Path('page.js').read_text())\n",
+        [],
+    ),
+    "a file the test writes": (
+        "def test_written():\n"
+        "    path = Path('generated.txt')\n"
+        "    path.write_text('ok')\n"
+        "    subprocess.run(['build', str(path)], check=True)\n"
+        "    assert 'ok' in path.read_text()\n",
+        [],
+    ),
+    "a file the test writes, read into a name": (
+        "def test_written():\n"
+        "    path = Path('generated.txt')\n"
+        "    path.write_text('ok')\n"
+        "    subprocess.run(['build', str(path)], check=True)\n"
+        "    text = path.read_text()\n"
+        "    assert 'ok' in text\n",
+        [],
+    ),
+    "a repository file beside a written one": (
+        "def test_written():\n"
+        "    path = Path('generated.txt')\n"
+        "    path.write_text('ok')\n"
+        "    subprocess.run(['build', str(path)], check=True)\n"
+        "    assert 'ok' in Path('Dockerfile').read_text()\n",
+        ["assert 'ok' in Path('Dockerfile').read_text()"],
+    ),
     "a startswith check is no listed form": (
         "class IdTest(unittest.TestCase):\n"
         "    def test_id(self):\n"

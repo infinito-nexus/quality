@@ -1,8 +1,14 @@
 import ast
 
+from quality.adapters.presenceflow import (
+    derived_names,
+    executed,
+    generated_lines,
+    reads_patched,
+)
 from quality.adapters.pychecks import POSITIVE, Analyzer, classify
 from quality.adapters.pymodules import Module
-from quality.adapters.textpresence import Tests, judged, patched, tests
+from quality.adapters.textpresence import Tests, judged, tests
 
 REGEX_ASSERTS = ("assertRegex", "assertRegexpMatches")
 REGEX_CALLS = ("search", "match", "fullmatch")
@@ -94,14 +100,28 @@ def mutated_after(statement, needle: str, haystack: str) -> bool:
         True where it calls `haystack.replace(needle, ...)` and uses the
         result; a replace whose result is discarded changes nothing.
     """
-    discarded = {id(node.value) for node in ast.walk(statement) if isinstance(node, ast.Expr)}
-    return any(replaces(node, needle, haystack) and id(node) not in discarded for node in ast.walk(statement))
+    nodes = executed(statement)
+    discarded = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
+    return any(replaces(node, needle, haystack) and id(node) not in discarded for node in nodes)
 
 
-def presence_form(statement) -> bool:
+def regex_call(node) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in REGEX_CALLS
+
+
+def regex_calls(function) -> set:
+    return {id(node) for node in ast.walk(function) if regex_call(node)}
+
+
+def regex_value(node, regexed: set) -> bool:
+    return regex_call(node) or (isinstance(node, ast.Name) and node.id in regexed)
+
+
+def presence_form(statement, regexed: set) -> bool:
     """
     Args:
         statement: One statement.
+        regexed: Names assigned from a regex search or match.
 
     Returns:
         True where it is one of the forms the rule names: a membership
@@ -114,10 +134,7 @@ def presence_form(statement) -> bool:
     if call is not None and call.func.attr in REGEX_ASSERTS:
         return True
     asserting = isinstance(statement, ast.Assert) or (call is not None and call.func.attr.startswith("assert"))
-    return asserting and any(
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in REGEX_CALLS
-        for node in ast.walk(statement)
-    )
+    return asserting and any(regex_value(node, regexed) for node in ast.walk(statement))
 
 
 def form_lines(function) -> set:
@@ -126,9 +143,11 @@ def form_lines(function) -> set:
         function: A test function definition.
 
     Returns:
-        The line of each statement in it that presence_form() accepts.
+        The line of each statement in it that presence_form() accepts, a
+        name assigned from a regex call counting as that call.
     """
-    return {node.lineno for node in ast.walk(function) if isinstance(node, ast.stmt) and presence_form(node)}
+    regexed = derived_names(function, regex_calls(function))
+    return {node.lineno for node in ast.walk(function) if isinstance(node, ast.stmt) and presence_form(node, regexed)}
 
 
 def guards(function) -> set:
@@ -180,13 +199,14 @@ class Presence(Tests):
         Returns:
             The line of each positive presence assertion of the test that is
             no precondition guard; nothing for a test the older rule reports
-            on its def line, and nothing for a patched one.
+            on its def line, nothing for one whose patch replaces a read, and
+            nothing for an assertion on a path the test writes.
         """
-        if patched(function) or self.hit(module, cls, function):
+        if reads_patched(function) or self.hit(module, cls, function):
             return []
         analyzer = Lines(self, *self.setting(module, cls, function))
         analyzer.block(function.body)
-        skipped, forms = guards(function), form_lines(function)
+        skipped, forms = guards(function) | generated_lines(function), form_lines(function)
         return sorted({line for line, verdict in analyzer.lines if verdict == POSITIVE and line in forms and line not in skipped})
 
     def flagged(self, path: str) -> list:

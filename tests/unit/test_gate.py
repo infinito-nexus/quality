@@ -140,6 +140,14 @@ def test_gate_fills_added_lines_before_the_rest_of_a_class():
     assert gate_of(base, [copy, legacy, other], {"c.py": {2}, "a.py": {5}}) == [copy, other]
 
 
+def test_gate_drops_a_changed_only_finding_on_a_line_the_change_leaves():
+    rule = Rule("ux.fixture", "low", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False)
+    untouched = Hit(rule, "a.css", 2, "m", "color: #fff;", None, "", None, False, frozenset(), ())
+    edited = Hit(rule, "a.css", 7, "m", "color: #000;", None, "", None, False, frozenset(), ())
+    assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {"a.css": {7}}) == [edited]
+    assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {}) == []
+
+
 CLONES = make_rule("clean.clones", None)
 
 
