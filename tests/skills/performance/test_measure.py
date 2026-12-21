@@ -8,9 +8,8 @@ import os
 import re
 import sys
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock, skipUnless
 
 from tests.skills.gitcase import GitCase
 
@@ -37,7 +36,7 @@ class Ticks:
         return self.calls * self.busy, self.calls * 100
 
 
-class TestMeasure(GitCase, unittest.TestCase):
+class TestMeasure(GitCase, TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -157,7 +156,7 @@ class TestMeasure(GitCase, unittest.TestCase):
         script = 'yes | head -n 1 > /dev/null; test "${PIPESTATUS[0]}" = 141'
         self.assertIn("ram", measure.sample(["bash", "-c", script], self.repo, "head"))
 
-    @unittest.skipUnless(measure.PROC_STAT.is_file(), "no /proc/stat on this platform")
+    @skipUnless(measure.PROC_STAT.is_file(), "no /proc/stat on this platform")
     def test_proc_stat_yields_busy_and_total_jiffies(self):
         busy, total = measure.cpu_ticks()
         self.assertLessEqual(0, busy)
@@ -199,4 +198,4 @@ class TestMeasure(GitCase, unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

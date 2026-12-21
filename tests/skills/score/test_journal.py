@@ -9,9 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from tests.skills.score.support import (
     JOURNAL_NAME,
@@ -69,7 +68,7 @@ class JournalCase(TempCase):
         self.assertTrue(done.stderr.startswith(f"score: journal {self.council / JOURNAL_NAME}: "), done.stderr)
 
 
-class TestJournalPlace(unittest.TestCase):
+class TestJournalPlace(TestCase):
     def setUp(self):
         self.journal = module(SCRIPTS / "journal.py", "kvb_quality_score_journal")
 
@@ -183,4 +182,4 @@ class TestScoreJournal(JournalCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

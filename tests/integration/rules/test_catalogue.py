@@ -19,7 +19,7 @@ from tests.integration.support import (
     rules_without_tool,
 )
 
-PREFIXES = ("security.", "coding.", "clean.", "legal.", "architecture.", "test.", "version.", "repo.")
+PREFIXES = ("security.", "coding.", "clean.", "legal.", "architecture.", "test.", "version.", "repo.", "convention.")
 PRINT_CALL = {"python": {"tool": "ruff", "codes": ["T201"]}}
 
 LIMIT_LEAK = re.compile(r"500|(?<!\.)MAX_")
@@ -192,6 +192,8 @@ def test_coverage_names_gaps(target, tmp_path):
         "clean.inline-script",
         "clean.inline-style",
         "clean.line-reference",
+        "clean.markdown-broken-link",
+        "clean.markdown-unlinked-path",
         "clean.private-use-char",
         "coding.conflict-marker",
     ]
@@ -220,6 +222,7 @@ def test_coverage_lists_only_rules_that_run(target):
         "clean.private-use-char",
         "clean.todo-without-link",
         "coding.conflict-marker",
+        "coding.download-no-retry",
         "coding.shell-or-true",
         "legal.external-request",
         "security.sudo-preserve-env",
@@ -232,7 +235,10 @@ def test_coverage_lists_only_rules_that_run(target):
         "clean.private-use-char",
         "clean.tool-pragma",
         "coding.conflict-marker",
+        "coding.env-unquoted-words",
+        "coding.env-value-whitespace",
         "legal.external-request",
+        "security.deprecated-http-header",
         "security.uncounted-line-break",
     ]
 

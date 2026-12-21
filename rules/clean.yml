@@ -376,6 +376,22 @@
       tool: rg
       pcre2: true
       pattern: '(?i)^(?:[^\-''\n]|-(?!-)|''(?:''''|[^''\n])*+'')*?(?<!drop\s)(?<!delete\sset\s)(?<!update\sset\s)\bdefault\s+(?!(?:values|charset|character|collate|privileges)\b)(?!(?:null|false|none|nil|undefined|''''|""|``|\[\]|\{\}|\(\))(?:[\s,;)]|$))'
+- id: clean.markdown-broken-link
+  severity: medium
+  summary: Markdown link or image points at no file of the repository and at no folder with an index page
+  enforcer:
+    markdown:
+      builtin: markdown-broken-link
+      files: ["*.md"]
+      index_pages: [index.rst, index.md, README.md, README.rst]
+- id: clean.markdown-unlinked-path
+  severity: low
+  summary: Markdown names a folder with an index page in a code span without linking it
+  enforcer:
+    markdown:
+      builtin: markdown-unlinked-path
+      files: ["*.md"]
+      index_pages: [index.rst, index.md, README.md, README.rst]
 - id: clean.clones
   severity: medium
   summary: Duplicated code block
