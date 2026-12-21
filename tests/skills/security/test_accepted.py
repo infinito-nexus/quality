@@ -222,6 +222,20 @@ class TestAccepted(support.SecurityCase):
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((len(found["findings"]), found["accepted"]), (1, []))
 
+    def test_an_inherited_git_dir_never_swaps_the_history_the_scan_reads(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.accept_marker(line)
+        first = self.repo
+        self.repo = self.base / "other"
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("seed.py", "print(0)\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "other")
+        self.repo = first
+        found = json.loads(self.scan("--json", env={**self.env, "GIT_DIR": str(self.base / "other" / ".git")}).stdout)
+        self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
+
     def test_an_acceptance_holds_in_every_checkout_of_its_repository(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.accept_marker(line)
