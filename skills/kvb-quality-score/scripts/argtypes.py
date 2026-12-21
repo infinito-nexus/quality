@@ -14,6 +14,21 @@ NOTED = (*METRICS, *BLOCK_EXTRAS)
 QUOTIENT = re.compile(r"\d+(?:\.\d+)?:\d+(?:\.\d+)?")
 
 
+def number(text: str) -> float:
+    """
+    Args:
+        text: a command-line value meant as a number.
+
+    Returns:
+        The value as a float; argparse.ArgumentTypeError otherwise.
+    """
+    try:
+        return float(text)
+    except ValueError:
+        message = f"{text!r} is not a number"
+    raise argparse.ArgumentTypeError(message)
+
+
 def percent(text: str) -> float:
     """
     Args:
@@ -22,10 +37,7 @@ def percent(text: str) -> float:
     Returns:
         The value as a float within 0..100; argparse.ArgumentTypeError otherwise.
     """
-    try:
-        value = float(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    value = number(text)
     if not 0 <= value <= 100:
         raise argparse.ArgumentTypeError(f"{text!r} is outside 0..100")
     return value

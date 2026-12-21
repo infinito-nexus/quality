@@ -153,14 +153,11 @@ def guards(function) -> set:
 class Lines(Analyzer):
     """
     Args:
-        program: Resolves calls, module constants and class attributes.
-        scope: Module, class and call depth of the analysed body.
-        env: Local name to taint, seeded with parameters and constants.
-        attrs: Attribute of self or cls to taint.
+        setup: The Analyzer constructor arguments, passed through as they are.
     """
 
-    def __init__(self, program, scope, env: dict, attrs: dict):
-        super().__init__(program, scope, env, attrs)
+    def __init__(self, *setup):
+        super().__init__(*setup)
         self.at = 0
         self.lines = []
 

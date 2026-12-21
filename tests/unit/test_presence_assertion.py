@@ -143,20 +143,29 @@ def test_a_haystack_swapped_for_run_output_is_no_longer_reported(tmp_path):
     assert reported(tmp_path, swapped, presence_assertion) == []
 
 
+def refusal(root, files: dict, refused_path: str, refused_row) -> None:
+    """
+    Args:
+        root: Folder the snapshot is written to.
+        files: The snapshot files by path.
+        refused_path: File the refusal is expected on.
+        refused_row: Row of the refusal, or None for the row of the finding.
+    """
+    hits = presence_assertion(bound_of(RULE, "builtin", {PATH: "python"}), snapshot_of(root, files))
+    row = next(hit.line for hit in hits)
+    expected = sorted([(RULE, PATH, row), (REFUSED, refused_path, row if refused_row is None else refused_row)])
+    assert outcome(root, files, hits) == expected
+
+
 def test_a_nocheck_on_the_assertion_line_is_refused_and_leaves_the_finding(tmp_path):
     line = "        self.assertIn('if (entry.held)', (HUB / 'page-tree.js').read_text())"
     source = HEAD + MIXED.replace(line, f"{line}  # nocheck: {RULE} -- the page is quoted")
-    files = {PATH: source}
-    hits = presence_assertion(bound_of(RULE, "builtin", {PATH: "python"}), snapshot_of(tmp_path, files))
-    row = next(hit.line for hit in hits)
-    assert outcome(tmp_path, files, hits) == sorted([(RULE, PATH, row), (REFUSED, PATH, row)])
+    refusal(tmp_path, {PATH: source}, PATH, None)
 
 
 def test_an_ignore_entry_is_refused_and_leaves_the_finding(tmp_path):
     files = {PATH: HEAD + MIXED, ".qualityignore.yml": IGNORE.format(waivable=WAIVABLE, name=RULE)}
-    hits = presence_assertion(bound_of(RULE, "builtin", {PATH: "python"}), snapshot_of(tmp_path, files))
-    row = next(hit.line for hit in hits)
-    assert outcome(tmp_path, files, hits) == sorted([(RULE, PATH, row), (REFUSED, ".qualityignore.yml", 3)])
+    refusal(tmp_path, files, ".qualityignore.yml", 3)
 
 
 def test_a_javascript_assert_match_on_a_repository_file_is_not_checked(tmp_path):
