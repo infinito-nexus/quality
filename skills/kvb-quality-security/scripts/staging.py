@@ -4,12 +4,13 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
 from rulebook import Rules, file_dropped, path_dropped, taken
+
+from quality.agent import diff
 
 SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
@@ -23,11 +24,10 @@ def fail(message: str) -> NoReturn:
 
 
 def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False)
-    if result.returncode != 0:
-        said = result.stderr.decode(errors="replace").strip()
-        fail(said if said else f"git {args[0]} failed in {repo}")
-    return result.stdout.decode(errors="replace")
+    try:
+        return diff.isolated_git(repo, *args)
+    except diff.DiffError as failure:
+        fail(str(failure))
 
 
 def digest(text: str) -> str:

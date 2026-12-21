@@ -79,7 +79,7 @@ def accept(scratch: Path, target, rule: str, path: str, line: int | None) -> Non
     council = scratch / "council"
     council.mkdir(exist_ok=True)
     sha1, context = ledger.fingerprint(ledger.readable(target.path / path), line)
-    row = {"rule": rule, "path": path, "sha1": sha1, "context": context, "reason": "fixture"}
+    row = {"rule": rule, "path": path, "sha1": sha1, "context": context, "reason": "fixture", "repo": str(target.path.resolve())}
     with (council / LEDGER).open("a", encoding="utf-8") as listing:
         listing.write(json.dumps(row) + "\n")
 

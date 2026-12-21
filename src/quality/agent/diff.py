@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 from pathlib import Path
+
+from quality.environment import trusted_worktree
+from quality.repo import hardened_env
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 OPTIONS = (
@@ -43,7 +47,30 @@ def revisions(staged: bool, base: str | None) -> list[str]:
 
 
 def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False)
+    return output(subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False), args)
+
+
+def isolated_git(repo: Path, *args: str) -> str:
+    """
+    Args:
+        repo: Directory git runs in.
+        args: The git command and its arguments.
+
+    Returns:
+        git's output for the repository at repo alone, run with
+        repo.hardened_env and nothing inherited: no GIT_DIR may point it at
+        another repository, and it neither fetches lazily nor follows
+        replace objects. Another user's work tree is trusted only when repo
+        is its exact root, as review trusts it.
+
+    Raises:
+        DiffError: git exits non-zero.
+    """
+    env = hardened_env(os.environ["PATH"], {}, trusted_worktree(str(repo)))
+    return output(subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False), args)
+
+
+def output(result: subprocess.CompletedProcess, args: tuple) -> str:
     if result.returncode != 0:
         raise DiffError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout.decode("utf-8", "replace")

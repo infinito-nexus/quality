@@ -56,13 +56,17 @@ def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...]
     return shared.neighbours(text, line)
 
 
-def accepted() -> set[shared.Key]:
-    """Returns:
-        shared.rows(); exit 2 for an unreadable ledger or a row without rule,
-        path and sha1.
+def accepted(root: Path) -> set[shared.Key]:
+    """Args:
+        root: The scanned repository's top level.
+
+    Returns:
+        shared.rows() of str(root) at HEAD, the history of the scanned working
+        tree; exit 2 for an unreadable ledger or a row without rule, path and
+        sha1.
     """
     try:
-        return shared.rows()
+        return shared.rows(str(root), "HEAD")
     except (ValueError, OSError) as error:
         fail(f"accepted-findings ledger: {error}")
 
@@ -97,17 +101,18 @@ def reviewed_context(parser: argparse.ArgumentParser, root: Path, args: argparse
     return {"context": shared.fingerprint(text, args.line)[1], "before": list(before[: shared.REACH]), "after": list(after[: shared.REACH])}
 
 
-def rows_of(args: argparse.Namespace, root: str, bound: dict) -> list[dict]:
+def rows_of(args: argparse.Namespace, root: str, bound: dict, ident: str) -> list[dict]:
     """Returns:
         one ledger row per --rule, binding bound: the context, before and
-        after of reviewed_context().
+        after of reviewed_context(), and ident, the one identity() checked
+        for all of them.
     """
     date = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
     return [
         {
             "id": shared.digest("\t".join([rule, args.path, args.sha1, *bound.get("context", "").split()])), "rule": rule,
             "path": args.path, "sha1": args.sha1, **bound,
-            "reason": args.reason, "repo": root, "date": date,
+            "reason": args.reason, "repo": root, "repo_id": ident, "date": date,
         }
         for rule in args.rule
     ]
@@ -147,10 +152,13 @@ def accept(argv: list[str], listing: Path) -> int:
         parser.error("--sha1 must be 40 lowercase hex digits")
     if not args.reason.strip() or "\n" in args.reason:
         parser.error("--reason must be one non-empty line")
-    root = git(Path(args.repo), "rev-parse", "--show-toplevel").strip()
+    root = git(Path(args.repo), "rev-parse", "--show-toplevel").removesuffix("\n")
     bound = reviewed_context(parser, Path(root), args)
+    ident = shared.identity(root, "HEAD")
+    if ident is None:
+        fail(f"cannot identify the repository at {root}: it has no commit")
     try:
-        record(listing, rows_of(args, root, bound))
+        record(listing, rows_of(args, root, bound, ident))
     except OSError as error:
         fail(f"accepted-findings ledger {listing}: {error}")
     print(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[:12]}) in {listing}")
