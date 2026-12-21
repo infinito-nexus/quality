@@ -143,6 +143,20 @@ def test_shebang_mapping(target):
     assert not [item for item in report(result)["findings"] if item["path"] == "notes"]
 
 
+def test_a_new_script_that_sources_an_unchanged_one_counts_only_its_own_findings(target, mode):
+    sourcing = (
+        "#!/bin/bash\n"
+        "# shellcheck source-path=SCRIPTDIR source=../lib.sh\n"
+        '. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"\n'
+    )
+    target.write("scripts/lib.sh", "#!/bin/bash\ngreet() { printf '%s\\n' \"$1\"; }\n")
+    target.start_feature(mode)
+    target.write("scripts/setup/run.sh", sourcing + "echo $1\n")
+    target.advance(mode)
+    result = target.judge(mode, "--json")
+    assert findings_of_rule(result, "coding.shell-lint") == [("scripts/setup/run.sh", 4)]
+
+
 def test_jinja_inner_type(target):
     target.write(
         "deploy.sh.j2",

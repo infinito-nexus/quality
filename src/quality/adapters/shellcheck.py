@@ -12,9 +12,10 @@ def commands(bound: list, _settings: dict, _empty_file) -> list:
         _empty_file: Unused.
 
     Returns:
-        One command. Without --external-sources shellcheck follows no `source`.
+        One command. Without --external-sources shellcheck follows no `source`,
+        so SC1091, its notice that it did not, is excluded.
     """
-    return [Command(["--norc", "--format=json1", "--color=never", "--"], all_files(bound), bound)]
+    return [Command(["--norc", "--exclude=SC1091", "--format=json1", "--color=never", "--"], all_files(bound), bound)]
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
