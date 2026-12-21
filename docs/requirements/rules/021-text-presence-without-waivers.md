@@ -46,7 +46,7 @@ flowchart TD
 
 - [x] A test that walks the repository, collects the lines matching a pattern into a list and fails when the list is not empty is not reported, also where a `None` sentinel or an integer cursor tracks the scan; one whose finding pairs the pattern with an exception text is reported.
 - [x] The same test asserting that every walked file holds the pattern is reported.
-- [ ] A test asserting that one named file lacks a text is reported, as today.
+- [x] A test asserting that one named file lacks a text is reported, as today.
 - [ ] On the DB-HA line at `6eb601ee87`, `tests/lint/repository/test_no_inline_multiline_python.py:126` is not reported, and `tests/lint/ansible/swarm/test_db_instance_model.py:40` and `:80` still are.
 - [ ] `tests/lint/ansible/swarm/test_primary_node_delegate_default.py:82` on `6eb601ee87` is reported (HA Database rewrites it).
 
@@ -54,7 +54,7 @@ flowchart TD
 
 - [x] `rules/test.yml` marks `test.text-presence` and `test.value-pinning` `waivable: false`.
 - [x] A def-line `# nocheck: test.text-presence -- <reason>` above a presence-only test leaves its finding in place and adds a finding naming the refused comment.
-- [ ] A `.qualityignore.yml` entry for either rule is refused the same way.
+- [x] A `.qualityignore.yml` entry for either rule is refused the same way.
 - [x] `git grep -nE '^\s*# nocheck: *test\.(text-presence|value-pinning)'` over quality's `tests/` and `src/` prints nothing.
 
 ### Core

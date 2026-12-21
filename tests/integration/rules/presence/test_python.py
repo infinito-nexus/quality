@@ -56,7 +56,7 @@ CASES = {
         (
             "def test_no_compose_verb_is_left():\n"
             "    offenders = []\n"
-            "    for line in Path('tasks.yml').read_text().splitlines():\n"
+            "    for line in [text for path in Path('.').rglob('*.yml') for text in path.read_text().splitlines()]:\n"
             "        if 'notify:' in line:\n"
             "            continue\n"
             "        if 'compose up' not in line:\n"
@@ -108,8 +108,9 @@ CASES = {
         ),
         (
             "def test_no_debug_is_left():\n"
-            "    if 'debug' in Path('role.yml').read_text():\n"
-            "        raise AssertionError('debug left')\n"
+            "    for path in Path('.').rglob('*.yml'):\n"
+            "        if 'debug' in path.read_text():\n"
+            "            raise AssertionError('debug left')\n"
         ),
     ),
     "a scalar leaf compared with 0 or an empty string is structure": (
@@ -217,10 +218,10 @@ CASES = {
         (
             "def test_no_lookup_takes_a_raw_port():\n"
             "    offenders = []\n"
-            "    for line in Path('compose.yml.j2').read_text().splitlines():\n"
+            "    for line in [text for path in Path('.').rglob('*.j2') for text in path.read_text().splitlines()]:\n"
             "        if 'lookup(' not in line:\n"
             "            continue\n"
-            "        raw = 'raw_port' in line\n"
+            "        raw ='raw_port' in line\n"
             "        if raw:\n"
             "            offenders.append(line)\n"
             "    assert offenders == []\n"

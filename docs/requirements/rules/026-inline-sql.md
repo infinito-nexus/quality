@@ -45,17 +45,17 @@ flowchart TD
 
 ### Rust
 
-- [ ] `sqlx::query("INSERT INTO orders (id) VALUES ($1)")` yields one `clean.inline-sql` finding on its line; `sqlx::query_file!("queries/insert_order.sql")` and `sqlx::query(include_str!("insert_order.sql"))` yield none.
+- [x] `sqlx::query("INSERT INTO orders (id) VALUES ($1)")` yields one `clean.inline-sql` finding on its line; `sqlx::query_file!("queries/insert_order.sql")` and `sqlx::query(include_str!("insert_order.sql"))` yield none.
 - [ ] `infinito-nexus/security` at the commit Security 2.0's denied card named yields a finding at `src/web.rs:1504`.
 
 ### Other languages
 
-- [ ] Per language of decision 4, one hit fixture (a literal statement in a database call) yields one finding, and one clean fixture (the query read from a `.sql` file or built by a query builder) yields none.
-- [ ] A log message `"select a file"` passed to a logger yields none.
+- [x] Per language of decision 4, one hit fixture (a literal statement in a database call) yields one finding, and one clean fixture (the query read from a `.sql` file or built by a query builder) yields none.
+- [x] A log message `"select a file"` passed to a logger yields none.
 
 ### Waivers
 
-- [ ] `nocheck: clean.inline-sql -- <reason>` above the call silences exactly that finding.
+- [x] `nocheck: clean.inline-sql -- <reason>` above the call silences exactly that finding.
 
 ### Tests
 

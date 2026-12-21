@@ -43,16 +43,16 @@ flowchart TD
 ### Export
 
 - [ ] `quality export ruff`, `bandit`, `lizard` and `prospector` each write a config that the tool itself loads without error.
-- [ ] Every number in an exported file traces to a key in `rules/*.yml`; a unit test changes `clean.complexity`'s limit and sees the export follow.
-- [ ] `quality export codacy` disables every engine quality covers and prints the Codacy UI settings as operator steps.
+- [x] Every number in an exported file traces to a key in `rules/*.yml`; a unit test changes `clean.complexity`'s limit and sees the export follow.
+- [x] `quality export codacy` disables every engine quality covers and prints the Codacy UI settings as operator steps.
 
 ### Drift
 
-- [ ] `repo.tool-config-drift` reports a config that differs from its export, and stays quiet for an opted-out tool with a reason.
+- [x] `repo.tool-config-drift` reports a config that differs from its export, and stays quiet for an opted-out tool with a reason.
 
 ### Docstring style
 
-- [ ] With `docstring_style: args-returns`, the ruff export ignores exactly the codes of decision 5, and a fixture docstring in PKGMGR's style passes.
+- [x] With `docstring_style: args-returns`, the ruff export ignores exactly the codes of decision 5, and a fixture docstring in PKGMGR's style passes.
 
 ### Tests
 

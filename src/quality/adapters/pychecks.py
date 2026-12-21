@@ -6,6 +6,7 @@ from quality.adapters.pylabels import (
     CODE,
     CROSS,
     EMPTY,
+    ENUMERATED,
     FORMS,
     HANDLE,
     LACKS,
@@ -46,25 +47,39 @@ NEUTRAL = "neutral"
 DIFFERENT = "other"
 
 
+def on_text(check) -> str | None:
+    """
+    Args:
+        check: Taint of one assertion that holds read text.
+
+    Returns:
+        positive for a presence check, or an absence check on the text of a
+        named path, negative for an absence check over an enumerated set of
+        files, None where it carries no presence tag.
+    """
+    if PRESENT in check:
+        return POSITIVE
+    if ABSENT in check:
+        return NEGATIVE if ENUMERATED in check else POSITIVE
+    return None
+
+
 def classify(check) -> str:
     """
     Args:
         check: Taint of one assertion.
 
     Returns:
-        positive or negative for a presence check on read text, neutral for
-        one on paths alone, other for anything else, a check on parsed data
+        The verdict of on_text() for a check on read text, neutral for one
+        on paths alone, other for anything else, a check on parsed data
         without a presence tag among it.
     """
     if check & {RUN, TEMP, CROSS, PLANTED, CODE, SHAPED} or (STRUCT in check and not check & TAGS):
         return DIFFERENT
-    if texts(check) and PRESENT in check:
-        return POSITIVE
-    if texts(check) and ABSENT in check:
-        return NEGATIVE
-    if texts(check) or check & {PATH, HANDLE}:
-        return NEUTRAL
-    return DIFFERENT
+    verdict = on_text(check) if texts(check) else None
+    if verdict:
+        return verdict
+    return NEUTRAL if texts(check) or check & {PATH, HANDLE} else DIFFERENT
 
 
 def quiet(func) -> bool:
