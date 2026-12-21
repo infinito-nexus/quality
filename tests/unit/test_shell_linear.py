@@ -1,9 +1,8 @@
 import itertools
-import re
 import sys
 import time
 from re import _constants as sre
-from re import _parser
+from re import _parser, fullmatch
 
 import pytest
 
@@ -256,4 +255,4 @@ def test_a_code_flag_pattern_keeps_two_stars_apart_by_a_character_the_first_refu
 
 @pytest.mark.parametrize("word", ["".join(chars) for size in range(1, 6) for chars in itertools.product("-cCa+!", repeat=size)])
 def test_the_shell_flag_matches_the_words_it_always_matched(word):
-    assert (shell.SHELL_FLAG.fullmatch(word) is not None) is (re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word) is not None)
+    assert (shell.SHELL_FLAG.fullmatch(word) is not None) is (fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word) is not None)

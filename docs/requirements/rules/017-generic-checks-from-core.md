@@ -61,7 +61,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 ### Foundations
 
 - [x] `quality check --all` reports a hadolint-free finding of a quality Dockerfile rule in `Dockerfile.j2`, `Dockerfile.ci` and `Containerfile.base` fixtures, and hadolint is never called on a `.j2` file.
-- [ ] A repository with `.quality/pins.yml` naming `roles/*/meta/services.yml` and the key `image`/`version` gets `version.*` findings there; without the file only built-in discovery runs.
+- [x] A repository with `.quality/pins.yml` naming `roles/*/meta/services.yml` and the key `image`/`version` gets `version.*` findings there; without the file only built-in discovery runs.
 - [x] `.quality/conventions.yml` with `enabled: false` silences every `convention.*` rule, and with `disabled: [<id>]` only that rule.
 
 ### Sub-wave 1a: pins, SPOT, security
@@ -78,7 +78,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 ### Sub-wave 1b: workflows, compose, Dockerfile
 
 - [ ] `lint/repository/test_workflow_references.py` and the class `TestCancelHelperReferences` of `integration/meta/workflows/test_cancel_superseded_workflow.py` → `coding.workflow-missing-file` (every repository-local path a `run:` or `uses: ./` names exists).
-- [ ] `lint/repository/test_workflow_cancellable_jobs_no_always.py` → `coding.workflow-cancel-always`.
+- [x] `lint/repository/test_workflow_cancellable_jobs_no_always.py` → `coding.workflow-cancel-always`.
 - [ ] `integration/meta/workflows/test_ci_inputs_documented.py` → `coding.workflow-input-undocumented`; the docs pages are a setting.
 - [ ] `lint/repository/test_compose_bind_sources_exist.py` → `coding.compose-bind-missing`.
 - [ ] `lint/repository/test_compose_build_needs_no_host_network.py` → `coding.compose-build-host-network`.
@@ -89,9 +89,9 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Sub-wave 1c: Python, shell, env, Makefile, CSS, Jinja, JavaScript
 
-- [ ] `lint/repository/python/test_all_declares_no_import.py` → `coding.all-imported-name`.
-- [ ] `lint/repository/python/test_import_and_import_from.py` → `coding.import-both-forms`.
-- [ ] `lint/repository/python/test_mixed_tuple_returns.py` → `coding.mixed-tuple-return`.
+- [x] `lint/repository/python/test_all_declares_no_import.py` → `coding.all-imported-name`.
+- [x] `lint/repository/python/test_import_and_import_from.py` → `coding.import-both-forms`.
+- [x] `lint/repository/python/test_mixed_tuple_returns.py` → `coding.mixed-tuple-return`.
 - [ ] `lint/repository/python/test_unused_global_variables.py` → `coding.unused-global`.
 - [ ] `lint/repository/python/test_unused_imports_hidden_from_ruff.py` → `coding.unused-import` (redundant-alias enforcer added).
 - [ ] `lint/repository/python/test_unused_local_variables.py` → `coding.unused-local`.
@@ -104,8 +104,8 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [ ] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.
 - [ ] `lint/ansible/tasks/test_dnf_commands_assume_yes.py` → `coding.dnf-no-assume-yes`.
 - [ ] `lint/filesystem/env/test_env_file_schema.py` and `lint/ansible/jinja/test_env_file_template_dotenv_syntax.py` → `coding.env-file-syntax`.
-- [ ] `lint/ansible/jinja/test_env_j2_no_value_whitespace.py` → `coding.env-value-whitespace`.
-- [ ] `lint/filesystem/env/test_env_value_space_quoted.py` → `coding.env-unquoted-words`.
+- [x] `lint/ansible/jinja/test_env_j2_no_value_whitespace.py` → `coding.env-value-whitespace`.
+- [x] `lint/filesystem/env/test_env_value_space_quoted.py` → `coding.env-unquoted-words`.
 - [ ] `lint/filesystem/env/test_alphabetical_sort.py` → `convention.env-key-order`.
 - [ ] `lint/filesystem/env/test_single_line_comments.py` → `convention.env-comment-lines`.
 - [ ] `lint/filesystem/makefile/test_phony_declarations.py` → `coding.make-phony`.
@@ -122,13 +122,13 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Sub-wave 1d: docs, naming, conventions
 
-- [ ] `lint/repository/documentation/test_markdown_links.py` → `clean.markdown-broken-link`.
-- [ ] `lint/repository/documentation/test_markdown_code_span_links.py` → `clean.markdown-unlinked-path`.
+- [x] `lint/repository/documentation/test_markdown_links.py` → `clean.markdown-broken-link`.
+- [x] `lint/repository/documentation/test_markdown_code_span_links.py` → `clean.markdown-unlinked-path`.
 - [ ] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`.
 - [ ] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`.
 - [ ] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`.
 - [ ] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
-- [ ] `lint/filesystem/test_filename_conventions.py` → `convention.upper-case-readme`.
+- [x] `lint/filesystem/test_filename_conventions.py` → `convention.upper-case-readme`.
 - [ ] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting.
 - [ ] `lint/repository/naming/test_test_file.py` → `convention.test-file-prefix`.
 - [ ] `lint/repository/naming/test_test_files_location.py` → `convention.test-file-location`.

@@ -87,6 +87,20 @@
       multiline: true
       pcre2: true
       pattern: '(?s)\bpull_request_target\b.*?\K\bgithub\.event\.pull_request\.head\.(?:sha|ref)\b'
+- id: security.deprecated-http-header
+  severity: medium
+  summary: Web server config sets a deprecated HTTP security header (X-Frame-Options, X-XSS-Protection, X-Download-Options, X-Permitted-Cross-Domain-Policies) that a Content-Security-Policy replaces
+  enforcer:
+    nginx: &deprecated-header
+      tool: rg
+      pattern: '(?i)\b(?:add_header|Header\s+(?:always\s+)?(?:set|add))\s+(?:X-Frame-Options|X-XSS-Protection|X-Download-Options|X-Permitted-Cross-Domain-Policies)\b'
+    conf: *deprecated-header
+    jinja: *deprecated-header
+- id: security.apt-stale-lists
+  severity: low
+  summary: Dockerfile RUN calls apt-get update on stale base-image lists without purging /var/lib/apt/lists first, or switches off the Valid-Until check
+  enforcer:
+    dockerfile: {builtin: apt-stale-lists}
 - id: security.sudo-preserve-env
   severity: high
   summary: sudo keeps the caller's whole environment; pass the variables the command needs by name

@@ -1,0 +1,35 @@
+- id: version.dockerfile-pip-pin
+  severity: low
+  summary: Dockerfile pins a pip package inline with ==, where Dependabot cannot see it; pin it in a requirements file and install that
+  enforcer:
+    dockerfile:
+      tool: rg
+      pcre2: true
+      multiline: true
+      pattern: '^(?![ \t]*#)[^\n]*?\bpip3?(?:\s+-[\w.=/-]+)*\s+install\b(?:[^&|;\n\\]|\\\n)*?\K(?<![A-Za-z0-9._/-])[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?==[0-9]'
+- id: version.image-pin-class
+  severity: medium
+  summary: Image reference names no release, being untagged, on a floating tag such as latest or on a tag without a version number; pin a version tag or a digest
+  enforcer:
+    any:
+      builtin: image-pin-class
+      local_tags: [local]
+      size_guard: false
+      files: ["**"]
+- id: version.unwatched-pin
+  severity: medium
+  summary: Pinned image or action sits where no Dependabot update of .github/dependabot.yml looks, so its version never moves; add the ecosystem and directory or mark the pin waived in .quality/pins.yml
+  enforcer:
+    any:
+      builtin: unwatched-pin
+      local_tags: [local]
+      size_guard: false
+      files: ["**"]
+- id: version.waiver-placement
+  severity: low
+  summary: Waiver marker of .quality/pins.yml sits neither on a pin's line nor directly above it, so it waives nothing
+  enforcer:
+    any:
+      builtin: waiver-placement
+      size_guard: false
+      files: ["**"]

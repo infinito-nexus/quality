@@ -196,6 +196,69 @@
       pattern: '(?i)(?:^[ \t]*FROM[ \t]+|\bimage:[ \t]*["'']?)[^\s"'':]+:[^\s"'']*\b(?:buster|bullseye|bookworm|trixie)\b'
     yaml: *codename-tag
     workflow: *codename-tag
+- id: coding.apt-no-retries
+  severity: low
+  summary: Dockerfile RUN calls apt-get update or install without Acquire::Retries, so one flaky mirror response aborts the build; pass -o Acquire::Retries=3
+  enforcer:
+    dockerfile: {builtin: apt-no-retries}
+- id: coding.download-no-retry
+  severity: low
+  summary: Shell script downloads with curl or wget without native retries, so one transport reset fails it; pass --retry-all-errors to curl or --tries= to wget, or retry in a bounded loop
+  enforcer:
+    shell: {builtin: download-no-retry}
+- id: coding.workflow-cancel-always
+  severity: low
+  summary: Job of a workflow that a cancel can reach guards with always(), so the cancel spares it and the run never ends; use !cancelled()
+  enforcer:
+    workflow:
+      builtin: workflow-cancel-always
+      parses: true
+      size_guard: false
+      reporters:
+        - call-orchestrator.yml:done
+        - call-orchestrator.yml:report-main-failures
+- id: coding.env-value-whitespace
+  severity: low
+  summary: Env template pads KEY=value with whitespace around the = or at the line end, which an env file takes literally into the value
+  enforcer:
+    jinja:
+      tool: rg
+      pcre2: true
+      files: ["*env.j2"]
+      pattern: '^(?![ \t]*(?:[{#]|$))(?:[A-Za-z_][A-Za-z0-9_]*[ \t]+=|[A-Za-z_][A-Za-z0-9_]*=[ \t]|.*[ \t]$)'
+- id: coding.env-unquoted-words
+  severity: low
+  summary: Env template joins a value on a space without quotes, so a shell reads the second word as a command and leaves the variable unset; join on a comma
+  enforcer:
+    jinja:
+      tool: rg
+      pcre2: true
+      files: ["*env.j2"]
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*=(?![ \t]*([''"]).*\1[ \t]*$).*join\([ \t]*([''"]) \2[ \t]*\)'
+- id: coding.import-both-forms
+  severity: low
+  summary: Module is imported with import m and with from m import x in one file; use one form
+  enforcer:
+    python: {builtin: import-both-forms}
+- id: coding.all-imported-name
+  severity: low
+  summary: __all__ lists a class the module only imports, so documentation tools document it on the package page and on the page of the module that defines it; drop the entry
+  enforcer:
+    python:
+      builtin: all-imported-name
+      excluded_trees: [tests, roles, library]
+- id: coding.mixed-tuple-return
+  severity: medium
+  summary: Function returns tuples of different lengths, so callers that unpack it fail on one path
+  enforcer:
+    python: {builtin: mixed-tuple-return}
+- id: coding.unused-local
+  severity: low
+  summary: Local variable is assigned and never used
+  enforcer:
+    python:
+      tool: ruff
+      codes: [F841]
 - id: coding.timeout-foreground
   severity: low
   summary: timeout without --foreground moves the child out of the caller's process group, so the caller's terminal and signals miss it

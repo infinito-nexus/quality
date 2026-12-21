@@ -1,0 +1,10 @@
+- id: convention.upper-case-readme
+  severity: low
+  summary: README.md or TODO.md is not spelled in capitals
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["**/*.md", "*.md"]
+      pattern: '^(?!README\.md$|TODO\.md$)(?i:readme\.md|todo\.md)$'

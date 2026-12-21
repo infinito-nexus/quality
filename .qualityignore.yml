@@ -10,6 +10,9 @@
 - rule: clean.duplicate-port
   paths: ["ansible/roles/web-app-cst-quality-check/meta/services.yml"]
   reason: the role's healthcheck spells the web port 8080 because the image it pins, ghcr.io/infinito-nexus/quality/web 0.1.0, predates the QUALITY_WEB_PORT variable that service/web.env now builds into the image; the healthcheck can read that variable once the role pins an image built from this service/web/Dockerfile
+- rule: coding.import-both-forms
+  paths: ["ansible/roles/web-app-cst-quality-check/files/python/script.py"]
+  reason: the launcher tests read the report schema and storage helpers as attributes of the launcher module (launcher.fits, launcher.REPORT) and patch the helper modules through it (monkeypatch.setattr(launcher.reports, ...) in tests/service/launcher/test_report_store.py), so script.py keeps both the module imports and the names it re-exports
 - rule: coding.implicit-namespace
   paths:
     - ansible/roles/web-app-cst-quality-check/files/python/script.py

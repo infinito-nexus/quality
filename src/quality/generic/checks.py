@@ -1,0 +1,138 @@
+import posixpath
+import re
+
+from quality.gate import code_hit
+from quality.generic import dockerfile, markdown, python, shell
+from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
+from quality.ruledata import require
+
+
+def per_file(rows_of):
+    """
+    Args:
+        rows_of: Function from the text of a file to the lines it holds a
+            finding on.
+
+    Returns:
+        The builtin that applies it to every file of the rule.
+    """
+
+    def check(item, snapshot) -> list:
+        hits = []
+        for path in item.files:
+            text = snapshot.data(path).decode("utf-8", "replace")
+            hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows_of(text)]
+        return hits
+
+    return check
+
+
+def per_path(rows_of):
+    """
+    Args:
+        rows_of: Function from the text and the path of a file to the lines
+            it holds a finding on.
+
+    Returns:
+        The builtin that applies it to every file of the rule.
+    """
+
+    def check(item, snapshot) -> list:
+        hits = []
+        for path in item.files:
+            text = snapshot.data(path).decode("utf-8", "replace")
+            hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows_of(text, path)]
+        return hits
+
+    return check
+
+
+def name_pattern(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule whose enforcer sets `pattern`, a regex for the base
+            name of a file.
+        snapshot: Snapshot holding the files.
+
+    Returns:
+        One finding per file whose base name the pattern matches.
+    """
+    pattern = re.compile(require(item.binding.settings, "pattern", f"enforcer of {item.binding.rule.id}"))
+    return [
+        code_hit(item.binding.rule, path, None, "", snapshot)
+        for path in item.files
+        if pattern.search(posixpath.basename(path))
+    ]
+
+
+def tree_lookup(snapshot):
+    """
+    Args:
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        The files of the snapshot, unread and linked entries included, and
+        its folders with `.` for the root.
+    """
+    names = {*snapshot.files, *snapshot.unchecked, *snapshot.irregular}
+    folders = {"."} | {"/".join(parts[:depth]) for parts in (name.split("/") for name in names) for depth in range(1, len(parts))}
+    return names, folders
+
+
+def with_tree(judge):
+    """
+    Args:
+        judge: Function from a document, its folder, the tree of
+            tree_lookup() and the rule's `index_pages` setting to the lines
+            of its findings.
+
+    Returns:
+        The builtin that applies it to every file of the rule.
+    """
+
+    def check(item, snapshot) -> list:
+        tree = tree_lookup(snapshot)
+        pages = require(item.binding.settings, "index_pages", f"enforcer of {item.binding.rule.id}")
+        hits = []
+        for path in item.files:
+            text = snapshot.data(path).decode("utf-8", "replace")
+            hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in judge(text, posixpath.dirname(path), tree, pages)]
+        return hits
+
+    return check
+
+
+def outside_trees(rows_of):
+    """
+    Args:
+        rows_of: As for per_file().
+
+    Returns:
+        The builtin that applies it to every file outside the folders the
+        rule's `excluded_trees` setting names, each a folder below the root.
+    """
+
+    def check(item, snapshot) -> list:
+        trees = tuple(f"{tree}/" for tree in require(item.binding.settings, "excluded_trees", f"enforcer of {item.binding.rule.id}"))
+        hits = []
+        for path in item.files:
+            if not path.startswith(trees):
+                text = snapshot.data(path).decode("utf-8", "replace")
+                hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows_of(text)]
+        return hits
+
+    return check
+
+
+BUILTINS = {
+    **WORKFLOW_BUILTINS,
+    "name-pattern": name_pattern,
+    "markdown-broken-link": with_tree(markdown.broken_links),
+    "markdown-unlinked-path": with_tree(markdown.unlinked_paths),
+    "apt-no-retries": per_file(dockerfile.apt_without_retries),
+    "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
+    "download-no-retry": per_file(shell.download_no_retry),
+    "import-both-forms": per_path(python.import_both_forms),
+    "all-imported-name": outside_trees(python.all_imported_name),
+    "mixed-tuple-return": per_file(python.mixed_tuple_return),
+}

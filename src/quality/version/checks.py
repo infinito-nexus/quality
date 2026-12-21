@@ -1,6 +1,7 @@
 from quality.gate import code_hit
 from quality.ruledata import gitignore_spec, require
 from quality.version.literal import literal_places
+from quality.version.pinrules import BUILTINS as PIN_BUILTINS
 from quality.version.spot import copies_of, pairs_of, source_versions
 
 
@@ -105,6 +106,7 @@ def duplicate_literals(item, snapshot) -> list:
 
 
 BUILTINS = {
+    **PIN_BUILTINS,
     "spot-drift": spot_drift,
     "spot-literal": spot_literal,
     "duplicate-literal": duplicate_literals,

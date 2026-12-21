@@ -1,6 +1,5 @@
 import functools
-import re
-from re import _compiler, _parser
+from re import Pattern, _compiler, _parser, error
 from re import _constants as sre
 
 CHARACTERS = (sre.LITERAL, sre.NOT_LITERAL, sre.ANY, sre.IN)
@@ -75,8 +74,8 @@ def program(pattern: str, cap: int) -> tuple:
     """
     try:
         parsed = _parser.parse(pattern, 0)
-    except re.error as error:
-        raise Unsupported(f"does not compile: {error}") from error
+    except error as failure:
+        raise Unsupported(f"does not compile: {failure}") from failure
     if size(parsed) > cap:
         raise Unsupported(f"expands to more than {cap} steps")
     steps = []
@@ -117,7 +116,7 @@ def emit(items, state, flags: int, steps: list) -> None:
             raise Unsupported(f"uses {op}, which Rust's regex crate lacks")
 
 
-def single(op, operand, state, flags: int) -> re.Pattern:
+def single(op, operand, state, flags: int) -> Pattern:
     item = _parser.SubPattern(state, [(op, operand)])
     scoped = (sre.SUBPATTERN, (None, flags & ~state.flags, state.flags & ~flags, item))
     return _compiler.compile(_parser.SubPattern(state, [scoped]), 0)

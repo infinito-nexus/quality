@@ -24,6 +24,7 @@ from quality.embedded.workflow import (
 from quality.embedded.yamlscripts import ARGV_KEY, SCRIPT_KEYS, script_nodes
 from quality.export.drift import BUILTINS as EXPORT_BUILTINS
 from quality.gate import code_hit, metric_hit
+from quality.generic.checks import BUILTINS as GENERIC_BUILTINS
 from quality.ids.checks import BUILTINS as IDS_BUILTINS
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.port.checks import BUILTINS as PORT_BUILTINS
@@ -374,6 +375,7 @@ BUILTINS = {
     **VERSION_BUILTINS,
     **PORT_BUILTINS,
     **IDS_BUILTINS,
+    **GENERIC_BUILTINS,
     "file-lines": file_lines,
     "inline-script": inline_scripts,
     "shell-logic": shell_logic_steps,
