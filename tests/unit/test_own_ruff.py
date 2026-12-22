@@ -1,4 +1,5 @@
 import json
+from contextlib import nullcontext
 from dataclasses import replace
 
 import pytest
@@ -9,10 +10,12 @@ from quality.declared import ownruff
 from quality.declared.ruffsettings import END, refusal, settings_of
 from quality.gate import baseline_of, code_hit, new_hits
 from quality.process import Unfinished
+from quality.repo import Entry
 from tests.unit.deep.support import DATA, bound_of, snapshot_of
 
 RULE = "convention.own-ruff"
 SELECT = '[lint]\nselect = ["SIM"]\n'
+LONGEST_PATH = 4096
 PROJECT = '[project]\nname = "x"\n'
 
 
@@ -117,6 +120,17 @@ def test_settings_that_keep_ruff_busy_leave_their_files_uncovered(tmp_path):
     bound = [bound_of(RULE, ownruff.TOOL, {"a.py": "python"})]
     assert ownruff.overdue(Command([], ["a.py"], bound), snapshot, Unfinished("ruff was killed by signal 6")) == []
     assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: the bundled ruff did not finish: ruff was killed by signal 6"}
+
+
+@pytest.mark.parametrize(("work", "outcome"), [("w", nullcontext()), ("w" * 200, pytest.raises(Unfinished))])
+def test_a_path_too_long_for_the_tree_ends_the_run_and_not_the_check(tmp_path, work, outcome):
+    root = tmp_path / "head"
+    path = f"{'/'.join(['d' * 99] * ((LONGEST_PATH - 100 - len(str(root))) // 100))}/a.py"
+    held = {path: "", "ruff.toml": SELECT}
+    snapshot = replace(snapshot_of(root, held), files={name: Entry("100644", "", name) for name in held})
+    (tmp_path / work).mkdir()
+    with outcome:
+        assert ownruff.operands(Command([], [path], []), snapshot, tmp_path / work) == ["tree/"]
 
 
 def test_settings_nobody_had_the_time_to_read_are_refused(tmp_path):
