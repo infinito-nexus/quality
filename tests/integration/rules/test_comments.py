@@ -393,8 +393,8 @@ def test_declared_pragmas_pass_and_bare_ones_stay_hits(target):
 
 def test_a_declared_directive_waives_nothing(target):
     target.write(DECLARATION, CORE_SPELLING)
-    target.write("a.py", "import os  # nocheck: unused-import\n")
-    assert staged_rule(target, "coding.unused-import") == [("a.py", 1)]
+    target.write("a.py", "import os  # nocheck: unused-import\nimport sys  # nocheck: unused-import -- kept\n")
+    assert staged_rule(target, "coding.unused-import") == [("a.py", 1), ("a.py", 2)]
 
 
 def test_a_language_limited_group_stays_in_its_language(target):
