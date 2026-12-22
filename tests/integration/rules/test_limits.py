@@ -408,6 +408,14 @@ def test_a_html_style_of_twelve_logical_lines_is_one_finding_and_eleven_none(tar
     assert markup_check(target) == expected
 
 
+@pytest.mark.parametrize(("lines", "size", "expected"), [(12, 601, [("clean.inline-script", "page.html", 15, 601), ("clean.inline-style", "page.html", 1, 12)]), (11, 600, [])])
+def test_a_comment_mark_in_a_string_hides_neither_a_style_nor_a_script(target, lines, size, expected):
+    script = "const glob = 'src/**';"
+    target.write("page.html", style_block(lines - 1, '<style>\n.a::before { content: "/*"; }') + f"<script>{script}{'x' * (size - len(script))}</script>\n")
+    target.commit()
+    assert markup_check(target) == expected
+
+
 def script_block(lines: int, opening: str) -> str:
     return opening + "\n" + "".join(f"call{index}();\n" for index in range(lines)) + "</script>\n"
 
