@@ -19,6 +19,7 @@ from quality.embedded.written.jstree import (
     DECLARING,
     Group,
     Token,
+    is_header,
     is_operand,
     is_token,
     read_tree,
@@ -28,7 +29,7 @@ from quality.embedded.written.jstree import (
 WRITE_WORD = re.compile(r"(?<![\w$])(?:write|append)File(?:Sync)?(?![\w$])")
 CHMODS = frozenset(("chmod", "chmodSync"))
 CALLS = CHMODS | {"writeFile", "writeFileSync", "appendFile", "appendFileSync"}
-CONTROLS = frozenset(("if", "while", "for", "await", "switch", "with"))
+LOOPS = frozenset(("for", "await"))
 CASTS = frozenset(("as", "satisfies"))
 PATH_CALLS = frozenset(("String", "fileURLToPath", "join", "normalize", "relative", "resolve"))
 PATH_FIRST_CALLS = frozenset(("URL", "basename"))
@@ -48,6 +49,7 @@ class Part:
         self.items = items
         self.scope = scope
         self.binds = binds
+        self.chain = None
         self.declared = None
         self.members = False
         self.headers = []
@@ -59,6 +61,7 @@ class Part:
             (group, scope, binds) per group among the items.
         """
         for index, item in enumerate(self.items):
+            self.follow(item, self.at(index - 1))
             if isinstance(item, Group):
                 self.group(index, item)
             elif item.kind == "word":
@@ -67,28 +70,55 @@ class Part:
                 self.assign(index)
             elif item.text == "=>":
                 self.arrow(index)
+            elif item.text == ":" and self.binds is not None:
+                self.binds = Counter()
         return self.nested
 
     def at(self, index: int):
         return self.items[index] if 0 <= index < len(self.items) else None
 
+    def follow(self, item, before) -> None:
+        """
+        Args:
+            item: The next item; chain becomes the first one of the member
+                accesses and calls it belongs to, such as the `fs` of
+                `fs.promises.writeFile()`.
+            before: The one in front of it, or None.
+        """
+        called = isinstance(item, Group) and is_operand(before)
+        if before is None or not (called or is_token(item, ".") or is_token(before, ".")):
+            self.chain = item
+
     def group(self, index: int, group: Group) -> None:
-        if group.opener == "(":
-            self.parentheses(index, group)
-        braces = group.opener == "{"
-        scope, binds = self.braces(self.at(index - 1)) if braces else (self.scope, self.binds)
+        before = self.at(index - 1)
+        if group.opener == "{":
+            scope, binds = self.braces(before)
+        elif group.opener == "(":
+            scope, binds = self.scope, self.parentheses(index, group)
+        else:
+            scope, binds = self.scope, self.binds
         self.nested.append((group, scope, binds))
 
-    def parentheses(self, index: int, group: Group) -> None:
-        before = self.at(index - 1)
+    def parentheses(self, index: int, group: Group) -> Counter | None:
+        """
+        Args:
+            index: Of the group.
+            group: One in parentheses.
+
+        Returns:
+            What gets the names in it: those a `for` without a declaration
+            sets anew, else None.
+        """
+        word = word_of(self.at(index - 1))
         after = self.at(index + 1)
         defined = isinstance(after, Group) and after.opener == "{"
-        if word_of(before) in CALLS and not defined:
-            self.scope.calls.append((before, group.parts))
-        if word_of(before) in CONTROLS:
-            self.headers.clear()
-        else:
+        if word in CALLS and not defined:
+            self.scope.calls.append((word, self.chain.start, group.parts))
+        if not is_header(self.items, index):
             self.headers.append(len(self.nested))
+            return None
+        self.headers.clear()
+        return self.scope.changes if word in LOOPS and len(group.parts) == 1 else None
 
     def braces(self, before) -> tuple:
         """
@@ -112,14 +142,15 @@ class Part:
     def function(self) -> Scope:
         """
         Returns:
-            The scope of a function with the names of the groups in
-            parentheses before it: its parameters and types.
+            The scope of a function's body, inside the one of its parameters:
+            the names of the groups in parentheses before it, whose default
+            values see no name of the body.
         """
-        scope = self.scope.opened(function=True, inherited=True)
+        parameters = self.scope.opened(function=True, inherited=True)
         for index in self.headers:
-            self.nested[index] = (self.nested[index][0], scope, scope.stores)
+            self.nested[index] = (self.nested[index][0], parameters, parameters.stores)
         self.headers = []
-        return scope
+        return parameters.opened(function=True, inherited=True)
 
     def arrow(self, index: int) -> None:
         self.scope = self.function()
@@ -151,24 +182,24 @@ class Part:
             self.rebind(index - 1)
         elif self.declared is not None:
             owner, name = self.declared
-            owner.values.append(([] if name is None else [name], self.items[index + 1 :]))
+            self.scope.values.append((owner, [] if name is None else [name], self.items[index + 1 :]))
         self.binds = None
 
     def rebind(self, index: int) -> None:
         """
         Args:
             index: Of the item in front of an `=` that declares nothing. A
-                word right behind another one is a class field or a JSX
-                attribute, brackets behind an operand are an index.
+                word right behind another one is a type alias, brackets behind
+                an operand are an index.
         """
         target = self.at(index)
         before = self.at(index - 1)
         if isinstance(before, Token) and (is_operand(before) or before.text == "."):
             return
         if word_of(target) is not None:
-            self.scope.rebound[target.text] += 1
-        elif isinstance(target, Group) and not isinstance(before, Group):
-            self.nested[-1] = (target, self.scope, self.scope.rebound)
+            self.scope.changes[target.text] += 1
+        elif isinstance(target, Group) and (not isinstance(before, Group) or is_header(self.items, index - 1)):
+            self.nested[-1] = (target, self.scope, self.scope.changes)
 
 
 def collected(tree: Group) -> Scope:
@@ -180,13 +211,30 @@ def collected(tree: Group) -> Scope:
         The scope of the file, holding the scopes of its functions, blocks and
         loops.
     """
-    root = Scope(Counter(), None, True)
+    root = Scope(None, True)
     stack = [(tree, root, None)]
     while stack:
         group, scope, binds = stack.pop()
         for items in group.parts:
-            stack += Part(items, scope, binds).read()
+            for piece, names in pieces(group, items, binds):
+                stack += Part(piece, scope, names).read()
     return root
+
+
+def pieces(group: Group, items: list, binds: Counter | None) -> list:
+    """
+    Args:
+        group: A Group.
+        items: One of its parts.
+        binds: See Part.
+
+    Returns:
+        (items, binds) per piece that a Part reads: the key of an object
+        pattern binds nothing, what stands behind its colon does.
+    """
+    if binds is None or group.opener != "{" or len(items) < 2 or not is_token(items[1], ":"):
+        return [(items, binds)]
+    return [(items[:1], None), (items[2:], binds)]
 
 
 def string_of(item) -> str | None:
@@ -321,11 +369,11 @@ def mode_executable(items: list) -> bool:
 
     Returns:
         Whether the mode sets an execute bit: a string and a number with a
-        leading zero are octal; a mode that cannot be read counts as
-        executable.
+        leading zero are octal; a mode that cannot be read, such as a template
+        with an insert, counts as executable.
     """
     item = single(items)
-    text = string_of(item)
+    text = string_of(item) if isinstance(item, Token) else None
     digits = text if text is not None else word_of(item) or ""
     octal = text is not None or (digits.startswith("0") and digits.isdigit())
     try:
@@ -334,11 +382,23 @@ def mode_executable(items: list) -> bool:
         return True
 
 
+def key_of(item) -> str | None:
+    """
+    Args:
+        item: What an object literal has in front of a colon or a comma.
+
+    Returns:
+        The name of the property, None when it is computed from a variable.
+    """
+    computed = isinstance(item, Group) and item.opener == "["
+    return string_of(single(item.parts[0])) if computed else word_of(item) or string_of(item)
+
+
 def option_executable(items: list) -> bool:
     options = single(items)
     if not isinstance(options, Group) or options.opener != "{":
         return False
-    modes = (part[2:] for part in options.parts if part and "mode" in (word_of(part[0]), string_of(part[0])))
+    modes = (part[2:] for part in options.parts if part and key_of(part[0]) == "mode")
     return any(mode_executable(mode) for mode in modes)
 
 
@@ -358,7 +418,8 @@ def javascript_written(text: str) -> list:
     Returns:
         (line, name, lines) per writeFile, writeFileSync, appendFile or
         appendFileSync call whose text, a literal or a name bound to one, is a
-        program: see is_program().
+        program: see is_program(). The line is the one its expression starts
+        on, so that of the `fs` in front of it.
     """
     if WRITE_WORD.search(text) is None:
         return []
@@ -366,9 +427,9 @@ def javascript_written(text: str) -> list:
     writes = []
     executables = set()
     for scope, names in resolved(collected(read_tree(text)), value_of):
-        for word, args in scope.calls:
-            if word.text not in CHMODS:
-                writes.append(write_of(line_at(starts, word.start), args, names))
+        for word, start, args in scope.calls:
+            if word not in CHMODS:
+                writes.append(write_of(line_at(starts, start), args, names))
             elif len(args) > 1 and mode_executable(args[1]):
                 executables.add(path_key(args[0], names))
     return hits(writes, executables)

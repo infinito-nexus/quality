@@ -1,6 +1,6 @@
 import ast
 import itertools
-from collections import ChainMap, Counter
+from collections import ChainMap
 
 from quality.embedded.program import literal
 from quality.embedded.written.facts import (
@@ -36,14 +36,16 @@ NAME_FIELDS = {
 
 
 class Handle:
-    def __init__(self, path, scope: Scope):
+    def __init__(self, path, name: ast.Name, scope: Scope):
         """
         Args:
             path: Expression of the file it writes to, None when it is no
                 opened file.
+            name: What the `with` block binds it to.
             scope: The scope of its `with` block.
         """
         self.path = path
+        self.name = name
         self.scope = scope
         self.target = None
 
@@ -57,7 +59,7 @@ def collected(tree) -> Scope:
         Its scope, holding the scopes of its functions, classes and
         comprehensions.
     """
-    root = Scope(Counter(), None, True)
+    root = Scope(None, True)
     stack = [(tree, root, ChainMap())]
     while stack:
         node, scope, handles = stack.pop()
@@ -86,8 +88,23 @@ def placed(node, scope: Scope) -> list:
     if isinstance(node, (*FUNCTIONS, ast.ClassDef)):
         return headed(node, scope)
     if isinstance(node, COMPREHENSIONS):
-        scope = scope.opened(function=False, inherited=True)
+        return looped(node, scope)
     return [(child, scope) for child in ast.iter_child_nodes(node)]
+
+
+def looped(node, scope: Scope) -> list:
+    """
+    Args:
+        node: A comprehension.
+        scope: The scope around it, which evaluates its first iterable.
+
+    Returns:
+        See placed().
+    """
+    inner = scope.opened(function=False, inherited=True)
+    first = node.generators[0]
+    children = [*ast.iter_child_nodes(first), *(child for child in ast.iter_child_nodes(node) if child is not first)]
+    return [(child, scope if child is first.iter else inner) for child in children]
 
 
 def headed(node, scope: Scope) -> list:
@@ -118,11 +135,29 @@ def note(node, scope: Scope, handles) -> None:
         scope.calls.append((node, handles))
     elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        scope.values.append(([target.id for target in targets if isinstance(target, ast.Name)], node.value))
-    elif isinstance(node, (ast.Global, ast.Nonlocal)):
-        scope.rebound.update(node.names)
+        scope.values.append((scope, [target.id for target in targets if isinstance(target, ast.Name)], node.value))
+    elif isinstance(node, ast.Global):
+        scope.globals.update(node.names)
+    elif isinstance(node, ast.Nonlocal):
+        scope.nonlocals.update(node.names)
     elif (name := bound_name(node)) is not None:
-        scope.stores[name] += not (is_submodule(node) and name in scope.stores)
+        store(node, name, scope, handles)
+
+
+def store(node, name: str, scope: Scope, handles) -> None:
+    """
+    Args:
+        node: The node that binds a name.
+        name: The name.
+        scope: Gets the store: one of its own, or a change of a scope around
+            it that a `global` or `nonlocal` names.
+        handles: See note(); a handle whose name is bound anew has no path.
+    """
+    held = scope.changes if name in scope.globals or name in scope.nonlocals else scope.stores
+    held[name] += not (is_submodule(node) and name in held)
+    handle = handles.get(name)
+    if handle is not None and handle.scope is scope and handle.name is not node:
+        handle.path = None
 
 
 def is_submodule(node) -> bool:
@@ -148,7 +183,7 @@ def bound_name(node) -> str | None:
 
 def opened_handles(block, scope: Scope) -> dict:
     return {
-        item.optional_vars.id: Handle(open_path(item.context_expr), scope)
+        item.optional_vars.id: Handle(open_path(item.context_expr), item.optional_vars, scope)
         for item in block.items
         if isinstance(item.optional_vars, ast.Name)
     }
@@ -280,8 +315,18 @@ def node_key(node, names: dict) -> tuple | None:
 
 
 def field_key(value):
+    """
+    Args:
+        value: A field of a node.
+
+    Returns:
+        What it adds to a path_key(): a number by its digits, since numbers
+        that differ can share one hash.
+    """
     if isinstance(value, ast.AST):
         return type(value)
+    if isinstance(value, int):
+        return (int, hex(value))
     return len(value) if isinstance(value, list) else value
 
 

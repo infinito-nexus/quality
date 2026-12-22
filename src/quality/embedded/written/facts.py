@@ -11,21 +11,22 @@ SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".php")
 
 
 class Scope:
-    def __init__(self, rebound: Counter, home: "Scope | None", inherited: bool):
+    def __init__(self, home: "Scope | None", inherited: bool):
         """
         Args:
-            rebound: Names of the file that another scope may assign, shared
-                by all its scopes.
             home: The scope of the function it is part of, None when it is a
                 function's or the file's own.
             inherited: Whether the scopes inside it see its names; those in a
                 Python class body do not.
         """
-        self.rebound = rebound
         self.home = self if home is None else home
         self.inherited = inherited
         self.stores = Counter()
+        self.changes = Counter()
+        self.globals = set()
+        self.nonlocals = set()
         self.values = []
+        self.known = {}
         self.calls = []
         self.inner = []
 
@@ -38,12 +39,15 @@ class Scope:
         Returns:
             A new scope inside this one.
         """
-        scope = Scope(self.rebound, None if function else self.home, inherited)
+        scope = Scope(None if function else self.home, inherited)
         self.inner.append(scope)
         return scope
 
     def once(self, name: str) -> bool:
-        return self.stores[name] == 1 and name not in self.rebound
+        return self.stores[name] == 1
+
+    def value(self, name: str) -> "Value":
+        return self.known[name] if name in self.known else Value(None, False, self)
 
 
 class Text(NamedTuple):
@@ -86,11 +90,11 @@ def script_named(path: str) -> bool:
     return path.lower().endswith(SCRIPT_SUFFIXES)
 
 
-def is_program(write: Write, executables: set) -> bool:
+def is_program(write: Write, executable: bool) -> bool:
     """
     Args:
         write: One write.
-        executables: The keys of the paths a chmod makes executable.
+        executable: Whether a chmod makes its path executable.
 
     Returns:
         True when the text is not blank and starts with a shebang or `<?php`,
@@ -99,7 +103,7 @@ def is_program(write: Write, executables: set) -> bool:
     """
     text = write.text
     script = text.script or (write.script_path and text.filled >= MIN_LINES)
-    return text.filled > 0 and (script or write.executable or write.path in executables)
+    return text.filled > 0 and (script or write.executable or executable)
 
 
 def hits(writes: list, executables: set) -> list:
@@ -110,21 +114,57 @@ def hits(writes: list, executables: set) -> list:
             one that cannot be compared.
 
     Returns:
-        (line, name, lines) per write of a program.
+        (line, name, lines) per write of a program. The path that the writes
+        of one handle share is compared once, however long it is.
     """
     known = executables - {None}
-    programs = (write for write in writes if write is not None and is_program(write, known))
+    found = [write for write in writes if write is not None]
+    paths = {id(write.path): write.path for write in found}
+    runnable = {key for key, path in paths.items() if path in known}
+    programs = (write for write in found if is_program(write, id(write.path) in runnable))
     return sorted((write.line, WRITTEN, max(MIN_LINES, write.text.lines)) for write in programs)
 
 
-def bind(scope: Scope, names: dict, value_of) -> None:
-    for name in scope.stores:
-        names[name].append(Value(None, False, scope))
-    for targets, value in scope.values:
-        once = [name for name in targets if scope.once(name)]
-        found = Value(*value_of(value, names), scope) if once else UNKNOWN
-        for name in once:
-            names[name][-1] = found
+def entered(root: Scope):
+    """
+    Args:
+        root: The scope of a file.
+
+    Yields:
+        (scope, names) per scope, an outer one before those inside it. Until
+        the next one, names maps each name to the values it has in the scopes
+        around, innermost last.
+    """
+    names = defaultdict(lambda: [UNKNOWN])
+    stack = [(root, False)]
+    while stack:
+        scope, leaving = stack.pop()
+        seen = (*scope.stores, *scope.globals)
+        if leaving:
+            for name in seen:
+                names[name].pop()
+            continue
+        for name in seen:
+            names[name].append((root if name in scope.globals else scope).value(name))
+        yield scope, names
+        inner = [(each, False) for each in scope.inner]
+        stack += [(scope, True), *inner] if scope.inherited else [*inner, (scope, True)]
+
+
+def settle(root: Scope) -> None:
+    """
+    Args:
+        root: The scope of a file. Each change of a name becomes one more
+            store of the scope around it that has the name, or of the file
+            when none has.
+    """
+    changes = [
+        (names[name][-1].scope or root, name, count)
+        for scope, names in entered(root)
+        for name, count in scope.changes.items()
+    ]
+    for owner, name, count in changes:
+        owner.stores[name] += count
 
 
 def resolved(root: Scope, value_of):
@@ -135,24 +175,18 @@ def resolved(root: Scope, value_of):
             text and script_path of its Value.
 
     Yields:
-        (scope, names) per scope, an outer one before those inside it. Until
-        the next one, names maps each name to the values it has in the scopes
-        around, innermost last. A name has a text only when one assignment is
-        all that ever stores it.
+        See entered(). A name has a text only when one assignment is all that
+        ever stores it, wherever that assignment stands; what it assigns is
+        read by the names of the scope it stands in.
     """
-    root.stores.update(root.rebound)
-    names = defaultdict(lambda: [UNKNOWN])
-    stack = [(root, False)]
-    while stack:
-        scope, leaving = stack.pop()
-        if leaving:
-            for name in scope.stores:
-                names[name].pop()
-            continue
-        bind(scope, names, value_of)
-        yield scope, names
-        inner = [(each, False) for each in scope.inner]
-        stack += [(scope, True), *inner] if scope.inherited else [*inner, (scope, True)]
+    settle(root)
+    for scope, names in entered(root):
+        for owner, targets, expression in scope.values:
+            once = [name for name in targets if owner.once(name)]
+            found = Value(*value_of(expression, names), owner) if once else UNKNOWN
+            for name in once:
+                owner.known[name] = names[name][-1] = found
+    yield from entered(root)
 
 
 def variable(name: str, names: dict) -> tuple | None:

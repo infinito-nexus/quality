@@ -140,10 +140,8 @@ def embedded_code(item, snapshot) -> list:
     for path in item.files:
         found = [entry for entry in file_bodies(snapshot, path) if entry[2] > rule.metric["limit"]]
         taken = {row for row, _, _ in found}
-        hits += [
-            metric_hit(rule, path, waived_row(snapshot, path, row, rule.id, taken), value, name)
-            for row, name, value in found
-        ]
+        rows = {row: waived_row(snapshot, path, row, rule.id, taken) for row in taken}
+        hits += [metric_hit(rule, path, rows[row], value, name) for row, name, value in found]
     return hits
 
 

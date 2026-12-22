@@ -3,11 +3,14 @@ from functools import partial
 
 import pytest
 
+from quality.adapters.builtin import embedded_code
 from quality.embedded.written.javascript import javascript_written
 from quality.embedded.written.python import python_written
+from tests.unit.deep.support import bound_of, snapshot_of
 from tests.unit.test_shell_linear import CPU_FLOOR, TIMED_GROWTH_LIMIT, cpu_seconds
 
 GROWTH = 4
+HASH_MODULUS = (1 << 61) - 1
 LONG_PATH = " + ".join(["'a'"] * 500)
 
 
@@ -17,6 +20,15 @@ def lines(line: str):
 
 def names(line: str):
     return lambda size: "n0 = 'x.sh'\n" + lines(line)(size) + f"open(n{size - 1}, 'w').write('x')\n"
+
+
+def one_handle(size: int) -> str:
+    path = f"paths['{'x' * size * 400}']"
+    return f"with open({path}, 'w') as f:\n" + "    f.write('x')\n" * size + f"os.chmod({path}, 0o755)\n"
+
+
+def below_a_comment(size: int) -> str:
+    return "//" + " " * size * 300 + "\n" + "writeFile('a', '#!/bin/sh');" * size
 
 
 JAVASCRIPT = {
@@ -54,7 +66,12 @@ PYTHON = {
         250,
         lambda size: "with " + ", ".join(f"open('a') as f{index}" for index in range(size)) + ":\n" + "    f0.write('x')\n" * size,
     ),
-    "one-long-path": (1000, lambda size: "(" + " / ".join(["a"] * size) + ").write_text('x')\n"),
+    "one-long-path": (500, lambda size: "(" + " / ".join(["a"] * size) + ").write_text('x')\n"),
+    "writes-to-one-long-handle": (500, one_handle),
+    "numbers-of-one-hash": (
+        1000,
+        lambda size: "p.write_text('x')\n" + "".join(f"os.chmod(paths[{index * HASH_MODULUS}], 1)\n" for index in range(size)),
+    ),
     "chained-writes": (100, lambda size: "p" + ".write_text(data='x')" * size + "\n"),
     "chained-targets": (500, lambda size: " = ".join(f"n{index}" for index in range(size)) + " = 'x'\n"),
     "nested-lambdas": (100, lambda size: "lambda a: " * size + "a.write('x')\n"),
@@ -83,3 +100,9 @@ def test_javascript_writes_are_read_in_linear_time(shape):
 @pytest.mark.parametrize("shape", PYTHON)
 def test_python_writes_are_read_in_linear_time(shape):
     assert grows_linearly(lambda source: python_written(ast.parse(source)), *PYTHON[shape])
+
+
+def test_writes_on_one_line_below_a_long_comment_are_reported_in_linear_time(tmp_path):
+    item = bound_of("clean.embedded-code", "builtin", {"a.js": "javascript"})
+    assert len(embedded_code(item, snapshot_of(tmp_path, {"a.js": below_a_comment(5)}))) == 5
+    assert grows_linearly(lambda source: embedded_code(item, snapshot_of(tmp_path, {"a.js": source})), 250, below_a_comment)
