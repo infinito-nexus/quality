@@ -24,6 +24,9 @@ Args:
         and --line. A hit whose line changed, a rule or sha1 without an open
         hit and a report of another repository exit 2, and nothing is
         recorded.
+    rules:
+        list the scanner's rules over the whole ledger, the most accepted
+        first, to decide which to drop; it drops none.
 
 Environment:
     AGENTS_COUNCIL_ROOT, XDG_STATE_HOME, HOME: the council root and the
@@ -141,6 +144,11 @@ Outputs:
         that text, else the text such a file gives the rule. A message no
         rule file holds may quote the matched line, so words.plain() leaves
         only its words that the line does not contain.
+    `<n>x in <m> files, last <date>: <rule>: <description>` per rule for
+        rules: its accepted rows, the files they lie in, a path once per
+        repository, and what medusa's rule files say it looks for, else the
+        description of its last row that has one, else UNKNOWN. No reason
+        and no path is told, since the rows of every repository count.
     Cache: the findings of a complete scan, keyed by the sha256 of every
         script of this skill, the resolved medusa binary with its mtime and
         size, PATH, the files not covered, every MEDUSA_* variable handed to
@@ -166,16 +174,28 @@ import json
 import os
 import signal
 import sys
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
 from launch import CEILING, DEADLINE, TIMEOUT, Budget, Incomplete, Stopped, medusa
-from ledger import accept, recorded, separated
-from memory import annotated
+from ledger import accept, listed, recorded, separated
+from memory import DAY, annotated, ranked
+from rulebook import package
 from shelf import shelf
 from staging import fail, git
 from sweep import scan
-from verdict import Result, Uncovered, Unreadable, document, exit_code, text
+from verdict import (
+    UNKNOWN,
+    Result,
+    Uncovered,
+    Unreadable,
+    document,
+    exit_code,
+    plural,
+    text,
+)
+from words import texts
 
 import quality
 from quality.agent import diff, state
@@ -247,6 +267,25 @@ def problem(reason: str, as_json: bool) -> int:
     return UNSCORED
 
 
+def rules() -> int:
+    """Returns:
+        0 once every accepted rule is printed, the most accepted first, with
+        what it looks for by medusa's rule files or else by its last row that
+        says so.
+    """
+    argparse.ArgumentParser(prog="security.py rules", description="List how often each rule was accepted.").parse_args(sys.argv[2:])
+    ranking = ranked(listed())
+    tool = medusa(places().pins)
+    with tempfile.TemporaryDirectory(prefix="kvb-security-") as work:
+        folder = package(tool[0], Path(work), {**os.environ, "HOME": work}) if tool else None
+    known = texts(folder, {entry["rule"] for entry in ranking}) if folder else {}
+    for entry in ranking:
+        said = known.get(entry["rule"], [entry["description"] or UNKNOWN])[0]
+        count = f"{entry['count']}x in {plural(entry['files'], 'file')}, last {(entry['date'] or UNKNOWN)[:DAY]}"
+        print(quality.printable(f"{count}: {entry['rule']}: {said}"))
+    return 0
+
+
 def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
@@ -272,7 +311,9 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        sys.exit(accept(sys.argv[2:], places().listing) if sys.argv[1:2] == ["accept"] else main())
+        if sys.argv[1:2] == ["accept"]:
+            sys.exit(accept(sys.argv[2:], places().listing))
+        sys.exit(rules() if sys.argv[1:2] == ["rules"] else main())
     except Stopped as stopped:
         signal.signal(stopped.args[0], signal.SIG_DFL)
         os.kill(os.getpid(), stopped.args[0])

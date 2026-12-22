@@ -94,23 +94,30 @@ def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...]
     return shared.neighbours(text, line)
 
 
+def listed() -> list[shared.Entry]:
+    """Returns:
+        shared.recorded(); exit 2 for an unreadable ledger or a row without
+        rule, path and sha1.
+    """
+    try:
+        return shared.recorded()
+    except (ValueError, OSError) as error:
+        fail(f"accepted-findings ledger: {error}")
+
+
 def recorded(root: Path) -> tuple[str | None, list[shared.Entry], list[shared.Entry]]:
     """Args:
         root: The scanned repository's top level.
 
     Returns:
         shared.subject() of the repository at root at HEAD, the history of
-        the scanned working tree, and the ledger's entries, shared.divided()
+        the scanned working tree, and the listed() entries, shared.divided()
         into those that hold for it and the others; None and no entry of its
-        own for one that cannot be identified. Exit 2 for an unreadable
-        ledger or a row without rule, path and sha1.
+        own for one that cannot be identified.
     """
-    try:
-        entries = shared.recorded()
-        here = shared.identity(str(root), "HEAD")
-        return (None, [], entries) if here is None else (shared.subject(here), *shared.divided(entries, here))
-    except (ValueError, OSError) as error:
-        fail(f"accepted-findings ledger: {error}")
+    entries = listed()
+    here = shared.identity(str(root), "HEAD")
+    return (None, [], entries) if here is None else (shared.subject(here), *shared.divided(entries, here))
 
 
 def separated(every: list[dict], reviewed: set[shared.Key]) -> tuple[list[dict], list[dict]]:

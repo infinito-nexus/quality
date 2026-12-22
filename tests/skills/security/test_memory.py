@@ -2,6 +2,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 
 from . import support
 
@@ -39,6 +40,11 @@ class MemoryCase(support.SecurityCase):
                 every line holding it.
         """
         (self.bin / "replay.json").write_text(json.dumps(marks), encoding="utf-8")
+
+    def rule_file(self, rule: str, message: str) -> None:
+        folder = self.package / "rules" / "web"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "own.yaml").write_text(json.dumps({"rules": [{"id": rule, "message": message}]}), encoding="utf-8")
 
     def ledger(self, *rows: dict) -> None:
         """
@@ -81,9 +87,7 @@ class TestDescription(MemoryCase):
             The description of a hit of OWN and of one of a rule without a
             rule file, both with that issue.
         """
-        folder = self.package / "rules" / "web"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "own.yaml").write_text(json.dumps({"rules": [{"id": "OWN", "message": rule_text}]}), encoding="utf-8")
+        self.rule_file("OWN", rule_text)
         self.replay(("key", hit("OWN", issue)), ("key", hit("OTHER", issue)))
         self.write("app.py", f"{line}\n")
         own, other = self.report("--json")["findings"]
@@ -215,3 +219,28 @@ class TestAcceptScan(MemoryCase):
         code, complaint, rows = self.picked("OWN", self.sha1, "--path", "app.py")
         self.assertEqual((code, rows), (2, []))
         self.assertIn("remove --path and --line", complaint)
+
+
+class TestRules(MemoryCase):
+    def ranking(self) -> list[str]:
+        result = subprocess.run(
+            [sys.executable, str(support.SECURITY), "rules"], cwd=self.base, env=self.env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.splitlines()
+
+    def test_the_most_accepted_rule_comes_first_with_what_it_looks_for(self):
+        self.rule_file("OWN", "Finds keys")
+        rare = {**judged("app.py", LINE, 9, "rare"), "rule": "RARE", "description": "Finds rare things"}
+        self.ledger(
+            rare, judged("app.py", LINE, 3, "a"), judged("app.py", "key = 2", 7, "b"),
+            {**judged("app.py", LINE, 5, "c"), **OTHER}, {**rare, "rule": "MUTE", "description": None},
+        )
+        self.assertEqual(self.ranking(), [
+            "3x in 2 files, last 2026-12-07: OWN: Finds keys",
+            "1x in 1 file, last 2026-12-09: MUTE: ?",
+            "1x in 1 file, last 2026-12-09: RARE: Finds rare things",
+        ])
+
+    def test_an_empty_ledger_lists_no_rule(self):
+        self.assertEqual(self.ranking(), [])

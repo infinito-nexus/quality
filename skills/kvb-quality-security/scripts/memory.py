@@ -5,6 +5,7 @@ from collections import defaultdict
 from typing import NamedTuple
 
 from quality.agent.ledger import Entry
+from quality.agent.repository import named_folders
 
 SAME_LINE = "same_line"
 SAME_FILE = "same_file"
@@ -105,3 +106,36 @@ def lines(f: dict) -> list[str]:
         one line per kind of earlier judgement the finding has.
     """
     return [f"  {kind.replace('_', ' ')}: {told(past)}" for kind, past in f["earlier"].items() if told(past)]
+
+
+def totals(rule: str, rows: list[dict], folders: dict[str, str]) -> dict:
+    """
+    Args:
+        rule: The scanner's rule.
+        rows: Its rows, oldest first.
+        folders: named_folders() of the ledger.
+
+    Returns:
+        How many rows there are (count), in how many files they lie, a path
+        once per repository (files), the last date and the last description,
+        each None when no row has one.
+    """
+    texts = [text for row in rows if (text := said(row, "description"))]
+    return {
+        "rule": rule,
+        "count": len(rows),
+        "files": len({(row.get("repo_id") or folders.get(row.get("repo")) or row.get("repo"), row["path"]) for row in rows}),
+        "date": max(said(row, "date") or "" for row in rows) or None,
+        "description": texts[-1] if texts else None,
+    }
+
+
+def ranked(entries: list[Entry]) -> list[dict]:
+    """Returns:
+        the totals() of every rule of the ledger, the most accepted first.
+    """
+    folders = named_folders([row for _key, row in entries])
+    grouped: defaultdict[str, list[dict]] = defaultdict(list)
+    for key, row in entries:
+        grouped[key[0]].append(row)
+    return sorted((totals(rule, rows, folders) for rule, rows in grouped.items()), key=lambda total: (-total["count"], str(total["rule"])))
