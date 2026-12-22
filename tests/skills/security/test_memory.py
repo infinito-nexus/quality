@@ -242,6 +242,14 @@ class TestRules(MemoryCase):
             "1x in 1 file, last 2026-12-09: RARE: Finds rare things",
         ])
 
+    def test_a_reader_that_stops_early_gets_no_error(self):
+        self.ledger(judged("app.py", LINE, 3, "a"))
+        with subprocess.Popen(
+            [sys.executable, str(support.SECURITY), "rules"], cwd=self.base, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as process:
+            process.stdout.close()
+            self.assertEqual(process.stderr.read(), b"")
+
     def test_an_empty_ledger_lists_no_rule(self):
         self.assertEqual(self.ranking(), [])
 

@@ -59,6 +59,10 @@ scans in the background, the log outside the repository.
   root; a link there, or a linked council root, stops accept with exit 2
   and writes nothing. Accept only after a skeptical review judged it a false positive or
   by design; name each acceptance in the commit message.
+- **Rules that cost the most**: `security.py rules` lists every accepted rule,
+  the most frequent first, with its count, files, last date and what it looks
+  for; `?` stands for a rule MEDUSA's rule files do not describe until one of
+  its hits is accepted with `--scan`. The operator decides which to drop.
 
 ## Rules
 

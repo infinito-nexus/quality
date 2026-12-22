@@ -277,8 +277,9 @@ def rules() -> int:
     """Returns:
         0 once every accepted rule is printed, the most accepted first, with
         what it looks for by medusa's rule files or else by its last row that
-        says so.
+        says so; a reader that stops early, as head does, ends it quietly.
     """
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     argparse.ArgumentParser(prog="security.py rules", description="List how often each rule was accepted.").parse_args(sys.argv[2:])
     ranking = ranked(listed())
     tool = medusa(places().pins)
@@ -286,7 +287,7 @@ def rules() -> int:
         folder = package(tool[0], Path(work), {**os.environ, "HOME": work}) if tool else None
     known = texts(folder, {entry["rule"] for entry in ranking}) if folder else {}
     for entry in ranking:
-        said = known.get(entry["rule"], [entry["description"] or UNKNOWN])[0]
+        said = known[entry["rule"]][0] if entry["rule"] in known else entry["description"] or UNKNOWN
         count = f"{entry['count']}x in {plural(entry['files'], 'file')}, last {(entry['date'] or UNKNOWN)[:DAY]}"
         print(quality.printable(f"{count}: {entry['rule']}: {said}"))
     return 0
