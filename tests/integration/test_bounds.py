@@ -394,7 +394,7 @@ def test_large_code_file_is_a_hard_finding(target, tmp_path):
     edit_yaml(rules / "limits.yml", lambda document: document.update(blob_max_bytes=128))
     target.write("seed.py", "x = 1\n")
     target.commit()
-    target.git("checkout", "-q", "-b", "feature")
+    target.git("checkout", "-q", "-b", "feature/x")
     padded = "# pad\n" * 30 + "X = eval(input())\n"
     for name in ("big.py", "tool", ".bashrc"):
         target.write(name, padded)

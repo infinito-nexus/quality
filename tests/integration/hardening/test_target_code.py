@@ -33,7 +33,7 @@ def test_symlink_not_followed(target, tmp_path):
     (target.path / "link.py").symlink_to(outside / "canary.py")
     (target.path / "linkdir").symlink_to(outside)
     target.commit()
-    target.git("checkout", "-q", "-b", "feature")
+    target.git("checkout", "-q", "-b", "feature/x")
     (target.path / "link2.py").symlink_to(outside / "canary.py")
     target.write("b.py", "import sys\n")
     target.commit()
