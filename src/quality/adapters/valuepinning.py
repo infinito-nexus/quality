@@ -1,7 +1,7 @@
 import ast
 from collections import Counter
 
-from quality.adapters.presenceflow import write_target
+from quality.adapters.presenceflow import write_targets
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import DATA, MUTATORS, ORIGINS, SELF, TEMP_ONLY, is_name
 from quality.adapters.pymodules import Module, assigned_names
@@ -134,6 +134,26 @@ def rebound(cls, attr: str) -> bool:
     )
 
 
+def written_over(taint) -> frozenset:
+    """
+    Args:
+        taint: Taint of a path.
+
+    Returns:
+        Its taint once the test has written that file.
+    """
+    return (taint - ORIGINS) | TEMP_ONLY
+
+
+def extent(node) -> tuple:
+    """
+    Returns:
+        Lines and columns the node spans, so that only expressions of the
+        same size are compared as text.
+    """
+    return node.end_lineno - node.lineno, node.end_col_offset - node.col_offset
+
+
 class Pinning(Analyzer):
     """
     Args:
@@ -145,7 +165,8 @@ class Pinning(Analyzer):
     def __init__(self, program, setting: tuple, literals: dict):
         super().__init__(program, *setting)
         self.literals = literals
-        self.written = set()
+        self.written = {}
+        self.users = {}
         self.pinning = False
         self.every = 0
 
@@ -169,21 +190,32 @@ class Pinning(Analyzer):
             written by then.
         """
         found = super().taint(node)
-        target = write_target(node) if isinstance(node, ast.Call) else None
-        if target is not None:
-            self.overwrite(target)
-        return (found - ORIGINS) | TEMP_ONLY if self.written and node is not None and ast.unparse(node) in self.written else found
+        same_size = self.written.get(extent(node), ()) if found & ORIGINS else ()
+        return written_over(found) if same_size and ast.unparse(node) in same_size else found
 
-    def overwrite(self, target: str) -> None:
+    def finished(self, statement) -> None:
+        for part in ast.iter_child_nodes(statement):
+            for target in write_targets(part) if isinstance(part, (ast.expr, ast.withitem)) else ():
+                self.overwrite(target)
+
+    def overwrite(self, target) -> None:
         """
         Args:
-            target: Source text of a path expression the test writes.
+            target: Path expression the test has written.
         """
-        if target.isidentifier():
-            self.env[target] = (super().taint(ast.Name(target, ast.Load())) - ORIGINS) | TEMP_ONLY
-        else:
-            self.written.add(target)
-        self.memo.clear()
+        if isinstance(target, ast.Name):
+            self.env[target.id] = written_over(self.taint(target))
+            return
+        entry = extent(target), ast.unparse(target)
+        self.written.setdefault(entry[0], set()).add(entry[1])
+        for node in ast.walk(target):
+            if isinstance(node, ast.Name):
+                self.users.setdefault(node.id, set()).add(entry)
+
+    def bind(self, target, taint) -> None:
+        super().bind(target, taint)
+        for size, path in self.users.pop(target.id, ()) if isinstance(target, ast.Name) else ():
+            self.written[size].discard(path)
 
     def stmt_For(self, node):
         every = DATA in self.taint(node.iter)

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from quality.adapters import pymodules, valuepinning
@@ -5,6 +7,7 @@ from quality.adapters.valuepinning import Pins
 from tests.unit.support import def_lines, flagged_by
 
 PATH = "tests/test_config.py"
+BOUND_SECONDS = 10
 HEAD = (
     "import json\nimport subprocess\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\n\n"
     "from app.caps import row_cap\nfrom app.expected import CAPS as EXPECTED\n"
@@ -123,6 +126,36 @@ CASES = {
             "def test_the_caps_read_back():\n"
             "    (ROOT / 'build.json').write_text('{\"a\": 3}')\n"
             "    assert json.loads((ROOT / 'build.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a written path whose folder was bound again against the same folder": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    root = ROOT / 'build'\n"
+            "    (root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "    root = ROOT / 'config'\n"
+            "    assert json.loads((root / 'caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    root = ROOT / 'build'\n"
+            "    (root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "    other = ROOT / 'config'\n"
+            "    assert json.loads((root / 'caps.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a file name with the letter of a write mode against that mode": (
+        (
+            "def test_the_caps_of_the_store():\n"
+            "    store = ROOT / 'data'\n"
+            "    store.open('caps.json')\n"
+            "    assert json.loads(store.read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_of_the_store():\n"
+            "    store = ROOT / 'data'\n"
+            "    store.open('wb')\n"
+            "    assert json.loads(store.read_text())['a'] == 3\n"
         ),
     ),
     "a literal on the left against a computed value": (
@@ -331,3 +364,11 @@ def test_a_pinned_collection_of_module_constants_resolves_each_name_in_constant_
     path = "tests/test_many.py"
     assert flagged_by(Pins, path, {path: source})
     assert len(steps) <= 8 * names
+
+
+def test_a_chain_of_writes_is_judged_in_time_linear_in_its_length():
+    chain = ".post('/x').write_text('y')" * 60
+    source = f"def test_the_reply():\n    path = Path('caps.json')\n    reply = path{chain}\n    assert reply == 3\n"
+    started = time.perf_counter()
+    flagged(source)
+    assert time.perf_counter() - started < BOUND_SECONDS

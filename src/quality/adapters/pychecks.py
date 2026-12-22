@@ -245,9 +245,17 @@ class Analyzer(Expressions):
             handler = getattr(self, f"stmt_{type(statement).__name__}", None)
             if handler is not None:
                 handler(statement)
+            self.finished(statement)
             if isinstance(statement, ast.If) and not statement.orelse and exits(statement.body):
                 self.conds.append(skip_condition(flip(self.gating(statement)), waived(statement.test)))
         del self.conds[depth:]
+
+    def finished(self, statement) -> None:
+        """
+        Args:
+            statement: Statement of a block whose effects are complete; a
+                subclass notes here what it changed besides names.
+        """
 
     def stmt_Assign(self, node):
         found = self.assigned(node.value)
