@@ -142,12 +142,10 @@ def sized(requested: int | None, tools: dict, share: float) -> int:
     return thread_cap(requested, estimates, memory_budget(share), os.cpu_count())
 
 
-def side_by_side(jobs: list, own: list, budget: int, need, work) -> dict:
+def side_by_side(jobs: list, budget: int, need, work) -> dict:
     """
     Args:
         jobs: (tool, payload) pairs.
-        own: (tool, payload) pairs the calling thread works on meanwhile, one
-            after the other and outside the budget.
         budget: MiB of memory_budget().
         need: Function of a tool giving the MiB it takes.
         work: Function of a tool and its payload giving its result.
@@ -164,8 +162,7 @@ def side_by_side(jobs: list, own: list, budget: int, need, work) -> dict:
 
     with ThreadPoolExecutor(max(len(jobs), 1)) as pool:
         futures = {tool: pool.submit(gated, tool, payload) for tool, payload in jobs}
-        results = {tool: work(tool, payload) for tool, payload in own}
-        return results | {tool: future.result() for tool, future in futures.items()}
+        return {tool: future.result() for tool, future in futures.items()}
 
 
 class Gate:

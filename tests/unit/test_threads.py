@@ -159,14 +159,13 @@ class Recorder:
 
     def __call__(self, tool: str, _bound: list, _snapshot) -> list:
         self.calling_thread[tool] = threading.current_thread() is threading.main_thread()
-        external = tool != BUILTIN
         with self.lock:
-            self.running += external
+            self.running += 1
             self.peak = max(self.peak, self.running)
-        if self.barrier is not None:
+        if self.barrier is not None and tool != BUILTIN:
             self.barrier.wait(timeout=30)
         with self.lock:
-            self.running -= external
+            self.running -= 1
         if tool == "rg":
             raise QualityError("rg failed")
         return [tool]
@@ -196,8 +195,8 @@ def test_the_budget_is_measured_when_the_tools_start_not_when_the_session_opens(
     measured.assert_called_once_with(0.5)
 
 
-def test_tools_that_fit_the_budget_run_side_by_side_and_the_builtin_rules_meanwhile_in_the_calling_thread():
-    recorder = Recorder(threading.Barrier(len(TOOLS)))
+def test_tools_that_fit_the_budget_run_side_by_side_and_the_builtin_rules_in_the_calling_thread():
+    recorder = Recorder(threading.Barrier(3))
     assert run_all(1_000_000, recorder) == [(["ruff"], None), ([BUILTIN], None), ([], "rg failed"), (["lizard"], None)]
     assert recorder.calling_thread == {"ruff": False, BUILTIN: True, "rg": False, "lizard": False}
 
