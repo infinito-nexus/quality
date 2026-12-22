@@ -255,8 +255,8 @@ def comment_schema(text: str) -> list:
 
     Returns:
         The line of each comment line above a target that breaks the block
-        the convention asks for: at most one line that says what the target
-        does, then only `Usage:`, `Example:`, `Note:`, `Param <name>:` and
+        the convention asks for: one line that says what the target does,
+        then only `Usage:`, `Example:`, `Note:`, `Param <name>:` and
         `Param: <name> - ` lines.
         A target its own `.PHONY` line declares is one more where that line
         does not stand directly above the block.
@@ -283,6 +283,9 @@ def misfits(lines: list, block: list) -> list:
         block: comment_block() of one target.
 
     Returns:
-        Each line behind the first that carries no marker.
+        The first line of the block where it already carries a marker, so no
+        description opens the block, else each later line without one.
     """
+    if block and SCHEMA.match(lines[block[0]]):
+        return block[:1]
     return [place for place in block[1:] if SCHEMA.match(lines[place]) is None]

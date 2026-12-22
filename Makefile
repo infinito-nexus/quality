@@ -37,6 +37,7 @@ down:
 flake:
 	nix --extra-experimental-features "nix-command flakes" build path:.#default path:.#image --out-link $(FLAKE_RESULT)
 
+# Measures recall and speed of the checks on core.
 # Param: QUALITY_CORE_DIR (required) - core checkout the benchmarks read, never change; it must hold the core commit of tests/bench/default-value-hits.json
 # Param: QUALITY_DB_DIR (required) - fresh bundle of `quality db update` for the deep tier
 test-bench:
@@ -48,6 +49,7 @@ test-bench:
 test-distribution: flake
 	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/distribution
 
+# Compares the installed program with its image on real repositories.
 # Param: QUALITY_E2E_SKILLS (required) - path or URL of the skills repository the test clones
 # Param: QUALITY_E2E_PACKAGE_MANAGER (required) - path or URL of the package-manager repository the test clones
 # Param: QUALITY_E2E_RUNTIME (required) - docker runtime the image runs under, core's SANDBOX_RUNTIME (runsc) on a sandbox host
@@ -65,10 +67,12 @@ test-egress:
 	@test -n "$(EGRESS_RUNTIMES)" || { echo "EGRESS_RUNTIMES is required" >&2; exit 2; }
 	EGRESS_RUNTIMES='$(EGRESS_RUNTIMES)' PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/egress -rs
 
+# Runs the integration tests in parallel.
 # Param: TEST_WORKERS - pytest-xdist workers; with each tool's parallel work capped at TOOL_THREADS of tests/integration/support.py, the run stays near this many cores on a shared host
 test-integration:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/integration tests/skills/integration -n $(TEST_WORKERS) --dist worksteal
 
+# Tests the web app on the stack core deployed.
 # Param: INFINITO_CORE_DIR (required) - core checkout whose stack `make verify-compose` deployed
 # Param: QUALITY_LIVE_MEMBER (required) - Keycloak member the realm test signs in as
 # Param: QUALITY_LIVE_MEMBER_PASSWORD_FILE (required) - file holding that member's password
@@ -84,6 +88,7 @@ test-service: $(SERVICE_VENV)/bin/pytest
 test-unit:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/unit tests/scanning tests/workflows tests/skills --ignore=tests/skills/integration
 
+# Starts the web app and its scan steps on this machine.
 # Param: QUALITY_DEV_DB - directory whose bundle/ every scan step of the stack mounts read-only at /db and whose manifest the launcher reads for the report header; the stack never updates it. Under the XDG cache by default, so one `quality db update --db <it>/bundle` serves every later stack
 # Param: QUALITY_DEV_PORT - port on 127.0.0.1 the stack serves on; 18098 is the port this repository's docs name, and a host where another stack holds it passes a free one
 up: $(WEB_SECRET)
@@ -93,6 +98,7 @@ up: $(WEB_SECRET)
 	$(INSPECT_COMPOSE) up -d --wait
 	@echo "Inspection mode: http://localhost:$(QUALITY_DEV_PORT)/"
 
+# Deploys this role through core's compose stack.
 # Param: INFINITO_CORE_DIR (required) - core checkout with custom-role support (make roles-pull)
 # Param: VERIFY_APPS - roles the deploy runs; Keycloak by default, because the role brings its own OIDC client
 # Param: VERIFY_DISABLE - core services the deploy disables, empty by default so every dependent role deploys
@@ -101,11 +107,13 @@ verify-compose: verify-test
 	set -o pipefail; VERIFY_APPS='$(VERIFY_APPS)' VERIFY_DISABLE='$(VERIFY_DISABLE)' VERIFY_VARIANT='$(VERIFY_VARIANT)' \
 		bash service/verify/core.sh deploy 2>&1 | tee /tmp/quality-check-verify-compose.log
 
+# Runs the role's browser tests on the deployed stack.
 # Param: INFINITO_CORE_DIR (required) - core checkout whose stack verify-compose deployed
 verify-playwright:
 	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
 	set -o pipefail; bash service/verify/core.sh playwright 2>&1 | tee /tmp/quality-check-verify-playwright.log
 
+# Runs core's tests for this role.
 # Param: INFINITO_CORE_DIR (required) - core checkout with custom-role support (make roles-pull)
 verify-test:
 	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }

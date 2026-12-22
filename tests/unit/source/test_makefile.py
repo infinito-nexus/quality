@@ -70,18 +70,18 @@ def test_unsorted_targets(text, expected):
     [
         (".PHONY: a\n# Does a.\n# Usage: make a\n# Param who: name\n# Note: slow\n# Example: make a\na:\n", []),
         ("a:\n", []),
-        ("# Usage: make a\n# Does a.\na:\n", [2]),
+        ("# Usage: make a\n# Does a.\na:\n", [1]),
         ("# Does a.\n# And more.\na:\n", [2]),
         ("# Does a.\n# nocheck: some-rule\n# Usage: make a\na:\n", []),
         ("# Does a.\n# Param: who\na:\n", [2]),
-        ("# Param: who - a name\n# Param: size (required) - a number\na:\n", []),
+        ("# Does a.\n# Param: who - a name\n# Param: size (required) - a number\na:\n", []),
         ("# About the file.\n\n# Does a.\na:\n", []),
         (".PHONY: a b\n\n# Does a.\na:\nb:\n", []),
         (".PHONY: a\n\n# Does a.\na:\n", [4]),
         ("a:\n.PHONY: a\n", [1]),
         ("# Does a.\n.PHONY: a\na:\n", []),
     ],
-    ids=["whole", "none", "description-behind", "second-line", "waiver", "nameless-param", "params-only", "blank-line", "list", "apart", "behind", "between"],
+    ids=["whole", "none", "no-description", "second-line", "waiver", "nameless-param", "dashed-param", "blank-line", "list", "apart", "behind", "between"],
 )
 def test_comment_schema(text, expected):
     assert comment_schema(text) == expected
