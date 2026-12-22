@@ -1,0 +1,291 @@
+import posixpath
+import re
+from dataclasses import dataclass, field
+
+from quality.gate import code_hit
+from quality.generic.source.makefile import PATH_MARKS, REFERENCE, Makefile, names_a_path
+
+MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
+FOLDED_NAMES = frozenset(name.lower() for name in MAKEFILES)
+FRAGMENT = ".mk"
+COMMAND_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+OBJECT_RULES = re.compile(r"(?i)dep|\.d\b|\.env\b")
+WILDCARD = re.compile(r"[*?\[]")
+EXPANSION = "$"
+PATTERN = "%"
+OWN_NAME = "$@"
+
+
+@dataclass
+class Known:
+    """
+    Attributes:
+        defined: Names the rules of a group of makefiles define.
+        declared: Names their .PHONY lines declare.
+        needed: Words of their prerequisites.
+        variables: Variables they assign or read.
+        generated: Whether a rule may define names no text spells out.
+        computed: Whether a .PHONY line declares such names.
+    """
+
+    defined: set = field(default_factory=set)
+    declared: set = field(default_factory=set)
+    needed: set = field(default_factory=set)
+    variables: set = field(default_factory=set)
+    generated: bool = False
+    computed: bool = False
+
+    def learn(self, makefile: Makefile) -> None:
+        self.generated |= makefile.evaluates
+        self.variables |= makefile.variables
+        for word in dict.fromkeys(word for rule in makefile.rules for word, _ in rule.names):
+            words = None if PATTERN in word else makefile.words(word)
+            self.defined.update(words or [])
+            self.generated |= words is None and not names_a_path(word)
+        for word in dict.fromkeys(word for word, _ in makefile.phony):
+            words = makefile.words(word)
+            self.declared.update(words or [])
+            self.computed |= words is None
+        self.needed.update(word for rule in makefile.rules for word in rule.needs)
+
+
+class Tree:
+    """
+    Args:
+        snapshot: Snapshot of the whole tree or index.
+
+    Attributes:
+        files: Path to Makefile of every makefile and fragment of the tree
+            and of every other file one of them includes.
+        folders: Every folder of the tree, the root as an empty name.
+        known: Per group() the Known of its files.
+    """
+
+    def __init__(self, snapshot):
+        self.snapshot = snapshot
+        self.folders = {""}
+        self.fragments = {}
+        self.files = {}
+        self.groups = {}
+        self.known = {}
+        pending, unread = [], set()
+        for path in snapshot.files:
+            self.add_folders(posixpath.dirname(path))
+            if posixpath.basename(path).lower() in FOLDED_NAMES or path.lower().endswith(FRAGMENT):
+                pending.append(path)
+                self.fragments.setdefault(posixpath.dirname(path), []).append(path)
+        while pending:
+            path = pending.pop()
+            if path not in self.files:
+                self.files[path] = Makefile(snapshot.data(path).decode("utf-8", "replace"))
+                pending += self.joined(path, unread)
+        for path, makefile in self.files.items():
+            known = self.known.setdefault(self.group(path), Known())
+            known.learn(makefile)
+            known.generated |= path in unread or path in snapshot.links
+
+    def add_folders(self, folder: str) -> None:
+        while folder not in self.folders:
+            self.folders.add(folder)
+            folder = posixpath.dirname(folder)
+
+    def group(self, path: str) -> str:
+        """
+        Args:
+            path: A file of the tree.
+
+        Returns:
+            The file that stands for every file its includes tie it to.
+        """
+        root = path
+        while root in self.groups:
+            root = self.groups[root]
+        while path != root:
+            self.groups[path], path = root, self.groups[path]
+        return root
+
+    def joined(self, path: str, unread: set) -> list:
+        """
+        Args:
+            path: A makefile just read.
+            unread: Makefiles with an include that names no file of the
+                tree; extended in place, unless the include reads like
+                generated object rules or an env file.
+
+        Returns:
+            The files it includes, each now in its group.
+        """
+        found = []
+        for word in dict.fromkeys(self.files[path].includes):
+            included = self.included(posixpath.dirname(path), word)
+            found += included
+            if not included and not OBJECT_RULES.search(word):
+                unread.add(path)
+        for other in found:
+            root = self.group(path)
+            if self.group(other) != root:
+                self.groups[self.group(other)] = root
+        return found
+
+    def included(self, folder: str, word: str) -> list:
+        """
+        Args:
+            folder: Folder of the including file.
+            word: The path it includes.
+
+        Returns:
+            The files of the tree it names, looked up from that folder and
+            from each folder above it, as make starts in one of them; a
+            wildcard stands for every fragment of its folder.
+        """
+        tail = REFERENCE.sub("", word).lstrip("/")
+        if EXPANSION in tail:
+            return []
+        for start in ancestors(folder):
+            place = posixpath.normpath(posixpath.join(start, tail))
+            if place in self.snapshot.files:
+                return [place]
+            if WILDCARD.search(tail) and posixpath.dirname(place) in self.fragments:
+                return self.whole(posixpath.dirname(place))
+        return []
+
+    def whole(self, folder: str) -> list:
+        near = self.fragments[folder]
+        self.fragments[folder] = near[:1]
+        for other in near[1:]:
+            if self.group(other) != self.group(near[0]):
+                self.groups[self.group(other)] = self.group(near[0])
+        return near
+
+    def above(self, folder: str) -> list:
+        """
+        Args:
+            folder: A folder of the tree.
+
+        Returns:
+            The makefile of that folder and of each folder above it.
+        """
+        return [path for start in ancestors(folder) for path in self.inside(start)]
+
+    def inside(self, folder: str) -> list:
+        """
+        Args:
+            folder: A folder of the tree.
+
+        Returns:
+            The makefile a `make` in that folder reads, if it has one.
+        """
+        return [path for name in MAKEFILES if (path := posixpath.join(folder, name)) in self.files][:1]
+
+    def lacks(self, makefiles: list, name: str) -> bool:
+        """
+        Args:
+            makefiles: Paths of makefiles.
+            name: A goal.
+
+        Returns:
+            Whether there is one and none defines the goal or may define it
+            by a name its text does not spell out.
+        """
+        known = [self.known[self.group(path)] for path in makefiles]
+        return bool(known) and not any(name in one.defined or one.generated for one in known)
+
+
+def ancestors(folder: str) -> list:
+    """
+    Args:
+        folder: A folder relative to the root, the root as an empty name.
+
+    Returns:
+        The folder and each one above it, the root last.
+    """
+    found = [folder]
+    while folder:
+        folder = posixpath.dirname(folder)
+        found.append(folder)
+    return found
+
+
+def built_names(rule) -> set | None:
+    """
+    Args:
+        rule: Rule of a makefile.
+
+    Returns:
+        The words that read as a file the rule builds: those its recipe
+        names, or without a recipe those an implicit rule links from an
+        object such as `name.o`; None where any target of it does, since the
+        recipe writes `$@` or every prerequisite is a path.
+    """
+    if any(OWN_NAME in line for line in rule.recipe) or (rule.needs and all(is_path(need) for need in rule.needs)):
+        return None
+    if rule.recipe:
+        return {name for line in rule.recipe for name in COMMAND_NAME.findall(line)}
+    return {need.partition(".")[0] for need in rule.needs if "." in need}
+
+
+def is_path(word: str) -> bool:
+    return EXPANSION not in word and any(mark in word for mark in PATH_MARKS)
+
+
+def undeclared(makefile: Makefile, known: Known) -> list:
+    """
+    Args:
+        makefile: One makefile.
+        known: The Known of its group.
+
+    Returns:
+        The line of each target named like a command that no .PHONY line
+        declares and no rule builds as a file, see built_names().
+    """
+    if known.computed:
+        return []
+    first, built = {}, set()
+    for rule in makefile.rules:
+        names = {name: line for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in known.declared}
+        found = built_names(rule) if names else set()
+        built |= names.keys() if found is None else names.keys() & found
+        for name, line in names.items():
+            first.setdefault(name, line)
+    return [line for name, line in first.items() if name not in built]
+
+
+def orphaned(makefile: Makefile, known: Known) -> list:
+    """
+    Args:
+        makefile: One makefile.
+        known: The Known of its group.
+
+    Returns:
+        The line of each .PHONY word that names a target no rule defines or
+        needs.
+    """
+    if known.generated:
+        return []
+    lines = {}
+    for word, line in makefile.phony:
+        lines.setdefault(word, line)
+    return [
+        line
+        for word, line in lines.items()
+        if any(name not in known.defined and name not in known.needed for name in makefile.words(word) or [])
+    ]
+
+
+def phony_gaps(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule and the makefiles it judges.
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        One finding per line with a target that undeclared() or a .PHONY
+        word that orphaned() names.
+    """
+    tree = Tree(snapshot)
+    hits = []
+    for path in item.files:
+        makefile, known = tree.files[path], tree.known[tree.group(path)]
+        rows = sorted({*undeclared(makefile, known), *orphaned(makefile, known)})
+        hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows]
+    return hits

@@ -108,10 +108,10 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/filesystem/env/test_env_value_space_quoted.py` → `coding.env-unquoted-words`.
 - [ ] `lint/filesystem/env/test_alphabetical_sort.py` → `convention.env-key-order`.
 - [ ] `lint/filesystem/env/test_single_line_comments.py` → `convention.env-comment-lines`.
-- [ ] `lint/filesystem/makefile/test_phony_declarations.py` → `coding.make-phony`.
-- [ ] `lint/filesystem/makefile/test_referenced_targets_exist.py` → `coding.make-missing-target`.
-- [ ] `lint/filesystem/makefile/test_alphabetical_targets.py` → `convention.make-target-order`.
-- [ ] `lint/filesystem/makefile/test_single_line_comments.py` → `convention.make-comment-schema`; `test_target_re.py` moves with the shared Makefile parser as its unit test.
+- [x] `lint/filesystem/makefile/test_phony_declarations.py` → `coding.make-phony`.
+- [x] `lint/filesystem/makefile/test_referenced_targets_exist.py` → `coding.make-missing-target`.
+- [x] `lint/filesystem/makefile/test_alphabetical_targets.py` → `convention.make-target-order`.
+- [x] `lint/filesystem/makefile/test_single_line_comments.py` → `convention.make-comment-schema`; `test_target_re.py` moves with the shared Makefile parser as its unit test.
 - [ ] `lint/repository/test_css_split_var_fallbacks.py` → `coding.css-split-var-fallback`.
 - [ ] `lint/repository/test_css_vendor_pseudo_lists.py` → `coding.css-vendor-pseudo-list`.
 - [ ] `integration/ansible/jinja/test_syntax.py` → `coding.syntax-error` (new `jinja` enforcer).

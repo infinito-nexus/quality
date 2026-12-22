@@ -8,3 +8,13 @@
       size_guard: false
       files: ["**/*.md", "*.md"]
       pattern: '^(?!README\.md$|TODO\.md$)(?i:readme\.md|todo\.md)$'
+- id: convention.make-target-order
+  severity: low
+  summary: Makefile target stands behind one its name sorts before; keep targets in alphabetical order
+  enforcer:
+    make: {builtin: make-target-order, parses: true}
+- id: convention.make-comment-schema
+  severity: low
+  summary: "Comment block above a Makefile target is not one line that says what it does, then only Usage:, Example:, Note: or Param <name>: lines, directly below the target's own .PHONY line"
+  enforcer:
+    make: {builtin: make-comment-schema, parses: true}

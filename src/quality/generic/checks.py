@@ -3,6 +3,7 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
+from quality.generic.source import makecalls, makefile, maketree
 from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
 from quality.ruledata import require
 
@@ -124,6 +125,10 @@ BUILTINS = {
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
     "download-no-retry": per_file(shell.download_no_retry),
+    "make-phony": maketree.phony_gaps,
+    "make-missing-target": makecalls.missing_goals,
+    "make-target-order": per_file(makefile.unsorted_targets),
+    "make-comment-schema": per_file(makefile.comment_schema),
     "import-both-forms": per_path(python.import_both_forms),
     "all-imported-name": outside_trees(python.all_imported_name),
     "mixed-tuple-return": per_file(python.mixed_tuple_return),

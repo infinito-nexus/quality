@@ -1,0 +1,307 @@
+import posixpath
+import re
+
+import yaml
+
+from quality.embedded.recipes import MAKE_VARIABLE, make_recipes
+from quality.embedded.workflow import LITERAL_STYLE, POSIX_SHELLS, default_shell, first_visit, mapping_items, mapping_value, scalar, sequence_items, step_shell
+from quality.gate import code_hit
+from quality.generic.source.commands import TOP, called, read
+from quality.generic.source.maketree import COMMAND_NAME, EXPANSION, MAKEFILES, Tree
+
+MAKES = frozenset({"make", "gmake"})
+MOVES = frozenset({"cd", "pushd"})
+BACK = "-"
+MISSED_SPACE = re.compile(r"([A-Za-z][A-Za-z0-9_]*-[A-Za-z0-9_-]*)=")
+FOLDER_OPTION = re.compile(r"(?:-C|--directory(?:=|$))")
+OTHER_FILE = re.compile(r"-f|--(?:make)?file\b")
+VALUE_OPTIONS = frozenset({"-I", "-j", "-l", "-o", "-W"})
+HANDED_ON = re.compile(r"--|--command|.*\.sh")
+IN_REPOSITORY = re.compile(r"(?i)root|repo|project|workspace|toplevel|pwd|dirname|BASH_SOURCE|\$0|\$\{0")
+EXPANDED = re.compile(r"[)}`]|\$\w+")
+RECURSION = re.compile(r"(,\s*)?\"?\$[({]MAKE[)}]\"?")
+RECIPE_PREFIX = re.compile(r"^\t[ \t@+-]*", re.M)
+WORKFLOW_EXPRESSION = re.compile(r"\$\{\{[^{}\n]*\}\}")
+ONE_SHELL = ".ONESHELL"
+NO_NAME = re.compile(r"\W+")
+WORKFLOW_KIND = "workflow"
+CONTINUATION = "\\"
+RUN = "run"
+WORKING_FOLDER = "working-directory"
+CHECKOUT = "actions/checkout@"
+
+
+class Calls:
+    """
+    Args:
+        tree: The makefiles of the tree.
+        folder: Folder the calling file lies in, or the one its commands
+            start in.
+        start: Paths of the makefiles a `make` may read there.
+    """
+
+    def __init__(self, tree: Tree, folder: str, start: list):
+        self.tree = tree
+        self.folder = folder
+        self.start = start
+
+    def moved(self, word) -> list:
+        """
+        Args:
+            word: The folder a `cd` or `make -C` names, or None.
+
+        Returns:
+            The makefiles a `make` may read there: for a folder of the tree
+            its own, for an expansion that reads like the repository's root
+            or the script's own place those the calling file started with,
+            else none.
+        """
+        text = "" if word is None else word.value.replace('"', "")
+        if not text:
+            return []
+        if text == BACK or (not text.strip("./") and not text.startswith("/")):
+            return self.start
+        if EXPANSION not in text and "`" not in text:
+            return self.within(text)
+        if not IN_REPOSITORY.search(text):
+            return []
+        tail = EXPANDED.split(text)[-1]
+        return self.within(tail.lstrip("/")) if tail.strip("./") else self.start
+
+    def within(self, path: str) -> list:
+        for base in (self.folder, ""):
+            place = posixpath.normpath(posixpath.join(base, path))
+            if place in self.tree.folders:
+                return self.tree.inside(place)
+        return []
+
+    def gaps(self, text: str) -> list:
+        """
+        Args:
+            text: Shell text.
+
+        Returns:
+            The line of each make goal, or goal run into the variable after
+            it, that no makefile it may read defines.
+        """
+        reader = read(text)
+        if reader is None:
+            return []
+        found, places = [], {TOP: self.start}
+        for command in reader.commands:
+            place = scoped(places, reader.parents, command.scope)
+            words = command.words[called(command.words) :]
+            if words and words[0].value in MOVES:
+                places[command.scope] = self.moved(words[1] if len(words) > 1 else None)
+            else:
+                found += self.missing(make_arguments(words), place)
+        return found
+
+    def missing(self, words: list, place: list) -> list:
+        """
+        Args:
+            words: The arguments of a make call.
+            place: The makefiles it may read.
+
+        Returns:
+            As gaps(), for that call.
+        """
+        goals, waiting = [], None
+        for word in words:
+            text = word.value
+            if waiting is not None:
+                place = self.moved(word) if waiting == "-C" else place
+                waiting = None
+            elif OTHER_FILE.match(text):
+                return []
+            elif FOLDER_OPTION.match(text):
+                word.text = FOLDER_OPTION.sub("", text, count=1)
+                waiting = None if word.text else "-C"
+                place = self.moved(word) if word.text else place
+            elif text in VALUE_OPTIONS:
+                waiting = text
+            else:
+                goals.append(word)
+        return [word.line for word in goals if (name := goal_of(word.value)) and self.unmet(place, name, word.value)]
+
+    def unmet(self, place: list, name: str, text: str) -> bool:
+        assigned = name != text and any(name in self.tree.known[self.tree.group(path)].variables for path in place)
+        return not assigned and self.tree.lacks(place, name)
+
+
+def goal_of(text: str) -> str | None:
+    if COMMAND_NAME.fullmatch(text):
+        return text
+    missed = MISSED_SPACE.match(text)
+    return missed[1] if missed else None
+
+
+def scoped(places: dict, parents: dict, scope: int) -> list:
+    """
+    Args:
+        places: Scope to the makefiles a `make` reads there; the scope is
+            added with those of the nearest scope around it.
+        parents: Per scope the scope around it.
+        scope: Scope of a command.
+
+    Returns:
+        The makefiles of that scope.
+    """
+    passed = []
+    around = scope
+    while around not in places:
+        passed.append(around)
+        around = parents[around]
+    for inner in passed:
+        places[inner] = places[around]
+    return places[scope]
+
+
+def make_arguments(words: list) -> list:
+    """
+    Args:
+        words: A command without its wrappers.
+
+    Returns:
+        The words after `make`, also where a script or `--` hands the rest
+        on as a command; empty where the command calls no make.
+    """
+    for place, word in enumerate(words):
+        if posixpath.basename(word.value) in MAKES and (not place or HANDED_ON.fullmatch(words[place - 1].value)):
+            return words[place + 1 :]
+    return []
+
+
+def recipe_shell(text: str) -> str:
+    """
+    Args:
+        text: Content of a makefile.
+
+    Returns:
+        make_recipes() of it, with `$(MAKE)` as `make`, every other variable
+        as a shell parameter, whose text no reader takes for a goal, and the
+        `@`, `-` and `+` before a command dropped.
+    """
+    called_make = RECURSION.sub(lambda found: ";make" if found[1] else "make", text)
+    return RECIPE_PREFIX.sub("\t", make_recipes(MAKE_VARIABLE.sub(r"$${\1}", called_make)))
+
+
+def workflow_steps(data: bytes) -> list:
+    """
+    Args:
+        data: Content of a workflow.
+
+    Returns:
+        (run node, working directory or None) of each step bash or sh runs,
+        the steps of a job that checks out another repository left out.
+    """
+    try:
+        root = yaml.compose(data, Loader=yaml.SafeLoader)
+    except (yaml.YAMLError, RecursionError):
+        return []
+    found, seen = {}, set()
+    for _, job in mapping_items(mapping_value(root, "jobs")):
+        listed = mapping_value(job, "steps")
+        steps = sequence_items(listed) if first_visit(seen, id(listed)) else []
+        if any(foreign_checkout(step) for step in steps):
+            continue
+        shells = (default_shell(job), default_shell(root))
+        for step in steps:
+            run = mapping_value(step, RUN)
+            if isinstance(run, yaml.ScalarNode) and step_shell(step, shells) in POSIX_SHELLS:
+                places = [scalar(mapping_value(step, WORKING_FOLDER)), default_folder(job), default_folder(root)]
+                found.setdefault(id(run), (run, next((place for place in places if place), None)))
+    return list(found.values())
+
+
+def default_folder(scope) -> str | None:
+    return scalar(mapping_value(mapping_value(mapping_value(scope, "defaults"), RUN), WORKING_FOLDER))
+
+
+def foreign_checkout(step) -> bool:
+    named = scalar(mapping_value(step, "uses")) or ""
+    options = mapping_value(step, "with")
+    return named.startswith(CHECKOUT) and mapping_value(options, "repository") is not None and mapping_value(options, "path") is None
+
+
+def workflow_gaps(tree: Tree, data: bytes) -> list:
+    """
+    Args:
+        tree: The makefiles of the tree.
+        data: Content of a workflow.
+
+    Returns:
+        The line of each make goal of its steps that no makefile defines; a
+        script that is no literal block counts on its first line.
+    """
+    found = []
+    for run, folder in workflow_steps(data):
+        start = tree.inside("" if folder is None else posixpath.normpath(folder).removeprefix("."))
+        first = run.start_mark.line + 1
+        script = WORKFLOW_EXPRESSION.sub(expression_name, run.value)
+        found += [first + line if run.style == LITERAL_STYLE else first for line in Calls(tree, "", start).gaps(script)]
+    return found
+
+
+def expression_name(found) -> str:
+    return "$" + NO_NAME.sub("_", found.group())
+
+
+def makefile_gaps(tree: Tree, path: str, text: str) -> list:
+    """
+    Args:
+        tree: The makefiles of the tree.
+        path: A makefile.
+        text: Its content.
+
+    Returns:
+        The line of each goal its recipes make and no makefile defines.
+    """
+    folder = posixpath.dirname(path)
+    calls = Calls(tree, folder, [path] if posixpath.basename(path) in MAKEFILES else [path, *tree.above(folder)])
+    return [first + line for first, script in recipe_scripts(text) for line in calls.gaps(script)]
+
+
+def recipe_scripts(text: str) -> list:
+    """
+    Args:
+        text: Content of a makefile.
+
+    Returns:
+        (lines before it, script) per script its recipes hand to a shell:
+        each recipe line with those it continues in, or under .ONESHELL each
+        recipe.
+    """
+    scripts, continued = [], False
+    for index, line in enumerate(recipe_shell(text).split("\n")):
+        if continued:
+            scripts[-1][1].append(line)
+        elif line.strip():
+            scripts.append((index, [line]))
+        continued = line.endswith(CONTINUATION) or (ONE_SHELL in text and bool(line.strip()))
+    return [(first, "\n".join(lines)) for first, lines in scripts]
+
+
+def missing_goals(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule and the scripts, makefiles and workflows it judges.
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        One finding per line that makes a goal no makefile defines.
+    """
+    tree = Tree(snapshot)
+    hits = []
+    for path in item.files:
+        data = snapshot.data(path)
+        kinds = snapshot.kinds_of(path)
+        if WORKFLOW_KIND in kinds:
+            rows = workflow_gaps(tree, data)
+        elif path in tree.files:
+            rows = makefile_gaps(tree, path, data.decode("utf-8", "replace"))
+        else:
+            folder = posixpath.dirname(path)
+            rows = Calls(tree, folder, tree.above(folder)).gaps(data.decode("utf-8", "replace"))
+        hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in sorted(set(rows))]
+    return hits
