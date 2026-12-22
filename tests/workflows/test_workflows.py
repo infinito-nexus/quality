@@ -1,5 +1,6 @@
 import re
 from itertools import pairwise
+from string import Template
 
 import pytest
 
@@ -342,17 +343,31 @@ def test_the_release_notes_carry_the_digest_of_the_image_index():
     assert index_job in ancestors(jobs, "release")
 
 
+def started_suites(job: dict) -> dict:
+    """
+    Returns:
+        Each make target the jobs of the matrix start to its shards, read
+        from the command with the values of that job filled in.
+    """
+    [step] = [step for step in job["steps"] if calls(run_of(step), "make")]
+    found = {}
+    for part in job["strategy"]["matrix"]["include"]:
+        known = {f"matrix.{name}": value for name, value in part.items()}
+        env = {name: resolved(value, known) for name, value in step["env"].items()}
+        [[*run, suite, part_of_tests]] = commands(Template(run_of(step)).substitute(env))
+        assert run == words(SUITE)[:4]
+        found.setdefault(suite, []).append(shard(part_of_tests.removeprefix("TEST_SHARD=")))
+    return found
+
+
 def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
     [job] = workflow["jobs"].values()
     assert "permissions" not in job
-    assert starts(script_of(job), *words('nix develop --command make "$SUITE" TEST_SHARD="$SHARD"'))
-    shards = {}
-    for part in job["strategy"]["matrix"]["include"]:
-        shards.setdefault(part["suite"], []).append(shard(part["shard"]))
-    assert set(shards) == set(words(SUITE)[4:])
-    assert all(sorted(found) == [(index, len(found)) for index in range(1, len(found) + 1)] for found in shards.values())
+    suites = started_suites(job)
+    assert set(suites) == set(words(SUITE)[4:])
+    assert all(sorted(found) == [(index, len(found)) for index in range(1, len(found) + 1)] for found in suites.values())
 
 
 def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
