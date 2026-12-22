@@ -18,6 +18,17 @@ The role deploys the web app, an egress proxy, and an idle anchor of the scan im
 - **Private reports:** a report is reachable only through its random link, sent with `no-referrer` and `noindex`.
 - **Cached Nix builds:** a source build fetches the Nix closure through the package cache's `raw-nixos-cache` repository when `dev-nix` names one in `services.nix.package_cache`, and from `cache.nixos.org` otherwise.
 
+## Image versions
+
+[meta/services.yml](./meta/services.yml) names the version of the web, scan and proxy image. The role pulls an image the registry serves under that version and builds all three from source only while one of them is missing there, so a version names one set of sources for good. Raise it in the change that is the first since a release to touch what its image is built from:
+
+| Service | Sources |
+| --- | --- |
+| `quality-check` | `service/web/Dockerfile`, every path `service/web/Dockerfile.dockerignore` lets into the build and the build arguments of `service/web.env` |
+| `scan`, `proxy` | `service/nix/Dockerfile` and every path `service/nix/Dockerfile.dockerignore` lets into the build |
+
+`python3 .github/release/image_versions.py .` compares the sources with every other release that names the same version, also one of another branch, and fails when they differ. Each pull request and each push to `main` runs it, and a release runs it before it builds anything, so a release with a version left behind publishes nothing. The line that sets `__version__` in `src/quality/__init__.py` counts for no image, since every release rewrites it.
+
 ## Biber coverage
 
 The `biber:` scenario takes the account out of the `member` group that [meta/rbac.yml](./meta/rbac.yml) declares and proves the role by its quota: `registered_per_user_hour` submissions pass and the next one gets 429, while the `administrator:` scenario puts the account into the group and passes one submission more. No assertion names the group or refuses an admin-scoped element, so the scenarios prove the role through its limit rather than through a role-scoped element.

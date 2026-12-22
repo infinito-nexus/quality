@@ -13,6 +13,19 @@ defaults:
     shell: bash
 
 jobs:
+  image-versions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the change with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Stop when an image version names other sources than in another release
+        run: python3 .github/release/image_versions.py .
+
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60

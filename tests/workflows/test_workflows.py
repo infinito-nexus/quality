@@ -14,6 +14,7 @@ from tests.workflows.support import (
     FLAKE_BUILD,
     FLAKE_RUN,
     FULL_SHA,
+    IMAGE_VERSIONS,
     NOT_SHAS,
     NOT_TOOL_NAMES,
     NOTICES_KEEP,
@@ -297,6 +298,31 @@ def test_tag_signature_is_verified_before_anything_ships():
     assert "||" not in {word for line in script_of(verify).splitlines() for word in words(line)}
 
 
+def versioned(jobs):
+    """
+    Args:
+        jobs: The jobs of a workflow.
+
+    Returns:
+        Those that check the image versions, by name.
+    """
+    return {name: job for name, job in jobs.items() if IMAGE_VERSIONS in {step.get("run") for step in job["steps"]}}
+
+
+def test_image_versions_are_checked_before_a_release_builds():
+    jobs = load("release.yml")["jobs"]
+    gated = versioned(jobs).keys()
+    assert {name for name in jobs if not ({name} | ancestors(jobs, name)) & gated} == {verifier_of(jobs)}
+
+
+@pytest.mark.parametrize("workflow", ["release.yml", "tests.yml"])
+def test_image_versions_are_compared_with_the_full_history(workflow):
+    [job] = versioned(load(workflow)["jobs"]).values()
+    checkout = step_index(job, lambda step: uses(step, "actions/checkout"))
+    assert not job["steps"][checkout]["with"]["fetch-depth"]
+    assert step_index(job, lambda step: step.get("run") == IMAGE_VERSIONS) == checkout + 1
+
+
 def test_the_tag_is_verified_against_the_signers_of_the_default_branch():
     jobs = load("release.yml")["jobs"]
     *_, fetch, step = jobs[verifier_of(jobs)]["steps"]
@@ -344,7 +370,9 @@ def test_the_release_notes_carry_the_digest_of_the_image_index():
 def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
-    assert all(starts(script_of(job), *words(SUITE)) and "permissions" not in job for job in workflow["jobs"].values())
+    assert not any("permissions" in job for job in workflow["jobs"].values())
+    suites = workflow["jobs"].keys() - versioned(workflow["jobs"]).keys()
+    assert suites and all(starts(script_of(workflow["jobs"][name]), *words(SUITE)) for name in suites)
 
 
 def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
