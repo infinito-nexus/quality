@@ -7,7 +7,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from scope import PRIVATE, Usage, owned, put
+from scope import PRIVATE, Usage, held, owned, put_at
 
 UPSTREAM = Path(__file__).resolve().parents[1] / "upstream"
 VERDICTS = ("confirmed", "needs_validation", "rejected")
@@ -102,16 +102,20 @@ def started(folder: Path, plan: dict) -> None:
     Raises:
         Usage when run-<tree> already exists without this request's binding:
         a run copied from another tree or range, or left by a prepare that
-        bound none, never becomes this request's run.
+        bound none, never becomes this request's run; also when folder turned
+        into a symbolic link, since both the directory and its binding are
+        made through a descriptor of folder.
     """
     run = run_dir(folder, plan)
-    try:
-        os.mkdir(run, PRIVATE)
-    except FileExistsError:
-        if bound(run) != binding(plan):
-            raise Usage(f"{run} holds no binding of {plan['range']} at tree {plan['tree']}: remove it and prepare again") from None
-        return
-    put(run, MARKER, json.dumps(binding(plan), indent=2, sort_keys=True))
+    with held(folder, None) as above:
+        try:
+            os.mkdir(run.name, PRIVATE, dir_fd=above)
+        except FileExistsError:
+            if bound(run) != binding(plan):
+                raise Usage(f"{run} holds no binding of {plan['range']} at tree {plan['tree']}: remove it and prepare again") from None
+            return
+        with held(run, above) as directory:
+            put_at(directory, run, MARKER, json.dumps(binding(plan), indent=2, sort_keys=True))
 
 
 def validated(run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, list]:

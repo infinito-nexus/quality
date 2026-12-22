@@ -3,6 +3,8 @@ import re
 import shlex
 import stat
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
@@ -177,27 +179,52 @@ def single(path: Path, status: os.stat_result) -> None:
         raise Usage(f"{path} must be a regular file with one link: a hard link would carry the write elsewhere")
 
 
-def put(folder: Path, name: str, text: str) -> None:
+@contextmanager
+def held(folder: Path, above: int | None) -> Iterator[int]:
     """
     Args:
-        folder: A directory output_dir() returned.
-        name: The file name inside it.
-        text: The content.
+        folder: A directory output_dir() returned, or one inside it.
+        above: Descriptor of the directory it lies in, or None to open it by
+            its path.
+
+    Returns:
+        A descriptor of the directory for the time of the block.
 
     Raises:
         Usage when the directory turned into a symbolic link or changed hands
-        since output_dir() checked it, or the file is no regular file or has
-        a second hard link: the write goes through a descriptor of the
-        checked directory, never through its path again, and the file is
-        emptied only once its descriptor proved it is the one name of a
-        regular file.
+        since output_dir() checked it.
     """
     try:
-        directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        directory = os.open(folder if above is None else folder.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
     except OSError as error:
         raise Usage(f"--out {folder} changed since it was checked ({error.strerror})") from None
     try:
         owned(folder, os.fstat(directory))
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def put(folder: Path, name: str, text: str) -> None:
+    with held(folder, None) as directory:
+        put_at(directory, folder, name, text)
+
+
+def put_at(directory: int, folder: Path, name: str, text: str) -> None:
+    """
+    Args:
+        directory: Descriptor held() gave for the folder.
+        folder: Its path, for messages.
+        name: The file name inside it.
+        text: The content.
+
+    Raises:
+        Usage when the file is no regular file or has a second hard link: the
+        write goes through the descriptor of the checked directory, never
+        through its path again, and the file is emptied only once its
+        descriptor proved it is the one name of a regular file.
+    """
+    try:
         handle = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, WRITTEN, dir_fd=directory)
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             single(folder / name, os.fstat(handle))
@@ -205,8 +232,6 @@ def put(folder: Path, name: str, text: str) -> None:
             stream.write(text)
     except OSError as error:
         raise Usage(f"{folder / name} cannot be written without following a link ({error.strerror})") from None
-    finally:
-        os.close(directory)
 
 
 def signed(root: Path, tag: str, oid: str) -> bool:

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[3] / "skills" / "kvb-quality-audit" / "scripts"
+PLAN = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4}
 
 
 def loaded(name: str, path: Path):
@@ -243,17 +244,27 @@ def test_an_artifact_past_the_validator_limit_is_refused_before_it_is_read(scope
         rundir.contents(run, ("findings.json",))
 
 
-def cut_short(folder: Path, name: str, text: str) -> None:
+def cut_short(_directory: int, folder: Path, name: str, text: str) -> None:
     (folder / name).write_text(text[: len(text) // 2], encoding="utf-8")
 
 
 def test_a_second_prepare_keeps_a_matching_binding_untouched(scope, rundir, tmp_path, monkeypatch):
     folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
-    plan = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4}
-    rundir.started(folder, plan)
-    monkeypatch.setattr(rundir, "put", cut_short)
-    rundir.started(folder, plan)
-    assert rundir.bound(rundir.run_dir(folder, plan)) == rundir.binding(plan)
+    rundir.started(folder, PLAN)
+    monkeypatch.setattr(rundir, "put_at", cut_short)
+    rundir.started(folder, PLAN)
+    assert rundir.bound(rundir.run_dir(folder, PLAN)) == rundir.binding(PLAN)
+
+
+def test_an_out_dir_swapped_for_a_link_after_its_check_never_receives_the_run(scope, rundir, tmp_path):
+    folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    folder.rename(tmp_path / "original")
+    folder.symlink_to(elsewhere)
+    with pytest.raises(scope.Usage, match="changed since it was checked"):
+        rundir.started(folder, PLAN)
+    assert list(elsewhere.iterdir()) == []
 
 
 def test_nested_includes_and_linked_manifests_are_followed(scope, docs, tmp_path):
