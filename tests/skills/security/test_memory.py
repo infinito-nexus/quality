@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 
 from . import support
 
@@ -107,6 +108,30 @@ class TestDescription(MemoryCase):
                 self.assertTrue(other.startswith("Secret "))
                 self.assertFalse({*support.PLACEHOLDER.split("-"), "elsewhere"} & set(other.split()), other)
                 self.assertNotIn(support.PLACEHOLDER, self.scan(env=self.env).stdout)
+
+    def test_a_value_the_flagged_line_does_not_show_never_reaches_the_description_either(self):
+        cases = (
+            ("a line outside the file", "app.py", b"key = correcthorse\n", {"line": 0}, "Read error: correcthorse"),
+            ("a character the scanner dropped", "app.py", b"key = Schl\xfcsselmeister\n", {}, "Read error: Schlsselmeister"),
+            ("a key above the line", "mcp.json", b'{"Margaret": {\n"key": 1}}\n', {}, "Read error at Margaret"),
+            ("an escape in the file", "mcp.json", b'{"key": "Schl\\u00fcssel"}\n', {}, "Read error: Schl\u00fcssel"),
+            ("a word cut short", "app.py", b"key = correcthorse\n", {}, "Read error: cor..."),
+            ("a quote cut open", "app.py", b"key = 1\n", {}, "Read error: 'elsewhere"),
+        )
+        for name, path, content, place, issue in cases:
+            with self.subTest(name):
+                self.replay(("key", {**hit("OTHER", issue), **place}))
+                (self.repo / path).write_bytes(content)
+                [found] = self.report("--json")["findings"]
+                self.assertIn(found["description"], ("Read error: …", "Read error at …", "Read error …"))
+                (self.repo / path).unlink()
+
+    def test_many_hits_of_one_file_are_described_in_linear_time(self):
+        self.replay(("key", {**hit("OTHER", "Read error: " + " 'a" * 3_000), "line": None}))
+        self.write("app.py", "key = 1  # some words of a long line\n" * 1_000)
+        started = time.monotonic()
+        self.assertEqual({found["description"] for found in self.report("--json")["findings"]}, {"Read error: …"})
+        self.assertLess(time.monotonic() - started, 20)
 
     def test_the_text_names_each_open_hit_with_its_rule_and_description(self):
         self.described("key = 1", "Finds keys", "Finds keys")

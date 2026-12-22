@@ -208,6 +208,10 @@ def shared_roots(first: str, second: str) -> set[str]:
     return set(first.split(",")) & set(second.split(","))
 
 
+def at(there: Repository | None, here: Repository) -> bool:
+    return there is not None and there.origin == here.origin
+
+
 def within(roots: str, here: Repository) -> bool:
     return shared_roots(roots, here.roots) == set(roots.split(","))
 
@@ -232,10 +236,7 @@ def holds(row: dict, here: Repository, named: dict[str, str], live: Callable[[st
         return followed(row, here, named.get(row.get("repo")), live(row.get("repo")))
     if roots is None or not within(roots, here):
         return False
-    if origin == here.origin:
-        return True
-    there = live(origin) if origin.startswith("/") else None
-    return there is not None and there.origin == here.origin
+    return origin == here.origin or origin.startswith("/") and at(live(origin), here)
 
 
 def followed(row: dict, here: Repository, named: str | None, there: Repository | None) -> bool:
@@ -255,9 +256,7 @@ def followed(row: dict, here: Repository, named: str | None, there: Repository |
         commits of a repository of its own.
     """
     roots = row.get("repo_id")
-    if roots is None and here.began > (written(row) or here.began):
-        return False
     known = roots or named or (there.roots if there else None)
-    if known is None or forked(there, here):
+    if known is None or forked(there, here) or roots is None and here.began > (written(row) or here.began):
         return False
-    return known == here.roots or there is not None and there.origin == here.origin and within(known, here)
+    return known == here.roots or at(there, here) and within(known, here)

@@ -18,6 +18,7 @@ from quality.agent.repository import Repository, shallow
 
 SHA1 = re.compile(r"[0-9a-f]{40}")
 FILE_MODE = 0o600
+DATA = (".json", ".jsonl", ".csv", ".yaml", ".yml", ".toml")
 KINDS = {"rule": str | None, "path": str, "line": int | None, "sha1": str | None, "description": str | None}
 
 
@@ -68,18 +69,18 @@ def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, st
 
 def flagged(tree: Path, path: str, line: int | None) -> str:
     """Returns:
-        the text fingerprint() hashes: the LF line of the file at tree/path,
-        or the whole file without a line; empty for an unreadable file or a
-        line outside it.
+        what a scanner may quote in its message for line of the file at
+        tree/path: that LF line, or the whole file without a line, for one
+        outside the file and for a DATA file, whose scanners name keys above
+        the line; empty for an unreadable file.
     """
     try:
         text = text_at(tree / path)
     except OSError:
         return ""
-    if line is None:
-        return text
     lines = shared.split_lf(text)
-    return lines[line - 1] if 1 <= line <= len(lines) else ""
+    whole = line is None or not 1 <= line <= len(lines) or path.lower().endswith(DATA)
+    return text if whole else lines[line - 1]
 
 
 def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...], tuple[str, ...]]:

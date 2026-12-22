@@ -1,6 +1,7 @@
 #!/usr/bin/env kvb-quality-python
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,13 +13,16 @@ RULE_FOLDER = "rules"
 RULE_FILES = "*.y*ml"
 RULE_ID = re.compile(r"\bid['\"]?[ \t]*:[ \t]*['\"]?([^'\"\s#,}]+)")
 SAID = ("message", "description", "name")
-QUOTED = re.compile(r"""".*"|`.*`|(?<!\w)'.*'(?!\w)""")
+QUOTED = re.compile(r""""(?:.*"|.*)|`(?:.*`|.*)|(?<!\w)'(?:.*'(?!\w)|.*)""")
+NOISE = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2060-\u2064\ufeff\ufffd]")
+ESCAPE = re.compile(r"\\(?:u(?P<code>[0-9a-f]{4})|.)")
 LETTERS = re.compile(r"[^\W\d_]+(?:[-'][^\W\d_]+)*")
 JOINT = re.compile(r"[-']")
 RUN = re.compile(r"[^\W_]+")
 PUNCTUATION = ".,;:!?()-\u2013\u2014"
 FRAGMENT = 4
 GAP = "…"
+CUT = ("...", GAP)
 
 
 def entries(path: Path) -> Iterator[dict]:
@@ -68,22 +72,39 @@ def texts(folder: Path, wanted: set[str]) -> dict[str, list[str]]:
     return found
 
 
-def spoken(token: str, source: str, held: set[str]) -> bool:
+def unescaped(escape: re.Match) -> str:
+    return chr(int(escape["code"], 16)) if escape["code"] else " "
+
+
+@functools.lru_cache(maxsize=4)
+def compared(source: str) -> tuple[str, frozenset[str]]:
+    """Returns:
+        source in lower case, as it stands, without NOISE, which a scanner
+        may drop on reading, and with its escapes read, and every run of
+        letters and digits in that; worked out once for the hits of a file.
+    """
+    text = source.casefold()
+    text = "\n".join([text, NOISE.sub("", text), ESCAPE.sub(unescaped, text).casefold()])
+    return text, frozenset(RUN.findall(text))
+
+
+def spoken(token: str, source: str, shortest: int) -> bool:
     """
     Args:
         token: One word of a scanner's message with its punctuation.
-        source: The flagged text in lower case.
-        held: Every run of letters and digits in it.
+        source: What the scanner may have quoted.
+        shortest: From how many letters on a part of a word in source counts
+            as taken from there.
 
     Returns:
-        Whether the token is a word of letters that is neither one of held
-        nor, from FRAGMENT letters on, a part of source.
+        Whether the token is a word of letters that source does not hold.
     """
     word = token.strip(PUNCTUATION).casefold()
     if not word:
         return True
+    text, held = compared(source)
     return LETTERS.fullmatch(word) is not None and not any(
-        part in held or len(part) >= FRAGMENT and part in source for part in JOINT.split(word)
+        part in held or len(part) >= shortest and part in text for part in JOINT.split(word)
     )
 
 
@@ -91,18 +112,20 @@ def plain(message: str, source: str) -> str | None:
     """
     Args:
         message: A scanner's message, which may quote what it matched.
-        source: The flagged line, or the whole file of a file-level finding.
+        source: What it may have quoted, the text of flagged().
 
     Returns:
         The message with GAP in place of everything from its first quote to
-        its last and of every run of words that are not spoken(), None when
-        no word is left.
+        its last, or to its end without a closing one, and of every run of
+        words that are not spoken(); at its end and before an ellipsis a
+        word may be cut, so there any part of a word of source counts. None
+        when no word is left.
     """
-    text = source.casefold()
-    held = set(RUN.findall(text))
     kept: list[str] = []
-    for token in QUOTED.sub(GAP, " ".join(message.split())).split():
-        if spoken(token, text, held):
+    tokens = QUOTED.sub(GAP, " ".join(message.split())).split()
+    for index, token in enumerate(tokens, 1):
+        cut = index == len(tokens) or token.endswith(CUT)
+        if spoken(token, source, 1 if cut else FRAGMENT):
             kept.append(token)
         elif kept[-1:] != [GAP]:
             kept.append(GAP)
@@ -114,7 +137,7 @@ def described(message: object, known: list[str], source: str) -> str | None:
     Args:
         message: What the report says about one hit.
         known: The rule's texts() in medusa's rule files.
-        source: The flagged line, or the whole file of a file-level finding.
+        source: What it may have quoted, the text of flagged().
 
     Returns:
         What the rule looks for in the scanner's own words, never text of

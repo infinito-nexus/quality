@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import NamedTuple
 
+from words import GAP
+
 from quality.agent.ledger import Entry
 from quality.agent.repository import named_folders
 
@@ -117,16 +119,16 @@ def totals(rule: str, rows: list[dict], folders: dict[str, str]) -> dict:
 
     Returns:
         How many rows there are (count), in how many files they lie, a path
-        once per repository (files), the last date and the last description,
-        each None when no row has one.
+        once per repository (files), the last date and the last of the
+        descriptions with the fewest gaps, each None when no row has one.
     """
-    texts = [text for row in rows if (text := said(row, "description"))]
+    texts = [text for row in reversed(rows) if (text := said(row, "description"))]
     return {
         "rule": rule,
         "count": len(rows),
         "files": len({(row.get("repo_id") or folders.get(row.get("repo")) or row.get("repo"), row["path"]) for row in rows}),
         "date": max(said(row, "date") or "" for row in rows) or None,
-        "description": texts[-1] if texts else None,
+        "description": min(texts, key=lambda text: text.count(GAP), default=None),
     }
 
 
