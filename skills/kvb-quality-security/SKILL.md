@@ -32,8 +32,9 @@ kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/security.py --repo <root> --base 
 It scans the files changed since `<ref>`, untracked ones included, once and
 prints one line: 100 % is safe, each critical, high, medium and low finding
 costs 50, 25, 10 and 2. Pass the value as `--security` and the `critical <n>`
-count as `--critical` to `score.py`. A complete run is cached. Run long
-scans in the background, the log outside the repository.
+count as `--critical` to `score.py`. A complete run is cached; `--no-cache`
+neither reads nor keeps one. Run long scans in the background, the log
+outside the repository.
 
 - Exit 0: 100 %. Exit 3: below 100 without a critical; the score gate asks
   the operator. Exit 1: a critical; the gate forbids the commit. Exit 2: usage.

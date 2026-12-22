@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from scope import Usage, changed, git, git_env
+from scope import UNSCANNED, Usage, changed, git, git_env
 
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
@@ -299,14 +299,14 @@ def docs_only(root: Path, plan: dict) -> bool:
         plan: The derived plan.
 
     Returns:
-        True when the range has no seed and every added, changed, deleted or
+        True when MEDUSA found nothing in the range and every added, changed, deleted or
         renamed path is documentation: no build input, no agent instruction,
         nothing under an agent directory and nothing a non-documentation
         file names, names a folder of or matches with a glob; False when a
         manifest, container file or grep result of either end is no text it
         can decode.
     """
-    if plan["seeds"]:
+    if any(seed["rule"] != UNSCANNED for seed in plan["seeds"]):
         return False
     start, end = plan["range"].split("..")
     try:

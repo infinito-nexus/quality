@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -6,6 +7,7 @@ import subprocess
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import NamedTuple
 
 from scope import PRIVATE, Usage, owned, put
 
@@ -18,12 +20,34 @@ BOUND = ("tree", "range", "upstream", "profile", "budget")
 MARKER = "audit-binding.json"
 FINDINGS = "findings.json"
 LEDGER = "coverage-ledger.json"
+METADATA = "run-metadata.json"
+EVIDENCE = (FINDINGS, LEDGER, METADATA)
+AGENTS = "agents"
+COMPLETE = "complete"
 VALIDATORS = {FINDINGS: "validate-findings.cjs", LEDGER: "validate-coverage-ledger.cjs"}
 HUNT_WAVE = 1
 COVERAGE_WAVE = 2
 REASON_CHARS = 200
 LISTED = 5
 INPUT_BYTES = 5 * 1024 * 1024
+
+
+class Run(NamedTuple):
+    """
+    Attributes:
+        findings: The validated findings.
+        ledger: The validated coverage ledger.
+        judgement: The verdict and severity counts, the ledger's unit
+            statuses and the sha256 of every EVIDENCE file as read.
+        blocked: Whether the audit blocks the release.
+        rooted: The agents that own a directory of the run.
+    """
+
+    findings: list
+    ledger: list
+    judgement: dict
+    blocked: bool
+    rooted: set
 
 
 def listed(names: list) -> str:
@@ -211,21 +235,67 @@ def counted(findings: list) -> tuple[dict, dict]:
     return verdicts, severities
 
 
-def judged(plan: dict, folder: Path) -> tuple[list, dict, bool]:
+def completed(plan: dict, data: bytes) -> None:
+    """
+    Args:
+        plan: The derived plan.
+        data: The bytes of run-metadata.json.
+
+    Raises:
+        Usage unless the run's own metadata calls it complete for the plan's
+        tree and profile, with full coverage and no reason it stopped: the
+        files of another tree's run never attest this one, and units that read
+        covered never outvote a coordinator that recorded a skipped critic.
+    """
+    try:
+        metadata = json.loads(data)
+    except (ValueError, RecursionError):
+        metadata = None
+    if not isinstance(metadata, dict):
+        raise Usage(f"{METADATA} holds no JSON object")
+    wanted = {"source_ref": (plan["tree"],), "run_status": (COMPLETE,), "profile": (plan["profile"],), "coverage_complete": (None, True), "incomplete_reason": (None,)}
+    for key, allowed in wanted.items():
+        value = metadata.get(key)
+        if not any(value is item or type(value) is str and value == item for item in allowed):
+            raise Usage(f"the audit is unfinished or of another tree than {plan['tree']}: {METADATA} records {key} {json.dumps(value)[:REASON_CHARS]}")
+
+
+def roots(run: Path) -> set[str]:
+    """
+    Args:
+        run: The run-<tree> directory.
+
+    Returns:
+        The name of every directory below its AGENTS folder, where each
+        hunter and verifier gets one, no link followed; none without it.
+    """
+    try:
+        directory = os.open(run / AGENTS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return set()
+    except OSError as error:
+        raise Usage(f"{run / AGENTS} is no directory of its own ({error.strerror})") from None
+    try:
+        with os.scandir(directory) as entries:
+            return {entry.name for entry in entries if entry.is_dir(follow_symlinks=False)}
+    finally:
+        os.close(directory)
+
+
+def judged(plan: dict, folder: Path) -> Run:
     """
     Args:
         plan: The derived plan.
         folder: The output directory holding run-<tree>.
 
     Returns:
-        The validated findings, the verdict and severity counts with the
-        ledger's unit statuses, and whether the audit blocks: an unvalidated
-        record, a confirmed critical or high finding, or a blocked unit or
-        archived attempt. Refused unless run-<tree> carries the binding
-        prepare wrote for this tree, range, upstream, profile and budget.
+        The run, once run-<tree> carries the binding prepare wrote for this
+        tree, range, upstream, profile and budget. An unvalidated record, a
+        confirmed critical or high finding, or a blocked unit or archived
+        attempt blocks it.
     """
     run = run_dir(folder, plan)
-    files = contents(run, (MARKER, FINDINGS, LEDGER))
+    files = contents(run, (MARKER, *EVIDENCE))
     try:
         marker = json.loads(files[MARKER])
     except ValueError:
@@ -234,7 +304,9 @@ def judged(plan: dict, folder: Path) -> tuple[list, dict, bool]:
         raise Usage(f"{run} holds no binding of {plan['range']} at tree {plan['tree']}: only the run prepare started for this request attests")
     findings, ledger = validated(run, files, plan)
     finished(plan, findings, ledger)
+    completed(plan, files[METADATA])
     verdicts, severities = counted(findings)
     blocked = verdicts["needs_validation"] or any(severities[name] for name in BLOCKING) or any(state["status"] == "blocked" for state in states(ledger))
     coverage = dict(sorted(Counter(unit["status"] for unit in ledger).items()))
-    return findings, {"verdicts": verdicts, "severities": severities, "coverage": coverage}, bool(blocked)
+    digests = {name: hashlib.sha256(files[name]).hexdigest() for name in EVIDENCE}
+    return Run(findings, ledger, {"verdicts": verdicts, "severities": severities, "coverage": coverage, "sha256": digests}, bool(blocked), roots(run))

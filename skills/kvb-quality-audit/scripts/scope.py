@@ -7,6 +7,8 @@ from pathlib import Path
 
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+MOVE_FIELDS = 3
+UNSCANNED = "NOT-COVERED"
 SHARED_WRITE = 0o022
 PRIVATE = 0o700
 WRITTEN = 0o600
@@ -294,3 +296,14 @@ def changed(root: Path, start: str, end: str) -> list[str]:
 
 def deleted(root: Path, start: str, end: str) -> list[str]:
     return names(git(root, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "--diff-filter=D", "-z", start, end))
+
+
+def moved(root: Path, start: str, end: str) -> set[str]:
+    """
+    Returns:
+        Every path that holds the bytes and the mode of a path the range
+        deletes; a copy, an edit and a changed mode are none.
+    """
+    output = git(root, "diff", "--raw", "--find-renames=100%", "--ignore-submodules=none", "--diff-filter=R", "-z", start, end)
+    rows = zip(*[iter(output.split("\0"))] * MOVE_FIELDS)
+    return {target for modes, _source, target in rows if modes.removeprefix(":").split()[0] == modes.split()[1]}

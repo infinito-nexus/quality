@@ -4,6 +4,7 @@ Args:
     --repo: git repository whose working tree holds the change.
     --base: git ref the change starts from.
     --json: print the figures as JSON instead of the line.
+    --no-cache: run medusa even when a cached scan answers, and keep none.
     --timeout: whole seconds, 1 to CEILING, each medusa scanner may spend on
         one file, handed to medusa as KNOB in place of any the caller set;
         default TIMEOUT.
@@ -188,6 +189,7 @@ def options() -> argparse.Namespace:
     parser.add_argument("--repo", required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--timeout", type=seconds, default=TIMEOUT)  # nocheck: clean.default-value -- --timeout is optional by contract, TIMEOUT its documented value
     parser.add_argument("--deadline", type=seconds, default=DEADLINE)  # nocheck: clean.default-value -- --deadline is optional by contract, DEADLINE its documented value
     return parser.parse_args()
@@ -219,12 +221,13 @@ def main() -> int:
     root = repository(args.repo, args.base)
     found = places()
     reviewed = accepted(root)
+    cache = None if args.no_cache else shelf(found.council)
     tool = medusa(found.pins)
     if tool is None:
         return problem("medusa missing", args.json)
     print(f"security: medusa {tool[0]} from {tool[1]}", file=sys.stderr)
     try:
-        scanned, every, missed = scan(tool[0], root, args.base, shelf(found.council), Budget(args.timeout, args.deadline))
+        scanned, every, missed = scan(tool[0], root, args.base, cache, Budget(args.timeout, args.deadline))
     except Unreadable as error:
         return problem(f"medusa report unreadable: {error}", args.json)
     except Incomplete as error:

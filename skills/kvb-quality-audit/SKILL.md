@@ -12,21 +12,16 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 
 ## Steps
 
-1. **MEDUSA first.** With `<start>` the commit id of the newest plain
-   `vX.Y.Z` tag (no prerelease, nightly or four-part tag) on the
-   first-parent line of HEAD whose signature `git verify-tag` accepts,
-   `git rev-parse 'refs/tags/<tag>^{commit}'` and never the bare name a
-   same-named ref can shadow (the `range` start of the plan that step 2
-   prints; an unsigned or unverifiable tag never counts, and without a
-   verifiable one pass `--range`) or the start of the range you were given:
-   `security.py --repo <root> --base <start> --json` of `kvb-quality-security`,
-   run on a clean checkout of the range end, its output saved to a file
-   outside the work tree.
-2. **Prepare.**
+1. **Prepare.**
 
    ```bash
-   audit.py prepare --repo <root> --out <dir> --budget <n> --medusa <report> [--range <a>..<b>] [--profile quick|standard|deep]
+   audit.py prepare --repo <root> --out <dir> --budget <n> [--range <a>..<b>] [--profile quick|standard|deep]
    ```
+
+   Without `--range` it starts at the commit of the newest plain `vX.Y.Z`
+   tag (no prerelease, nightly or four-part tag) on the first-parent line of
+   HEAD whose signature `git verify-tag` accepts; without a verifiable one
+   pass `--range`.
 
    `<dir>` lies under your home or in a git-ignored directory of the target,
    never `~/security-audit-skill`, and neither it nor a directory on its
@@ -38,19 +33,29 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    else. In a sandbox whose user namespace maps no root, every other user's
    directories show up as the overflow uid; such a directory counts only
    when nobody but its owner can write it, so a sticky `/tmp` is refused
-   there.
-   `<report>` lies outside `<dir>` and outside the work tree, every seed's
-   `sha1` must be that of the line it names at the range end (the report
-   names no repository or commit, so its line digests bind it), and a
-   range that changes no file is refused.
+   there. A range that changes no file is refused.
 
-   A printed document with a `verdict` key means the audit is done; start
-   no agent. It is one of two things:
+   `upstream/` and the scripts of `kvb-quality-security` under
+   `~/.agents/skills` must equal those beside the copy that runs, since the
+   plan and the accept commands name the installed ones: a release may run
+   `audit.py` from a private copy it deletes afterwards.
+
+   No MEDUSA report is handed in: prepare and attest each run
+   `security.py --no-cache` of `kvb-quality-security` on a private checkout
+   of the range end and keep the report as `<dir>/medusa-<tree>.json`. Its
+   findings in changed files are the `seeds`, as is every changed regular
+   file MEDUSA never reads (rule `NOT-COVERED`), unless the range only moved
+   it. A range in which MEDUSA reads no file at all is refused. The budget has to fund four
+   reconnaissance agents, one hunter, one critic (two past `quick`) and one
+   verifier (two past `quick`) per MEDUSA finding, at least one. Which
+   `medusa` ran, and from where, goes to stderr.
+
+   A printed document with a `verdict` key means this request has its
+   verdict; start no agent. It is one of two things:
    - the stored attestation of the same tree, range, upstream, profile and
-     budget, once its `run-<tree>` still supports its verdict, counts and
-     `accepted` rows through the gates of step 4, it holds exactly the
-     keys attest writes and its `invocations` stay within the budget;
-   - a `skipped: docs-only` attestation: a range without seeds whose added,
+     budget, once it is still exactly what attest would write from its
+     `run-<tree>` and today's MEDUSA report through the gates of step 3;
+   - a `skipped: docs-only` attestation: a range without a MEDUSA finding whose added,
      changed, deleted and renamed paths are all documentation: images, texts
      under `docs/`, `doc/` or `documentation/`, and top-level README,
      CHANGELOG, LICENSE-style files with a `.md`, `.txt` or `.rst` suffix
@@ -78,7 +83,7 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    request's tree, range, upstream, profile and budget, and printed the plan
    `<dir>/plan-<tree>.json`, the agents' copy; attest never reads it back.
    An existing `run-<tree>` without that binding is refused: remove it.
-3. **Audit.** Run the upstream `SKILL.md` (path in the plan's `skill`) in full
+2. **Audit.** Run the upstream `SKILL.md` (path in the plan's `skill`) in full
    audit mode on the plan:
    - scope: a diff between the two refs of `range`, the plan's `files` plus
      the trust-boundary neighbours reconnaissance names, nothing else;
@@ -89,47 +94,63 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      invocation of every phase;
    - `quick` adds one coverage wave (wave 2) after its final critic: hunters
      only for changed files no wave-1 unit reviewed, so the reviewed-path
-     gate of step 4 can pass; no other second wave;
+     gate of step 3 can pass; no other second wave;
    - prior `deferred` units of an earlier run on the same files are wave-1
      work, never deferred again unread;
-   - output: `<dir>/run-<tree>`, so `findings.json` and
-     `coverage-ledger.json` land there as regular files; keep
-     `audit-binding.json`, and never link or copy in another run;
+   - output: `<dir>/run-<tree>`, so `findings.json`,
+     `coverage-ledger.json` and `run-metadata.json` land there as regular
+     files; keep `audit-binding.json`, and never link or copy in another run.
+     `source_ref` of `run-metadata.json` is the plan's `tree`;
    - seeds: every entry of the plan's `seeds` enters candidate validation,
-     and its record keeps the seed's `fingerprint`;
+     and its record keeps the seed's `fingerprint`; a `NOT-COVERED` seed is
+     a file to read whole, its record names the path and says what was found;
    - also hunt holes in this skill's own logic and trust handling;
    - target code runs only under the upstream sandbox rules; without an
      enforceable sandbox the step is a `needs_validation` record;
    - models per `kvb-org-perform`; a phase that runs Docker or a test suite
      goes through `queue.py hold` of `kvb-org-queue`.
-4. **Attest.**
+3. **Attest.**
 
    ```bash
-   audit.py attest --repo <root> --out <dir> --budget <n> --medusa <report> [--range <a>..<b>] [--profile quick|standard|deep] --invocations <n> --tokens <n> --minutes <n>
+   audit.py attest --repo <root> --out <dir> --budget <n> [--range <a>..<b>] [--profile quick|standard|deep] --invocations <n> --tokens <n> --minutes <n>
    ```
 
-   With the options of step 2 it derives the plan again from the
-   repository and reads `<dir>/run-<tree>` through a descriptor, never
+   With the options of step 1 it derives the plan and the MEDUSA report
+   again from the repository and reads `<dir>/run-<tree>` through a descriptor, never
    through a symbolic link, only when its `audit-binding.json` names this
-   request. It validates the bytes of both files it read with the
-   upstream validators (needs `node`) and refuses:
+   request. It validates the bytes of the findings and the ledger it read
+   with the upstream validators (needs `node`) and refuses:
+   - a run whose `run-metadata.json` does not hold the plan's `tree` as
+     `source_ref`, `run_status: "complete"` and the plan's `profile`, or holds `coverage_complete: false` or an
+     `incomplete_reason`;
+   - more `--invocations` than the budget, or fewer than the agents the
+     ledger and `agents/` name or than the records take: four
+     reconnaissance agents, the hunters that own its units, the critics of
+     the profile and one verifier per
+     record, two for a confirmed one past `quick` (a `NOT-COVERED` record
+     that confirms nothing needs none);
    - a ledger whose `reviewed_paths` miss a changed file;
    - for `quick`, reviewed paths in a wave past 2, or a wave-2 unit that
      read a file a wave-1 unit had reviewed;
    - a seed, or a `result_fingerprints` entry of a unit or of an archived
      attempt, without a findings record;
    - a unit still `planned` or `in_progress`;
-   - a rejection whose trace and evidence never name the seed's path and
-     line;
+   - a seed's record, whatever its verdict, whose trace and evidence never
+     name the seed's path and line;
    - a rejected seed whose sha1 `security.py accept` would refuse.
 
    A `blocked` unit or archived attempt blocks like a `needs_validation`
-   record. An audit that does not block lists each rejected seed and records
-   none, since an acceptance is the operator's waiver: each seed's
+   record. An audit that does not block is `partial` while a unit is
+   `deferred` or a rejected MEDUSA finding is still reported. It lists each
+   of those findings and records none, since an acceptance is the operator's waiver: each seed's
    `security.py accept` command, with the verdict's reason stripped of
    control and format characters and this run's council root, goes to
    stderr and to `<dir>/accept-<tree>.txt`, which attest and reuse empty
-   first, so a refused run leaves no earlier command behind. When `prepare`
+   first, so a refused run leaves no earlier command behind. Once the
+   operator ran them, attest again: MEDUSA reports the finding no more, and
+   the audit can pass. A `deferred` unit needs a new audit: move `run-<tree>`
+   and the attestation away and prepare again, past `quick` when the unit
+   reads files wave 1 had read. When `prepare`
    later reuses the attestation, it refuses an `accepted` list the run no
    longer derives and writes `<dir>/accept-<tree>.txt` again from the run.
    It writes
@@ -138,18 +159,25 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 
 ## Attestation
 
-`tree`, `range`, `upstream` (commit), `profile`, `budget`, `invocations`,
-`verdicts` (`confirmed`, `needs_validation`, `rejected`), `severities` (of the
+`tree`, `range`, `upstream` (commit), `profile`, `budget`, `medusa` (the
+`sha256` of `medusa-<tree>.json`, its `seeds`, how many of them are
+`not_covered` files, and the findings the `accepted` ledger waived),
+`invocations`, `verdicts` (`confirmed`, `needs_validation`, `rejected`), `severities` (of the
 confirmed ones: `critical` to `informational`), `coverage` (live unit status
-counts), `accepted` (rule, path, line,
+counts), `sha256` (of `findings.json`, `coverage-ledger.json` and
+`run-metadata.json` as judged), `accepted` (rule, path, line,
 sha1 per refuted seed, for the operator to accept), `tokens`, `minutes` and
-`verdict`: `pass`, `blocked` or `skipped: docs-only`.
+`verdict`: `pass`, `partial`, `blocked` or `skipped: docs-only`.
+
+The digests show which bytes were judged, not who wrote them: every audit
+agent runs as the user who owns `<dir>` and the accepted ledger.
 
 ## Exit codes
 
 - 0: plan written, `pass` or `skipped: docs-only`.
 - 1: `blocked`: a confirmed critical or high finding, any
   `needs_validation` record, or any `blocked` ledger unit or archived
-  attempt. The release stops.
-- 2: usage, lock, range, budget, ownership, binding, validation,
-  unfinished-audit or stored-attestation error.
+  attempt; or `partial`: a deferred unit or a rejected MEDUSA finding the
+  operator has not accepted. The release stops.
+- 2: usage, lock, install, range, MEDUSA, budget, ownership, binding,
+  validation, unfinished-audit or stored-attestation error.

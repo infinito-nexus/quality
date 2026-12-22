@@ -1,40 +1,47 @@
 #!/usr/bin/env kvb-quality-python
 """
 Args:
-    prepare --repo DIR --out DIR --budget N --medusa FILE [--range A..B] [--profile NAME]:
-        verifies the vendored upstream against lock.json, resolves the range
-        (newest vX.Y.Z tag on the first-parent line of HEAD whose signature
-        `git verify-tag` accepts, to HEAD, by default), then prints the
-        stored attestation of the same request once its run supports it,
-        its `accepted` rows and run counters included, and writes
+    prepare --repo DIR --out DIR --budget N [--range A..B] [--profile NAME]:
+        verifies the vendored upstream, here and in ~/.agents/skills,
+        against lock.json and the installed security.py against the one
+        beside it, resolves the range (newest vX.Y.Z tag on the first-parent
+        line of HEAD whose signature `git verify-tag` accepts, to HEAD, by
+        default), takes the MEDUSA report of the range itself, on a private
+        checkout of the range end and without the scan cache, keeps it as
+        <out>/medusa-<tree>.json, then prints the stored attestation of the
+        same request once its run and the report support it and writes
         <out>/accept-<tree>.txt again from that run, writes a
-        `skipped: docs-only` attestation, or creates <out>/run-<tree> bound
-        to the request and writes the audit plan <out>/plan-<tree>.json with
-        the MEDUSA seeds of the changed files. FILE is the
-        `security.py --json` report of the range, lies outside DIR and the
-        work tree, and every seed's sha1 must name its line at the range
-        end; DIR must be yours, writable by no one else, reached through no
-        symbolic link and under directories no other user can change.
-    attest --repo DIR --out DIR --budget N --medusa FILE [--range A..B] [--profile NAME] --invocations N --tokens N --minutes N:
-        derives the plan again from the same options (the plan file in DIR is
-        the agents' copy and never read back), reads <out>/run-<tree> only
-        when it is no link and carries the binding prepare wrote, validates
-        its findings.json and coverage-ledger.json with the upstream
-        validators, refuses an audit that left a seed, a candidate
-        or a unit unfinished or a seed whose sha1 `security.py accept`
-        would refuse, lists every rejected MEDUSA seed of a non-blocked
-        audit under `accepted`, records none itself, prints each seed's
-        `security.py accept` command, its reason stripped of control and
-        format characters, under this run's council root on stderr and in
+        `skipped: docs-only` attestation, or refuses a budget that funds no
+        verifier per MEDUSA finding, creates <out>/run-<tree> bound to the
+        request and writes the audit plan <out>/plan-<tree>.json. Its seeds
+        are the MEDUSA findings of the changed files and the changed files
+        MEDUSA never reads. DIR must be yours, writable by no one else,
+        reached through no symbolic link and under directories no other
+        user can change.
+    attest --repo DIR --out DIR --budget N [--range A..B] [--profile NAME] --invocations N --tokens N --minutes N:
+        derives the plan and the report again from the same options (the
+        files in DIR are the agents' copies and never read back), reads
+        <out>/run-<tree> only when it is no link and carries the binding
+        prepare wrote, validates its findings.json and coverage-ledger.json
+        with the upstream validators, refuses a run its run-metadata.json
+        does not call complete, an audit that left a seed, a candidate or a
+        unit unfinished, fewer invocations than its agents and records take
+        or a seed whose sha1 `security.py accept` would refuse, lists every
+        rejected MEDUSA finding of a non-blocked audit under `accepted`,
+        records none itself, prints each one's `security.py accept` command
+        of the installed script, its reason stripped of control and format
+        characters, under this run's council root on stderr and in
         <out>/accept-<tree>.txt for the operator, which a refused run leaves
-        empty, and writes <out>/attestation-<tree>.json.
+        empty, and writes <out>/attestation-<tree>.json with the sha256 of
+        the report and of every file of the run it read.
 
 Output:
     The plan or attestation as JSON on stdout.
 
 Exit codes:
-    0 plan written, pass or skipped; 1 blocked; 2 usage, lock, range,
-    budget, ownership, binding, validation, unfinished-audit or
+    0 plan written, pass or skipped; 1 blocked, or partial while a unit is
+    deferred or an accept row is pending; 2 usage, lock, install, range,
+    MEDUSA, budget, ownership, binding, validation, unfinished-audit or
     stored-attestation error.
 """
 
@@ -50,8 +57,8 @@ from pathlib import Path
 from docscope import docs_only
 from rundir import SEVERITIES, VERDICTS, judged, started
 from scope import (
+    UNSCANNED,
     Usage,
-    blob,
     changed,
     deleted,
     git,
@@ -62,6 +69,8 @@ from scope import (
     shell_word,
     toplevel,
 )
+from seeding import SECURITY, bound, canonical, scanned, seeds
+from staffing import funded, staffed
 
 from quality import printable
 from quality.agent import ledger as shared
@@ -70,81 +79,72 @@ from quality.agent.state import root as council_root
 SKILL = Path(__file__).resolve().parents[1]
 UPSTREAM = SKILL / "upstream"
 LOCK = SKILL / "lock.json"
-ACCEPT = SKILL.parent / "kvb-quality-security" / "scripts" / "security.py"
+INSTALL = Path(".agents") / "skills"
 PROFILES = ("quick", "standard", "deep")
 SKIPPED = "skipped: docs-only"
-SEED = "medusa:{rule}:{place}"
+STOPS = frozenset({"blocked", "partial"})
+REINSTALL = "run `make install` of this quality version, then prepare again"
 REUSED = ("tree", "range", "upstream", "profile", "budget")
 COUNTERS = ("invocations", "tokens", "minutes")
 REASON_CHARS = 200
 CONTROL = frozenset({"Cc", "Cf"})
 
 
-def verified_upstream() -> dict:
+def verified_upstream(folder: Path) -> dict:
     """
+    Args:
+        folder: The upstream directory of the running copy or of the install.
+
     Returns:
-        lock.json, once every vendored file matches its sha256 and the
-        upstream directory holds no other file.
+        The running copy's lock.json, once every vendored file in folder
+        matches its sha256 and folder holds no other file.
     """
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     digests = {item["name"]: item["sha256"] for item in lock["files"]}
-    present = sorted(path.name for path in UPSTREAM.iterdir())
-    if present != sorted(digests):
-        raise Usage(f"{UPSTREAM} holds {present}, lock.json names {sorted(digests)}")
-    for name, digest in digests.items():
-        if hashlib.sha256((UPSTREAM / name).read_bytes()).hexdigest() != digest:
-            raise Usage(f"{UPSTREAM / name} differs from lock.json")
+    try:
+        present = sorted(path.name for path in folder.iterdir())
+        if present != sorted(digests):
+            raise Usage(f"{folder} holds {present}, lock.json names {sorted(digests)}")
+        for name, digest in digests.items():
+            if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:
+                raise Usage(f"{folder / name} differs from lock.json")
+    except OSError as error:
+        raise Usage(f"{folder} cannot be read ({error.strerror}): {REINSTALL}") from None
     return lock
 
 
-def fingerprint(item: dict) -> str:
-    place = hashlib.sha256(f"{item['path']}\0{item['line']}\0{item['sha1']}".encode()).hexdigest()
-    return SEED.format(rule=item["rule"], place=place)
-
-
-def seeds(report: Path, root: Path, end: str, files: list[str]) -> list[dict]:
+def installed(source: Path) -> Path:
     """
     Args:
-        report: The `security.py --json` report of the range.
-        root: The target's work tree.
-        end: The range's end commit.
-        files: The range's changed files.
+        source: A file or folder of the running copy's skills directory.
 
     Returns:
-        One candidate per MEDUSA finding in a changed file, with the
-        fingerprint the audit must keep for it; the fingerprint binds rule,
-        path, line and line digest, so identical lines never share one.
+        Its path in ~/.agents/skills, where scripts/install.sh keeps the
+        skills. The running copy may be the private one kvb-release-cut
+        deletes as soon as audit.py ends, so no path of it is ever handed to
+        an agent or the operator.
     """
-    try:
-        findings = json.loads(report.read_text(encoding="utf-8"))["findings"]
-        kept = {
-            fingerprint(item): {key: item[key] for key in ("rule", "path", "line", "sha1", "severity")}
-            for item in findings
-            if item["path"] in files
-        }
-        for seed in kept.values():
-            taken(report, root, end, seed)
-        return [{"fingerprint": name, **seed} for name, seed in sorted(kept.items())]
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise Usage(f"--medusa {report} is no security.py --json report ({type(error).__name__})") from None
+    return Path.home() / INSTALL / source.relative_to(SKILL.parent)
 
 
-def taken(report: Path, root: Path, end: str, seed: dict) -> None:
+def acceptor() -> Path:
     """
-    Raises:
-        Usage when the seed's sha1 is not that of the line it names at the
-        range end: the report carries no repository, base or commit, so its
-        line digests are what binds it to the audited tree, and a report of
-        another repository, range or checkout never seeds this audit.
+    Returns:
+        The installed security.py, once its folder holds the scripts of the
+        running copy byte for byte; Usage when it is missing or differs.
     """
+    path = installed(SECURITY)
     try:
-        data = blob(root, end, seed["path"])
-    except Usage:
-        data = b""
-    text = data.decode("utf-8", errors="replace")
-    problem = shared.refusal(text, seed["path"], seed["line"], seed["sha1"])
-    if problem is not None:
-        raise Usage(f"--medusa {report} was not taken at {end}: {problem}")
+        same = scripts(path.parent) == scripts(SECURITY.parent)
+    except OSError:
+        same = False
+    if not same:
+        raise Usage(f"{path} is missing or differs from the running copy: {REINSTALL}")
+    return path
+
+
+def scripts(folder: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in folder.glob("*.py")}
 
 
 def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
@@ -156,10 +156,11 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         The target's work tree, the output directory and the plan, derived
         from the repository and the options alone.
     """
-    lock = verified_upstream()
+    lock = verified_upstream(UPSTREAM)
+    verified_upstream(installed(UPSTREAM))
+    acceptor()
     root = toplevel(args.repo)
     folder = output_dir(root, args.out)
-    report = Path(args.medusa).resolve()
     start, end = resolved_range(root, args.range)
     first, last = pinned(root, start, end)
     plan = {
@@ -169,17 +170,17 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "profile": args.profile,
         "budget": args.budget,
         "out": str(folder),
-        "skill": str(UPSTREAM / "SKILL.md"),
+        "skill": str(installed(UPSTREAM) / "SKILL.md"),
     }
     with refusing(folder, plan):
-        for place, name in ((folder, "--out"), (root, "the work tree of --repo")):
-            if report.is_relative_to(place):
-                raise Usage(f"--medusa {report} lies in {name}, which the audit agents write")
         plan["files"] = changed(root, first, last)
         if not plan["files"]:
             raise Usage(f"{start}..{end} changes no file")
         plan["deleted"] = deleted(root, first, last)
-        plan["seeds"] = seeds(report, root, last, plan["files"])
+        report = scanned(root, first, last)
+        plan["seeds"] = seeds(report, root, first, last, plan["files"])
+        plan["medusa"] = bound(report, plan["seeds"])
+        put(folder, f"medusa-{plan['tree']}.json", canonical(report))
     return root, folder, plan
 
 
@@ -208,6 +209,7 @@ def attestation(plan: dict, verdict: str, run: dict) -> dict:
         "upstream": plan["upstream"],
         "profile": plan["profile"],
         "budget": plan["budget"],
+        "medusa": plan["medusa"],
         **run,
         "verdict": verdict,
     }
@@ -219,6 +221,7 @@ def empty_run() -> dict:
         "verdicts": dict.fromkeys(VERDICTS, 0),
         "severities": dict.fromkeys(SEVERITIES, 0),
         "coverage": {},
+        "sha256": {},
         "accepted": [],
         "tokens": 0,
         "minutes": 0,
@@ -227,7 +230,7 @@ def empty_run() -> dict:
 
 def emitted(document: dict) -> int:
     print(json.dumps(document, indent=2, sort_keys=True))
-    return 1 if document["verdict"] == "blocked" else 0
+    return 1 if document["verdict"] in STOPS else 0
 
 
 def written(folder: Path, document: dict) -> int:
@@ -235,20 +238,23 @@ def written(folder: Path, document: dict) -> int:
     return emitted(document)
 
 
-def within(invocations: int, budget: int) -> None:
-    if invocations > budget:
-        raise Usage(f"{invocations} agent invocations exceed the budget of {budget}")
-
-
-def supported(root: Path, folder: Path, plan: dict) -> tuple[str, dict, list[str]]:
+def supported(root: Path, folder: Path, plan: dict, invocations: int) -> tuple[str, dict, list[str]]:
     """
     Returns:
-        The verdict, the counts and `accepted` rows, and the accept commands
-        run-<tree> supports, through the gates attest and reuse share.
+        The verdict, the counts, digests and `accepted` rows, and the accept
+        commands run-<tree> supports, through the gates attest and reuse
+        share. A run that does not block stays partial while a unit is
+        deferred or a rejected MEDUSA seed waits for the operator: only a
+        report that no longer lists the seed, since its row is recorded,
+        turns it into a pass.
     """
-    findings, judgement, blocked = judged(plan, folder)
-    rows, commands = offered(root, plan, findings, blocked)
-    return ("blocked" if blocked else "pass"), judgement | {"accepted": rows}, commands
+    funded(plan)
+    run = judged(plan, folder)
+    staffed(plan, invocations, run.findings, run.ledger, run.rooted)
+    rows, commands = ([], []) if run.blocked else accepted(root, plan, run.findings)
+    unfinished = rows or "deferred" in run.judgement["coverage"]
+    verdict = "blocked" if run.blocked else "partial" if unfinished else "pass"
+    return verdict, run.judgement | {"accepted": rows}, commands
 
 
 def stored_request(stored: Path, plan: dict) -> dict | None:
@@ -268,18 +274,15 @@ def stored_request(stored: Path, plan: dict) -> dict | None:
     return document
 
 
-def counters(stored: Path, document: dict, plan: dict) -> None:
+def counters(stored: Path, document: dict) -> dict:
     """
-    Raises:
-        Usage when the stored attestation holds another set of keys than
-        attest writes, a run counter that is no whole number, or more agent
-        invocations than the budget, which attest refuses as well.
+    Returns:
+        The run counters of the stored attestation; Usage when one is
+        missing or no whole number.
     """
-    if set(document) != set(attestation(plan, SKIPPED, empty_run())):
-        raise Usage(f"{stored} disagrees with what its run supports: remove it and attest again")
-    if not all(type(document[key]) is int and document[key] >= 0 for key in COUNTERS):
+    if not all(type(document.get(key)) is int and document[key] >= 0 for key in COUNTERS):
         raise Usage(f"{stored} holds no whole numbers for {', '.join(COUNTERS)}: remove it and attest again")
-    within(document["invocations"], plan["budget"])
+    return {key: document[key] for key in COUNTERS}
 
 
 def reused(root: Path, folder: Path, plan: dict) -> dict | None:
@@ -290,10 +293,10 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
         plan: The derived plan.
 
     Returns:
-        The stored attestation of the same request, None without one; a
-        stored verdict, count, counter or `accepted` row its run, budget or
-        range no longer supports is refused through the gates attest runs,
-        since the audit agents can write the output directory.
+        The stored attestation of the same request, None without one; one
+        that is not what attest would write from its counters, run, budget,
+        range and MEDUSA report now is refused through the gates attest
+        runs, since the audit agents can write the output directory.
         accept-<tree>.txt is emptied first and written again from the run
         only once the attestation holds, so no line added after attest
         survives, not even a refused reuse.
@@ -303,14 +306,15 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
     if document is None:
         return None
     handed(folder, plan, [])
-    counters(stored, document, plan)
-    if document["verdict"] == SKIPPED:
+    run = counters(stored, document)
+    if document.get("verdict") == SKIPPED:
         if not docs_only(root, plan):
             raise Usage(f"{stored} exempts a range the classifier no longer exempts: remove it and prepare again to plan the full audit")
-        expected, derived, commands = SKIPPED, {"accepted": []}, []
+        expected, commands = attestation(plan, SKIPPED, empty_run()), []
     else:
-        expected, derived, commands = supported(root, folder, plan)
-    if document["verdict"] != expected or any(document[key] != value for key, value in derived.items()):
+        verdict, derived, commands = supported(root, folder, plan, run["invocations"])
+        expected = attestation(plan, verdict, run | derived)
+    if document != expected:
         raise Usage(f"{stored} disagrees with what its run supports: remove it and attest again")
     handed(folder, plan, commands)
     return document
@@ -324,6 +328,7 @@ def prepare(args: argparse.Namespace) -> int:
         return emitted(document)
     if docs_only(root, plan):
         return written(folder, attestation(plan, SKIPPED, empty_run()))
+    funded(plan)
     started(folder, plan)
     put(folder, f"plan-{plan['tree']}.json", json.dumps(plan, indent=2, sort_keys=True))
     print(json.dumps(plan, indent=2, sort_keys=True))
@@ -345,19 +350,22 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
     Returns:
         The seeds a rejected verdict refuted and, per seed, the
         `security.py accept` command that records it under this run's
-        council root; nothing is recorded here. A rejection whose trace and
-        evidence never name the seed's path and line, or a seed whose sha1
-        `security.py accept` would refuse, is refused.
+        council root; nothing is recorded here. A record of a seed whose trace
+        and evidence never name its path and line, or a seed whose sha1
+        `security.py accept` would refuse, is refused. The seed of a file
+        MEDUSA never reads names no finding to accept, so it gets no row.
     """
     by_print = {seed["fingerprint"]: seed for seed in plan["seeds"]}
-    council = f"AGENTS_COUNCIL_ROOT={council_root()}"
+    accept = ["env", f"AGENTS_COUNCIL_ROOT={council_root()}", str(acceptor()), "accept", "--repo", str(root)]
     rows, commands = [], []
     for item in findings:
         seed = by_print.get(item["fingerprint"])
-        if item["verdict"] != "rejected" or seed is None:
+        if seed is None:
             continue
         if not traced(item, seed):
-            raise Usage(f"rejected {seed['fingerprint']} never names {seed['path']}:{seed['line']} in its trace or evidence")
+            raise Usage(f"the {item['verdict']} record of {seed['fingerprint']} never names {seed['path']}:{seed['line']} in its trace or evidence")
+        if item["verdict"] != "rejected" or seed["rule"] == UNSCANNED:
+            continue
         problem = shared.refusal(shared.readable(root / seed["path"]), seed["path"], seed["line"], seed["sha1"])
         if problem is not None:
             raise Usage(f"security.py accept would refuse {seed['fingerprint']}: {problem}")
@@ -365,7 +373,7 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
         flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", printable(f"audit: {reason}")]
         if seed["line"] is not None:
             flags += ["--line", str(seed["line"])]
-        commands.append(" ".join(map(shell_word, ["env", council, str(ACCEPT), "accept", "--repo", str(root), *flags])))
+        commands.append(" ".join(map(shell_word, [*accept, *flags])))
         rows.append({key: seed[key] for key in ("rule", "path", "line", "sha1")})
     return rows, commands
 
@@ -384,10 +392,6 @@ def plain(text: str) -> str:
     return " ".join("".join(char for char in text if char.isspace() or unicodedata.category(char) not in CONTROL).split())
 
 
-def offered(root: Path, plan: dict, findings: list, blocked: bool) -> tuple[list[dict], list[str]]:
-    return ([], []) if blocked else accepted(root, plan, findings)
-
-
 def handed(folder: Path, plan: dict, commands: list[str]) -> None:
     put(folder, f"accept-{plan['tree']}.txt", "".join(f"{command}\n" for command in commands))
 
@@ -396,8 +400,7 @@ def attest(args: argparse.Namespace) -> int:
     root, folder, plan = planned(args)
     handed(folder, plan, [])
     with refusing(folder, plan):
-        within(args.invocations, plan["budget"])
-        verdict, derived, commands = supported(root, folder, plan)
+        verdict, derived, commands = supported(root, folder, plan, args.invocations)
         handed(folder, plan, commands)
         run = {
             "invocations": args.invocations,
@@ -421,7 +424,7 @@ def options(argv: list[str]) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("prepare", "attest"):
         command = commands.add_parser(name)
-        for flag in ("--repo", "--out", "--medusa"):
+        for flag in ("--repo", "--out"):
             command.add_argument(flag, required=True)
         command.add_argument("--budget", type=count, required=True)
         command.add_argument("--range")

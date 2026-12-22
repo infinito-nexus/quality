@@ -99,3 +99,19 @@ class TestCache(support.SecurityCase):
         self.assertFalse(argv.exists())
         self.scan("--timeout", "7", env=self.env)
         self.assertTrue(argv.exists())
+
+    def test_no_cache_neither_reads_nor_keeps_a_scan(self):
+        self.write("app.py", "print(1)\nx = 1  # MARK-HIGH\n")
+        argv = self.bin / "argv.json"
+        folder = self.base / "council" / "security-cache"
+        fresh = self.scan("--no-cache", env=self.env)
+        self.assertFalse(folder.exists())
+        cached = self.scan(env=self.env)
+        self.assertEqual((fresh.stdout, fresh.returncode), (cached.stdout, cached.returncode))
+        [entry] = folder.glob("*.json")
+        entry.write_text("[]", encoding="utf-8")
+        argv.unlink()
+        again = self.scan("--no-cache", env=self.env)
+        self.assertEqual((again.stdout, again.returncode), (fresh.stdout, fresh.returncode))
+        self.assertTrue(argv.exists())
+        self.assertEqual(entry.read_text(encoding="utf-8"), "[]")

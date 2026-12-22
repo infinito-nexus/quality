@@ -1,0 +1,161 @@
+import contextlib
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+
+from scope import UNSCANNED, Usage, blob, moved
+
+from quality import printable
+from quality.agent import ledger as shared
+from quality.agent.diff import DiffError, isolated_git
+
+SECURITY = Path(__file__).resolve().parents[2] / "kvb-quality-security" / "scripts" / "security.py"
+SEED = "medusa:{rule}:{place}"
+SEED_KEYS = ("rule", "path", "line", "sha1", "severity")
+LISTS = ("findings", "accepted", "not_covered")
+SCORED = frozenset({0, 1, 3})
+UNSCANNED_SEVERITY = "info"
+RAW = "* !text !eol !ident !filter !working-tree-encoding\n"
+AUTHOR = ("-c", "user.name=audit", "-c", "user.email=audit@localhost")
+REASON_CHARS = 200
+
+
+@contextlib.contextmanager
+def range_end(root: Path, start: str, end: str) -> Iterator[tuple[Path, str]]:
+    """
+    Args:
+        root: The target's work tree.
+        start: The tree id the range starts from.
+        end: The commit id the range ends at.
+
+    Returns:
+        A private repository over root's objects, checked out at end, and a
+        commit in it that holds the tree start, both gone after the block:
+        neither an uncommitted edit of root, hidden from git status or not,
+        nor a conversion its .gitattributes ask for decides what MEDUSA
+        reads.
+    """
+    located = ("rev-parse", "--path-format=absolute", "--git-path")
+    with tempfile.TemporaryDirectory(prefix="kvb-audit-") as folder:
+        copy = Path(folder) / "range"
+        try:
+            isolated_git(root, "init", "--quiet", "--template=", f"--object-format={isolated_git(root, 'rev-parse', '--show-object-format').strip()}", str(copy))
+            shallow = Path(isolated_git(root, *located, "shallow").removesuffix("\n"))
+            if shallow.is_file():
+                shutil.copyfile(shallow, copy / ".git" / "shallow")
+            for name, text in (("info/attributes", RAW), ("objects/info/alternates", isolated_git(root, *located, "objects"))):
+                (copy / ".git" / name).parent.mkdir(exist_ok=True)
+                (copy / ".git" / name).write_text(text, encoding="utf-8")
+            isolated_git(copy, "checkout", "--quiet", "--detach", end)
+            base = isolated_git(copy, *AUTHOR, "commit-tree", "-m", "range start", start).strip()
+        except DiffError as error:
+            raise Usage(f"the range cannot be checked out for MEDUSA: {error}") from None
+        yield copy, base
+
+
+def scanned(root: Path, start: str, end: str) -> dict:
+    """
+    Args:
+        root: The target's work tree.
+        start: The tree id the range starts from.
+        end: The commit id the range ends at.
+
+    Returns:
+        The LISTS of the `security.py --json` report this process takes of
+        the range itself, each sorted: no report is handed in, and the scan
+        cache, which the audit agents can write, is neither read nor filled.
+        What security.py says about the medusa it ran goes to stderr.
+    """
+    with range_end(root, start, end) as (copy, base):
+        command = [sys.executable, str(SECURITY), "--repo", str(copy), "--base", base, "--json", "--no-cache"]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+    try:
+        report = json.loads(result.stdout)
+        if result.returncode not in SCORED:
+            raise Usage(f"MEDUSA gave no complete report of the range: {report['problem']}")
+        sys.stderr.write("".join(f"{printable(line)}\n" for line in result.stderr.splitlines()))
+        return {name: sorted(report[name], key=canonical) for name in LISTS}
+    except (ValueError, KeyError, TypeError):
+        raise Usage(f"security.py exited {result.returncode} without a report: {result.stderr.strip()[-REASON_CHARS:]}") from None
+
+
+def canonical(document: object) -> str:
+    return json.dumps(document, indent=2, sort_keys=True)
+
+
+def fingerprint(item: dict) -> str:
+    place = hashlib.sha256(f"{item['path']}\0{item['line']}\0{item['sha1']}".encode()).hexdigest()
+    return SEED.format(rule=item["rule"], place=place)
+
+
+def seeds(report: dict, root: Path, start: str, end: str, files: list[str]) -> list[dict]:
+    """
+    Args:
+        report: The LISTS of scanned().
+        root: The target's work tree.
+        start: The tree id the range starts from.
+        end: The range's end commit.
+        files: The range's changed files.
+
+    Returns:
+        One candidate per MEDUSA finding in a changed file and one of the
+        rule UNSCANNED per changed file MEDUSA never reads and the range did
+        not only move, with the fingerprint the audit must keep for it; the
+        fingerprint binds rule, path, line and line digest, so identical
+        lines never share one.
+    """
+    try:
+        kept = {fingerprint(item): {key: item[key] for key in SEED_KEYS} for item in report["findings"] if item["path"] in files}
+        for seed in kept.values():
+            taken(root, end, seed)
+        rewritten = set(files) - moved(root, start, end)
+        unread = [unscanned(root, end, name) for name in report["not_covered"] if name in rewritten]
+    except (KeyError, TypeError) as error:
+        raise Usage(f"the MEDUSA report holds a malformed finding ({type(error).__name__})") from None
+    kept.update((fingerprint(seed), seed) for seed in unread)
+    return [{"fingerprint": name, **seed} for name, seed in sorted(kept.items())]
+
+
+def unscanned(root: Path, end: str, name: str) -> dict:
+    text = blob(root, end, name).decode("utf-8", errors="replace")
+    return {"rule": UNSCANNED, "path": name, "line": None, "sha1": shared.digest(text), "severity": UNSCANNED_SEVERITY}
+
+
+def taken(root: Path, end: str, seed: dict) -> None:
+    """
+    Raises:
+        Usage when the seed's sha1 is not that of the line it names at the
+        range end, so a finding of another text never seeds this audit.
+    """
+    try:
+        data = blob(root, end, seed["path"])
+    except Usage:
+        data = b""
+    text = data.decode("utf-8", errors="replace")
+    problem = shared.refusal(text, seed["path"], seed["line"], seed["sha1"])
+    if problem is not None:
+        raise Usage(f"the MEDUSA report was not taken at {end}: {problem}")
+
+
+def bound(report: dict, planned: list[dict]) -> dict:
+    """
+    Args:
+        report: The LISTS of scanned().
+        planned: The plan's seeds.
+
+    Returns:
+        What the attestation binds of the report: the sha256 of its
+        canonical() text, the seeds it gave, how many of them are files
+        MEDUSA never reads, and the findings the accepted ledger waived.
+    """
+    return {
+        "sha256": hashlib.sha256(canonical(report).encode()).hexdigest(),
+        "seeds": len(planned),
+        "not_covered": sum(seed["rule"] == UNSCANNED for seed in planned),
+        "accepted": len(report["accepted"]),
+    }
