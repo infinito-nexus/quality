@@ -1,3 +1,4 @@
+import pytest
 from quality_web import render_cache
 from quality_web.render_cache import RenderCache
 
@@ -85,6 +86,25 @@ def test_each_earlier_deadline_cancels_the_timer_it_replaces(monkeypatch):
     timers[0].fire()
     assert cache.timer is timers[-1]
     assert len(cache.pages) == 5
+
+
+def test_a_timer_that_fails_to_start_leaves_the_running_one_scheduled(monkeypatch):
+    clocked(monkeypatch, WRITTEN)
+    timers = faked_timers(monkeypatch)
+    cache = RenderCache(retention_seconds=3600)
+    cache.page(("a", 0), WRITTEN, counted([]))
+
+    class Unstartable:
+        def __init__(self, delay, action, args):
+            self.daemon = False
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(render_cache.threading, "Timer", Unstartable)
+    with pytest.raises(RuntimeError):
+        cache.page(("b", 0), WRITTEN - 60, counted([]))
+    assert (cache.timer, cache.sweep_at, timers[0].cancelled) == (timers[0], WRITTEN + 3600, False)
 
 
 def test_a_deleted_report_drops_its_cached_pages_and_keeps_the_others(monkeypatch):

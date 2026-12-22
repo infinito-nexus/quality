@@ -303,7 +303,8 @@ def test_a_replace_ref_never_changes_the_planned_files(scope, tmp_path):
     first, last = scope.pinned(repo, base, real)
     assert (first, last) == (scope.git(repo, "rev-parse", f"{base}^{{tree}}").strip(), real)
     assert scope.changed(repo, first, last) == ["app.py"]
-    honoured = subprocess.run(["git", "diff", "--name-only", base, real], cwd=repo, capture_output=True, text=True, check=True)
+    environment = {name: value for name, value in os.environ.items() if name != "GIT_NO_REPLACE_OBJECTS"}
+    honoured = subprocess.run(["git", "diff", "--name-only", base, real], cwd=repo, env=environment, capture_output=True, text=True, check=True)
     assert honoured.stdout.split() == ["README.md"]
 
 

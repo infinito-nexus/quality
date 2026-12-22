@@ -29,13 +29,12 @@ class RenderCache:
         deadline = min(deadline for deadline, _page in self.pages.values())
         if self.sweep_at is not None and self.sweep_at <= deadline:
             return
+        timer = threading.Timer(max(0.0, deadline - time.time()), self.sweep, (self.generation + 1,))
+        timer.daemon = True
+        timer.start()
         if self.timer is not None:
             self.timer.cancel()
-        self.sweep_at = deadline
-        self.generation += 1
-        self.timer = threading.Timer(max(0.0, deadline - time.time()), self.sweep, (self.generation,))
-        self.timer.daemon = True
-        self.timer.start()
+        self.timer, self.sweep_at, self.generation = timer, deadline, self.generation + 1
 
     def sweep(self, generation):
         """

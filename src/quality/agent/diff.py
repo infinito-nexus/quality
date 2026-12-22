@@ -19,7 +19,7 @@ OPTIONS = (
     "--src-prefix=a/",
     "--dst-prefix=b/",
 )
-FILTER_KEYS = ("clean", "smudge", "process")
+FILTER_OVERRIDES = (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false"))
 
 
 class DiffError(RuntimeError):
@@ -103,14 +103,16 @@ def without_filters(repo: Path, env: dict) -> dict:
 
     Returns:
         A copy of env whose config overrides blank the clean, smudge and
-        process command of every filter driver of the repository.
+        process command of every filter driver of the repository and mark
+        it not required, so git reads the file as it is instead of failing
+        on the blanked command.
     """
     blanked = dict(env)
     count = int(env["GIT_CONFIG_COUNT"])
     for name in sorted(filter_drivers(repo, env)):
-        for key in FILTER_KEYS:
+        for key, value in FILTER_OVERRIDES:
             blanked[f"GIT_CONFIG_KEY_{count}"] = f"filter.{name}.{key}"
-            blanked[f"GIT_CONFIG_VALUE_{count}"] = ""
+            blanked[f"GIT_CONFIG_VALUE_{count}"] = value
             count += 1
     blanked["GIT_CONFIG_COUNT"] = str(count)
     return blanked

@@ -114,6 +114,12 @@ def test_capped_splits_each_chunk_into_runs_of_the_file_cap():
     assert capped([["a", "b", "c"]], None) == [["a", "b", "c"]]
 
 
+@pytest.mark.parametrize("size", [0, -1, 2.5, True, "25"])
+def test_capped_refuses_a_file_cap_that_is_no_whole_number_above_zero(size):
+    with pytest.raises(QualityError, match="files_per_command"):
+        capped([["a"]], size)
+
+
 def test_public_finding_holds_only_the_allowed_fields():
     class FakeRule:
         id = "coding.x"
