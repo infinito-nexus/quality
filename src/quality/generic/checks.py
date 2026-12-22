@@ -3,7 +3,10 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
-from quality.generic.source import envfile, makecalls, makefile, maketree, scripts, testfile, unused
+from quality.generic.source import envfile, scripts, testfile, unused
+from quality.generic.source.make import calls as make_calls
+from quality.generic.source.make import reader as make_reader
+from quality.generic.source.make import tree as make_tree
 from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
 from quality.ruledata import require
 
@@ -128,10 +131,10 @@ BUILTINS = {
     "env-file-syntax": envfile.env_check(envfile.broken_lines),
     "env-key-order": envfile.env_check(envfile.unsorted_keys),
     "env-comment-lines": envfile.env_paths(envfile.comment_rows),
-    "make-phony": maketree.phony_gaps,
-    "make-missing-target": makecalls.missing_goals,
-    "make-target-order": per_file(makefile.unsorted_targets),
-    "make-comment-schema": per_file(makefile.comment_schema),
+    "make-phony": make_tree.phony_gaps,
+    "make-missing-target": make_calls.missing_goals,
+    "make-target-order": per_file(make_reader.unsorted_targets),
+    "make-comment-schema": per_file(make_reader.comment_schema),
     "import-both-forms": per_path(python.import_both_forms),
     "all-imported-name": outside_trees(python.all_imported_name),
     "mixed-tuple-return": per_file(python.mixed_tuple_return),

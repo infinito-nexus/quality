@@ -17,7 +17,7 @@ from quality.embedded.workflow import (
 )
 from quality.gate import code_hit
 from quality.generic.source.commands import TOP, Word, called, read
-from quality.generic.source.maketree import COMMAND_NAME, EXPANSION, MAKEFILES, Tree
+from quality.generic.source.make.tree import COMMAND_NAME, EXPANSION, MAKEFILES, Tree
 
 MAKES = frozenset({"make", "gmake"})
 MOVES = frozenset({"cd", "pushd"})

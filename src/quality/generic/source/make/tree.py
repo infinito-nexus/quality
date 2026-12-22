@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass, field
 
 from quality.gate import code_hit
-from quality.generic.source.makefile import (
+from quality.generic.source.make.reader import (
     PATH_MARKS,
     REFERENCE,
     Makefile,

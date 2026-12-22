@@ -1,7 +1,7 @@
 import pytest
 
-from quality.generic.source.makecalls import Calls, makefile_gaps, workflow_gaps
-from quality.generic.source.maketree import Tree, orphaned, undeclared
+from quality.generic.source.make.calls import Calls, makefile_gaps, workflow_gaps
+from quality.generic.source.make.tree import Tree, orphaned, undeclared
 from tests.unit.source import support
 
 ROOT = "all: web/x\nbuild deploy deploy-all:\n"
@@ -60,9 +60,9 @@ def test_orphaned_phony_names(files, expected):
 
 
 def test_a_script_is_followed_through_the_folders_it_enters():
-    files = {"Makefile": ROOT, "web/Makefile": "build:\n", "scripts/calls.sh": ""}
+    files = {"Makefile": ROOT, "web/Makefile": "build:\n", "scripts/calls.txt": ""}
     tree = tree_of(files)
-    script = (support.FIXTURES / "calls.sh").read_text(encoding="utf-8")
+    script = (support.FIXTURES / "calls.txt").read_text(encoding="utf-8")
     assert Calls(tree, "scripts", tree.above("scripts")).gaps(script) == [2, 4, 7, 8, 9, 10, 16, 17, 19, 24]
 
 

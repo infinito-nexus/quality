@@ -1,5 +1,6 @@
 import pytest
 
+from tests.integration.rules.patterns.support import assert_hit_and_control
 from tests.integration.support import findings_of_rule
 
 CASES = [
@@ -27,13 +28,8 @@ CASES = [
 
 @pytest.mark.parametrize("case", CASES, ids=[f"{case[0]}-{index}" for index, case in enumerate(CASES)])
 def test_a_source_rule_hits_its_line_and_not_the_control_nor_a_waived_line(target, case):
-    rule, path, hit, clean, line = case
-    target.write(path, hit)
-    target.stage()
-    assert findings_of_rule(target.check("--staged", "--json"), rule) == [(path, line)]
-    target.write(path, clean)
-    target.stage()
-    assert findings_of_rule(target.check("--staged", "--json"), rule) == []
+    assert_hit_and_control(target, case)
+    rule, path, hit = case[:3]
     target.write(path, hit)
     target.write(".qualityignore.yml", f"- rule: {rule}\n  paths: [{path}]\n  reason: kept as it is\n")
     target.stage()

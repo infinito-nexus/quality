@@ -1,6 +1,6 @@
 import pytest
 
-from quality.generic.source.makefile import (
+from quality.generic.source.make.reader import (
     TARGET,
     Makefile,
     comment_schema,
