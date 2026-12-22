@@ -73,17 +73,20 @@ def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...]
     return shared.neighbours(text, line)
 
 
-def accepted(root: Path) -> set[shared.Key]:
+def recorded(root: Path) -> tuple[list[shared.Entry], list[shared.Entry]]:
     """Args:
         root: The scanned repository's top level.
 
     Returns:
-        shared.rows() of str(root) at HEAD, the history of the scanned working
-        tree; exit 2 for an unreadable ledger or a row without rule, path and
-        sha1.
+        the ledger's entries, shared.divided() into those that hold for root
+        at HEAD, the history of the scanned working tree, and the others;
+        none hold for a repository that cannot be identified. Exit 2 for an
+        unreadable ledger or a row without rule, path and sha1.
     """
     try:
-        return shared.rows(str(root), "HEAD")
+        entries = shared.recorded()
+        here = shared.identity(str(root), "HEAD")
+        return ([], entries) if here is None else shared.divided(entries, here)
     except (ValueError, OSError) as error:
         fail(f"accepted-findings ledger: {error}")
 

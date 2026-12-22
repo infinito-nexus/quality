@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from launch import TIMED
 from ledger import fingerprint, flagged, neighbours, text_at
+from memory import NEW, fresh, lines
 from staging import located
 from words import described, texts
 
@@ -254,17 +255,17 @@ def summary_line(result: Result) -> str:
     )
 
 
-def hit_line(f: dict) -> str:
+def hit_lines(f: dict) -> list[str]:
     said = f": {f['description']}" if f["description"] else ""
-    return printable(f"- {place(f)} {f['rule'] or UNKNOWN}{said}")
+    return [f"- {NEW if fresh(f) else ''}{place(f)} {f['rule'] or UNKNOWN}{said}", *lines(f)]
 
 
 def text(result: Result) -> str:
     """Returns:
-        summary_line() and below it one line per finding that counts, with
-        its rule and what that rule looks for.
+        summary_line() and below it, per finding that counts, one line with
+        its rule and what that rule looks for and memory.lines().
     """
-    return "\n".join([summary_line(result), *map(hit_line, result.found)])
+    return "\n".join([summary_line(result), *(printable(line) for f in result.found for line in hit_lines(f))])
 
 
 def exit_code(found: list[dict]) -> int:

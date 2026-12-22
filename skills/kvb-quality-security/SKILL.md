@@ -32,7 +32,10 @@ kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/security.py --repo <root> --base 
 It scans the files changed since `<ref>`, untracked ones included, once and
 prints one line: 100 % is safe, each critical, high, medium and low finding
 costs 50, 25, 10 and 2. Below it every open hit has a line with its rule and
-what that rule looks for. Pass the value as `--security` and the `critical <n>`
+what that rule looks for. `NEW` marks one nobody judged before: read it
+closely. The others name how often the same rule and line text, or the same
+rule in that file, was accepted, last when and why; that only informs, so
+check that the old reason fits and accept the hit itself. Pass the value as `--security` and the `critical <n>`
 count as `--critical` to `score.py`. A complete run is cached. Run long
 scans in the background, the log outside the repository.
 

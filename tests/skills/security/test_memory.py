@@ -1,9 +1,25 @@
+import hashlib
 import json
 import shutil
+import subprocess
 
 from . import support
 
 REPLAY = support.REPO_ROOT / "tests" / "unit" / "fixtures" / "stubs" / "python" / "medusa_replay.py"
+
+
+LINE = "key = 1"
+NEVER = {"count": 0, "reason": None, "date": None, "elsewhere": 0}
+OTHER = {"repo": "/elsewhere", "repo_id": "f" * 40, "origin": "example.org/other/one"}
+
+
+def judged(path: str, line: str, day: int, reason: str) -> dict:
+    """
+    Returns:
+        A ledger row accepting line in path for the rule OWN.
+    """
+    sha1 = hashlib.sha1(line.encode()).hexdigest()
+    return {"rule": "OWN", "path": path, "sha1": sha1, "reason": reason, "date": f"2026-12-{day:02}T09:00:00+00:00"}
 
 
 def hit(rule: str, issue: str) -> dict:
@@ -23,6 +39,18 @@ class MemoryCase(support.SecurityCase):
                 every line holding it.
         """
         (self.bin / "replay.json").write_text(json.dumps(marks), encoding="utf-8")
+
+    def ledger(self, *rows: dict) -> None:
+        """
+        Args:
+            rows: made-up acceptances, oldest first, each of this repository
+                unless it names another one.
+        """
+        council = self.base / "council"
+        council.mkdir(mode=0o700, exist_ok=True)
+        root = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+        text = "".join(json.dumps({"repo": str(self.repo), "repo_id": root, **row}) + "\n" for row in rows)
+        (council / "security-accepted.jsonl").write_text(text, encoding="utf-8")
 
     def report(self, *flags: str) -> dict:
         """
@@ -78,4 +106,51 @@ class TestDescription(MemoryCase):
 
     def test_the_text_names_each_open_hit_with_its_rule_and_description(self):
         self.described("key = 1", "Finds keys", "Finds keys")
-        self.assertEqual(self.scan(env=self.env).stdout.splitlines()[1:], ["- low app.py:1 OWN: Finds keys", "- low app.py:1 OTHER: Finds keys"])
+        self.assertEqual(self.scan(env=self.env).stdout.splitlines()[1:], ["- NEW low app.py:1 OWN: Finds keys", "- NEW low app.py:1 OTHER: Finds keys"])
+
+
+class TestEarlier(MemoryCase):
+    def setUp(self):
+        super().setUp()
+        self.replay(("key", hit("OWN", "Finds keys")))
+        self.write("app.py", f"{LINE}\n")
+
+    def told(self) -> tuple[dict, list[str]]:
+        """
+        Returns:
+            The `earlier` of the one open hit and the lines the text prints
+            for it.
+        """
+        [found] = self.report("--json")["findings"]
+        return found["earlier"], self.scan(env=self.env).stdout.splitlines()[1:]
+
+    def test_the_same_line_text_in_another_file_names_count_last_reason_and_date(self):
+        self.ledger(judged("b.py", LINE, 9, "a test key"), judged("a.py", LINE, 2, "an older one"))
+        earlier, text = self.told()
+        last = {"count": 2, "reason": "a test key", "date": "2026-12-09T09:00:00+00:00", "elsewhere": 0}
+        self.assertEqual(earlier, {"same_line": last, "same_file": NEVER})
+        self.assertEqual(text, ["- low app.py:1 OWN: Finds keys", "  same line: accepted 2x, last 2026-12-09: a test key"])
+
+    def test_the_same_rule_in_the_same_file_is_named_apart_from_the_same_line(self):
+        self.ledger(judged("app.py", LINE, 1, "moved"), judged("app.py", "key = 2", 3, "a counter"), judged("b.py", "key = 2", 4, "no match"))
+        earlier, text = self.told()
+        self.assertEqual({kind: (past["count"], past["reason"]) for kind, past in earlier.items()}, {"same_line": (1, "moved"), "same_file": (1, "a counter")})
+        self.assertEqual(text[1:], ["  same line: accepted 1x, last 2026-12-01: moved", "  same file: accepted 1x, last 2026-12-03: a counter"])
+
+    def test_a_hit_nobody_judged_reads_new(self):
+        self.ledger({**judged("app.py", LINE, 1, "another rule"), "rule": "OTHER"}, judged("b.py", "key = 2", 1, "another line"))
+        self.assertEqual(self.told(), ({"same_line": NEVER, "same_file": NEVER}, ["- NEW low app.py:1 OWN: Finds keys"]))
+
+    def test_another_repository_adds_its_number_and_nothing_else(self):
+        self.ledger({**judged("app.py", LINE, 8, "their secret reason"), **OTHER}, {**judged("app.py", "key = 2", 8, "their secret reason"), **OTHER})
+        earlier, text = self.told()
+        self.assertEqual(earlier, {"same_line": {**NEVER, "elsewhere": 1}, "same_file": {**NEVER, "elsewhere": 1}})
+        self.assertEqual(text[1:], ["  same line: accepted 1x in other repositories", "  same file: accepted 1x in other repositories"])
+
+    def test_a_judged_hit_counts_until_its_own_path_and_line_are_accepted(self):
+        self.ledger(judged("b.py", LINE, 9, "a test key"))
+        self.assertEqual(self.report("--json")["low"], 1)
+        [found] = self.report("--json")["findings"]
+        accepted = self.accept("--rule", "OWN", "--path", "app.py", "--sha1", found["sha1"], "--line", "1", "--reason", "a test key")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertEqual(self.report("--json")["findings"], [])

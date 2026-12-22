@@ -119,7 +119,16 @@ Outputs:
         location with its rule, sha1 and description, the accepted ones and
         every file not covered.
     `- <severity> <path>:<line> <rule>: <description>` below it for every
-        finding that counts, not in --json. The description is medusa's
+        finding that counts, not in --json, with NEW before the severity when
+        no row of the ledger was accepted for its rule and line text or for
+        its rule in its file, else a line for each of the two that was:
+        `  same line: accepted <n>x, last <date>: <reason>; accepted <k>x in
+        other repositories` and `  same file: ...`, a row counted once. The
+        reason and the date are those of the last row of this repository;
+        of the others only the number is told. --json holds the same under
+        `earlier`: same_line and same_file, each with count, reason, date and
+        elsewhere. It only informs: the finding counts until accept names
+        its path and line. The description is medusa's
         message when a rule file in <its package>/rules defines the rule with
         that text, else the text such a file gives the rule. A message no
         rule file holds may quote the matched line, so words.plain() leaves
@@ -153,7 +162,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from launch import CEILING, DEADLINE, TIMEOUT, Budget, Incomplete, Stopped, medusa
-from ledger import accept, accepted, separated
+from ledger import accept, recorded, separated
+from memory import recalled
 from shelf import shelf
 from staging import fail, git
 from sweep import scan
@@ -233,7 +243,7 @@ def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
     found = places()
-    reviewed = accepted(root)
+    own, others = recorded(root)
     tool = medusa(found.pins)
     if tool is None:
         return problem("medusa missing", args.json)
@@ -246,7 +256,8 @@ def main() -> int:
         return problem(f"medusa run incomplete, nothing cached, {error}", args.json)
     except Uncovered as error:
         return problem(f"medusa never covers this diff, nothing cached: {error}", args.json)
-    result = Result(scanned, *separated(every, reviewed), missed)
+    counted, passed = separated(every, {key for key, _row in own})
+    result = Result(scanned, recalled(counted, own, others), passed, missed)
     print(json.dumps(document(result)) if args.json else text(result))
     return exit_code(result.found)
 

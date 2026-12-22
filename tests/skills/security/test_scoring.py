@@ -151,6 +151,7 @@ class TestScoring(support.SecurityCase):
                 "before": [hashlib.sha1(b"print(1)").hexdigest()],
                 "after": [],
                 "description": None,
+                "earlier": dict.fromkeys(("same_line", "same_file"), {"count": 0, "reason": None, "date": None, "elsewhere": 0}),
             },
         )
         self.assertEqual(found["accepted"], [])
