@@ -16,6 +16,7 @@ Fixed:
 - Rules: *test.value-pinning* passes a file the test wrote through `open` or a path expression
 - Audit: `prepare` creates its run folder through the output directory it checked
 - Rules: a comment mark inside a string hides no line of an inline script or style
+- Rules: a regex of `.quality/comments.yml` that only Rust refuses is named with its key
 
 ## [1.7.0] - 2026-12-21
 
