@@ -12,6 +12,7 @@ from staging import fail, git
 
 from quality.agent import ledger as shared
 from quality.agent import nofollow
+from quality.agent.repository import Repository, shallow
 
 SHA1 = re.compile(r"[0-9a-f]{40}")
 FILE_MODE = 0o600
@@ -101,10 +102,27 @@ def reviewed_context(parser: argparse.ArgumentParser, root: Path, args: argparse
     return {"context": shared.fingerprint(text, args.line)[1], "before": list(before[: shared.REACH]), "after": list(after[: shared.REACH])}
 
 
-def rows_of(args: argparse.Namespace, root: str, bound: dict, ident: str) -> list[dict]:
+def governed(root: str) -> Repository:
+    """Args:
+        root: The top level of a work tree.
+
+    Returns:
+        shared.identity() of its HEAD; exit 2 for a repository without a
+        commit and for a shallow clone, whose root commits change once it is
+        deepened.
+    """
+    here = shared.identity(root, "HEAD")
+    if here is None:
+        fail(f"cannot identify the repository at {root}: it has no commit or a malformed origin")
+    if shallow(Path(root)):
+        fail(f"{root} is a shallow clone, whose root commits change once it is deepened: run git fetch --unshallow first")
+    return here
+
+
+def rows_of(args: argparse.Namespace, root: str, bound: dict, here: Repository) -> list[dict]:
     """Returns:
         one ledger row per --rule, binding bound: the context, before and
-        after of reviewed_context(), and ident, the one identity() checked
+        after of reviewed_context(), and here, the one repository checked
         for all of them.
     """
     date = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
@@ -112,7 +130,7 @@ def rows_of(args: argparse.Namespace, root: str, bound: dict, ident: str) -> lis
         {
             "id": shared.digest("\t".join([rule, args.path, args.sha1, *bound.get("context", "").split()])), "rule": rule,
             "path": args.path, "sha1": args.sha1, **bound,
-            "reason": args.reason, "repo": root, "repo_id": ident, "date": date,
+            "reason": args.reason, "repo": root, "repo_id": here.roots, "origin": here.origin, "date": date,
         }
         for rule in args.rule
     ]
@@ -154,11 +172,9 @@ def accept(argv: list[str], listing: Path) -> int:
         parser.error("--reason must be one non-empty line")
     root = git(Path(args.repo), "rev-parse", "--show-toplevel").removesuffix("\n")
     bound = reviewed_context(parser, Path(root), args)
-    ident = shared.identity(root, "HEAD")
-    if ident is None:
-        fail(f"cannot identify the repository at {root}: it has no commit")
+    here = governed(root)
     try:
-        record(listing, rows_of(args, root, bound, ident))
+        record(listing, rows_of(args, root, bound, here))
     except OSError as error:
         fail(f"accepted-findings ledger {listing}: {error}")
     print(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[:12]}) in {listing}")

@@ -126,17 +126,18 @@ def finding_of(hit, blobs: dict) -> dict:
     }
 
 
-def accepted_out(change: Change, pairs: list) -> list:
+def accepted_out(change: Change, pairs: list, revision: str) -> list:
     """
     Args:
         change: The reviewed change.
         pairs: (hit, review finding) of every finding.
+        revision: The commit the findings come from.
 
     Returns:
         The pairs without the legal and architecture findings a row of the
         shared accepted-findings ledger accepts.
     """
-    reviewed = ledger.rows(change.repo.root, HEAD if change.pin is None else change.pin)
+    reviewed = ledger.rows(change.repo.root, revision)
     bound = [index for index, (_hit, item) in enumerate(pairs) if item["lens"] in LEDGER_LENSES]
     items = [pairs[index][1] for index in bound]
     flags = ledger.kept(items, ledger_texts(change, items, reviewed), reviewed)
@@ -203,20 +204,22 @@ def quality_results(request: Request, change: Change, data: RuleData, rules: Pat
     deep = reason is None
     tier = [] if deep else [skipped(DEEP, reason)]
     try:
+        revision = change.repo.head() or HEAD
         outcome = outcome_of(options_of(request, change, data, deep), change.pin)
-        pairs = reviewed_pairs(request, change, outcome)
+        pairs = reviewed_pairs(request, change, outcome, revision)
     except QualityError as error:
         return [failed(lens, f"quality check: {error}") for lens in LENSES + ((DEEP,) if deep else ())] + tier
     version = version_of(rules_digest(rules), outcome, deep)
     return lens_results(outcome, pairs, version) + ([Result(DEEP, version, [], {}, None, None)] if deep else tier)
 
 
-def reviewed_pairs(request: Request, change: Change, outcome) -> list:
+def reviewed_pairs(request: Request, change: Change, outcome, revision: str) -> list:
     """
     Args:
         request: The parsed command line.
         change: The reviewed change.
         outcome: The outcome of `quality check`.
+        revision: The commit its findings come from, read before it ran.
 
     Returns:
         (hit, review finding) of every finding inside --path that no row of
@@ -224,7 +227,7 @@ def reviewed_pairs(request: Request, change: Change, outcome) -> list:
     """
     hits = [hit for hit in outcome.findings if request.covers(hit.path)]
     blobs = finding_blobs(change, hits)
-    return accepted_out(change, [(hit, finding_of(hit, blobs)) for hit in hits])
+    return accepted_out(change, [(hit, finding_of(hit, blobs)) for hit in hits], revision)
 
 
 def lens_results(outcome, pairs: list, version: str) -> list:

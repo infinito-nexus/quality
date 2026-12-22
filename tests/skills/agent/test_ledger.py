@@ -142,7 +142,7 @@ def test_parse_reads_before_and_after_when_a_row_has_them():
     plain = {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": "/r"}
     both = {**plain, "context": "2" * 40, "before": ["3" * 40], "after": []}
     text = "\n".join(json.dumps(row) for row in (plain, both))
-    assert ledger.parse(text, "l", "/r") == {(RULE, "a.py", SHA, None), (RULE, "a.py", SHA, "2" * 40, ("3" * 40,), ())}
+    assert ledger.parse(text, "l") == [((RULE, "a.py", SHA, None), plain), ((RULE, "a.py", SHA, "2" * 40, ("3" * 40,), ()), both)]
 
 
 @pytest.mark.parametrize(
@@ -161,7 +161,7 @@ def test_a_malformed_before_or_after_names_its_source_and_line(around):
     good = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": "/r"}) + "\n"
     bad = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": "/r", "context": "2" * 40, **around})
     with pytest.raises(ValueError, match="ledger.jsonl:2: before and after must be lists of strings"):
-        ledger.parse(good + bad, "ledger.jsonl", "/r")
+        ledger.parse(good + bad, "ledger.jsonl")
 
 
 def test_a_row_with_another_context_accepts_no_twin():
@@ -180,11 +180,11 @@ def test_a_row_with_another_context_accepts_no_twin():
 def test_a_malformed_row_names_its_source_and_line(line):
     good = f'{{"rule": "{RULE}", "path": "a.py", "sha1": "{SHA}"}}\n\n'
     with pytest.raises(ValueError, match="ledger.jsonl:3: want a JSON row"):
-        ledger.parse(good + line, "ledger.jsonl", "/r")
+        ledger.parse(good + line, "ledger.jsonl")
 
 
 def test_a_missing_ledger_holds_no_rows(tmp_path):
-    assert ledger.listing(tmp_path, "/r") == set()
+    assert ledger.listing(tmp_path) == []
 
 
 @pytest.mark.parametrize(
@@ -242,6 +242,19 @@ def test_lf_lines_split_text_without_other_breaks_as_splitlines_does(text):
     assert ledger.lf_lines(text) == text.splitlines()
 
 
+def held(rows: list[dict], repo: str) -> set:
+    """
+    Args:
+        rows: Ledger rows, oldest first.
+        repo: The scanned repository's root.
+
+    Returns:
+        The keys of the rows that hold for it.
+    """
+    entries = ledger.parse("\n".join(json.dumps(row) for row in rows), "l")
+    return {key for key, _row in ledger.divided(entries, ledger.identity(repo, "HEAD"))[0]}
+
+
 def test_a_row_holds_only_for_the_repository_it_names(tmp_path):
     here = committed(tmp_path / "a", "one")
     clone = tmp_path / "clone"
@@ -249,15 +262,14 @@ def test_a_row_holds_only_for_the_repository_it_names(tmp_path):
     other = committed(tmp_path / "b", "two")
     assert ledger.identity(here, "HEAD") == ledger.identity(str(clone), "HEAD") != ledger.identity(other, "HEAD")
     rows = [
-        {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": ledger.identity(here, "HEAD")},
+        {"rule": RULE, "path": "a.py", "sha1": SHA, "repo_id": ledger.identity(here, "HEAD").roots},
         {"rule": RULE, "path": "b.py", "sha1": SHA, "repo_id": "unrelated"},
         {"rule": RULE, "path": "c.py", "sha1": SHA, "repo": other},
         {"rule": RULE, "path": "d.py", "sha1": SHA, "repo": str(tmp_path / "gone")},
         {"rule": RULE, "path": "e.py", "sha1": SHA},
     ]
-    text = "\n".join(json.dumps(row) for row in rows)
-    assert ledger.parse(text, "l", ledger.identity(str(clone), "HEAD")) == {(RULE, "a.py", SHA, None)}
-    assert ledger.parse(text, "l", ledger.identity(other, "HEAD")) == {(RULE, "c.py", SHA, None)}
+    assert held(rows, str(clone)) == {(RULE, "a.py", SHA, None)}
+    assert held(rows, other) == {(RULE, "c.py", SHA, None)}
 
 
 def test_an_inherited_git_dir_never_lends_another_repository_its_identity(tmp_path, monkeypatch):
@@ -269,12 +281,12 @@ def test_an_inherited_git_dir_never_lends_another_repository_its_identity(tmp_pa
     assert ledger.identity(here, "HEAD") == own != ledger.identity(other, "HEAD")
 
 
-@pytest.mark.parametrize("field", ["repo", "repo_id"])
+@pytest.mark.parametrize("field", ["repo", "repo_id", "origin"])
 @pytest.mark.parametrize("value", [["a"], {"a": 1}, 7])
 def test_a_repository_that_is_no_string_is_a_malformed_row(field, value):
     row = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, field: value})
-    with pytest.raises(ValueError, match="^l:1: repo_id and repo must be strings$"):
-        ledger.parse(row, "l", "id")
+    with pytest.raises(ValueError, match="^l:1: repo_id, origin and repo must be strings$"):
+        ledger.parse(row, "l")
 
 
 def test_a_revision_names_the_repository_of_its_own_history(tmp_path):
@@ -308,8 +320,7 @@ def test_a_directory_that_lost_its_repository_borrows_no_enclosing_identity(tmp_
     assert ledger.identity(inner, "HEAD") not in (None, ledger.identity(outer, "HEAD"))
     shutil.rmtree(Path(inner) / ".git")
     assert ledger.identity(inner, "HEAD") is None
-    row = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo": inner})
-    assert ledger.parse(row, "l", ledger.identity(outer, "HEAD")) == set()
+    assert held([{"rule": RULE, "path": "a.py", "sha1": SHA, "repo": inner}], outer) == set()
 
 
 def test_an_unreadable_legacy_path_skips_its_row(tmp_path):
@@ -318,8 +329,7 @@ def test_an_unreadable_legacy_path_skips_its_row(tmp_path):
     locked.mkdir()
     locked.chmod(0)
     try:
-        row = json.dumps({"rule": RULE, "path": "a.py", "sha1": SHA, "repo": str(locked / "repo")})
-        assert ledger.parse(row, "l", ledger.identity(here, "HEAD")) == set()
+        assert held([{"rule": RULE, "path": "a.py", "sha1": SHA, "repo": str(locked / "repo")}], here) == set()
     finally:
         locked.chmod(0o700)
 

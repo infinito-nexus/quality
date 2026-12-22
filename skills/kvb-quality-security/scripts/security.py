@@ -14,6 +14,7 @@ Args:
     accept --repo <root> --rule <rule_id> [--rule ...] --path <repo path> --sha1 <40 hex> [--line <n>] --reason <one line>:
         record reviewed false positives of one line instead, a row per rule;
         --json of a scan prints rule, path, line and sha1 of every finding.
+        A shallow clone is refused, exit 2, until its history is whole.
         --line binds the row to that line's neighbourhood and is required
         when the line's text occurs more than once in the file.
 
@@ -85,10 +86,16 @@ Inputs:
         without a line, context: the sha1 of the stripped lines up to REACH
         above and below it, before and after: the sha1 lists of those lines
         above and below it, nearest first, all three when accept got --line,
-        reason, repo, date),
+        reason, repo: the folder it was recorded in, repo_id: the root commit
+        ids of its repository, origin: `<host>/<path>` of the origin remote
+        without a credential, or the folder of a repository without one,
+        date),
         appended by accept to the ledger <council root>/security-accepted.jsonl
         that quality.agent.state names; a scan reads it and its kept copy
-        below the host-only root, <state home>/agents-council. A finding with
+        below the host-only root, <state home>/agents-council. A row holds
+        for the repository with its origin while its repo_id is among that
+        one's root commits; quality.agent.repository tells how an older row
+        without origin or repo_id finds its repository. A finding with
         that rule, path and text is accepted and leaves the score while the
         row's before and after hashes still occur in order within the 10
         lines above and below it, so inserted lines keep it accepted; a row

@@ -1,17 +1,24 @@
+import json
+import os
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
 from quality.adapters.unbundled import uncovered_notes
+from quality.agent.ledger import fingerprint
+from quality.agent.repository import identity
 from quality.gate import Hit
 from quality.optout import not_covered_notes
 from quality.report import Legal
 from quality.ruledata import load, locate
+from tests.skills.gitcase import committed
 from tests.skills.review.support import module
 
 qualitylens = module("qualitylens")
 options = module("options")
 document = module("document")
+target = module("target")
 
 DATA = load(locate(None))
 SECRET_TOOL_TEXT = "tool text that stays in memory"
@@ -86,3 +93,29 @@ def test_scores_count_the_findings_left_and_mark_unchecked_licences():
     assert qualitylens.scores_of(unchecked, [])["legal"] == "~100"
     whole = SimpleNamespace(legal=None)
     assert qualitylens.scores_of(whole, hits) == {"legal": None, "architecture": None}
+
+
+@pytest.mark.parametrize(("accepted", "left"), [("clean.function-length", 0), ("clean.clones", 1)])
+def test_the_ledger_is_read_at_the_commit_the_check_started_from(tmp_path, monkeypatch, accepted, left):
+    text = "one\ntwo\nthree\n"
+    repo = committed(tmp_path / "work", text)
+    here = identity(repo, "HEAD")
+    sha1, context = fingerprint(text, 3)
+    council = tmp_path / "council"
+    council.mkdir()
+    monkeypatch.setenv("AGENTS_COUNCIL_ROOT", str(council))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    row = {"rule": accepted, "path": "f", "sha1": sha1, "context": context, "repo_id": here.roots, "origin": here.origin}
+    (council / "security-accepted.jsonl").write_text(json.dumps(row) + "\n")
+    author = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"}
+
+    def checked(_options, _pin):
+        subprocess.run(["git", "checkout", "-q", "--orphan", "fresh"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "fresh"], cwd=repo, check=True, env={**os.environ, **author})
+        return SimpleNamespace(findings=[hit("clean.function-length", "f", None)], incomplete=[], legal=None, notes=[])
+
+    monkeypatch.setattr(qualitylens, "outcome_of", checked)
+    asked = options.parse(["--repo", repo, "--json", "--all"])
+    results = qualitylens.quality_results(asked, target.resolve(asked, 60), DATA, locate(None))
+    found = {result.lens: result.findings for result in results}
+    assert len(found["architecture"]) == left
