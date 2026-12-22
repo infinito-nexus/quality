@@ -10,8 +10,8 @@ from quality.environment import tool_environment
 from quality.legal import index
 from quality.process import Completed
 from quality.ruledata import load
-from tests.integration.support import install_stub
 from tests.unit.deep.support import DATA, NOW, RULES, bundle_at
+from tests.unit.stubs import install_stub
 
 
 def test_missing_bundle_names_the_update_command(tmp_path):

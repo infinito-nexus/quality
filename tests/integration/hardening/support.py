@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from tests.integration.support import install_stub, rule_for
+from tests.integration.support import rule_for
+from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
 

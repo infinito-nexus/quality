@@ -8,7 +8,8 @@ import pytest
 from quality.db import tree_digest, write_manifest
 from quality.doctor import diagnose
 from tests.distribution.support import ROOT, built, needs_nix
-from tests.integration.support import bundled_tools, install_stub, quality, tools
+from tests.integration.support import bundled_tools, quality, tools
+from tests.unit.stubs import install_stub
 
 VERSION = "1.2.3"
 

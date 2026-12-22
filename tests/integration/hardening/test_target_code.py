@@ -11,7 +11,6 @@ from tests.integration.support import (
     RULES,
     add_rules,
     bundled_tools,
-    install_stub,
     path_with,
     quality,
     raw_tool,
@@ -20,6 +19,7 @@ from tests.integration.support import (
     tools,
     write_every_kind,
 )
+from tests.unit.stubs import install_stub
 
 
 def test_symlink_not_followed(target, tmp_path):

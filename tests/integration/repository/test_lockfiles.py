@@ -11,12 +11,12 @@ from tests.integration.support import (
     TEST_DB,
     VULNERABLE_PIN,
     edit_yaml,
-    install_stub,
     path_with,
     report,
     rules_copy,
     rules_with_enforcers,
 )
+from tests.unit.stubs import install_stub
 
 SECRET_RULE = "security.secret"
 

@@ -16,7 +16,6 @@ from tests.integration.support import (
     bundled_tools,
     edit_yaml,
     git,
-    install_stub,
     launcher_argv,
     path_with,
     raw_tool,
@@ -26,6 +25,7 @@ from tests.integration.support import (
     rules_copy,
     write_every_kind,
 )
+from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
 CLONES = "clean.clones"

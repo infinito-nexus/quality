@@ -17,7 +17,6 @@ from tests.integration.support import (
     TEST_DB,
     TOOL_THREADS,
     VULNERABLE_PIN,
-    install_stub,
     path_with,
     quality,
     report,
@@ -25,6 +24,7 @@ from tests.integration.support import (
     rules_without_pending,
 )
 from tests.service.support import load_launcher
+from tests.unit.stubs import install_stub
 
 
 def max_age_days() -> int:

@@ -1,18 +1,18 @@
 import ast
 
 
-def parsed(text: str) -> ast.Module | None:
+def parsed(text: str | bytes) -> ast.Module | None:
     """
     Args:
         text: Python source.
 
     Returns:
-        Its tree, or None where it does not parse; coding.syntax-error owns
-        that finding.
+        Its tree, or None where it does not parse or nests deeper than the
+        parser reads; coding.syntax-error owns that finding.
     """
     try:
         return ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
 
 

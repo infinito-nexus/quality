@@ -2,8 +2,8 @@ import subprocess
 
 import pytest
 
-from tests.integration.support import install_stub
 from tests.service.support import load_launcher, step_of
+from tests.unit.stubs import install_stub
 
 launcher = load_launcher()
 URL = "https://example.org/a/b"

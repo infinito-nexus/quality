@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from quality.agent import ledger
-from tests.integration.support import install_stub
 from tests.skills.gitcase import committed
+from tests.unit.stubs import install_stub
 
 RULE = "clean.function-length"
 TEXT = "import os\n\ndef long():\n    return 1\n\nx = 2\n"

@@ -1,7 +1,11 @@
+import ast
+
 import pytest
 
-from quality.embedded.written import python_written
-from quality.embedded.written_js import javascript_written
+from quality.adapters.builtin import file_bodies
+from quality.embedded.written.javascript import javascript_written
+from quality.embedded.written.python import python_written
+from tests.unit.deep.support import snapshot_of
 
 STUBS = (
     'UTILS_STUB = """applyConfigEnv() {\n    printf x >> "$TRACE"\n}\n"""\n'
@@ -20,7 +24,7 @@ def lines_of(found: list) -> list:
 
 
 def python_lines(source: str) -> list:
-    return lines_of(python_written(source.encode()))
+    return lines_of(python_written(ast.parse(source)))
 
 
 def js_lines(source: str) -> list:
@@ -51,10 +55,64 @@ def test_a_shebang_stub_and_a_library_written_to_a_shell_file_are_findings():
             [4],
         ),
         ('from pathlib import Path\nPath("a").write_text(f"#!/bin/sh\\necho {1}")\n', [2]),
+        ('(root / f"{stem}.sh").write_text("echo a\\necho b\\n")\n', [1]),
+        ('(root / "%s.sh" % stem).write_text("echo a\\necho b\\n")\n', [1]),
+        ('Path("{}.sh".format(stem)).resolve().write_text("echo a\\necho b\\n")\n', [1]),
+        ('def f():\n    stub = "#!/bin/sh\\n"\n    def g(path):\n        path.write_text(stub)\n', [4]),
+        ('Path("a").write_text(data="#!/bin/sh")\n', [1]),
+        ('open(file="x.sh", mode="w").write("echo a\\necho b\\n")\n', [1]),
+        ('Path("a").write_text("echo")\nos.chmod(mode=0o755, path=Path("a"))\n', [1]),
+        ('def f(path):\n    path.write_text("echo")\n    def fix():\n        path.chmod(mode=0o755)\n', [2]),
+        ('with open("a", "w") as h:\n    def emit():\n        h.write("#!/bin/sh")\n', [3]),
+        ('name = "x.sh"\nwith open(name, "w") as h:\n    def emit(name):\n        h.write("echo a\\necho b\\n")\n', [4]),
+        ('Path("a").write_text(textwrap.dedent("""\n    #!/bin/sh\n    echo\n"""))\n', [1]),
+        ('with NamedTemporaryFile("w", suffix=".sh") as f:\n    f.write("echo a\\necho b\\n")\n', [2]),
+        ('with tempfile.TemporaryFile("w") as f:\n    f.write("#!/bin/sh")\n', [2]),
+        ('async def f():\n    async with aiofiles.open("x.sh", "w") as h:\n        await h.write("echo a\\necho b\\n")\n', [3]),
+        ('io.open("x.sh", "w").write("echo a\\necho b\\n")\n', [1]),
+        ('SRC = "bin/x.sh"\n(out / os.path.basename(SRC)).write_text("echo a\\necho b\\n")\n', [2]),
+        ('from os import chmod\npath.write_text("echo")\nchmod(path, 0o755)\n', [2]),
+        ('import os\nimport os.path\nopen(os.path.join(d, "a"), "w").write("echo")\nos.chmod(os.path.join(d, "a"), 0o755)\n', [3]),
     ],
 )
 def test_python_writes_of_programs_are_findings_on_the_write_line(source, expected):
     assert python_lines(source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ('def f(STUB=Path("a").write_text(STUB)):\n    pass\n', [2]),
+        ('@mark(Path("a").write_text(STUB))\ndef f(STUB):\n    pass\n', [2]),
+        ('names = [STUB for STUB in ("hello",)]\nPath("a").write_text(STUB)\n', [3]),
+        ('[Path(name).write_text(STUB) for name in names]\n', [2]),
+        ('class A:\n    STUB = "hello"\n    def save(self):\n        Path("a").write_text(STUB)\nPath("b").write_text(STUB)\n', [5, 6]),
+        ('A = B = STUB\nPath("a").write_text(B)\n', [3]),
+        ('text: str = STUB\nPath("a").write_text(text)\n', [3]),
+        ('text: str\ntext = STUB\nPath("a").write_text(text)\n', [4]),
+    ],
+)
+def test_a_python_constant_is_read_where_its_scope_reaches(source, expected):
+    assert python_lines('STUB = "#!/bin/sh"\n' + source) == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "from os import name as STUB",
+        "import STUB.part",
+        "def STUB():\n        pass",
+        "class STUB:\n        pass",
+        "any((STUB := each) for each in value)",
+        "STUB = value",
+        "global STUB\n    STUB = value",
+        "match value:\n        case [STUB, *_]:\n            pass",
+        "match value:\n        case {**STUB}:\n            pass",
+        "try:\n        run()\n    except Error as STUB:\n        pass",
+    ],
+)
+def test_a_python_name_the_function_binds_itself_is_not_the_constant(body):
+    assert python_lines(f'STUB = "#!/bin/sh"\ndef f(value):\n    {body}\n    Path("a").write_text(STUB)\n') == []
 
 
 @pytest.mark.parametrize(
@@ -71,15 +129,31 @@ def test_python_writes_of_programs_are_findings_on_the_write_line(source, expect
         'with open("x.sh", "w") as handle:\n    handle.write(value)\n',
         'from pathlib import Path\np = Path("a.sh")\np.chmod(0o755)\np = Path("cfg.yml")\np.write_text("a: 1")\n',
         'from pathlib import Path\nSTUB = "#!/bin/sh\\necho\\n"\ndef f(STUB):\n    Path("a").write_text(STUB)\n',
-        "this is not python (",
+        '(Path("x.sh").parent / "cfg.yml").write_text("a: 1\\nb: 2\\n")\n',
+        'name = "x.yml"\npath = name\ndef f():\n    name = "x.sh"\n    open(path, "w").write("a: 1\\nb: 2\\n")\n',
+        'with open("x.sh", "w") as f:\n    with socket() as f:\n        f.write("a: 1\\nb: 2\\n")\n',
+        'Path("lib.rs").write_text("#![no_std]\\nfn main() {}\\n")\n',
+        'STUB = "#!/bin/sh"\nclass A:\n    STUB = "hello"\n    Path("a").write_text(STUB)\n',
+        'with open("a", "w") as h:\n    def emit(h):\n        h.write("#!/bin/sh")\n',
+        'def f(path):\n    path.write_text("echo")\ndef g(path):\n    path.chmod(0o755)\n',
+        'Path("a").write_text(encoding="utf-8")\n',
+        '(out / name.removesuffix(".sh")).write_text("a: 1\\nb: 2\\n")\n',
+        'self.log_for("install.sh").write_text("started\\nfinished\\n")\n',
+        'with NamedTemporaryFile("w", suffix=".yml") as f:\n    f.write("a: 1\\nb: 2\\n")\n',
+        'STUB = "#!/bin/sh"\ntry:\n    from local import STUB\nexcept ImportError:\n    pass\nPath("a").write_text(STUB)\n',
     ],
 )
 def test_python_data_and_plain_text_writes_stay_clean(source):
     assert python_lines(source) == []
 
 
+@pytest.mark.parametrize("source", ["this is not python (", "x = " + "lambda: " * 20000 + "1\n"], ids=["syntax", "depth"])
+def test_python_the_parser_cannot_read_has_no_body_and_does_not_stop_the_rule(tmp_path, source):
+    assert file_bodies(snapshot_of(tmp_path, {"a.py": source}), "a.py") == []
+
+
 def test_a_written_program_counts_its_lines_and_is_named():
-    assert python_written(STUBS.encode()) == [(10, "written program", 4), (12, "written program", 3)]
+    assert python_written(ast.parse(STUBS)) == [(10, "written program", 4), (12, "written program", 3)]
 
 
 JS_STUB = "const STUB = `#!/bin/sh\necho hi\n`;\nconst PHP = 'applyConfigEnv() {\\n}\\n';\n"
@@ -97,10 +171,82 @@ JS_STUB = "const STUB = `#!/bin/sh\necho hi\n`;\nconst PHP = 'applyConfigEnv() {
         ("fs.writeFileSync('a', `#!/bin/sh\\necho ${name}`);\n", [1]),
         ("fs.writeFileSync(p, /* utf8 */ '#!/bin/sh\\necho hi\\n');\n", [1]),
         ("fs.writeFileSync('a', 'echo hi', { mode: 493 });\n", [1]),
+        ("fs.writeFileSync('a', 'echo hi', { flag: 'w', 'mode': '755' });\n", [1]),
+        ("fs.writeFileSync(`${dir}/x.sh`, 'echo a\\necho b\\n');\n", [1]),
+        ("const TARGET = 'x.sh';\nfs.writeFileSync(join(dir, TARGET), 'echo a\\necho b\\n');\n", [2]),
+        ("const page = <p>Don't</p>;\nfs.writeFileSync('a', '#!/bin/sh\\n');\n", [2]),
+        ('const quote = /[/"]/g; fs.writeFileSync("a", "#!/bin/sh");\n', [1]),
+        ("const half = size / 2; fs.writeFileSync('a', '#!/bin/sh'); x = b / c;\n", [1]),
+        ("const out = `${fs.writeFileSync('a', '#!/bin/sh')}`;\n", [1]),
+        ("const out = `${[`${a}`, fs.writeFileSync('a', `#!/bin/sh\n${b}`)]}`;\n", [1]),
+        ("fs.writeFileSync('a', 'echo hi'); fs.chmodSync(\"a\", 0o755);\n", [1]),
+        ("fs.writeFileSync(join(dir, 'a'), 'echo'); fs.chmodSync(join( dir,\n  `a` ), 0755);\n", [1]),
+        ("fs.writeFileSync('a', 'echo hi', { \"mode\": 0x1ed });\n", [1]),
+        ("const mode = 0o755;\nfs.writeFileSync('a', 'echo hi', { mode });\n", [2]),
+        ("const STUB = '#!/bin/sh' as const;\nfs.writeFileSync('a', STUB);\n", [2]),
+        ("export const A = 1,\n  STUB: string = '#!/bin/sh'\nfs.writeFileSync('a', STUB)\n", [3]),
+        ("for (const f of a) { fs.writeFileSync(f, 'x'); fs.chmodSync(f, 0o755); }\n" * 2, [1, 2]),
+        ("function f() {\n  { var file = 'x.sh'; }\n  fs.writeFileSync(file, 'echo a\\necho b\\n');\n}\n", [3]),
+        ("function a(p) { fs.writeFileSync(p, 'echo'); run(() => fs.chmodSync(p, 0o755)); }\n", [1]),
+        ("fs.writeFileSync(join(\n  dir, 'a',\n), 'echo'); fs.chmodSync(join(dir, 'a'), 0o755);\n", [1]),
+        ("fs.writeFileSync(new URL('./x.sh', import.meta.url), 'echo a\\necho b\\n');\n", [1]),
+        ("const SRC = 'bin/x.sh';\nfs.writeFileSync(path.join(out, path.basename(SRC)), 'echo a\\necho b\\n');\n", [2]),
+        ("fs.writeFileSync('a', 'echo', { mode: 0o755 } satisfies Options);\n", [1]),
+        ("let done: () => void\nconst STUB = '#!/bin/sh'\nfs.writeFileSync('a', STUB)\n", [3]),
+        ("let cache: Map<string, string>\nconst STUB = '#!/bin/sh'\nfs.writeFileSync('a', STUB)\n", [3]),
     ],
 )
 def test_javascript_writes_of_programs_are_findings_on_the_write_line(source, expected):
     assert js_lines(source) == expected
+
+
+def test_a_javascript_mode_too_long_for_a_number_counts_as_executable():
+    assert js_lines(f"fs.writeFileSync('a', 'echo');\nfs.chmodSync('a', {'9' * 5000});\n") == [1]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("function other() { const STUB = 'data'; }\nfs.writeFileSync('a', STUB);\n", [3]),
+        ("function save(file) { fs.writeFileSync(file, STUB); }\n", [2]),
+        ("class A { STUB() {} save() { fs.writeFileSync('a', STUB); } }\n", [2]),
+        ("{ const COPY = STUB; fs.writeFileSync('a', COPY); }\n", [2]),
+        ("function save(STUB) { fs.writeFileSync('a', STUB); }\n", []),
+        ("const save = STUB => fs.writeFileSync('a', STUB);\n", []),
+        ("const save = async ({ STUB }, file) => { await fs.promises.writeFile(file, STUB); };\n", []),
+        ("const save = (file: string, STUB = 'x'): void => fs.writeFileSync(file, STUB);\n", []),
+        ("class A { save(STUB: string): { ok: boolean } { fs.writeFileSync('a', STUB); } }\n", []),
+        ("const save = (STUB: string): Map<string, Set<number>> => { fs.writeFileSync('a', STUB); };\n", []),
+        ("function save(STUB: string): Promise<{ ok: true } | { ok: false }> { fs.writeFileSync('a', STUB); }\n", []),
+        ("function save(STUB: string): void { fs.writeFileSync('a', STUB); }\n", []),
+        ("function save(STUB: string): (file: string) => void { fs.writeFileSync('a', STUB); }\n", []),
+        ("if (known(STUB)) { fs.writeFileSync('a', STUB); }\n", [2]),
+        ("const small = A < B, COPY = STUB; fs.writeFileSync('a', COPY);\n", [2]),
+        ("const done = known(STUB) ? { size: fs.writeFileSync('a', STUB) } : {};\n", [2]),
+        ("function outer() { function STUB() {} fs.writeFileSync('a', STUB); }\n", []),
+        ("{ const STUB = read(); fs.writeFileSync('a', STUB); }\n", []),
+        ("{ const [STUB] = read(); fs.writeFileSync('a', STUB); }\n", []),
+        ("for (const STUB of all) fs.writeFileSync('a', STUB);\n", []),
+        ("try { run(); } catch (STUB) { fs.writeFileSync('a', STUB); }\n", []),
+        ("STUB = 'hello'; fs.writeFileSync('a', STUB);\n", []),
+        ("[STUB, other] = read(); fs.writeFileSync('a', STUB);\n", []),
+        ("STUB += read(); fs.writeFileSync('a', STUB);\n", []),
+        ("class A { STUB = ''; }\nfs.writeFileSync('a', STUB);\n", [3]),
+        ("class A extends mixin(B)<{ b: 1 }> { STUB = ''; }\nfs.writeFileSync('a', STUB);\n", [3]),
+        ("class A { static STUB = ''; }\nfs.writeFileSync('a', STUB);\n", [3]),
+        ("enum Kind { STUB = 'sh' }\nfs.writeFileSync('a', STUB);\n", [3]),
+        ("const page = <Field STUB='q' />;\nfs.writeFileSync('a', STUB);\n", [3]),
+        ("class A { save() { STUB = 'hello'; } }\nfs.writeFileSync('a', STUB);\n", []),
+        ("class A { static { STUB = 'hello'; } }\nfs.writeFileSync('a', STUB);\n", []),
+        ("class A { with(value) { STUB = value; } }\nfs.writeFileSync('a', STUB);\n", []),
+        ("const tags = { class: function () { STUB = 'hello'; } };\nfs.writeFileSync('a', STUB);\n", []),
+        ("const page = <ul class='q'>{all.map((each) => { STUB = each; })}</ul>;\nfs.writeFileSync('a', STUB);\n", []),
+        ("if (known) STUB = 'hello';\nfs.writeFileSync('a', STUB);\n", []),
+        ("let done: () => void\nSTUB = 'hello'\nfs.writeFileSync('a', STUB)\n", []),
+    ],
+)
+def test_a_javascript_name_is_the_constant_only_where_nothing_else_binds_or_changes_it(source, expected):
+    assert js_lines("let STUB = '#!/bin/sh';\n" + source) == expected
 
 
 @pytest.mark.parametrize(
@@ -118,7 +264,34 @@ def test_javascript_writes_of_programs_are_findings_on_the_write_line(source, ex
         "log(\"fs.writeFileSync('a', '#!/bin/sh')\");\n",
         JS_STUB + "function writeFile(path, STUB) {\n}\n",
         "fs.writeFileSync('a', 'echo hi', { mode: 436 });\n",
+        "fs.writeFileSync('a', 'echo hi', { other: { mode: 0o755 } });\n",
+        "fs.writeFileSync(join('x.sh', '..', 'cfg.yml'), 'a: 1\\nb: 2\\n');\n",
+        "function a() { const s = 'data'; fs.writeFileSync('a', s); }\nfunction b() { const s = '#!/bin/sh\\n'; }\n",
+        (
+            "function a() { const p = 'cfg.yml'; fs.writeFileSync(p, 'a: 1'); }\n"
+            "function b() { const p = 'run'; fs.chmodSync(p, 0o755); }\n"
+        ),
+        "const STUB = '#!/bin/sh' + getText();\nfs.writeFileSync('a', STUB);\n",
+        "const STUB = '#!/bin/sh'\n  + getText();\nfs.writeFileSync('a', STUB);\n",
+        "const value = '';\nconst TEXT = `${value}\\necho hi`;\nfs.writeFileSync('x.sh', TEXT);\n",
+        "const re = /fs.writeFileSync('a', '#!\\/bin\\/sh')/;\n",
+        "const page = `fs.writeFileSync('a', '#!/bin/sh') ${name}`;\n",
+        "fs.writeFileSync(paths['x.sh'].target, 'a: 1\\nb: 2\\n');\n",
+        "fs.writeFileSync(paths['x.sh'], 'a: 1\\nb: 2\\n');\n",
+        "fs.writeFileSync(path.join(out, path.basename(file, '.sh')), 'a: 1\\nb: 2\\n');\n",
+        "fs.writeFileSync('a', 'echo', { mode: 0o644 as const });\n",
     ],
 )
 def test_javascript_data_and_plain_text_writes_stay_clean(source):
     assert js_lines(source) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("a.py", 'Path("a").write_text("#!/bin/sh")\n'),
+        *((name, "fs.writeFileSync('a', '#!/bin/sh');\n") for name in ("a.js", "a.ts", "a.tsx")),
+    ],
+)
+def test_the_rule_reads_the_written_programs_of_each_language(tmp_path, name, source):
+    assert file_bodies(snapshot_of(tmp_path, {name: source}), name) == [(1, "written program", 2)]

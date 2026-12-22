@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 
-from tests.integration.support import STUBS
+from tests.unit.stubs import STUBS
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-quality-security" / "scripts"
@@ -105,8 +105,7 @@ class SecurityCase(unittest.TestCase):
         (self.package / "__init__.py").write_text("", encoding="utf-8")
         (self.package / "config.py").write_text(CONFIG, encoding="utf-8")
         self.medusa = self.bin / "medusa"
-        self.medusa.write_text(f"#!{self.bin / 'python'} -E\n" + (STUBS / "python" / "medusa.py").read_text(encoding="utf-8"), encoding="utf-8")
-        self.medusa.chmod(0o755)
+        self.install_medusa(str(self.bin / "python"))
         self.repo = self.base / "repo"
         self.repo.mkdir()
         self.env = {
@@ -139,6 +138,15 @@ class SecurityCase(unittest.TestCase):
         for name, text in (("core/parallel.py", parallel), ("scanners/base.py", BASE.format(lines=lines))):
             (self.package / name).parent.mkdir(parents=True, exist_ok=True)
             (self.package / name).write_text(text, encoding="utf-8")
+
+    def install_medusa(self, interpreter: str) -> None:
+        """
+        Args:
+            interpreter: the program the fake medusa's shebang names.
+        """
+        source = (STUBS / "python" / "medusa.py").read_text(encoding="utf-8")
+        self.medusa.write_text(f"#!{interpreter} -E\n" + source, encoding="utf-8")
+        self.medusa.chmod(0o755)
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", *args], cwd=self.repo, env=self.env, capture_output=True, check=True)

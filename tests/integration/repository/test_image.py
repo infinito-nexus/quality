@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from quality import db
-from tests.integration.support import install_stub, path_with, quality
+from tests.integration.support import path_with, quality
+from tests.unit.stubs import install_stub
 
 REGISTRY_REF = "registry.example/x/nginx:1.27"
 MIRROR_REF = "mirror.example/nginx:1.27"

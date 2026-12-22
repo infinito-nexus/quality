@@ -4,13 +4,8 @@ import subprocess
 
 from quality.environment import trusted_worktree
 from quality.repo import hardened_env
-from tests.integration.support import (
-    Target,
-    install_stub,
-    path_with,
-    quality,
-    rules_copy,
-)
+from tests.integration.support import Target, path_with, quality, rules_copy
+from tests.unit.stubs import install_stub
 
 NOT_A_WORK_TREE = "not inside a git work tree"
 

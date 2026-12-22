@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.support import STUBS
+from tests.unit.stubs import STUBS
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = Path("scripts") / "install.sh"

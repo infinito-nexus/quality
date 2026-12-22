@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.support import install_stub
+from tests.unit.stubs import install_stub
 
 BENCH = Path(__file__).resolve().parents[2] / "scripts" / "bench.sh"
 COMMIT_LINE = re.compile(r"^([0-9a-f]{40}) (\d+\.\d{3})s exit ([01])$")

@@ -5,12 +5,12 @@ import pytest
 
 from tests.integration.support import (
     SECRET_ENV_LINE,
-    STUBS,
     branchy,
     raw_tool,
     report,
     rule_ids,
 )
+from tests.unit.stubs import STUBS
 
 
 def test_file_named_dash_fails_closed(target):

@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.integration.support import install_stub
 from tests.skills.gitcase import GitCase
+from tests.unit.stubs import install_stub
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "skills" / "kvb-quality-architecture" / "scripts" / "principles.py"

@@ -9,13 +9,13 @@ from tests.integration.hardening.support import plant_canary, python_canary
 from tests.integration.support import (
     edit_yaml,
     findings_of_rule,
-    install_stub,
     path_with,
     raw_tool,
     report,
     rule_ids,
     rules_copy,
 )
+from tests.unit.stubs import install_stub
 
 RULE = "test.declares-inputs"
 UNUSED = "clean.unused-nocheck"
