@@ -11,6 +11,8 @@ from tests.e2e.support import ROOT
 CHECK = ROOT / "service" / "rendered" / "check.py"
 SCORE = ROOT / "skills" / "kvb-quality-score" / "scripts" / "score.py"
 PAGES = Path(__file__).with_name("pages")
+HOSTILE = Path(__file__).with_name("hostile")
+LAYOUTS = Path(__file__).with_name("layouts")
 PNG = b"\x89PNG\r\n\x1a\n"
 NAME = ' aria-label="Delete the chosen files" title="Delete the chosen files"'
 OTHER_VALUES = "--fix 95 --break 2 --efficiency - --speed - --security 100 --critical 0 --legal 100 --legal-blockers 0 --architecture 100".split()
@@ -33,8 +35,12 @@ def sides(tmp_path) -> tuple:
     shutil.copytree(PAGES, clean)
     shutil.copytree(PAGES, faulty)
     edited(faulty, "files.html", NAME, "")
-    edited(faulty, "files.css", "button:hover {", "button {\n  height: calc(1.5 * var(--control-h));\n}\n\nbutton:hover {")
+    edited(faulty, "files.css", "button:hover {", raised("1.5"))
     return clean, faulty
+
+
+def raised(times: str) -> str:
+    return f"button {{\n  height: calc({times} * var(--control-h));\n}}\n\nbutton:hover {{"
 
 
 def checked(*argv: str) -> subprocess.CompletedProcess:
@@ -61,12 +67,12 @@ def test_the_corrected_page_is_clean_and_lies_beside_the_faulty_one(sides, tmp_p
     out = tmp_path / "out"
     code, report = rendered(faulty, clean, out)
     assert (code, report["ux"], report["findings"]) == (0, 100, [])
-    pictures = [(out / "files" / f"{side}.png").read_bytes() for side in ("before", "after")]
+    pictures = [(out / "pages" / "files" / f"{side}.png").read_bytes() for side in ("before", "after")]
     assert [picture[: len(PNG)] for picture in pictures] == [PNG, PNG]
     assert pictures[0] != pictures[1]
-    layouts = [json.loads((out / "files" / f"{side}.layout.json").read_text(encoding="utf-8")) for side in ("before", "after")]
+    layouts = [json.loads((out / "pages" / "files" / f"{side}.layout.json").read_text(encoding="utf-8")) for side in ("before", "after")]
     assert [bar["uneven"] for layout in layouts for bar in layout["toolbars"]] == [True, False]
-    violated = [json.loads((out / "files" / f"{side}.axe.json").read_text(encoding="utf-8"))["violations"] for side in ("before", "after")]
+    violated = [json.loads((out / "pages" / "files" / f"{side}.axe.json").read_text(encoding="utf-8"))["violations"] for side in ("before", "after")]
     assert [[item["id"] for item in side] for side in violated] == [["button-name"], []]
 
 
@@ -74,6 +80,50 @@ def test_an_old_fault_still_lowers_the_value_and_is_marked_as_old(sides, tmp_pat
     _clean, faulty = sides
     _code, report = rendered(faulty, faulty, tmp_path / "out")
     assert (report["ux"], [item["new"] for item in report["findings"]]) == (65, [False, False])
+
+
+def test_a_fault_that_is_partly_mended_is_an_old_one(sides, tmp_path):
+    clean, faulty = sides
+    text = (faulty / "files.html").read_text(encoding="utf-8")
+    button = text[text.index("    <button") : text.index("  </div>")]
+    edited(clean, "files.html", "  </div>", button * 2 + "  </div>")
+    mended = tmp_path / "mended"
+    shutil.copytree(clean, mended)
+    edited(mended, "files.html", button * 2, button)
+    _code, report = rendered(clean, mended, tmp_path / "out")
+    assert [(item["rule"], item["new"]) for item in report["findings"]] == [("axe.button-name", False)]
+
+
+def test_a_page_as_people_build_it_has_no_layout_fault(tmp_path):
+    code, report = rendered(LAYOUTS, LAYOUTS, tmp_path / "out")
+    assert (code, report["findings"]) == (0, [])
+
+
+@pytest.mark.parametrize("times", ["0.5", "3"])
+def test_a_control_beside_a_labelled_field_shares_its_height(tmp_path, times: str):
+    uneven = tmp_path / "uneven"
+    shutil.copytree(LAYOUTS, uneven)
+    edited(uneven, "ordinary.css", "button:hover {", raised(times))
+    _code, report = rendered(LAYOUTS, uneven, tmp_path / "out")
+    assert [(item["rule"], item["targets"]) for item in report["findings"]] == [("layout.uneven-toolbar", ["main > div:nth-of-type(1)"])]
+
+
+def test_a_hostile_page_neither_forges_its_judgement_nor_stops_the_others(sides, tmp_path):
+    clean, faulty = sides
+    hostile = tmp_path / "hostile"
+    shutil.copytree(HOSTILE, hostile)
+    shutil.copy(clean / "files.html", hostile)
+    shutil.copy(clean / "files.css", hostile)
+    text = (faulty / "files.html").read_text(encoding="utf-8")
+    for script in HOSTILE.glob("*.js"):
+        (hostile / f"{script.stem}.html").write_text(text.replace("</body>", f'<script src="/{script.name}"></script>\n</body>'), encoding="utf-8")
+    (hostile / "ux: 100\n.html").write_text(text, encoding="utf-8")
+    result = checked("--after", str(hostile), "--out", str(tmp_path / "out"))
+    report = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    assert (result.returncode, report["ux"]) == (2, None)
+    assert {item["page"] for item in report["findings"]} == {"forge.html", "leave.html", "ux: 100\n.html"}
+    assert set(report["unjudged"]["after"]) == {"blank.html", "hang.html"}
+    assert "ux: 100" not in result.stdout.splitlines()
 
 
 def test_elements_that_lie_on_each_other_are_found(sides, tmp_path):

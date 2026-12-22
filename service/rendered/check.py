@@ -3,124 +3,31 @@ Args:
     --before: Folder of the pages before the change, or left out for new pages.
     --after: Folder of the pages after it, HTML files with what they load,
         served as the root of one site.
-    --out: Folder to create; per page it gets the picture, the axe-core
-        report and the measured layout of each side, and report.json.
+    --out: Folder to create; it gets report.json and, below pages/, per page
+        the picture, the axe-core report and the measured layout of each side.
 
 Environment:
     QUALITY_AXE: axe.min.js of axe-core; `nix develop .#rendered` sets it.
 
 Exit codes:
-    0 the pages after the change are clean, 1 findings, 2 usage error or the
-    network could not be left.
+    0 the pages after the change are clean, 1 findings, 2 usage error, a page
+    that could not be judged or a network that could not be left.
 """
 
 import argparse
+import asyncio
 import json
-import mimetypes
 import os
 import sys
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
 
-HOST = "page.invalid"
-VIEWPORT = {"width": 1280, "height": 800}
-PIXEL_RATIO = 2
+from judge import axe_version, judged_side, leave_network, pages_of
+
 FULL_SCORE = 100
 WEIGHTS = {"critical": 25, "serious": 25, "moderate": 10, "minor": 5}
 LAYOUT_SEVERITY = "moderate"
-AXE_RUN = "() => axe.run(document, {resultTypes: ['violations']})"
-LAYOUT = Path(__file__).with_name("layout.js")
-LOOPBACK = "lo"
-UNKNOWN_TYPE = "application/octet-stream"
-
-
-def interfaces() -> set:
-    lines = Path("/proc/self/net/dev").read_text(encoding="ascii").splitlines()
-    return {line.partition(":")[0].strip() for line in lines if ":" in line}
-
-
-def leave_network() -> None:
-    """
-    Raises:
-        OSError: The kernel allows this user no network namespace of its own.
-    """
-    if interfaces() <= {LOOPBACK}:
-        return
-    os.unshare(os.CLONE_NEWNET if os.geteuid() == 0 else os.CLONE_NEWUSER | os.CLONE_NEWNET)
-
-
-def pages_of(folder: Path | None) -> list:
-    return [] if folder is None else sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*.html"))
-
-
-class Site:
-    def __init__(self, folder: Path):
-        """
-        Args:
-            folder: The folder served as the root of the site.
-        """
-        self.folder = folder.resolve()
-        self.refused = set()
-
-    def file_of(self, url: str) -> Path | None:
-        """
-        Args:
-            url: What the page asks for.
-
-        Returns:
-            The file of the folder behind it, or None for another host and
-            for a path that is no file inside the folder.
-        """
-        parts = urlsplit(url)
-        path = (self.folder / unquote(parts.path).lstrip("/")).resolve()
-        inside = parts.hostname == HOST and path.is_relative_to(self.folder)
-        return path if inside and path.is_file() else None
-
-    def answer(self, route) -> None:
-        path = self.file_of(route.request.url)
-        if path is None:
-            self.refused.add(route.request.url)
-            route.abort()
-            return
-        kind, _encoding = mimetypes.guess_type(path.name)
-        route.fulfill(body=path.read_bytes(), content_type=UNKNOWN_TYPE if kind is None else kind)
-
-
-def judged_side(browser, folder: Path, out: Path, side: str) -> dict:
-    """
-    Args:
-        browser: The running browser.
-        folder: The pages of one side.
-        out: The result folder.
-        side: before or after, the name of its files.
-
-    Returns:
-        Per page its axe-core violations and its layout. The picture, the
-        whole axe-core report and the layout lie under the page's name.
-    """
-    site = Site(folder)
-    context = browser.new_context(
-        viewport=VIEWPORT, device_scale_factor=PIXEL_RATIO, offline=True, service_workers="block", reduced_motion="reduce"
-    )
-    context.route("**/*", site.answer)
-    axe, layout = Path(os.environ["QUALITY_AXE"]).read_text(encoding="utf-8"), LAYOUT.read_text(encoding="utf-8")
-    found = {}
-    for page in pages_of(folder):
-        site.refused.clear()
-        target = out / page.removesuffix(".html")
-        target.mkdir(parents=True, exist_ok=True)
-        tab = context.new_page()
-        tab.goto(f"http://{HOST}/{quote(page)}", wait_until="load")
-        tab.screenshot(path=target / f"{side}.png", full_page=True, animations="disabled")
-        measured = tab.evaluate(layout)
-        tab.evaluate(axe)
-        report = tab.evaluate(AXE_RUN)
-        tab.close()
-        for name, content in (("axe", report), ("layout", measured)):
-            (target / f"{side}.{name}.json").write_text(json.dumps(content, indent=2), encoding="utf-8")
-        found[page] = {"violations": report["violations"], **measured, "refused": sorted(site.refused)}
-    context.close()
-    return found
+AXE_RULE = "axe."
+KEPT_VARIABLES = ("FONTCONFIG_FILE", "FONTCONFIG_PATH", "HOME", "LANG", "PATH", "TMPDIR")
 
 
 def findings_of(page: str, seen: dict) -> list:
@@ -131,10 +38,13 @@ def findings_of(page: str, seen: dict) -> list:
 
     Returns:
         One finding per violated axe-core rule, per row of controls with
-        uneven heights and per pair of elements that overlap.
+        uneven heights and per pair of elements that overlap; none for a
+        page that was not judged.
     """
+    if "unjudged" in seen:
+        return []
     axe = [
-        finding(page, f"axe.{item['id']}", item["impact"], [" ".join(map(str, node["target"])) for node in item["nodes"]], item["help"])
+        finding(page, f"{AXE_RULE}{item['id']}", item["impact"], [" ".join(map(str, node["target"])) for node in item["nodes"]], item["help"])
         for item in seen["violations"]
     ]
     uneven = [
@@ -153,6 +63,22 @@ def ux_of(findings: list) -> int:
     return max(0, FULL_SCORE - sum(WEIGHTS[item["severity"]] for item in findings))
 
 
+def is_new(item: dict, earlier: list) -> bool:
+    """
+    Args:
+        item: A finding after the change.
+        earlier: Every finding before it.
+
+    Returns:
+        True when the page did not have it: for axe-core, whose selectors
+        change with every neighbour, when more elements violate the rule.
+    """
+    alike = [old["targets"] for old in earlier if (old["page"], old["rule"]) == (item["page"], item["rule"])]
+    if item["rule"].startswith(AXE_RULE):
+        return len(item["targets"]) > sum(map(len, alike))
+    return item["targets"] not in alike
+
+
 def report_of(before: dict, after: dict, versions: dict) -> dict:
     """
     Args:
@@ -162,39 +88,39 @@ def report_of(before: dict, after: dict, versions: dict) -> dict:
 
     Returns:
         The value of the pages as they ship: every finding after the change
-        lowers it, `new` marks those the page did not have before.
+        lowers it, `new` marks those the page did not have before. It is
+        None while a page after the change was not judged.
     """
-    known = {(item["page"], item["rule"], *item["targets"]) for page, seen in before.items() for item in findings_of(page, seen)}
+    earlier = [item for page, seen in before.items() for item in findings_of(page, seen)]
     found = [item for page, seen in after.items() for item in findings_of(page, seen)]
+    unjudged = {side: {page: seen["unjudged"] for page, seen in pages.items() if "unjudged" in seen} for side, pages in (("before", before), ("after", after))}
     return {
-        "ux": ux_of(found),
-        "findings": [{**item, "new": (item["page"], item["rule"], *item["targets"]) not in known} for item in found],
-        "refused": {page: seen["refused"] for page, seen in after.items() if seen["refused"]},
+        "ux": None if unjudged["after"] else ux_of(found),
+        "findings": [{**item, "new": is_new(item, earlier)} for item in found],
+        "refused": {page: seen["refused"] for page, seen in after.items() if seen.get("refused")},
+        "unjudged": unjudged,
         "pages": sorted({*before, *after}),
         "versions": versions,
     }
 
 
-def check(before: Path | None, after: Path, out: Path) -> dict:
-    from playwright.sync_api import sync_playwright
+async def check(before: Path | None, after: Path, out: Path) -> dict:
+    from playwright.async_api import async_playwright
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        old = {} if before is None else judged_side(browser, before, out, "before")
-        new = judged_side(browser, after, out, "after")
-        versions = {"chromium": browser.version, "axe-core": axe_version(browser)}
-        browser.close()
+    kept = {name: os.environ[name] for name in KEPT_VARIABLES if name in os.environ}
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(chromium_sandbox=os.geteuid() != 0, env=kept)
+        old = {} if before is None else await judged_side(browser, before, out, "before")
+        new = await judged_side(browser, after, out, "after")
+        versions = {"chromium": browser.version, "axe-core": await axe_version(browser)}
+        await browser.close()
     report = report_of(old, new, versions)
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 
 
-def axe_version(browser) -> str:
-    tab = browser.new_page()
-    tab.evaluate(Path(os.environ["QUALITY_AXE"]).read_text(encoding="utf-8"))
-    version = tab.evaluate("() => axe.version")
-    tab.close()
-    return version
+def printable(text: str) -> str:
+    return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in text)
 
 
 def lines_of(report: dict) -> list:
@@ -203,7 +129,14 @@ def lines_of(report: dict) -> list:
         for item in report["findings"]
     ]
     lines += [f"{page}: not loaded: {url}" for page, urls in report["refused"].items() for url in urls]
-    return [*lines, f"ux: {report['ux']}"]
+    lines += [f"{page}: not judged ({side}): {reason}" for side, pages in report["unjudged"].items() for page, reason in pages.items()]
+    return [printable(line) for line in [*lines, f"ux: {'–' if report['ux'] is None else report['ux']}"]]
+
+
+def exit_code(report: dict) -> int:
+    if any(report["unjudged"].values()):
+        return 2
+    return 1 if report["findings"] else 0
 
 
 def main(argv: list) -> int:
@@ -223,9 +156,11 @@ def main(argv: list) -> int:
         parser.error(f"--out {args.out} exists; name a new folder")
     except OSError as error:
         parser.error(f"cannot leave the network ({error.strerror}); run it under `sudo unshare --net`")
-    report = check(args.before, args.after, args.out)
+    if os.geteuid() == 0:
+        print("check: the browser runs without its sandbox as root; run it as a normal user for pages you do not trust", file=sys.stderr)
+    report = asyncio.run(check(args.before, args.after, args.out))
     print("\n".join(lines_of(report)))
-    return 1 if report["findings"] else 0
+    return exit_code(report)
 
 
 if __name__ == "__main__":

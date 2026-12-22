@@ -71,7 +71,7 @@ rendered: $(SERVICE_VENV)/bin/pytest
 	rm -rf $(RENDERED)
 	mkdir -p $(RENDERED)/base
 	git archive '$(RENDERED_BASE)' service/web service/dev/config.json ansible/roles/web-app-cst-quality-check/files | tar -x -C $(RENDERED)/base
-	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree $(RENDERED)/base --out $(RENDERED)/before
+	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree $(RENDERED)/base --out $(RENDERED)/before --older
 	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree . --out $(RENDERED)/after
 	$(RENDERED_SHELL) python3 -B service/rendered/check.py --before $(RENDERED)/before --after $(RENDERED)/after --out $(RENDERED)/result
 

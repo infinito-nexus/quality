@@ -6,6 +6,7 @@
   const HEIGHT_TOLERANCE = 1;
   const WIDTH_TOLERANCE = 2;
   const SHARE = 0.3;
+  const MOST_OVERLAPS = 50;
 
   const shown = (element) => {
     const box = element.getBoundingClientRect();
@@ -27,12 +28,36 @@
     return steps.join(" > ");
   };
 
+  const inside = (inner, outer) =>
+    inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
+
+  const placedIn = (element, field) => {
+    let at = element;
+    while (at && !at.contains(field) && getComputedStyle(at).position !== "absolute") {
+      at = at.parentElement;
+    }
+    return Boolean(at) && !at.contains(field) && inside(element.getBoundingClientRect(), field.getBoundingClientRect());
+  };
+
+  const isField = (element) => element.matches("input, select, textarea");
+
+  const barOf = (control) => {
+    let at = control.parentElement;
+    while (at.matches("label, span")) {
+      at = at.parentElement;
+    }
+    return control.closest(TOOLBARS) || at;
+  };
+
   const rowsOf = (controls) => {
     const rows = [];
     for (const control of controls) {
       const box = control.getBoundingClientRect();
       const middle = (box.top + box.bottom) / 2;
-      const row = rows.find((one) => one.top < middle && middle < one.bottom);
+      const row = rows.find((one) => {
+        const center = (one.top + one.bottom) / 2;
+        return (one.top < middle && middle < one.bottom) || (box.top < center && center < box.bottom);
+      });
       if (row) {
         row.controls.push({ target: named(control), height: box.height });
         row.top = Math.min(row.top, box.top);
@@ -47,16 +72,44 @@
   const toolbars = () => {
     const groups = new Map();
     for (const control of [...document.querySelectorAll(CONTROLS)].filter(shown)) {
-      const bar = control.closest(TOOLBARS) || control.parentElement;
+      const bar = barOf(control);
       groups.set(bar, [...(groups.get(bar) || []), control]);
     }
     return [...groups].flatMap(([bar, controls]) =>
-      rowsOf(controls).map((row) => {
+      rowsOf(controls.filter((control) => !controls.some((field) => isField(field) && placedIn(control, field)))).map((row) => {
         const heights = row.map((control) => control.height);
         const difference = Math.max(...heights) - Math.min(...heights);
         return { target: named(bar), controls: row, difference, uneven: difference > HEIGHT_TOLERANCE };
       })
     );
+  };
+
+  const clips = new Map();
+
+  const clipOf = (element) => {
+    if (!element || element === document.body || element === document.documentElement) {
+      return { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    }
+    if (!clips.has(element)) {
+      const outer = clipOf(element.parentElement);
+      const { overflowX, overflowY } = getComputedStyle(element);
+      clips.set(element, overflowX === "visible" && overflowY === "visible" ? outer : common(outer, element.getBoundingClientRect()));
+    }
+    return clips.get(element);
+  };
+
+  const common = (first, second) => ({
+    left: Math.max(first.left, second.left),
+    top: Math.max(first.top, second.top),
+    right: Math.min(first.right, second.right),
+    bottom: Math.min(first.bottom, second.bottom),
+  });
+
+  const seenOf = (element) => {
+    const clip = clipOf(element.matches(REACHED) ? element.parentElement : element);
+    return boxesOf(element)
+      .map((box) => common(clip, box))
+      .filter((box) => box.right > box.left && box.bottom > box.top);
   };
 
   const boxesOf = (element) => {
@@ -75,22 +128,25 @@
   const crossing = (first, second) => {
     const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
     const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
-    return width > WIDTH_TOLERANCE && height > SHARE * Math.min(first.height, second.height);
+    return width > WIDTH_TOLERANCE && height > SHARE * Math.min(first.bottom - first.top, second.bottom - second.top);
   };
+
+  const related = (first, second) =>
+    first.contains(second) ||
+    second.contains(first) ||
+    (isField(first) && placedIn(second, first)) ||
+    (isField(second) && placedIn(first, second));
 
   const overlaps = () => {
     const boxes = [...document.body.querySelectorAll("*")]
       .filter(shown)
-      .flatMap((element) => boxesOf(element).map((box) => ({ element, box })))
+      .flatMap((element) => seenOf(element).map((box) => ({ element, box })))
       .sort((first, second) => first.box.top - second.box.top);
     const found = new Map();
     boxes.forEach((one, index) => {
-      for (const other of boxes.slice(index + 1)) {
-        if (other.box.top >= one.box.bottom) {
-          break;
-        }
-        const nested = one.element.contains(other.element) || other.element.contains(one.element);
-        if (!nested && crossing(one.box, other.box)) {
+      for (let next = index + 1; next < boxes.length && boxes[next].box.top < one.box.bottom && found.size < MOST_OVERLAPS; next += 1) {
+        const other = boxes[next];
+        if (crossing(one.box, other.box) && !related(one.element, other.element)) {
           const pair = [named(one.element), named(other.element)].sort();
           found.set(pair.join("\n"), pair);
         }
