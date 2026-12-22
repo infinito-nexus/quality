@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from quality import db
+from tests.integration.repository.support import JAR_PACKAGE, vulnerable_image
 from tests.integration.support import path_with, quality, write_shim
 
 REGISTRY_REF = "registry.example/x/nginx:1.27"
@@ -136,6 +137,18 @@ def test_archive_and_oci_layout_give_the_findings_of_the_daemon_ref(fakes):
     trivy_inputs = [call.split("--input ")[1].split(" ")[0] for call in fakes.calls("trivy")]
     assert trivy_inputs[1:] == [str(archive), str(layout)]
     assert "index.json" in fakes.log.read_text(encoding="utf-8")
+
+
+@pytest.mark.deep
+def test_both_engines_read_a_jar_from_an_archive_and_from_an_oci_layout_alike(vulnerability_database, tmp_path):
+    reports = []
+    for image in vulnerable_image(tmp_path):
+        result = quality(tmp_path, "image", str(image), "--json", "--db", str(vulnerability_database))
+        assert result.returncode == 1, result.stderr
+        assert json.loads(result.stdout)["unscanned"] == []
+        reports.append(findings_without_path(result))
+    assert reports[0] == reports[1]
+    assert {item["package"]: item["engines"] for item in reports[0]} == {JAR_PACKAGE: ["osv-scanner", "trivy"], "requests": ["osv-scanner", "trivy"]}
 
 
 def test_a_file_named_like_a_ref_never_replaces_the_daemon_image(fakes):

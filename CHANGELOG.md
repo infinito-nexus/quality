@@ -12,6 +12,7 @@ Added:
 Fixed:
 
 - DB: the run that fetches a missing bundle no longer refuses it as future
+- Image: osv-scanner reads OCI layout directories and images with JAR files
 
 ## [1.7.0] - 2026-12-21
 

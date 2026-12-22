@@ -2,7 +2,6 @@ import json
 import os
 import re
 import shutil
-import tarfile
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +10,7 @@ from quality import QualityError, db, dbhome, printable, ruledata
 from quality.adapters.trivy import offline_flags
 from quality.environment import tool_environment, validated_path
 from quality.image import engines
+from quality.image.layout import packed
 from quality.process import run
 
 DOCKER = "docker"
@@ -112,13 +112,6 @@ class Exporter:
 
     def docker_run(self, *args: str):
         return run([self.docker, *args], str(self.scratch), self.env, self.timeout)
-
-
-def packed(layout: Path, archive: Path) -> Path:
-    with tarfile.open(archive, "w") as bundle:
-        for item in sorted(layout.iterdir()):
-            bundle.add(item, arcname=item.name)
-    return archive
 
 
 def explicit(target: str) -> bool:
