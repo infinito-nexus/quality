@@ -188,13 +188,13 @@ def picked(parser: argparse.ArgumentParser, args: argparse.Namespace, here: Repo
     try:
         hits, repository = scanned(Path(args.scan))
     except (OSError, ValueError, KeyError, TypeError) as error:
-        parser.error(f"--scan {args.scan} is no JSON report of a scan ({type(error).__name__})")
+        parser.error(f"--scan {args.scan} is no JSON report of a scan ({type(error).__name__}): run the scan again with --json and save its output")
     if repository != shared.subject(here):
-        parser.error(f"--scan {args.scan} was not taken in this repository")
+        parser.error(f"--scan {args.scan} was not taken in this repository: run the scan again here")
     chosen = list({hit[:3]: hit for hit in hits if hit.rule in args.rule and hit.sha1 in args.sha1}.values())
     idle = {*args.rule, *args.sha1} - {name for hit in chosen for name in (hit.rule, hit.sha1)}
     if idle:
-        parser.error(f"--scan {args.scan} holds no open hit to accept for {', '.join(sorted(idle))}")
+        parser.error(f"--scan {args.scan} holds no open hit to accept for {', '.join(sorted(idle))}: use the rule and sha1 values of its findings")
     return chosen
 
 
@@ -204,9 +204,9 @@ def named(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[Hit
         --path and for more than one --sha1.
     """
     if args.path is None:
-        parser.error("the following arguments are required: --path")
+        parser.error("--path is missing: use it with --sha1, or pass the scan's report with --scan")
     if len(args.sha1) > 1:
-        parser.error("--sha1 names one line, several need --scan")
+        parser.error("--path takes one --sha1: use --scan for several lines")
     return [Hit(rule, args.path, args.line, args.sha1[0], None) for rule in args.rule]
 
 
@@ -253,7 +253,7 @@ def options(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespac
     if not args.reason.strip() or "\n" in args.reason:
         parser.error("--reason must be one non-empty line")
     if args.scan is not None and (args.path, args.line) != (None, None):
-        parser.error("--scan names each path and line itself, leave out --path and --line")
+        parser.error("--scan names each path and line itself: remove --path and --line")
     return parser, args
 
 
@@ -278,6 +278,6 @@ def accept(argv: list[str], listing: Path) -> int:
     if args.scan is None:
         print(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[0][:12]}) in {listing}")
     else:
-        places = [printable(f"{hit.rule} {hit.path}:{hit.line or '?'}") for hit in hits]
+        places = [printable(f"{hit.rule} {hit.path}:{'file' if hit.line is None else hit.line}") for hit in hits]
         print(f"accepted {len(hits)} in {listing}", *places, sep="\n- ")
     return 0

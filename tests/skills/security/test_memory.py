@@ -214,4 +214,4 @@ class TestAcceptScan(MemoryCase):
     def test_a_path_beside_a_report_is_refused(self):
         code, complaint, rows = self.picked("OWN", self.sha1, "--path", "app.py")
         self.assertEqual((code, rows), (2, []))
-        self.assertIn("leave out --path and --line", complaint)
+        self.assertIn("remove --path and --line", complaint)
