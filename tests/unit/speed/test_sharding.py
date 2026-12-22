@@ -2,7 +2,7 @@ import argparse
 
 import pytest
 
-from tests.sharding import shard, split
+from tests.unit.speed.sharding import shard, split
 
 
 @pytest.mark.parametrize(("tests", "count"), [(10, 3), (2, 3), (9, 1), (0, 2)])

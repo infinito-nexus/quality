@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.sharding import shard, split
+from tests.unit.speed.sharding import shard, split
 
 PROBE = os.environ.get("QUALITY_TEST_PROBE")
 INTERVAL = 0.25

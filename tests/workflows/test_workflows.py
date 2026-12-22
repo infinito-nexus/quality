@@ -3,7 +3,7 @@ from itertools import pairwise
 
 import pytest
 
-from tests.sharding import shard
+from tests.unit.speed.sharding import shard
 from tests.workflows.pins import commit_pinned, runs_unless_cancelled, version_commented
 from tests.workflows.support import (
     CALLER_CONTEXTS,
