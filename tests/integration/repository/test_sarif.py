@@ -5,9 +5,9 @@ from quality.modes import ALL_TIERS, tier_of
 from quality.ruledata import BUILTIN, load
 from quality.snapshot import Snapshot
 from tests.integration.support import (
-    fast_rules,
     path_without,
     report,
+    shared_rules,
     tools,
     write_every_kind,
 )
@@ -25,7 +25,7 @@ def tools_bound(target) -> set:
         The tools --all dispatches on its files under the fast rule data,
         plus the runner's own run.
     """
-    data = load(fast_rules())
+    data = load(shared_rules(()))
     paths = [path for path in target.git("ls-files", "-z").stdout.split("\0") if path]
     snapshot = Snapshot(target.path, dict.fromkeys(paths), [], set(), data.kinds, set(), {}, None, {})
     bound = Collector(data, None).bound_tools(snapshot, paths, lambda rule: tier_of(rule) in ALL_TIERS)

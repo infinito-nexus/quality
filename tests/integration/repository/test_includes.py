@@ -10,7 +10,7 @@ from tests.integration.repository.support import (
 from tests.integration.support import VULNERABLE_PIN, report
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("include", ["-r base.txt", "--requirement=base.txt", "-c base.txt"])
 @pytest.mark.parametrize(("padding", "rule"), [(70000, PARTIAL_SCAN), (0, VULNERABLE)], ids=["long-line", "plain"])
 def test_osv_scanner_reads_and_confirms_what_a_requirements_file_includes(target, include, padding, rule):
@@ -25,7 +25,7 @@ def test_osv_scanner_reads_and_confirms_what_a_requirements_file_includes(target
     assert [(item["rule"], item["path"]) for item in report(result)["findings"]] == [(rule, "requirements.txt")]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     "include",
     ["-r missing.txt", "--requirement=missing.txt", "--requirement ../outside.txt", "-c /outside.txt", "-r https://x.example/r.txt"],
@@ -41,7 +41,7 @@ def test_a_requirements_include_missing_or_outside_the_tree_is_a_partial_scan(ta
     assert findings_of(result, PARTIAL_SCAN) == [("requirements.txt", None)]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("files", "links"),
     [
@@ -63,7 +63,7 @@ def test_osv_scanner_reads_an_include_as_pip_names_it(target, files, links):
     assert [(item["rule"], item["path"]) for item in report(result)["findings"]] == [(VULNERABLE, "requirements.txt")]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("include", "link", "destination"),
     [
@@ -136,7 +136,7 @@ NESTED_INCLUDE_CASES = {
 }
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 def test_every_include_shape_reads_as_pip_reads_it(target):
     cases = {name: (files, "requirements.txt", rule) for name, (files, rule) in INCLUDE_CASES.items()}
     cases |= {name: (files, including, VULNERABLE) for name, (files, including) in NESTED_INCLUDE_CASES.items()}
@@ -153,7 +153,7 @@ def test_every_include_shape_reads_as_pip_reads_it(target):
     assert wrong == {}
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("files", "findings"),
     [
@@ -179,7 +179,7 @@ def test_named_residuals_of_requirements_includes(target, files, findings):
     assert [(item["rule"], item["path"]) for item in report(result)["findings"]] == findings
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("include", ["-r base.txt", "--requirement=base.txt", "-c base.txt"])
 def test_an_include_pin_the_base_side_held_already_is_no_new_finding(target, include):
     target.write("requirements.txt", f"{include}\nrequests\n")

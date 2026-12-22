@@ -281,7 +281,7 @@ CLONED_JS = (
 CLONE_FRAGMENTS = [("clean.clones", "DRY"), ("clean.clones", "DRY")]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_architecture_counts_a_javascript_clone_the_change_adds(target):
     target.write("web/a.js", CLONED_JS)
     target.start_feature("base")
@@ -290,7 +290,7 @@ def test_architecture_counts_a_javascript_clone_the_change_adds(target):
     assert architecture(target.judge("base", "--json")) == (90, CLONE_FRAGMENTS)
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_architecture_skips_a_javascript_clone_at_the_base(target):
     target.write("web/a.js", CLONED_JS)
     target.write("web/b.js", CLONED_JS)

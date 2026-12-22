@@ -314,7 +314,7 @@ def sum_function(name: str, parameters: str, terms: int) -> str:
     return f"def {name}({parameters}):\n    return a + {total}\n"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_clone_limit(target, tmp_path):
     fifty = sum_function("first", "a", 21)
     forty_nine = sum_function("second", "", 21)
