@@ -12,6 +12,13 @@ CASES = [
         "FROM debian:12.8\nRUN apt-get -o Acquire::Retries=3 install -y curl\n",
         2,
     ),
+    (
+        "coding.dockerfile-arg-scope",
+        "Dockerfile",
+        "FROM debian:12.8 AS build\nARG BASE\nFROM ${BASE}\n",
+        "ARG BASE\nFROM debian:12.8 AS build\nFROM ${BASE}\n",
+        3,
+    ),
     ("coding.apt-no-retries", "Dockerfile", "FROM debian:12.8\nRUN apt-get update\n", "FROM debian:12.8\n# RUN apt-get update\n", 2),
     (
         "coding.download-no-retry",
@@ -159,3 +166,13 @@ def test_a_core_rule_hits_its_line_and_not_the_control(target, case):
     target.write(path, clean)
     target.stage()
     assert findings_of_rule(target.check("--staged", "--json"), rule) == []
+
+
+@pytest.mark.parametrize("rule", ["coding.dockerfile-arg-scope"])
+def test_a_folder_waives_a_core_rule(target, rule):
+    _, path, hit, _, line = next(case for case in CASES if case[0] == rule)
+    target.write(path, hit)
+    target.write(f"waived/{path}", hit)
+    target.write("waived/.nocheck", f"# nocheck: {rule} -- generated upstream\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), rule) == [(path, line)]

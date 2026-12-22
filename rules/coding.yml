@@ -187,6 +187,11 @@
     dockerfile:
       tool: rg
       pattern: '(?i)^#[ \t]*syntax[ \t]*='
+- id: coding.dockerfile-arg-scope
+  severity: medium
+  summary: FROM expands a variable no ARG before the first FROM declares, so the build reads it as empty and fails; declare the ARG above the first FROM
+  enforcer:
+    dockerfile: {builtin: dockerfile-arg-scope}
 - id: coding.distro-codename-tag
   severity: low
   summary: Image tag names a Debian codename that moves with every point release; pin the version

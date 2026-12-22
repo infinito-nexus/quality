@@ -157,7 +157,7 @@ sources:
 waiver: 'nocheck:\s*docker-version'
 ```
 
-The `dockerfile` kind holds `Dockerfile`, `Containerfile`, `<name>.Dockerfile`, `Dockerfile.<variant>` such as `Dockerfile.ci` or `Containerfile.base`, and their `.j2` templates (decision 8). hadolint reads plain files only; quality's own Dockerfile enforcers read a template with every Jinja tag blanked, so its lines and columns stay those of the template.
+The `dockerfile` kind holds `Dockerfile`, `Containerfile`, `<name>.Dockerfile`, `Dockerfile.<variant>` such as `Dockerfile.ci` or `Containerfile.base`, and their `.j2` templates (decision 8). hadolint reads plain files only; quality's own Dockerfile enforcers read a template with every Jinja tag blanked, so its lines and columns stay those of the template. `coding.dockerfile-arg-scope` flags a `FROM` that expands a variable no `ARG` before the first `FROM` declares, since an `ARG` inside a stage is invisible to it; `${NAME:-default}`, `${NAME:+text}` and BuildKit's own platform arguments such as `$BUILDPLATFORM` need no declaration.
 
 ## Conventions
 
