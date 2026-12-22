@@ -179,7 +179,7 @@ flowchart TD
 - **Unit**
   - [x] `make test-service` covers the URL validator, the job parser, the report schema, the rate limiter and captcha verification.
 - **Integration**
-  - [x] `make test-egress INFINITO_CORE_DIR=<core>` runs every named egress, `[test proxy]` and isolation test above against real containers, the real proxy and temporary git servers, and it reports each skipped `[internet]` test by name; `make test-integration` stays the container-free suite of requirement 001 (operator, 2026-11-13).
+  - [ ] `make test-egress INFINITO_CORE_DIR=<core>` runs every named egress, `[test proxy]` and isolation test above against real containers, the real proxy and temporary git servers, and it reports each skipped `[internet]` test by name; `make test-integration` stays the container-free suite of requirement 001 (operator, 2026-11-13). Open: the command also needs `EGRESS_RUNTIMES="<runtimes>"` and stops with exit 2 without it.
 - **E2E**
   - [ ] `make compose-deploy apps=web-app-cst-quality-check` from core with this role mounted ends green.
   - [x] `test_live_no_socket`: on the deployed stack, `docker inspect` shows no container socket mount and exactly the role's own network on the web service.
