@@ -1,4 +1,4 @@
-from tests.service.launcher.stopping import StopBefore, Stopped
+from tests.service.launcher.storage_faults import Stopped, stop_after
 from tests.service.support import TEXT_JOB, Harness, ident, load_launcher
 
 launcher = load_launcher()
@@ -13,10 +13,10 @@ def charged(harness):
 def stop(harness, monkeypatch, number):
     """
     Returns:
-        True when the run was stopped before change number, False when it made fewer changes.
+        True when the run was stopped after number changes, False when it made fewer.
     """
     with monkeypatch.context() as patches:
-        StopBefore(patches, launcher, number)
+        stop_after(patches, launcher, number)
         try:
             harness.run()
         except Stopped:

@@ -1,0 +1,66 @@
+import json
+import os
+import time
+
+from tests.service.launcher import earlier_launcher
+from tests.service.launcher.storage_faults import bound_names
+from tests.service.support import TEXT_JOB, ident, load_launcher
+
+launcher = load_launcher()
+CANARY = "canary-report"
+
+
+def published(harness, number, age_hours):
+    path = harness.state / "reports" / f"{ident(number)}.json"
+    path.write_text(json.dumps({"status": "done", "canary": CANARY}), encoding="utf-8")
+    os.utime(path, (time.time() - age_hours * 3600, time.time() - age_hours * 3600))
+    return path
+
+
+def linked(harness, number, tier):
+    ledger = harness.state / "ledger" / tier
+    ledger.mkdir(parents=True, exist_ok=True)
+    report = published(harness, number, 1)
+    os.link(report, ledger / report.name)
+
+
+def report_data(harness):
+    return [path.relative_to(harness.state) for path in harness.state.rglob("*") if path.is_file() and CANARY in path.read_text(encoding="utf-8")]
+
+
+def test_no_report_data_stays_behind_when_an_earlier_launcher_takes_over_a_store_with_ledger_links(harness):
+    retention = harness.config["limits"]["retention_hours"]
+    linked(harness, 1, "member")
+    linked(harness, 2, "anonymous")
+    harness.run()
+    earlier_launcher.start_v1_5(harness.state, retention)
+    assert len(report_data(harness)) == 2
+    for path in (harness.state / "reports").iterdir():
+        os.utime(path, (0, 0))
+    earlier_launcher.start_v1_5(harness.state, retention)
+    assert report_data(harness) == []
+
+
+def test_ledger_links_of_an_earlier_release_keep_charging_their_tier(harness):
+    linked(harness, 1, "member")
+    harness.run()
+    assert {tier: len(launcher.reports.held(harness.state, tier)) for tier in launcher.TIERS} == {"member": 1, "registered": 0, "anonymous": 0}
+
+
+def test_a_ledger_link_whose_report_expired_goes_with_the_first_run(harness):
+    linked(harness, 1, "registered")
+    (harness.state / "reports" / f"{ident(1)}.json").unlink()
+    harness.run()
+    assert report_data(harness) == []
+
+
+def test_a_store_without_a_free_inode_expires_its_old_reports_and_then_takes_the_next_job(harness, monkeypatch):
+    retention = harness.config["limits"]["retention_hours"]
+    old = [published(harness, number, retention + 1) for number in range(1, 6)]
+    young = published(harness, 6, 1)
+    harness.submit(7, TEXT_JOB)
+    bound_names(monkeypatch, launcher, harness.state, sum(1 for _path in harness.state.rglob("*")))
+    assert harness.run() == 0
+    assert not any(path.exists() for path in old) and young.exists()
+    assert harness.report(7)["status"] == "done"
+    assert [path.name for path in (harness.state / "claimed").iterdir()] == [f"2-{ident(7)}.json"]

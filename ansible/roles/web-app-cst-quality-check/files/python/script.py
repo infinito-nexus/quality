@@ -205,6 +205,14 @@ class Launcher:
         finally:
             os._exit(143)
 
+    def adopt_ledger(self):
+        for tier in TIERS:
+            with contextlib.suppress(FileNotFoundError):
+                for name in os.listdir(self.path("ledger", tier)):
+                    if os.path.lexists(self.path("reports", name)):
+                        os.rename(self.path("ledger", tier, name), self.path("claimed", job_file_name(tier, name[:32])))
+        discard(self.state, "ledger")
+
     def sort_markers(self):
         published = self.path("reports")
         claimed, waiting = ({name[2:34] for name in os.listdir(self.path(directory))} for directory in ("claimed", "spool"))
@@ -469,7 +477,7 @@ def main(argv):
     with open(argv[1], encoding="utf-8") as handle:
         launcher = Launcher(json.load(handle))
     signal.signal(signal.SIGTERM, launcher.stop)
-    for startup in (launcher.reap, launcher.recover, launcher.require_runtime, launcher.expire):
+    for startup in (launcher.reap, launcher.adopt_ledger, launcher.recover, launcher.require_runtime, launcher.expire):
         startup()
     names = launcher.claim()
     with concurrent.futures.ThreadPoolExecutor(launcher.limits["concurrency"]) as pool:

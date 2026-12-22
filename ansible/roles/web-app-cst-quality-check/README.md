@@ -18,6 +18,12 @@ The role deploys the web app, an egress proxy, and an idle anchor of the scan im
 - **Private reports:** a report is reachable only through its random link, sent with `no-referrer` and `noindex`.
 - **Cached Nix builds:** a source build fetches the Nix closure through the package cache's `raw-nixos-cache` repository when `dev-nix` names one in `services.nix.package_cache`, and from `cache.nixos.org` otherwise.
 
+## Rollback
+
+An older release takes over the store without a step on the host. The launcher keeps report data only in `reports/`, whose files every release deletes after `retention_hours`, and its job files in `claimed/`, which every release empties or sorts out when it starts.
+
+v1.6.0 and v1.7.0 also kept a second link to each report in `ledger/`, which no release before them deletes. The first run of a later release removes that directory. To go from one of these two straight back to v1.5.0 or older, stop the launcher's timer and delete `ledger/` in the state directory, or restart the host, which empties the state mount with every report in it.
+
 ## Biber coverage
 
 The `biber:` scenario takes the account out of the `member` group that [meta/rbac.yml](./meta/rbac.yml) declares and proves the role by its quota: `registered_per_user_hour` submissions pass and the next one gets 429, while the `administrator:` scenario puts the account into the group and passes one submission more. No assertion names the group or refuses an admin-scoped element, so the scenarios prove the role through its limit rather than through a role-scoped element.
