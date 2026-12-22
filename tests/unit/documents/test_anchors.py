@@ -118,9 +118,9 @@ def test_a_link_is_found_outside_code_and_comments_on_its_line(text, lines):
 
 @pytest.mark.parametrize(
     "piece",
-    ["[", "![", "]", "[a](", "](b", "](b(c)", "[a][", "`", "` `` ", "<h1", "<h1>", "<a id=", "<!--", "&amp", "_a ", "a_", "__", "\\", "> ", "- ", "x\n", "# x\n", "```\n", "[a]: b\n", '"', "#", " ", "{#", "{:", "\\`", "`x\n", "- ` ", "\n\n"],
+    ["[", "![", "]", "[a](", "](b", "](b(c)", "[a][", "`", "` `` ", "<h1", "<h1>", "<a id=", "<!--", "&amp", "_a ", "a_", "__", "\\", "> ", "- ", "x\n", "# x\n", "```\n", "[a]: b\n", '"', "#", " ", "{#", "{:", "\\`", "`x\n", "- ` ", "\n\n", "a"],
 )
-@pytest.mark.parametrize("prefix", ["", "# "], ids=["prose", "heading"])
+@pytest.mark.parametrize("prefix", ["", "# ", "# {#"], ids=["prose", "heading", "explicit-id"])
 def test_a_hostile_document_takes_linear_time(prefix, piece):
     text = prefix + piece * (LENGTH // len(piece))
     start = time.process_time()

@@ -125,8 +125,8 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/repository/documentation/test_markdown_links.py` → `clean.markdown-broken-link`.
 - [x] No core test: `clean.markdown-broken-link` also reports a `#heading` no heading, `<a id>` or `<a name>` of the named Markdown file carries, in the same file and in other files; line anchors, other file kinds and headings a template fills in stay unchecked.
 - [x] `lint/repository/documentation/test_markdown_code_span_links.py` → `clean.markdown-unlinked-path`.
-- [x] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`.
-- [x] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`.
+- [x] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`; a tie between two addresses is not reported, since nobody knows the right one.
+- [x] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`; a release older than the first packaged one is not missing.
 - [x] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`; core deleted its test in 88960418c3, since it only printed the open criteria and never failed. The rule reports a requirement whose state cannot be read: no box at all, or one Markdown does not know.
 - [x] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
 - [x] `lint/filesystem/test_filename_conventions.py` → `convention.upper-case-readme`.

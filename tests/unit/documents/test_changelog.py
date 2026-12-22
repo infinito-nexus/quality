@@ -24,7 +24,7 @@ def test_an_archived_release_is_read_from_its_file_name():
         (DEBIAN + OLDER, {"2.0.0": 1, "1.1.0-rc1": 7}, {"1.0.0": 10, "0.9.0": 11}),
         (SPEC, {"2.0.0": 6, "1.1.0": 8}, {}),
         ("app (1.2.3+dfsg1-1) unstable; urgency=low\n", {"1.2.3": 1}, {}),
-        ("app (1.3.0-1) UNRELEASED; urgency=low\n\napp (2024.01.05) stable; urgency=low\n", {"2024.1.5": 3}, {}),
+        ("app (1.3.0-1) UNRELEASED; urgency=low\n\napp (2024.01.05) stable; urgency=low\n", {"1.3.0": 1, "2024.1.5": 3}, {}),
         ("Version: 3.0.0\n%changelog\n* Sun Nov 08 2026 A <a@example.org> - %{version}-1\n", {"3.0.0": 3}, {}),
         ("x\u2028y\f\n%changelog\n* Sun Nov 08 2026 A <a@example.org> - 1.0.0-1\n", {"1.0.0": 3}, {}),
         ("app (none) stable; urgency=low\n", {"none": 1}, {}),
@@ -49,9 +49,11 @@ def test_the_entries_of_a_package_changelog(text, entries, older):
         (DEBIAN + OLDER, {"2.0.0", "1.1.0-rc1"}, {"1.0.0", "0.9.5", "0.9.0", "0.8.0"}, [11]),
         (DEBIAN + OLDER, {"2.0.0"}, {"1.1.0-rc1", "1.0.0", "0.9.0"}, [7]),
         (DEBIAN + OLDER, {"2.0.0", "1.1.0-rc1", "1.0.0"}, {"0.9.0"}, [10]),
+        (DEBIAN.replace("unstable", "UNRELEASED", 1), {"1.1.0-rc1"}, set(), []),
+        (DEBIAN.replace("unstable", "UNRELEASED", 1), {"2.0.0", "1.1.0-rc1"}, set(), []),
         ("# empty\n", {"2.0.0"}, set(), []),
     ],
-    ids=["equal", "missing", "missing-between", "before-the-package", "unknown", "archived-keeps-entry", "window", "missing-older", "entry-of-archived", "listed-but-current", "no-package"],
+    ids=["equal", "missing", "missing-between", "before-the-package", "unknown", "archived-keeps-entry", "window", "missing-older", "entry-of-archived", "listed-but-current", "release-to-come", "unreleased-package", "no-package"],
 )
 def test_a_package_changelog_holds_the_releases_of_the_project(text, inline, older, expected):
     assert gaps(text, inline, older) == expected

@@ -22,7 +22,7 @@ ADA = "https://ada.example.org"
         ("## Credits\n[Ada Lovelace](people/ada.md)\n", []),
         (f"## Credits\n[**Ada Lovelace**]({ADA}/ \"Site\")\n", [(2, "Ada Lovelace", ADA)]),
         (f"## Credits\n[**Ada Lovelace**][ada]\n\n[ada]: {ADA}\n", []),
-        (f"## Credits\nIcons ([MIT License]({ADA}/mit), [Source Code]({ADA}/a))\n", []),
+        (f"## Credits\nIcons ([MIT License]({ADA}/mit), [Source Code]({ADA}/a), [Creative Commons]({ADA}/by))\n", []),
     ],
     ids=["linked", "bold", "bare", "bare-and-linked", "next-section", "elsewhere", "code", "local-link", "title", "reference", "things"],
 )

@@ -7,7 +7,8 @@ from quality.ruledata import gitignore_spec, require
 
 RELEASE = re.compile(r"#{1,3}[ \t]+\[?v?(\d+(?:\.\d+)+[^\]\s]*)(?:\]|\s|$)")
 ARCHIVED = re.compile(r"v?(\d+(?:\.\d+)+)(?:-[^/]*)?\.md")
-DEBIAN_ENTRY = re.compile(r"[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) (?!UNRELEASED\b)")
+DEBIAN_ENTRY = re.compile(r"[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) ")
+UNRELEASED = re.compile(r"(?m)^[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) UNRELEASED\b")
 RPM_ENTRY = re.compile(r"\* .*\d")
 RPM_VERSION = re.compile(r"(?:\d+:)?\d[^\s:]*")
 RPM_SECTION = "%changelog"
@@ -82,8 +83,7 @@ def packaged(text: str) -> tuple:
     Returns:
         Two maps of version to line: the releases with an entry of their own,
         and those a list of older releases such as `1.0.0 (2026-01-31)`
-        names. A spec file counts from its %changelog on, and a Debian entry
-        once it is no longer UNRELEASED.
+        names. A spec file counts from its %changelog on.
     """
     lines = LINE_BREAK.split(text)
     rpm = RPM_SECTION in lines
@@ -128,15 +128,17 @@ def gaps(text: str, inline: set, older: set) -> list:
         The line of each version no release has, and of the entry below each
         release the text lacks. Where the text lists older releases, it keeps
         the entries of CHANGELOG.md and lists the archive: an entry for an
-        archived release and a listed one CHANGELOG.md describes count too. A
-        text without any entry has no gap.
+        archived release and a listed one CHANGELOG.md describes count too. An
+        UNRELEASED entry may name a release to come. A text without any entry
+        has no gap.
     """
     entries, listed = packaged(text)
     if not entries:
         return []
     window, archive = (inline, older) if listed else (inline | older, inline | older)
+    drafts = {upstream(version) for version in UNRELEASED.findall(text)}
     late = [listed[version] for version in listed if version not in archive and version not in entries]
-    return forgotten(inline | older, {**listed, **entries}) + [entries[version] for version in entries if version not in window] + late
+    return forgotten(inline | older, {**listed, **entries}) + [entries[version] for version in entries if version not in window | drafts] + late
 
 
 def package_changelogs(item, snapshot) -> list:

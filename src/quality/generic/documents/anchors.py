@@ -17,7 +17,7 @@ SUFFIX = ".md"
 HEADING = re.compile(r"#{1,6}(?:[ \t]+|$)")
 UNDERLINE = re.compile(r"(?:=+|-+)[ \t]*$")
 DEFINITION = re.compile(r"\[([^\[\]]+)\]:")
-GIVEN_ID = re.compile(r"\{:?[ \t]*#([\w.:-]+)[^{}]*\}[ \t]*$")
+GIVEN_ID = re.compile(r"\{:?[ \t]*#([\w.:-]++)[^{}]*+\}[ \t]*$")
 HTML_HEADING = re.compile(r"<(/?)[hH][1-6](?:\s[^<>]*)?>")
 TAG = re.compile(r"<[A-Za-z][^<>]*>")
 NAMED = re.compile(r"(?<![\w-])(?:id|name)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", re.IGNORECASE)

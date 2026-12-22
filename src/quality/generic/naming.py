@@ -13,7 +13,7 @@ ALPHANUMERIC = re.compile("[0-9A-Za-z](?!\ufe0f?\u20e3)")
 DISPATCH = "workflow_dispatch"
 SCHEDULE = "schedule"
 OTHER = "other"
-SCHEDULED_RUN = re.compile(r"github\.event(?:_name\s*[!=]=\s*'schedule'|\.schedule\b)")
+RUN_EVENT = re.compile(r"github\.event(?:_name|\.schedule)\b")
 ROOT_FOLDER = "."
 WORDS = "[a-z0-9]+(?:-[a-z0-9]+)*"
 
@@ -134,8 +134,8 @@ def file_prefix(item, path: str, root) -> list:
     Returns:
         The line of its `on:` for a file name without the prefix, and for a
         scheduled workflow the line of a name that starts with the clock and
-        of a run-name that does not show the clock, or shows it for the runs
-        of another event too.
+        of a run-name that does not show the clock, or that never asks for
+        the event of the run although another event starts it too.
     """
     prefixes = setting(item, "prefixes")
     clock = setting(item, "clock")
@@ -149,7 +149,7 @@ def file_prefix(item, path: str, root) -> list:
         shown = text_of(run_name)
         if text_of(title).startswith(clock):
             rows.append(row_of(title))
-        if clock not in shown or (len(events) > 1 and not SCHEDULED_RUN.search(shown)):
+        if clock not in shown or (len(events) > 1 and not RUN_EVENT.search(shown)):
             rows.append(line if run_name is None else row_of(run_name))
     return rows
 

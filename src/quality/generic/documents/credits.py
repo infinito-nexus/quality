@@ -10,7 +10,7 @@ HEADING = re.compile(r"##+[ \t]")
 LINKED = re.compile(r"""\[([^\[\]]+)\]\((https?://[^()\[\]\s]+)(?:[ \t]+(?:"[^"]*"|'[^']*'))?\)""")
 BARE = re.compile(r"(?<!\])\*\*([^*\[\]]+)\*\*(?![(\]])")
 PERSON = re.compile(r"[A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)+")
-THING = re.compile(r"\b(?:Licen[cs]e|Source|Code|Project|Page|Website|Repository|Documentation|Team)\b")
+THING = re.compile(r"\b(?:Licen[cs]e|Source|Code|Project|Page|Website|Repository|Documentation|Team|Commons)\b")
 
 
 def people(line: str) -> list:
@@ -55,7 +55,7 @@ def usual_addresses(credited: list) -> dict:
         credited: (line, name, address) of each credit of a repository.
 
     Returns:
-        Per name the address more than half of its linked credits carry. A
+        Per name the address more than half of its links carry. A
         name without such an address is left out.
     """
     addresses = {}
@@ -86,9 +86,9 @@ def credit_mismatches(item, snapshot) -> list:
             file is read for the addresses.
 
     Returns:
-        One finding per credit that links a person to another place than most
-        credits of the repository do, and per credit in bold without the link
-        other credits of that person carry.
+        One finding per credit that links a person or project to another
+        place than most linked credits of the repository do, and per credit in
+        bold without that link.
     """
     documents = [path for path in snapshot.paths() if path.endswith(SUFFIX)]
     snapshot.export(documents)

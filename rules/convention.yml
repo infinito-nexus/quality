@@ -15,7 +15,7 @@
       builtin: branch-name
       size_guard: false
       prefixes: [agent, chore, claude, cloud, codex, copilot, documentation, feature, fix, hotfix, update]
-      others: [main, master, trunk, develop, dev, staging, production, next, stable, gh-pages, 'v?\d+(?:\.(?:\d+|x))*', 'release/[a-z0-9.-]+', 'alert-autofix-\d+', 'revert-\d+-.+', '\d+-[a-z0-9-]+', '(?:dependabot|renovate|changeset-release|gh-readonly-queue)/.+', pre-commit-ci-update-config]
+      others: [main, master, trunk, develop, dev, staging, production, next, stable, gh-pages, 'v?\d+(?:\.(?:\d+|x))*', 'release/[a-z0-9.-]+', 'alert-autofix-\d+', 'revert-\d+-.+', '\d+-[a-z0-9-]+', '(?:dependabot|renovate|changeset-release|gh-readonly-queue)/.+', 'release-please--.+', pre-commit-ci-update-config]
 - id: convention.workflow-step-name
   severity: low
   summary: Name of a workflow, job or step, or description of a dispatch input, starts with a letter or digit instead of an emoji, or is longer than one line of a log
@@ -32,7 +32,7 @@
       width: 25
 - id: convention.workflow-file-prefix
   severity: low
-  summary: "Workflow file name does not say what starts it (cron-, call- or entry-), or a scheduled workflow does not mark its scheduled runs, and only those, with \u23F0 in its run-name"
+  summary: "Workflow file name does not say what starts it (cron-, call- or entry-), or a scheduled workflow does not mark its scheduled runs, and only those, with \u23F0 in its run-name, or its name starts with \u23F0"
   enforcer:
     workflow:
       builtin: workflow-file-prefix

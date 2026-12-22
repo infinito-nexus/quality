@@ -119,7 +119,7 @@
     jinja: *markup-request
 - id: legal.credit-link-mismatch
   severity: medium
-  summary: Person in a Credits section is linked to another address than in most credits of the repository, or named in bold without the link they carry elsewhere
+  summary: Person or project in a Credits section is linked to another address than in most linked credits of the repository, or named in bold without that link
   legal: 25
   enforcer:
     markdown:
