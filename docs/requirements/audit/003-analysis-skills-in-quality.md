@@ -46,8 +46,8 @@ flowchart TD
 ### Move
 
 - [x] `ls skills` lists exactly the nine `kvb-quality-*` folders of decisions 1 and 9 and requirement 011.
-- [x] `grep -rnE 'kvb-(org|code|git|skill|think|agent|match|coach|dream|release)-' skills src` prints nothing: no moved file loads, runs or names a skill of the skills repository.
-- [ ] `grep -c 'def open_below' src/quality/agent/nofollow.py` prints 1, and the skills repository defines it nowhere (skills 022).
+- [ ] `grep -rnE 'kvb-(org|code|git|skill|think|agent|match|coach|dream|release)-' skills src` prints nothing: no moved file loads, runs or names a skill of the skills repository. Open: five lines written later name `kvb-git-merge-fix` (kvb-quality-score), `kvb-release-cut`, `kvb-org-perform` and `kvb-org-queue` (kvb-quality-audit).
+- [ ] `grep -c 'def open_below' src/quality/agent/nofollow.py` prints 1, and the skills repository defines it nowhere (skills 022). Open: the first half holds; the skills repository still defines it in `skills/kvb-org-organize/scripts/nofollow.py` (`9db7fd6`).
 - [x] `tests/bench/test_recall.py` passes with `RECALL = 1.0` on core, then reads its reference from a committed hit list, and `QUALITY_DEFAULTS_SCRIPT` is gone from the `Makefile`.
 - [x] Every `SKILL.md` frontmatter `name` equals its folder name.
 - [x] The first commit of the move names the skills commit the files came from. Amended 2026-11-26 (operator): the move landed as `6861dd6`, whose body does not name it; its source is skills `ff9bbc19c2`.

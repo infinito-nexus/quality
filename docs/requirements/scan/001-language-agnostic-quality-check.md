@@ -102,7 +102,7 @@ flowchart TD
 - [x] `MIRRORS` lists `https://pypi.org/project/kvb-quality/` and not `https://pypi.org/project/quality/`.
 - [x] `[project] dependencies` lists only `PyYAML` and `pathspec`.
 - [x] `quality check --all` on this repository exits 0.
-- [x] `test_package_excludes_service`: the built wheel and the image hold no file from the hosted scan's paths named in requirement 002.
+- [x] `test_package_excludes_service` and `test_package_excludes_service_from_image`: the built wheel and the image hold no file from the hosted scan's paths named in requirement 002.
 
 ### Modes
 
@@ -159,7 +159,7 @@ flowchart TD
 ### Redaction
 
 - [x] `test_redaction_canary`: a canary secret on a secret finding's line, on a line with an unrelated finding, inside a string that `ruff` `S108` quotes, and in a file that fails to parse is absent from stdout, stderr and `--json`, with and without `--verbose`.
-- [x] `test_finding_fields`: every `--json` finding holds only `rule`, `path`, `line`, `severity`, `summary`, `value` and `commit`.
+- [ ] `test_finding_fields`: every `--json` finding holds only `rule`, `path`, `line`, `severity`, `summary`, `value` and `commit`. Open: a finding also carries `lens` (requirement 005 decision 2) and, in a group such as `clean.clones`, `related`.
 - [x] `test_no_author_data`: a range scan with a secret prints its commit SHA and no author name, email or commit message.
 - [x] `test_json_lists_exclusions`: `--json` lists every applied `.qualityignore.yml` entry and `nocheck` line.
 
@@ -185,7 +185,7 @@ flowchart TD
 - [x] `test_nocheck_needs_reason`: `# nocheck: rule` without `-- reason` does not suppress.
 - [x] `test_nocheck_comment_only`: `x = "nocheck: rule -- reason"` does not suppress.
 - [x] `test_unused_nocheck_is_a_finding`: a new nocheck that waives nothing exits 1, an old one in a touched file stays in the baseline, and `--all` names every one.
-- [x] `test_nocheck_waives_one_line_of_an_unreadable_region`: a nocheck on the first line of a 34-line unreadable region leaves every other line a finding.
+- [x] `test_a_base_side_nocheck_waives_one_line_of_an_unreadable_region`: a nocheck on the first line of a 34-line unreadable region leaves every other line a finding.
 - [x] `test_folder_nocheck_waives_its_folder_and_every_folder_below`: `pkg/.nocheck` waives `pkg/a.py` and `pkg/sub/b.py`, not `pkgs/c.py` or `d.py`, and lists the entry with paths `/pkg/`.
 - [x] `test_folder_nocheck_skips_names_outside_the_catalogue`: a `.nocheck` holding only project lint names waives nothing.
 - [x] `test_folder_nocheck_needs_a_reason` and `test_folder_nocheck_refuses_a_hard_rule`: both exit 2 and name the file and line, or `.qualityignore.yml`.
@@ -194,7 +194,7 @@ flowchart TD
 
 ### Rules and languages
 
-- [x] `test_catalogue_schema`: every entry of `rules/*.yml` has id, severity, summary and enforcer, and every id starts with `security.`, `coding.`, `clean.`, `legal.`, `architecture.` or `test.`.
+- [ ] `test_catalogue_schema`: every entry of `rules/*.yml` has id, severity, summary and enforcer, and every id starts with `security.`, `coding.`, `clean.`, `legal.`, `architecture.` or `test.`. Open: 19 of the 104 ids start with `version.`, `repo.`, `ux.` or `convention.`, which later requirements added.
 - [x] `test_coverage_census`: `quality coverage` shows at least one rule each for Python, YAML, Markdown, JavaScript, TypeScript, TSX, Jinja, shell, JSON, env, conf, ini, nginx, GitHub workflows, Dockerfile, HTML, CSS, SQL, TOML, PHP, Make, Ruby, Rust, XML, Nix, systemd, TeX, Lua and HCL.
 - [x] `test_coverage_names_gaps`: a file kind without rules is listed by name in `quality coverage`.
 - [x] `test_shebang_mapping`: an extensionless script with a bash shebang gets the shell rules.
@@ -204,7 +204,7 @@ flowchart TD
 - [x] `test_default_value_flags_the_old_avatar_shapes`: `process.env.AVATAR_PORT || 8765`, `process.env.AVATAR_HOST || '127.0.0.1'`, `process.env.AVATAR_PUBLIC_ORIGIN ||` a template URL, `neutralFrame(sequence = 0, timestampMs = 0)` and `constructor(limit = 10000)` each give a `clean.default-value` finding with path, line and severity, whose summary says to fail early with an error naming the missing key and where to set it; `packet?.receivedAt ?? null`, a value that throws when missing and `this.current || neutralFrame(0, 0)` pass.
 - [x] `test_default_value_takes_a_nocheck_never_a_plain_comment`: a plain comment next to a default leaves the finding, a `nocheck: clean.default-value -- reason` on that line waives it.
 - [x] `test_comment_rule`: the three allowed kinds pass, narration fails, and a shebang passes, for Python, JavaScript, shell, Java, Kotlin and Rust.
-- [x] `test_only_a_test_that_reads_a_file_for_text_is_flagged` and `test_only_the_positive_case_of_a_rule_is_flagged`: `test.text-presence` flags a test in Python, JavaScript, TypeScript, TSX or shell whose only check is that a file it reads holds or lacks a text, and passes each paired negative case, a test that parses or runs what it reads.
+- [ ] `test_only_a_test_that_reads_a_file_for_text_is_flagged` and `test_only_the_positive_case_of_a_rule_is_flagged`: `test.text-presence` flags a test in Python, JavaScript, TypeScript, TSX or shell whose only check is that a file it reads holds or lacks a text, and passes each paired negative case, a test that parses or runs what it reads. Open: only Python flags a test whose one check is that a named file lacks a text; in JavaScript, TypeScript, TSX and shell it passes.
 - [x] `test_a_helper_imported_from_another_module_is_followed`: a read through a helper imported from another test module counts as a read of the file.
 - [x] `test_size_limits`: a new 501-line shell file fails, also under `tests/`; JSON, locale, lockfile and generated files of that length pass.
 - [x] `test_folder_limit`: a thirteenth item fails under `--base`, and a folder already at 20 items that does not grow passes.
@@ -244,7 +244,7 @@ flowchart TD
 
 ### Rollout
 
-- [ ] `kvb-code-clean` and `kvb-check-principles` call `quality` by absolute path, and a missing tool no longer counts as a pass.
+- [x] `kvb-code-clean` and `kvb-check-principles` call `quality` by absolute path, and a missing tool no longer counts as a pass.
 - [x] `package-manager` CI uses the reusable workflow, and its ruff version comes from the quality flake (PR #11, merge `895ec2f`, 2026-11-25: main CI run 45704364447 is green on all 33 jobs; `quality / check` builds `QUALITY_REF: 003eed6` (v0.2.0) through `job.workflow_sha` and ends `quality: 0 finding(s)`, and `lint-python` runs ruff from `tool.yml` at the same ref, "All checks passed!").
 - [x] `docs/rollout/core-rehearsal.md` records exit code and new-finding count of `--base main` for `store-i18n`, `feature/iam-profile-rbac` and `production`, each without a non-hard legacy finding reported as new.
 - [x] Core has a `make quality-check` target and a compose service with profile `tools` (adoption commit `95643e742` on the IAM line, pushed as fork `feature/iam-profile-rbac` `dad9aa1ca7` on 2026-11-26 after gate p10-16 went green: `Makefile:912` holds `quality-check:`, and `compose.yml:180` holds the `quality` service with profile `tools`, pinned to `v0.2.0@sha256:8a7e5e29…`).

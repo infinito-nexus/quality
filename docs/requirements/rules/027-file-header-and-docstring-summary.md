@@ -57,7 +57,7 @@ flowchart TD
 
 ### Unchanged
 
-- [x] Every fixture of `tests/integration/rules/test_comments.py` keeps its findings, apart from the module docstring of `test_docstring_is_checked`, now a header.
+- [ ] Every fixture of `tests/integration/rules/test_comments.py` keeps its findings, apart from the module docstring of `test_docstring_is_checked`, now a header. Open: five more fixtures lost the finding on their top comment, which decision 5 makes a header.
 
 ### Tests
 

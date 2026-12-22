@@ -81,12 +81,12 @@ flowchart TD
 - [x] `rg -ni "x-forwarded-user|x-forwarded-groups|x-remote-user" service/web ansible/roles/web-app-cst-quality-check` finds nothing.
 - [x] `meta/services.yml` sets `quality-check.modes.swarm.enabled: false`, `retention_hours: 48`, `access.anonymous: true`, `access.captcha: true`, and `css`, `javascript`, `matomo`, `logout`, `dashboard`, `design` and `tor` disabled.
 - [x] `test_deploy_refuses_swarm`: `tasks/00_core.yml` fails under `DEPLOYMENT_MODE=swarm`, naming the mode.
-- [x] `test_scan_anchor_holds_nothing`: the `scan` service of `templates/compose.yml.j2` runs `sleep infinity` with `network_mode: none`, `read_only: true`, the step uid, `cap_drop: ALL` and neither `env_file` nor `environment` nor volumes.
+- [x] `test_the_scan_anchor_holds_nothing_and_runs_bounded_as_a_user`: the `scan` service of `templates/compose.yml.j2` runs `sleep infinity` with `network_mode: none`, `read_only: true`, the step uid, `cap_drop: ALL` and neither `env_file` nor `environment` nor volumes.
 - [x] After `container system prune -a -f` on the deployed host, the scan image still exists and the next scan job ends `done`.
 
 ### Inputs
 
-- [x] `test_url_validation`: web app and launcher each accept `https://example.org/a/b` and reject `http://`, `ssh://`, `file://`, `ext::`, a plain path, user info, a port other than 443, an IPv4 literal, an IPv6 literal, `2130706433`, `0x7f.1`, a single label, a query, a fragment and a leading `-`.
+- [x] `test_url_validation_through_the_form`, `test_url_validation_accepts` and `test_url_validation_rejects`: web app and launcher each accept `https://example.org/a/b` and reject `http://`, `ssh://`, `file://`, `ext::`, a plain path, user info, a port other than 443, an IPv4 literal, an IPv6 literal, `2130706433`, `0x7f.1`, a single label, a query, a fragment and a leading `-`.
 - [x] `test_launcher_revalidates`: a job file placed directly into the spool with an invalid URL never reaches git.
 - [x] `test_prepare_step`: a file job and a text job reach the scan through a `--network=none` prepare step, and `git ls-files` lists exactly the normalised name.
 - [x] `test_upload_opaque`: an uploaded ZIP is scanned as one file, and a canary inside it appears nowhere.

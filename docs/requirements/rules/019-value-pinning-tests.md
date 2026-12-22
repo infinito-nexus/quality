@@ -46,7 +46,7 @@ flowchart TD
 - [x] The same test reading a temporary directory, or a file the test wrote, is not reported.
 - [x] An assertion comparing two computed values, such as two lengths, is not reported.
 - [x] A test calling the code under test with literal inputs and no read of a real repository path is not reported.
-- [x] `# nocheck: test.value-pinning -- <reason>` above the test waives the finding.
+- [ ] `# nocheck: test.value-pinning -- <reason>` above the test waives the finding. Open: requirement 021 decision 1 took the waiver away, so the nocheck is refused and the finding stays.
 
 ### Core
 

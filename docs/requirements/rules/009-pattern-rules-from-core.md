@@ -69,6 +69,7 @@ Differences on core main 6d48a2fb39 (2026-11-26), where every core lint is green
 - **`clean.default-value`** (Dockerfile `ARG`): free values (`""`, `false`, `none`, `null`) pass; core's `test_arg_without_default.py` flags every default.
 - **`coding.timeout-foreground`**: 1 hit, a fixture string inside core's own lint test.
 - **No core lint on main**: `clean.private-use-char` and `clean.line-reference` exist as core lints only on the IAM line (`test_l19_no_private_use_chars.py`, `test_no_line_references.py`). On main, `clean.line-reference` finds 2 lines with `#L<n>` links in `docs/requirements/040-translation-gateway.md`; `clean.private-use-char` finds none. Core's line-reference lint also flags backticked `path:<n>` outside links.
+- **Both on main since** (core main d7b3faf456, 2026-12-22): core now runs both lints there. `clean.private-use-char` agrees with 0 hits. `clean.line-reference` also flags 16 lines in 7 files whose `#L<n>` link goes to another site over http(s), which core's lint accepts.
 
 ### Tests
 
