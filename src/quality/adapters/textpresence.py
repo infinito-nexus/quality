@@ -36,7 +36,21 @@ def patched(function) -> bool:
 
 class Tests(Program):
 
+    def __init__(self, index: Index):
+        super().__init__(index)
+        self.reachable = {}
+
     def fixtures(self, module: Module) -> dict:
+        """
+        Returns:
+            Name to owner and node of each fixture a test of the module can
+            request, looked up once per module.
+        """
+        if module.path not in self.reachable:
+            self.reachable[module.path] = self.fixtures_of(module)
+        return self.reachable[module.path]
+
+    def fixtures_of(self, module: Module) -> dict:
         folder = posixpath.dirname(module.path)
         chain = [module]
         while True:
