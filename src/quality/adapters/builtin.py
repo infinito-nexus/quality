@@ -23,6 +23,7 @@ from quality.embedded.workflow import (
     shell_runs,
     workflow_scripts,
 )
+from quality.embedded.written import javascript_written, python_written
 from quality.embedded.yamlscripts import ARGV_KEY, SCRIPT_KEYS, script_nodes
 from quality.export.drift import BUILTINS as EXPORT_BUILTINS
 from quality.gate import code_hit, metric_hit
@@ -156,8 +157,10 @@ def file_bodies(snapshot, path: str) -> list:
     if "make" in kinds:
         return embedded_bodies(make_recipes(text), 1, 1)
     if "python" in kinds:
-        return python_bodies(data)
-    return javascript_bodies(text) if kinds & {"javascript", "typescript", "tsx"} else []
+        return python_bodies(data) + python_written(data)
+    if kinds & {"javascript", "typescript", "tsx"}:
+        return javascript_bodies(text) + javascript_written(text)
+    return []
 
 
 def yaml_bodies(data: bytes) -> list:

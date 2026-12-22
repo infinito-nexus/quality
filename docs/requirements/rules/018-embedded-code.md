@@ -13,6 +13,7 @@ As a maintainer of any repository that quality checks, I want a finding wherever
 5. **Extension of `clean.inline-script`**: the same builtin also measures Ansible `shell:`/`command:` blocks, compose `command:`/`entrypoint:` scalars and Dockerfile `RUN` bodies; core's `test_inline_script_block_size` is the parity reference (requirement 017).
 6. **Waivers**: `# nocheck: clean.embedded-code -- <reason>` on the line above, as for every rule (requirement 007); no rule-specific allowlist.
 7. **Core and pkgmgr follow**: core's `test_no_inline_multiline_php_in_sh` moves into `clean.embedded-code` (requirement 017, sub-wave 1c); package-manager's own lint (PKGMGR moved the test-virgin bodies into `scripts/test/virgin/*.sh`) is deleted once quality reports the same.
+8. **Program written from text** (operator-confirmed 2026-12-22, card b25502c09a5e0513, pick "Extend clean.embedded-code: program written from text"): in Python, JavaScript and TypeScript a string written to a file (`write_text`, `write`, `open().write`; `fs.writeFileSync`, `writeFile`, `appendFile`) is a `clean.embedded-code` finding when its text starts with a shebang or `<?php`, or the target path ends in a script suffix (`.sh`, `.php`, `.py`, `.js`, ...) and the text has two or more non-blank lines (decision 2), or the file is then made executable (`chmod`, `os.chmod`, `chmodSync`, a `mode` option). The text is a literal or a name bound to a string constant in the module. Same rule id, waivable only as today through the nocheck of decision 6; the fix is a fixture file the test copies in. The finding sits on the write call. Rejected: a new test-only rule `test.inline-fixture`, since it is noisy on the YAML and JSON fixtures core tests write; language sniffing of every multi-line string, since it guesses languages with false positives. Data and config text (YAML, JSON, plain messages) written to a non-script path stays clean.
 
 ## Approach
 
@@ -53,6 +54,9 @@ flowchart TD
 - [x] A Dockerfile `RUN <<EOF` heredoc whose body starts `python3 - <<PY` with two lines yields one finding.
 - [x] A Python `subprocess.run(["sh", "-c", "a\nb"])` and a JavaScript `execa("sh", ["-c", "a\nb"])` each yield one finding.
 - [x] `# nocheck: clean.embedded-code -- <reason>` above the call silences exactly that finding.
+- [x] A Python `(bin / "entrypoint-utils.sh").write_text(STUB)` with `STUB` a module string constant yields one finding on the write line; `php.write_text(STUB)` followed by `php.chmod(0o755)` yields one; so do `write_text("#!/bin/sh\n...")`, `write_text("<?php ...")`, `with open("x.sh", "w") as f: f.write(...)` and `open("x.php", "w").write(...)`.
+- [x] A JavaScript or TypeScript `fs.writeFileSync(path, STUB)` with a shebang constant, `fs.promises.writeFile("x.sh", text)`, and `writeFileSync` followed by `chmodSync(path, 0o755)` or carrying `{ mode: 0o755 }` each yield one finding on the write line.
+- [x] `write_text("a: 1\n")` to `cfg.yml`, a `json.dumps` write, a plain message to `note.txt`, a `0o644` chmod, an empty text and the same shapes in JavaScript yield none.
 
 ### inline-script beyond workflows
 
