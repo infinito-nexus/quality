@@ -125,18 +125,18 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/repository/documentation/test_markdown_links.py` → `clean.markdown-broken-link`.
 - [x] No core test: `clean.markdown-broken-link` also reports a `#heading` no heading, `<a id>` or `<a name>` of the named Markdown file carries, in the same file and in other files; line anchors, other file kinds and headings a template fills in stay unchecked.
 - [x] `lint/repository/documentation/test_markdown_code_span_links.py` → `clean.markdown-unlinked-path`.
-- [ ] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`.
-- [ ] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`.
-- [ ] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`.
-- [ ] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
+- [x] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`.
+- [x] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`.
+- [x] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`; core deleted its test in 88960418c3, since it only printed the open criteria and never failed. The rule reports a requirement whose state cannot be read: no box at all, or one Markdown does not know.
+- [x] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
 - [x] `lint/filesystem/test_filename_conventions.py` → `convention.upper-case-readme`.
-- [ ] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting.
-- [ ] `lint/repository/naming/test_test_file.py` → `convention.test-file-prefix`.
-- [ ] `lint/repository/naming/test_test_files_location.py` → `convention.test-file-location`.
-- [ ] `lint/repository/settings/test_claude_sorted.py` → `convention.claude-settings-order`.
-- [ ] `lint/repository/test_name_emoji_and_length.py` (workflow half; the Ansible half stays in core) → `convention.workflow-step-name`.
-- [ ] `lint/repository/test_workflow_dispatch_name_length.py` → `convention.workflow-dispatch-name`.
-- [ ] `lint/repository/test_workflow_trigger_prefix.py` → `convention.workflow-file-prefix`.
+- [x] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting, and only `--all` judges the name, since a change does not name its branch.
+- [x] `lint/repository/naming/test_test_file.py` → `convention.test-file-prefix`.
+- [x] `lint/repository/naming/test_test_files_location.py` → `convention.test-file-location`.
+- [x] `lint/repository/settings/test_claude_sorted.py` → `convention.claude-settings-order`.
+- [x] `lint/repository/test_name_emoji_and_length.py` (workflow half; the Ansible half stays in core) → `convention.workflow-step-name`.
+- [x] `lint/repository/test_workflow_dispatch_name_length.py` → `convention.workflow-dispatch-name`.
+- [x] `lint/repository/test_workflow_trigger_prefix.py` → `convention.workflow-file-prefix`.
 
 ### Already covered (delete after parity)
 
