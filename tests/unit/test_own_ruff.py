@@ -6,8 +6,9 @@ import pytest
 from quality.adapters.base import Command
 from quality.adapters.unbundled import executable, uncovered_notes
 from quality.declared import ownruff
-from quality.declared.ruffsettings import refusal, settings_of
+from quality.declared.ruffsettings import END, refusal, settings_of
 from quality.gate import baseline_of, code_hit, new_hits
+from quality.process import Unfinished
 from tests.unit.deep.support import DATA, bound_of, snapshot_of
 
 RULE = "convention.own-ruff"
@@ -50,6 +51,11 @@ def test_the_closest_settings_file_governs_and_the_names_win_in_ruffs_order(tmp_
         ({"ruff.toml": 'exclude = ["*tmp*"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
         ({"ruff.toml": 'exclude = ["*", "*.py", "*.{py,pyi}", "docs/*", "!lib/{a,b}/*"]\n'}, None),
         ({"ruff.toml": 'exclude = ["*{log,{tmp,zz}}*"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
+        ({"ruff.toml": 'exclude = ["*tmp*.py"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
+        ({"ruff.toml": 'exclude = ["*_*.py"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
+        ({"ruff.toml": 'exclude = ["*_pb2.py", "test_*.py", "?*", "tmp*"]\n'}, None),
+        ({"ruff.toml": f'exclude = ["*{"x" * (16 * 1024)}"]\n'}, "ruff.toml: the patterns are too long"),
+        ({"ruff.toml": f"\N{BOM}{SELECT}"}, None),
         ({"ruff.toml": 'exclude = ["*[^x]mp*"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
         ({"ruff.toml": 'exclude = ["*\\\\tmp*"]\n'}, "ruff.toml: a pattern holds an escape or too many choices"),
         ({"ruff.toml": f'exclude = ["{"{a,b}" * 5}"]\n'}, "ruff.toml: a pattern holds an escape or too many choices"),
@@ -59,11 +65,11 @@ def test_the_closest_settings_file_governs_and_the_names_win_in_ruffs_order(tmp_
         ({"ruff.toml": 'src = ["packages/*/src", "[.]venv"]\n'}, None),
         ({"ruff.toml": 'src = [".?/etc"]\n'}, "ruff.toml: src holds a pattern that matches .."),
         ({"ruff.toml": 'namespace-packages = ["lib/.[.]/.."]\n'}, "ruff.toml: namespace-packages holds a pattern that matches .."),
-        ({"ruff.toml": f"line-length = {'1' * 5000}\n"}, "ruff.toml: no valid TOML"),
+        ({"ruff.toml": f"line-length = {'1' * 5000}\n"}, "ruff.toml: no TOML 1.0"),
         ({"ruff.toml": f"src = [0x{'f' * 5000}]\nexclude = [0x{'f' * 5000}]\n"}, None),
         ({"ruff.toml": f"# {'x' * (128 * 1024)}\n"}, "ruff.toml: a link or over the size limit"),
-        ({"ruff.toml": "[lint\n"}, "ruff.toml: no valid TOML"),
-        ({"ruff.toml": f"x = {'[' * 100000}"}, "ruff.toml: no valid TOML"),
+        ({"ruff.toml": "[lint\n"}, "ruff.toml: no TOML 1.0"),
+        ({"ruff.toml": f"x = {'[' * 100000}"}, "ruff.toml: no TOML 1.0"),
     ],
 )
 def test_settings_that_lead_out_of_the_repository_are_refused(tmp_path, held, reason):
@@ -109,8 +115,21 @@ def test_an_unread_error_of_ruff_is_named_without_a_word_of_the_file():
 def test_settings_that_keep_ruff_busy_leave_their_files_uncovered(tmp_path):
     snapshot = snapshot_of(tmp_path, {"a.py": "", "ruff.toml": SELECT})
     bound = [bound_of(RULE, ownruff.TOOL, {"a.py": "python"})]
-    assert ownruff.overdue(Command([], ["a.py"], bound), snapshot) == []
-    assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: the bundled ruff did not finish within its limits"}
+    assert ownruff.overdue(Command([], ["a.py"], bound), snapshot, Unfinished("ruff was killed by signal 6")) == []
+    assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: the bundled ruff did not finish: ruff was killed by signal 6"}
+
+
+def test_settings_nobody_had_the_time_to_read_are_refused(tmp_path):
+    snapshot = snapshot_of(tmp_path / "scratch" / "head", {"a.py": "", "ruff.toml": SELECT})
+    snapshot.settings_cache[END] = 0
+    assert refusal("ruff.toml", snapshot) == "ruff.toml: the time to read all settings files ran out"
+
+
+def test_a_refused_file_further_above_is_named_and_the_closest_one_runs(tmp_path):
+    held = {"lib/a.py": "", "lib/ruff.toml": SELECT, "ruff.toml": 'src = ["/x"]\n'}
+    snapshot = snapshot_of(tmp_path / "scratch" / "head", held)
+    assert ownruff.applies([bound_of(RULE, ownruff.TOOL, {"lib/a.py": "python"})], snapshot)
+    assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: src leaves the repository"}
 
 
 def diagnosed(root, code: str) -> list:
@@ -150,8 +169,8 @@ def test_only_the_problem_a_catalogue_rule_reports_there_is_left_out(tmp_path):
     other = [("a.py", 2, "F401"), ("a.py", 1, "SIM117"), ("b.py", 1, "C901")]
     mine = [found(ownruff.TOOL, RULE, (path, row), code, snapshot) for path, row, code in same + other]
     hits = [unused, folder, complex_, *mine]
-    assert ownruff.without_known(hits, DATA.bindings(), False) == [unused, folder, complex_, *mine[len(same) :]]
-    assert ownruff.without_known(hits, DATA.bindings(), True) == hits
+    assert ownruff.without_known(hits, hits, DATA.bindings()) == [unused, folder, complex_, *mine[len(same) :]]
+    assert ownruff.without_known(mine, mine, DATA.bindings()) == mine
 
 
 def test_the_second_run_of_ruff_uses_the_executable_of_the_first():

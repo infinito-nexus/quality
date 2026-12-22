@@ -78,6 +78,17 @@ def test_an_old_finding_in_the_file_does_not_hide_a_new_one(target, mode):
     assert own(target.judge(mode, "--rule", RULE, "--json")) == [("pkg/a.py", 11, "SIM117")]
 
 
+def test_an_old_one_a_catalogue_rule_reports_does_not_hide_a_new_one(target, mode):
+    changed(target, mode, {"ruff.toml": "settings/tasks.toml", "a.py": "programs/tasks/one.txt"}, {"a.py": "programs/tasks/two.txt"})
+    assert own(target.judge(mode, "--rule", RULE, "--rule", "clean.todo-without-link", "--json")) == [("a.py", 3, "TD003")]
+
+
+def test_a_base_side_ruff_could_not_judge_is_named(target):
+    changed(target, "staged", {"ruff.toml": "hostile/memory.toml", "a.py": "programs/unsorted.txt"}, {"ruff.toml": "settings/imports.toml", "a.py": "programs/imports.txt"})
+    notes = report(target.judge("staged", "--rule", RULE, "--json"))["notes"]
+    assert notes == ["base side failed, so every finding of that tool counts as new: own-ruff: ruff.toml: the bundled ruff did not finish: ruff was killed by signal 6"]
+
+
 def test_a_finding_the_change_only_eases_is_no_new_one(target):
     changed(target, "staged", {"ruff.toml": "settings/strict.toml", "a.py": "programs/branches.txt"}, {"a.py": "programs/fewer.txt"})
     assert report(target.judge("staged", "--rule", RULE, "--rule", "clean.complexity", "--json"))["findings"] == []
@@ -145,7 +156,7 @@ def test_settings_that_fill_the_memory_end_ruff_and_no_other_rule(target):
     changed(target, "staged", {"ruff.toml": "hostile/memory.toml"}, {"a.py": "programs/unsorted.txt", "b.py": "programs/unused.txt"})
     result = report(target.judge("staged", "--rule", RULE, "--rule", "coding.unused-import", "--json"))
     assert [item["rule"] for item in result["findings"]] == ["coding.unused-import"]
-    assert result["notes"] == [f"not_covered: {RULE}: ruff.toml: the bundled ruff did not finish within its limits"]
+    assert result["notes"] == [f"not_covered: {RULE}: ruff.toml: the bundled ruff did not finish: ruff was killed by signal 6"]
 
 
 def test_settings_that_would_write_change_no_file_and_hide_nothing(target):

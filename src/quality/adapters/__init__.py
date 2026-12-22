@@ -46,7 +46,7 @@ from quality.architecture import depcruise, importlinter
 from quality.declared import ownruff
 from quality.declared.conventions import switched
 from quality.gate import code_hit
-from quality.process import ToolTimeout, run
+from quality.process import ToolTimeout, Unfinished, run
 from quality.ruledata import BUILTIN, RuleData, gitignore_spec, require
 
 REGISTRY = {
@@ -227,8 +227,7 @@ class Collector:
             snapshot: Snapshot holding the files.
             paths: Files to check; a whole_snapshot tool in tools.yml gets every file.
             predicate: Selects the rules of this run, less the conventions turned off.
-            tolerant: True for a base side: a failing tool is recorded instead of
-                aborting, and what the repository's own ruff says stays whole.
+            tolerant: True records a failing tool instead of aborting.
 
         Returns:
             All findings unfiltered and tagged with their tool, the skipped files and
@@ -249,8 +248,9 @@ class Collector:
                 found += tagged(hits, tool)
                 snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
-        hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
-        return ownruff.without_known(hits, self.data.bindings(), tolerant), [item for item in found if isinstance(item, Skipped)], failures
+        if tolerant and ownruff.TOOL in snapshot.uncovered:
+            failures.append(f"{ownruff.TOOL}: {snapshot.uncovered[ownruff.TOOL]}")
+        return once_per_gap([item for item in found if not isinstance(item, Skipped)]), [item for item in found if isinstance(item, Skipped)], failures
 
     def run_all(self, tools: list, snapshot) -> list:
         """
@@ -365,7 +365,7 @@ class Collector:
             The chunk's findings. A chunk past the tool's timeout runs again
             as two halves with the same timeout, down to single files, so a
             loaded host costs time but never findings; an adapter with
-            `overdue` answers for a chunk that failed in any way instead.
+            `overdue` answers for a chunk whose process was killed instead.
 
         Raises:
             QualityError: A single file, or a tool that must see its files
@@ -374,9 +374,9 @@ class Collector:
         """
         try:
             return self.staged(tool, binary, command, snapshot)
-        except (QualityError, OSError) as error:
+        except Unfinished as error:
             if hasattr(REGISTRY[tool], "overdue"):
-                return REGISTRY[tool].overdue(command, snapshot)
+                return REGISTRY[tool].overdue(command, snapshot, error)
             if not isinstance(error, ToolTimeout):
                 raise
             files = command.files

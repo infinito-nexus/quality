@@ -217,7 +217,7 @@ utils:
   path:
     regex: '^\(?\s*(?:&\s*)?(?:(?:\w+::)*Path(?:Buf)?::(?:new|from)\(\s*)?(?:"[^/~"]|(?:concat!\(\s*)?env!\(\s*"CARGO_MANIFEST_DIR"\s*\))'
     not:
-      regex: '(?i)["/](?:tests?|fixtures?|test[_-]?data|snapshots?|golden|samples?|examples?|target|te?mp)["/]'
+      regex: '(?i)["/](?:tests?|fixtures?|test[_-]?data|snapshots?|golden|samples?|examples?|target|te?mp)(?:/|"\s*\)\s*\.join)'
   read:
     any:
       - regex: '^include_(?:str|bytes)$'
@@ -240,9 +240,6 @@ utils:
                   has:
                     stopBy: end
                     kind: let_declaration
-                    not:
-                      has:
-                        kind: mutable_specifier
                     all:
                       - has:
                           pattern: $PATH
@@ -253,7 +250,7 @@ utils:
           inside:
             stopBy: end
             kind: function_item
-            regex: '\bfs::(?:write|copy|rename|remove_\w+)\(|\bFile::create|(?i)temp_?dir'
+            regex: '\bfs::(?:write|copy|rename|remove_file)\(|\bFile::create|(?i)temp_?dir|\.push\(\s*"(?:[^"]*/)?(?:tests?|fixtures?|test_?data|te?mp|target)["/]'
   aside:
     inside:
       stopBy: end

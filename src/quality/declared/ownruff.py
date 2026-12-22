@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import posixpath
@@ -16,11 +17,12 @@ from quality.declared.ruffsettings import (
     TREE,
     chain_of,
     met_on_the_way,
+    outer_settings,
     refusal,
     settings_of,
 )
 from quality.gate import code_hit
-from quality.process import run_bounded
+from quality.process import Unfinished, run_bounded
 from quality.ruledata import require
 
 TOOL = "own-ruff"
@@ -33,7 +35,8 @@ CAUSES = (
     (re.compile(rb"Rule `([\w-]{1,64})` was removed"), "the bundled ruff knows no rule {}"),
 )
 REFUSED = "the bundled ruff refuses these settings"
-OVERDUE = "the bundled ruff did not finish within its limits"
+OVERDUE = "the bundled ruff did not finish"
+TOO_LONG = "a path is too long for the temporary folder"
 LATE = "the time for all settings files ran out before the last one"
 LIMITS = {resource.RLIMIT_AS: 2 << 30, resource.RLIMIT_FSIZE: 128 << 20}
 ARGUMENTS = (
@@ -82,16 +85,18 @@ def applies(bound: list, snapshot) -> bool:
     Args:
         bound: The rule with its files.
         snapshot: Snapshot holding them; its `uncovered` gains the reason of
-            every refused settings file.
+            every refused settings file, also of one further above, whose
+            `exclude` nobody then asks.
 
     Returns:
         True when ruff may run with a settings file that governs one of them.
     """
-    reasons = [refusal(group.config, snapshot) for group in groups_of(all_files(bound), snapshot)]
-    for reason in reasons:
-        if reason is not None:
-            uncover(bound, snapshot, reason)
-    return None in reasons
+    configs = {group.config for group in groups_of(all_files(bound), snapshot)}
+    outer = {above for config in configs for above in outer_settings(config, snapshot)}
+    reasons = {config: refusal(config, snapshot) for config in sorted(configs | outer)}
+    for reason in filter(None, reasons.values()):
+        uncover(bound, snapshot, reason)
+    return any(reasons[config] is None for config in configs)
 
 
 def accepted(snapshot, files: list) -> list:
@@ -149,6 +154,25 @@ def place(snapshot, path: str, target: Path) -> None:
         os.link(snapshot.file(path), target)
 
 
+def grow(tree: Path, real: set, snapshot) -> None:
+    """
+    Args:
+        tree: Folder to create.
+        real: The files it holds as they are.
+        snapshot: Snapshot holding every file. A submodule has a folder there.
+    """
+    submodules = snapshot.irregular - snapshot.files.keys()
+    for folder in {posixpath.dirname(path) for path in snapshot.files} | submodules:
+        (tree / folder).mkdir(parents=True, exist_ok=True)
+    for path in snapshot.files:
+        if path in real:
+            place(snapshot, path, tree / path)
+        elif path.endswith(PYTHON_SUFFIXES):
+            (tree / path).touch()
+        elif path in snapshot.links:
+            (tree / path).mkdir()
+
+
 def operands(command: Command, snapshot, work: Path) -> list:
     """
     Args:
@@ -164,37 +188,37 @@ def operands(command: Command, snapshot, work: Path) -> list:
         Python file and link, since ruff looks up only whether a module
         exists. The working directory holds no settings, so those the run
         takes as a whole are ruff's defaults.
+
+    Raises:
+        Unfinished: A path of the repository is too long for the tree.
     """
     config = settings_of(command.files[0], snapshot, {})
     projects = {posixpath.join(folder, PYPROJECT) for folder in folders_above(config)} - snapshot.irregular
     met = met_on_the_way(config, snapshot)
     real = {*command.files, *projects, *(path for outer in met for path in chain_of(outer, snapshot))}
-    tree = work / TREE
-    for folder in {posixpath.dirname(path) for path in snapshot.files}:
-        (tree / folder).mkdir(parents=True, exist_ok=True)
-    for path in snapshot.files:
-        if path in real:
-            place(snapshot, path, tree / path)
-        elif path.endswith(PYTHON_SUFFIXES):
-            (tree / path).touch()
-        elif path in snapshot.links:
-            (tree / path).mkdir()
+    try:
+        grow(work / TREE, real, snapshot)
+    except OSError as error:
+        if error.errno != errno.ENAMETOOLONG:
+            raise
+        raise Unfinished(TOO_LONG) from None
     return [posixpath.join(TREE, posixpath.dirname(met[0]))]
 
 
-def overdue(command: Command, snapshot) -> list:
+def overdue(command: Command, snapshot, error: Unfinished) -> list:
     """
     Args:
         command: The command ruff did not finish within the tool's timeout
-            and LIMITS or could not start, which its settings can cause and
-            smaller chunks would not cure.
+            and LIMITS, which its settings can cause and smaller chunks would
+            not cure.
         snapshot: Snapshot holding its files; its `uncovered` gains the reason.
+        error: What ended the run.
 
     Returns:
         No finding.
     """
     config = settings_of(command.files[0], snapshot, {})
-    uncover(command.bound, snapshot, f"{config}: {OVERDUE}")
+    uncover(command.bound, snapshot, f"{config}: {OVERDUE}: {error}")
     return []
 
 
@@ -262,20 +286,18 @@ def owners_of(bindings: dict) -> dict:
     return owners
 
 
-def without_known(hits: list, bindings: dict, base: bool) -> list:
+def without_known(findings: list, hits: list, bindings: dict) -> list:
     """
     Args:
-        hits: Every finding of one side, before any waiver.
+        findings: The findings of a run, after waivers and the gate, which
+            needs both sides whole to tell an old finding from a new one.
+        hits: Every finding of the checked side, before both.
         bindings: Tool name to its rule bindings.
-        base: Whether the side is a base, whose findings all stay, so that
-            one a catalogue rule no longer reports is still an old one.
 
     Returns:
         The findings less those of the repository's settings that owners_of
         gives a catalogue rule which reports the same line or whole file.
     """
-    if base:
-        return hits
     owners = owners_of(bindings)
     reported = {(hit.rule.id, hit.path, hit.line) for hit in hits}
 
@@ -283,4 +305,4 @@ def without_known(hits: list, bindings: dict, base: bool) -> list:
         owner = owners.get(hit.value) if hit.tool == TOOL else None
         return any((owner, hit.path, line) in reported for line in (hit.line, None))
 
-    return [hit for hit in hits if not known(hit)]
+    return [hit for hit in findings if not known(hit)]

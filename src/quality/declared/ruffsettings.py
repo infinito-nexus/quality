@@ -1,8 +1,10 @@
 import posixpath
 import re
+import time
 import tomllib
 from fnmatch import fnmatchcase
 from functools import partial
+from string import ascii_lowercase, digits
 from tempfile import gettempprefix
 
 from quality import QualityError
@@ -18,8 +20,13 @@ PATTERN_KEYS = ("include", "extend-include", "exclude", "extend-exclude", "per-f
 EXPANDED = re.compile(r"[~$]")
 CHOICES = re.compile(r"\{([^{}]*)\}")
 MOST_SPELLINGS = 16
+MOST_CHARACTERS = 16 * 1024
 MOST_BYTES = 128 * 1024
 UPWARDS = re.compile(r"(?:^|/)\.[^/]*[*?\[]")
+TOKEN = re.compile(r"\*+|\[!?\]?[^\]]*\]|.", re.DOTALL)
+RANDOM = f"{ascii_lowercase}{digits}_"
+PATIENCE = 60
+END = "end"
 OUTSIDE = re.compile(r"/|(?:.*/)?\.\.(?:/|$)")
 ABOVE = "ruff settings above the temporary folder would count as well"
 
@@ -45,9 +52,9 @@ def read_table(path: str, snapshot) -> dict | None:
     if path in snapshot.irregular or path in snapshot.unchecked or len(snapshot.data(path)) > MOST_BYTES:
         raise Refused(f"{path}: a link or over the size limit")
     try:
-        document = tomllib.loads(snapshot.data(path).decode("utf-8"))
+        document = tomllib.loads(snapshot.data(path).decode("utf-8-sig"))
     except (ValueError, RecursionError):
-        raise Refused(f"{path}: no valid TOML") from None
+        raise Refused(f"{path}: no TOML 1.0") from None
     if posixpath.basename(path) != PYPROJECT:
         return document
     tools = document.get("tool")
@@ -60,16 +67,20 @@ def kept(snapshot, key: tuple, judge):
     """
     Args:
         snapshot: Snapshot whose `settings_cache` holds what was judged.
-        key: What `judge` is about.
+        key: What `judge` is about, its settings file last.
         judge: Tells it, called once per key.
 
     Returns:
         What it returned.
 
     Raises:
-        Refused: It raised that, now or before.
+        Refused: It raised that, now or before, or the time to judge all
+            settings of the snapshot has passed.
     """
+    end = snapshot.settings_cache.setdefault(END, time.monotonic() + PATIENCE)
     if key not in snapshot.settings_cache:
+        if time.monotonic() > end:
+            raise Refused(f"{key[-1]}: the time to read all settings files ran out")
         try:
             snapshot.settings_cache[key] = judge(), None
         except Refused as error:
@@ -231,6 +242,42 @@ def spellings(path: str, pattern: str) -> list:
     return found
 
 
+def advanced(reached: set, token: str, text: str) -> set:
+    """
+    Args:
+        reached: How many characters of the text the tokens before may match.
+        token: The next token of a pattern.
+        text: The text.
+
+    Returns:
+        How many they may match together with this one.
+    """
+    if token[0] == "*":
+        return set(range(min(reached), len(text) + 1)) if reached else reached
+    return {at + 1 for at in reached if at < len(text) and fnmatchcase(text[at], token)}
+
+
+def swallows(spelling: str, place: str) -> bool:
+    """
+    Args:
+        spelling: A pattern without a folder.
+        place: The folder ruff finds the repository in, with a `/` at its end.
+
+    Returns:
+        Whether a beginning of the pattern matches the whole folder though it
+        does not match a lone `/`. `*tmp*.py` would then match every Python
+        file for the name of the folder alone, `*.py` for its own.
+    """
+    here, root = {0}, {0}
+    for token in TOKEN.findall(spelling):
+        here, root = advanced(here, token, place), advanced(root, token, "/")
+        if not here:
+            return False
+        if len(place) in here and 1 not in root:
+            return True
+    return False
+
+
 def check_patterns(path: str, snapshot) -> None:
     """
     Args:
@@ -239,16 +286,18 @@ def check_patterns(path: str, snapshot) -> None:
 
     Raises:
         Refused: One means something else in the temporary folder than in the
-            repository. One without a folder is matched against the whole
-            absolute path too, so `*tmp*` would drop every file.
+            repository, or they are too long to tell. One without a folder is
+            matched against the whole absolute path too; the random part of
+            the folder counts as holding any character.
     """
-    place = f"{snapshot.root.parent / gettempprefix() / TREE}/"
-    for pattern in sorted(patterns_of(table_of(path, snapshot) or {})):
-        for spelling in spellings(path, pattern.removeprefix("!")):
-            if OUTSIDE.match(spelling):
-                raise Refused(f"{path}: a pattern leaves the repository")
-            if "/" not in pattern and fnmatchcase(place, spelling) and not fnmatchcase("/", spelling):
-                raise Refused(f"{path}: a pattern matches the temporary folder")
+    place = f"{snapshot.root.parent / f'{gettempprefix()}{RANDOM}' / TREE}/"
+    patterns = [spelling for pattern in sorted(patterns_of(table_of(path, snapshot) or {})) for spelling in spellings(path, pattern.removeprefix("!"))]
+    if sum(map(len, patterns)) > MOST_CHARACTERS:
+        raise Refused(f"{path}: the patterns are too long")
+    if any(OUTSIDE.match(pattern) for pattern in patterns):
+        raise Refused(f"{path}: a pattern leaves the repository")
+    if any("/" not in pattern and swallows(pattern, place) for pattern in patterns):
+        raise Refused(f"{path}: a pattern matches the temporary folder")
 
 
 def check(config: str, snapshot) -> None:
@@ -276,6 +325,24 @@ def refusal(config: str, snapshot) -> str | None:
     return None
 
 
+def outer_settings(config: str, snapshot) -> list:
+    """
+    Args:
+        config: A settings file.
+        snapshot: Snapshot holding it.
+
+    Returns:
+        The settings files of the folders above it, the closest first.
+    """
+    found = []
+    while folder := posixpath.dirname(found[-1] if found else config):
+        outer = settings_of(folder, snapshot, {})
+        if outer is None:
+            break
+        found.append(outer)
+    return found
+
+
 def met_on_the_way(config: str, snapshot) -> list:
     """
     Args:
@@ -288,9 +355,8 @@ def met_on_the_way(config: str, snapshot) -> list:
         refused one and those above it are left out.
     """
     met = [config]
-    while folder := posixpath.dirname(met[0]):
-        outer = settings_of(folder, snapshot, {})
-        if outer is None or refusal(outer, snapshot) is not None:
+    for outer in outer_settings(config, snapshot):
+        if refusal(outer, snapshot) is not None:
             break
         met.insert(0, outer)
     return met

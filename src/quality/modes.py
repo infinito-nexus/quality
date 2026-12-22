@@ -19,6 +19,7 @@ from quality.adapters.memory import sized
 from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
+from quality.declared.ownruff import without_known
 from quality.environment import (
     git_hardening,
     open_repository,
@@ -373,7 +374,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     soft = [hit for hit in kept if not ungated(hit)]
     if soft:
         findings += new_hits(soft, plan_baseline(session, plan), added_lines(session, plan, soft))
-    findings, undecided = split_unchecked(findings)
+    findings, undecided = split_unchecked(without_known(findings, hits, session.data.bindings()))
     unchecked = unchecked_of(plan.head, changed)
     scores = (architecture_of(findings), legal_of(findings, undecided))
     return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores, None)
@@ -423,7 +424,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
     kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
     refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
-    findings, undecided = split_unchecked(without_changed_only(kept + unused))
+    findings, undecided = split_unchecked(without_known(without_changed_only(kept + unused), hits, session.data.bindings()))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)

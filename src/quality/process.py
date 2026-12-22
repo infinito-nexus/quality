@@ -12,7 +12,11 @@ RUNNING = set()
 STOPPING = threading.Event()
 
 
-class ToolTimeout(QualityError):
+class Unfinished(QualityError):
+    pass
+
+
+class ToolTimeout(Unfinished):
     pass
 
 
@@ -78,7 +82,7 @@ def finished(proc: subprocess.Popen, name: str, timeout: float, stdin: bytes | N
 
     Raises:
         ToolTimeout: The process ran past its timeout and was killed.
-        QualityError: The process died from a signal.
+        Unfinished: The process died from a signal.
     """
     RUNNING.add(proc)
     try:
@@ -94,7 +98,7 @@ def finished(proc: subprocess.Popen, name: str, timeout: float, stdin: bytes | N
     finally:
         RUNNING.discard(proc)
     if proc.returncode < 0:
-        raise QualityError(f"{name} was killed by signal {-proc.returncode}")
+        raise Unfinished(f"{name} was killed by signal {-proc.returncode}")
     return Completed(proc.returncode, stdout, stderr)
 
 
@@ -118,6 +122,22 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
     return finished(proc, os.path.basename(argv[0]), timeout, stdin)
 
 
+def bound(proc: subprocess.Popen, limits: dict) -> None:
+    """
+    Args:
+        proc: A process of started(), abandoned when a limit cannot be set.
+        limits: As run_bounded() takes them; a lower one of our own stays.
+    """
+    try:
+        for kind, most in limits.items():
+            held = resource.getrlimit(kind)[1]
+            allowed = most if held == resource.RLIM_INFINITY else min(most, held)
+            resource.prlimit(proc.pid, kind, (allowed, allowed))
+    except BaseException:
+        abandon(proc)
+        raise
+
+
 def run_bounded(argv: list, cwd: str, env: dict, timeout: float, limits: dict) -> Completed:
     """
     Args:
@@ -129,14 +149,13 @@ def run_bounded(argv: list, cwd: str, env: dict, timeout: float, limits: dict) -
         The exit code and both captured streams.
 
     Raises:
-        ToolTimeout: The process ran past its timeout and was killed.
-        QualityError: The process could not start or died from a signal,
+        Unfinished: The process ran past its timeout or died from a signal,
             which ends one that takes more than its limits.
+        QualityError: The process could not start.
     """
     with tempfile.TemporaryFile(dir=cwd) as output:
         proc = started(argv, cwd, env, subprocess.DEVNULL, output)
-        for kind, most in limits.items():
-            resource.prlimit(proc.pid, kind, (most, most))
+        bound(proc, limits)
         done = finished(proc, os.path.basename(argv[0]), timeout, None)
         output.seek(0)
         return Completed(done.code, output.read(), done.stderr)
