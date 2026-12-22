@@ -1,4 +1,3 @@
-import re
 from pathlib import Path
 
 import pytest
@@ -8,19 +7,7 @@ from tests.integration.support import findings_of_rule
 RULE = "test.value-pinning"
 SOURCE = "src/caps.rs"
 PROGRAMS = Path(__file__).resolve().parent / "rust_pins"
-TEST = re.compile(r"^ +#\[(?:tokio::)?test.*\]\n +(?:async )?fn (\w+)", re.MULTILINE)
-
-
-def lines_of(name: str) -> list:
-    """
-    Args:
-        name: A program beside this test.
-
-    Returns:
-        The line each of its tests is named on.
-    """
-    text = (PROGRAMS / name).read_text(encoding="utf-8")
-    return [text.count("\n", 0, found.start(1)) + 1 for found in TEST.finditer(text)]
+PINNED = (10, 20, 27, 32, 39, 46, 53, 63, 70, 77)
 
 
 @pytest.fixture
@@ -34,7 +21,7 @@ def reported(target):
 
 
 def test_every_test_that_writes_down_values_of_a_repository_file_is_reported(reported):
-    assert reported("pinned.txt") == [(SOURCE, line) for line in lines_of("pinned.txt")]
+    assert reported("pinned.txt") == [(SOURCE, line) for line in PINNED]
 
 
 def test_synthetic_input_and_invariants_are_not_reported(reported):

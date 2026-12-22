@@ -72,6 +72,14 @@ def test_only_the_changed_lines_count_until_all_files_are_asked(target, mode):
     assert own(target.check("--all", "--rule", RULE, "--json")) == FOUND
 
 
+@pytest.mark.parametrize(("bits", "found"), [(0o755, []), (0o644, [("run.py", 1, "EXE001")])])
+def test_ruff_sees_the_executable_bit_git_records(target, bits, found):
+    place(target, {"ruff.toml": "settings/executable.toml", "run.py": "programs/script.txt"})
+    (target.path / "run.py").chmod(bits)
+    target.commit()
+    assert own(target.check("--all", "--rule", RULE, "--json")) == found
+
+
 @pytest.mark.parametrize("settings", ["per-file-ignores", "exclude", "include"])
 def test_the_settings_silence_ruff_as_in_the_repository_itself(target, settings):
     changed(target, "staged", {"ruff.toml": f"settings/{settings}.toml"}, {"pkg/a.py": NESTED, "src/a.py": NESTED})

@@ -2,6 +2,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -21,6 +22,7 @@ from quality.ruledata import require
 
 TOOL = "own-ruff"
 SEPARATOR = "; "
+EXECUTABLE = "100755"
 CAUSES = (
     (re.compile(rb"Required version `"), "required-version does not admit the bundled ruff"),
     (re.compile(rb"unknown field `([\w-]{1,64})`"), "the bundled ruff knows no setting {}"),
@@ -117,6 +119,21 @@ def commands(bound: list, settings: dict, _config_file) -> list:
     return [Command(list(ARGUMENTS), group.files, bound) for group in groups]
 
 
+def place(snapshot, path: str, target: Path) -> None:
+    """
+    Args:
+        snapshot: Snapshot holding the file.
+        path: The file.
+        target: Where ruff finds it: a link, or a copy with the executable
+            bit git records, which the EXE rules read.
+    """
+    if snapshot.files[path].mode == EXECUTABLE:
+        shutil.copyfile(snapshot.file(path), target)
+        target.chmod(0o755)
+    else:
+        os.link(snapshot.file(path), target)
+
+
 def operands(command: Command, snapshot, work: Path) -> list:
     """
     Args:
@@ -140,7 +157,7 @@ def operands(command: Command, snapshot, work: Path) -> list:
         (tree / folder).mkdir(parents=True, exist_ok=True)
     for path in snapshot.files:
         if path in real:
-            os.link(snapshot.file(path), tree / path)
+            place(snapshot, path, tree / path)
         elif path.endswith(PYTHON_SUFFIXES):
             (tree / path).touch()
     return [posixpath.join(TREE, posixpath.dirname(config))]
