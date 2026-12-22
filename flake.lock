@@ -1,5 +1,18 @@
 {
   "nodes": {
+    "axe-core": {
+      "flake": false,
+      "locked": {
+        "lastModified": 499162500,
+        "narHash": "sha256-tQAUrNS7wjTaawUcHiSxFmRl7GkJ9vr2740iiTtdIBk=",
+        "type": "tarball",
+        "url": "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz"
+      }
+    },
     "dependency-cruiser": {
       "flake": false,
       "locked": {
@@ -109,6 +122,7 @@
     },
     "root": {
       "inputs": {
+        "axe-core": "axe-core",
         "dependency-cruiser": "dependency-cruiser",
         "grimp-aarch64-linux": "grimp-aarch64-linux",
         "grimp-x86_64-linux": "grimp-x86_64-linux",

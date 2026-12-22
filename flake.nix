@@ -26,6 +26,10 @@
     url = "https://github.com/sverweij/dependency-cruiser/archive/refs/tags/v18.8.0.tar.gz";
     flake = false;
   };
+  inputs.axe-core = {
+    url = "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz";
+    flake = false;
+  };
   outputs = { self, nixpkgs, nixpkgs-stable, ... }@inputs:
   let
     lib = nixpkgs.lib;
@@ -187,11 +191,22 @@
         packages = [ (pkgs.python3.withPackages (ps: [ ps.build ps.jsonschema ps.pathspec ps.pytest ps.pytest-xdist ps.pyyaml ps.setuptools ps.wheel ])) ] ++ tools;
         shellHook = "unset PYTHONPATH";
       };
+      renderedShell = pkgs.mkShell {
+        packages = [ (pkgs.python3.withPackages (ps: [ ps.playwright ps.pytest ps.pyyaml ])) ];
+        PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers.override {
+          withChromium = false;
+          withFfmpeg = false;
+          withFirefox = false;
+          withWebkit = false;
+        };
+        QUALITY_AXE = "${inputs.axe-core}/axe.min.js";
+        shellHook = "unset PYTHONPATH";
+      };
     };
     bySystem = lib.genAttrs systems perSystem;
   in {
     lib = { inherit proxyFor; };
     packages = lib.mapAttrs (_: outputs: outputs.packages) bySystem;
-    devShells = lib.mapAttrs (_: outputs: { default = outputs.devShell; }) bySystem;
+    devShells = lib.mapAttrs (_: outputs: { default = outputs.devShell; rendered = outputs.renderedShell; }) bySystem;
   };
 }
