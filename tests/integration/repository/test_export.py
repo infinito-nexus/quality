@@ -32,6 +32,7 @@ class Holder:
     def __init__(self, value):
         self.value = value
 '''
+THIS_SUMMARY = 'def run():\n    """This runs it."""\n    return 1\n'
 LOWERCASE_SUMMARY = 'def run():\n    """run it."""\n    return 1\n'
 
 
@@ -65,6 +66,10 @@ def test_args_returns_ruff_export_passes_pkgmgr_docstrings(target):
     target.write("sample.py", PKGMGR_STYLE)
     passed = raw_tool(target.path, "ruff", "check", "--no-cache", "--config", "ruff.toml", "sample.py")
     assert passed.returncode == 0, passed.stdout + passed.stderr
+    target.write("this.py", THIS_SUMMARY)
+    flagged = raw_tool(target.path, "ruff", "check", "--no-cache", "--isolated", "--select", "D404", "this.py")
+    ignored = raw_tool(target.path, "ruff", "check", "--no-cache", "--config", "ruff.toml", "this.py")
+    assert (flagged.returncode, ignored.returncode) == (1, 0), flagged.stdout + ignored.stdout
     target.write("other.py", LOWERCASE_SUMMARY)
     failed = raw_tool(target.path, "ruff", "check", "--no-cache", "--config", "ruff.toml", "other.py")
     assert failed.returncode == 1, failed.stderr
