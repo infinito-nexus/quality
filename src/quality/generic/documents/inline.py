@@ -162,6 +162,17 @@ def html_text(content: str) -> str:
     return MARKUP.sub(lambda found: html.unescape(found["entity"] or ""), content)
 
 
+def in_word(char: str) -> bool:
+    """
+    Args:
+        char: A single character.
+
+    Returns:
+        Whether it is neither a space nor a mark such as a comma.
+    """
+    return not (char.isspace() or char in MASKS or unicodedata.category(char)[0] in "PS")
+
+
 def flanks(before: str, after: str) -> tuple:
     """
     Args:
@@ -173,10 +184,7 @@ def flanks(before: str, after: str) -> tuple:
         Whether the run may open and whether it may close an emphasis, by the
         rules of CommonMark.
     """
-    marks = [unicodedata.category(char)[0] in "PS" or char in MASKS for char in (before, after)]
-    left = not after.isspace() and (not marks[1] or before.isspace() or marks[0])
-    right = not before.isspace() and (not marks[0] or after.isspace() or marks[1])
-    return left and (not right or marks[0]), right and (not left or marks[1])
+    return not (in_word(before) or after.isspace()), not (in_word(after) or before.isspace())
 
 
 def unpaired(runs: list) -> list:

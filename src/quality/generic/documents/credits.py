@@ -48,6 +48,22 @@ def credits_of(text: str) -> list:
     return found
 
 
+def usual_addresses(credited: list) -> dict:
+    """
+    Args:
+        credited: (line, name, address) of each credit of a repository.
+
+    Returns:
+        Per name the address most of its credits link to. A name no credit
+        links is left out.
+    """
+    addresses = {}
+    for _, name, address in credited:
+        if address:
+            addresses.setdefault(name, Counter())[address] += 1
+    return {name: counts.most_common(1)[0][0] for name, counts in addresses.items()}
+
+
 def credit_mismatches(item, snapshot) -> list:
     """
     Args:
@@ -63,12 +79,7 @@ def credit_mismatches(item, snapshot) -> list:
     documents = [path for path in snapshot.paths() if path.endswith(SUFFIX)]
     snapshot.export(documents)
     credited = {path: credits_of(snapshot.data(path).decode("utf-8", "replace")) for path in documents}
-    addresses = {}
-    for rows in credited.values():
-        for _, name, address in rows:
-            if address:
-                addresses.setdefault(name, Counter())[address] += 1
-    usual = {name: counts.most_common(1)[0][0] for name, counts in addresses.items()}
+    usual = usual_addresses([credit for path in documents for credit in credited[path]])
     return [
         code_hit(item.binding.rule, path, number, "", snapshot)
         for path in item.files
