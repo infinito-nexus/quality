@@ -195,10 +195,12 @@ def touches_added(hit: Hit, added: dict) -> bool:
 
     Returns:
         For a finding of a pair, whether a line of either half is one the
-        change adds; for any other finding, whether its own line is.
+        change adds; for one with a side of its own, such as the lines ruff
+        names, whether a line of it is; for any other, whether its line is.
     """
-    if hit.group:
-        return any(line in added.get(path, ()) for path, start, end in hit.group for line in range(start, end + 1))
+    if hit.group or hit.side:
+        sides = hit.group or (hit.side,)
+        return any(line in added.get(path, ()) for path, start, end in sides for line in range(start, end + 1))
     return hit.line in added.get(hit.path, ())
 
 

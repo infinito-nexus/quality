@@ -81,6 +81,20 @@ def runnable(tools: list, data, runtime, snapshot) -> list:
     return kept
 
 
+def executable(data, tool: str) -> str:
+    """
+    Args:
+        data: Rule data holding tools.yml.
+        tool: Tool name from tools.yml.
+
+    Returns:
+        The program its entry runs: the one `binary` names, such as ruff for
+        a second run with other settings, else the one of its own name.
+    """
+    settings = data.tool(tool)
+    return settings["binary"] if "binary" in settings else tool
+
+
 def uncovered_ids(snapshot, bindings: dict) -> set:
     """
     Args:

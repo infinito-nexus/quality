@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, __version__, db, dbhome, printable
+from quality.adapters.unbundled import executable
 from quality.environment import tool_environment, validated_path
 from quality.process import run
 from quality.ruledata import RuleData, load, locate
@@ -182,7 +183,7 @@ def diagnose(rules: str | None, option: str | None, environ: dict, pins_path: Pa
         pins_path: The pin manifest to compare against.
 
     Returns:
-        The report lines and the gap lines: git and every tool of tools.yml
+        The report lines and the gap lines: git and every executable of tools.yml
         with the version it reports and where it resolves, then the
         database state. An unbundled tool is never a gap.
     """
@@ -195,7 +196,7 @@ def diagnose(rules: str | None, option: str | None, environ: dict, pins_path: Pa
         gaps.append(str(error))
         path_value = ""
     timeouts = {GIT: data.limit("git_timeout")}
-    timeouts.update({name: data.tool(name)["timeout"] for name in data.tools})
+    timeouts.update({name: data.tool(name)["timeout"] for name in data.tools if executable(data, name) == name})
     lines = [f"quality {__version__}"]
     scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
     try:

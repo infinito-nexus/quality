@@ -7,6 +7,15 @@ ruff:
     - pyproject.toml
     - ruff.toml
     - .ruff.toml
+own-ruff:
+  binary: ruff
+  timeout: 120
+  memory_mib: [50, 5]
+  exit_codes: [0, 1, 2]
+  loads:
+    - pyproject.toml
+    - ruff.toml
+    - .ruff.toml
 rg:
   timeout: 60
   memory_mib: [60, 5]

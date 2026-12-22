@@ -148,6 +148,13 @@ def test_gate_drops_a_changed_lines_finding_on_a_line_the_change_leaves():
     assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {}) == []
 
 
+def test_gate_keeps_a_changed_lines_finding_whose_range_the_change_enters():
+    rule = Rule("ux.fixture", "low", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, True)
+    ranged = Hit(rule, "a.py", 2, "m", "with a:", None, "", None, False, frozenset(), (), side=("a.py", 2, 4))
+    for line, kept in ((1, []), (2, [ranged]), (4, [ranged]), (5, [])):
+        assert gate_of([], [ranged], {"a.py": {line}}) == kept
+
+
 def test_gate_keeps_a_changed_only_finding_on_a_line_the_change_leaves():
     rule = Rule("coding.fixture-gap", "high", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, False)
     gap = Hit(rule, "a.css", 1, "m", "svg .a { fill: url(#hatch); }", None, "", None, False, frozenset(), ())

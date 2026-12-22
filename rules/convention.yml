@@ -8,3 +8,17 @@
       size_guard: false
       files: ["**/*.md", "*.md"]
       pattern: '^(?!README\.md$|TODO\.md$)(?i:readme\.md|todo\.md)$'
+- id: convention.own-ruff
+  severity: medium
+  summary: The repository's own ruff settings report this line; the value is ruff's code
+  changed_lines: true
+  enforcer:
+    python:
+      tool: own-ruff
+      same_as:
+        C901: clean.complexity
+        E722: coding.structural
+        F631: coding.structural
+        PLR0913: clean.parameters
+        T100: coding.structural
+        TD003: clean.todo-without-link

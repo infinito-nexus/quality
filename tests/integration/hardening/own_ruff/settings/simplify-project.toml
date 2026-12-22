@@ -1,0 +1,6 @@
+[project]
+name = "fixture"
+version = "1"
+
+[tool.ruff.lint]
+select = ["SIM"]

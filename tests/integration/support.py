@@ -204,10 +204,11 @@ def bundled_tools() -> dict:
     """
     Returns:
         The tools of tools.yml the flake pins and every test host carries:
-        all but those marked `unbundled`, which come from PATH or not at all.
+        all but those marked `unbundled`, which come from PATH or not at all,
+        and those that run the `binary` of another one.
     """
     catalogue = tools()
-    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled")}
+    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled") and "binary" not in settings}
 
 
 def rule_for(code: str) -> str:

@@ -1,0 +1,22 @@
+def grade(points: int) -> str:
+    if points > 90:
+        return "a"
+    if points > 80:
+        return "b"
+    if points > 70:
+        return "c"
+    if points > 60:
+        return "d"
+    if points > 50:
+        return "e"
+    if points > 40:
+        return "f"
+    if points > 30:
+        return "g"
+    if points > 20:
+        return "h"
+    if points > 10:
+        return "i"
+    if points > 5:
+        return "j"
+    return "k"
