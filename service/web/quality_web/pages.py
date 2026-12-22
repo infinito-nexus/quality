@@ -9,12 +9,12 @@ from flask import (
     abort,
     current_app,
     g,
+    make_response,
     redirect,
     render_template,
     request,
     url_for,
 )
-from werkzeug.exceptions import TooManyRequests
 
 from quality_web import i18n
 from quality_web.access import principal
@@ -291,20 +291,23 @@ def require_login():
         abort(404)
 
 
-def within_login_limit():
-    limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
-    return quality()["limiter"].allow([("login", request.environ["quality.address"], limit)])
+def within_hourly(kind):
+    """
+    Args:
+        kind: "login" or "logout"; each has a limit and a count of its own.
 
-
-def admit_login():
-    require_login()
-    if not within_login_limit():
-        abort(429)
+    Returns:
+        True and counts the request when the client address is within its limit, else False.
+    """
+    limit = quality()["settings"]["rate_limits"][f"{kind}_per_ip_hour"]
+    return quality()["limiter"].allow([(kind, request.environ["quality.address"], limit)])
 
 
 @pages.get("/account/login")
 def login():
-    admit_login()
+    require_login()
+    if not within_hourly("login"):
+        abort(429)
     flow_id, url = quality()["login"].start()
     response = redirect(url)
     response.set_cookie(
@@ -334,8 +337,9 @@ def callback():
 @pages.get("/account/logout")
 def logout():
     require_login()
+    signed_in = current_user() is not None
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
-    if not within_login_limit():
-        response = current_app.make_response(current_app.handle_http_exception(TooManyRequests()))
+    if not signed_in and not within_hourly("logout"):
+        response = make_response(render_template("message.html.j2", key="logout.limited"), 429)
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response

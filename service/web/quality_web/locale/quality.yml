@@ -47,6 +47,7 @@
   "error.404": "There is no such page or report. Old reports are deleted, and a new one is not kept while there is no room for it. You can submit it again later.",
   "error.413": "The submission is larger than the upload limit.",
   "error.429": "Too many submissions right now. Please try again later.",
+  "logout.limited": "You are logged out here. To log out of your account everywhere, please try again in an hour.",
   "error.503": "Sign-in is full right now. Please try again later.",
   "message.back": "Back"
 }

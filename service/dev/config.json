@@ -20,6 +20,7 @@
     "per_host_hour": 20,
     "registered_per_user_hour": 60,
     "login_per_ip_hour": 60,
+    "logout_per_ip_hour": 60,
     "report_views_per_ip_hour": 600
   },
   "oidc": null,

@@ -8,7 +8,7 @@ import requests
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
-from quality_web import access
+from quality_web import access, i18n
 from quality_web import login as login_module
 
 from tests.service.webapp import BASE, OIDC, build, headers, session_cookie, text_job
@@ -266,23 +266,39 @@ def test_a_configuration_without_the_end_session_endpoint_stops_the_start(tmp_pa
         build(tmp_path, oidc=incomplete)
 
 
-def test_logout_is_limited_per_address(tmp_path):
-    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
-    app, _state = build(tmp_path, rate_limits=rates)
-    client = app.test_client(use_cookies=False)
-    statuses = [client.get("/account/logout", headers=headers()).status_code for _ in range(3)]
-    assert statuses == [302, 302, 429]
+def with_rates(tmp_path, monkeypatch, **rates):
+    app, _state = build(tmp_path, rate_limits={**BASE["rate_limits"], **rates})
+    return app, app.test_client(use_cookies=False), FakeProvider(monkeypatch, app)
 
 
-def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_cookie(tmp_path, monkeypatch):
-    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
-    app, _state = build(tmp_path, rate_limits=rates)
-    fake = FakeProvider(monkeypatch, app)
-    client = app.test_client(use_cookies=False)
-    _session, response = signed_in_logout(client, fake)
+def cleared(response):
+    _value, header = cookie_value(response, "__Host-quality-session")
+    return header is not None and "Expires=Thu, 01 Jan 1970" in header
+
+
+def test_used_up_logouts_leave_the_sign_ins_of_the_address(tmp_path, monkeypatch):
+    app, client, _fake = with_rates(tmp_path, monkeypatch, login_per_ip_hour=1, logout_per_ip_hour=2)
+    logouts = [client.get("/account/logout", headers=headers()) for _ in range(3)]
+    assert [response.status_code for response in logouts] == [302, 302, 429]
+    assert client.get("/account/logout", headers=headers(address="203.0.113.8")).status_code == 302
+    assert client.get("/account/login", headers=headers()).status_code == 302
+    assert client.get("/account/login", headers=headers()).status_code == 429
+
+
+def test_a_logout_over_the_limit_clears_the_cookie_and_says_what_is_left_to_do(tmp_path, monkeypatch):
+    _app, client, _fake = with_rates(tmp_path, monkeypatch, logout_per_ip_hour=0)
+    response = client.get("/account/logout", headers=headers(**session_cookie("token-from-before-the-restart")))
     assert response.status_code == 429
-    _value, cleared = cookie_value(response, "__Host-quality-session")
-    assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
+    assert cleared(response)
+    assert i18n.SOURCE["logout.limited"] in response.get_data(as_text=True)
+
+
+def test_a_signed_in_person_is_logged_out_everywhere_whatever_their_address_used_up(tmp_path, monkeypatch):
+    app, client, fake = with_rates(tmp_path, monkeypatch, login_per_ip_hour=1, logout_per_ip_hour=0)
+    _session, response = signed_in_logout(client, fake)
+    assert response.status_code == 302
+    assert response.headers["Location"].startswith(OIDC["end_session_endpoint"])
+    assert cleared(response)
     assert app.extensions["quality"]["login"].sessions == {}
 
 

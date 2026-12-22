@@ -185,6 +185,10 @@ msgctxt "quality:error.429"
 msgid "Too many submissions right now. Please try again later."
 msgstr ""
 
+msgctxt "quality:logout.limited"
+msgid "You are logged out here. To log out of your account everywhere, please try again in an hour."
+msgstr ""
+
 msgctxt "quality:error.503"
 msgid "Sign-in is full right now. Please try again later."
 msgstr ""
