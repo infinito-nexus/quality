@@ -1,2 +1,4 @@
 disabled:
   - convention.test-file-prefix
+  - convention.workflow-file-prefix
+  - convention.workflow-step-name

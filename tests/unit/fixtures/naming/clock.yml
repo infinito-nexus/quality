@@ -1,0 +1,6 @@
+name: ⏰ Update pins
+run-name: ⏰ Update pins
+"on":
+  schedule:
+    - cron: "7 3 * * *"
+jobs: {}

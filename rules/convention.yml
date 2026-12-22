@@ -1,3 +1,43 @@
+- id: convention.claude-settings-order
+  severity: low
+  summary: List of .claude/settings.json is not in ascending order from this entry on
+  enforcer:
+    json:
+      builtin: claude-settings-order
+      files: ["/.claude/settings.json"]
+      lists: [permissions.allow, permissions.deny, permissions.ask, sandbox.network.allowedDomains, sandbox.filesystem.allowWrite, sandbox.filesystem.denyRead]
+- id: convention.branch-name
+  severity: low
+  summary: Checked-out branch is not named <prefix>/<topic> in lower-case words joined by hyphens, with a prefix of the list in rules/convention.yml
+  file_level: true
+  enforcer:
+    any:
+      builtin: branch-name
+      size_guard: false
+      prefixes: [agent, chore, claude, cloud, codex, copilot, documentation, feature, fix, hotfix, update]
+      others: [main, master, trunk, develop, gh-pages, 'release/[a-z0-9.-]+', 'alert-autofix-\d+', '(?:dependabot|renovate)/.+']
+- id: convention.workflow-step-name
+  severity: low
+  summary: Name of a workflow, job or step, or description of a dispatch input, starts with a letter or digit instead of an emoji, or is longer than one line of a log
+  enforcer:
+    workflow:
+      builtin: workflow-step-name
+      width: 80
+- id: convention.workflow-dispatch-name
+  severity: low
+  summary: Name of a workflow a person can start is cut off in the Run workflow menu; shorten it and say more in run-name
+  enforcer:
+    workflow:
+      builtin: workflow-dispatch-name
+      width: 25
+- id: convention.workflow-file-prefix
+  severity: low
+  summary: "Workflow file name does not say what starts it (cron-, call- or entry-), or a scheduled workflow's name or run-name shows the clock for a run no schedule started"
+  enforcer:
+    workflow:
+      builtin: workflow-file-prefix
+      prefixes: {schedule: cron-, workflow_call: call-, other: entry-}
+      clock: "\u23F0"
 - id: convention.docs-only-documents
   severity: low
   summary: File under docs/ is no document, picture or diagram; keep the code that writes a page outside docs/

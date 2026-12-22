@@ -192,6 +192,10 @@ class Repo:
         result = self._capture("rev-parse", "--quiet", "--verify", "HEAD^{commit}")
         return result.stdout.decode("ascii").strip() if result.code == 0 else None
 
+    def branch(self) -> str | None:
+        result = self._capture("symbolic-ref", "--quiet", "--short", "HEAD")
+        return result.stdout.decode("utf-8", "replace").strip() if result.code == 0 else None
+
     def merge_head(self) -> str | None:
         result = self._capture("rev-parse", "--quiet", "--verify", "MERGE_HEAD^{commit}")
         return result.stdout.decode("ascii").strip() if result.code == 0 else None

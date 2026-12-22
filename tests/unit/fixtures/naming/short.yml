@@ -1,0 +1,3 @@
+name: 🔧 Rebuild the images soon
+on: workflow_dispatch
+jobs: {}
