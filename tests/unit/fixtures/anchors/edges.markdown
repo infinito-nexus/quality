@@ -133,3 +133,34 @@ Not setext
 
 Setext *em* `code`
 ------------------
+
+## Ⓐ circled 🅰️ blood 🆎 type Ⓜ️ metro ℹ️ info ㊗️ 🄰
+## _a_b_ and a_b_ and _a b_c and __x_ and ___y___
+## [reference][r]_tail_ and [collapsed][] and ![pic][r] end
+## [r] shortcut ![r] end
+## <https://example.org/a_b> auto <me@example.org>
+## ("_quoted_") and *_both_* and _*both*_
+## `` a`b `` and ` c `
+## [![badge](https://example.org/b.svg)](https://example.org) Badge
+## a\
+## end&nbsp;
+## Number ٣ and ໒ and Ⅳ and 五 and ₂
+
+<h1 align="center">
+  <br>
+  Spaced title
+</h1>
+
+<h2>  Padded  </h2>
+
+<h2><img src="https://example.org/x.png" alt="logo"> Logo_name_x</h2>
+
+<h2>`tick` *star* [x](y)</h2>
+
+## Heading with <a name="AnchorIn"></a> anchor
+
+* item
+
+  ## Indented in list
+
+[collapsed]: https://example.org/c

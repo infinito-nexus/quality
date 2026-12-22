@@ -1,9 +1,10 @@
 import posixpath
 import re
 
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-LINK_TEXT = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
+from quality.generic.documents.inline import without_code
+
+FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
+LINK = re.compile(r"!?\[[^\[\]]*\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 SKIPPED = ("http://", "https://", "//", "mailto:", "tel:", "ftp://", "ssh://")
 PLACEHOLDER = frozenset("<>{}*$|")
@@ -22,12 +23,42 @@ def prose_lines(text: str) -> list:
     fence = None
     for number, line in enumerate(text.splitlines(), start=1):
         opening = FENCE.match(line)
-        if opening:
-            marker = opening.group(1)[0]
-            fence = None if fence == marker else (fence or marker)
-        elif fence is None:
+        if fence is not None:
+            closing = opening and opening[1].startswith(fence) and line.strip() == opening[1]
+            fence = None if closing else fence
+        elif opening:
+            fence = opening[1]
+        else:
             found.append((number, line))
     return found
+
+
+def destination(raw: str) -> str:
+    """
+    Args:
+        raw: Text between the parentheses of a link.
+
+    Returns:
+        The file and anchor it names, without a title and without the angle
+        brackets around it.
+    """
+    text = raw.strip()
+    if text.startswith("<"):
+        return text[1:].partition(">")[0]
+    first, _, rest = text.partition(" ")
+    return first if rest.lstrip()[:1] in ("'", '"') else text
+
+
+def link_targets(text: str) -> list:
+    """
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        (line, destination) of each inline link and image outside code blocks
+        and code spans.
+    """
+    return [(number, destination(found[1])) for number, line in prose_lines(text) for found in LINK.finditer(without_code(line))]
 
 
 def resolved(folder: str, target: str) -> str:
@@ -79,12 +110,10 @@ def broken_links(text: str, folder: str, tree: tuple, index_pages: list) -> list
         target is no file and no folder with an index page.
     """
     rows = []
-    for number, line in prose_lines(text):
-        for match in LINK.finditer(line):
-            target = match.group(1).strip()
-            path = target.split("#", maxsplit=1)[0]
-            if checkable(target) and path and not standing(resolved(folder, path), *tree, index_pages):
-                rows.append(number)
+    for number, target in link_targets(text):
+        path = target.split("#", maxsplit=1)[0]
+        if checkable(target) and path and not standing(resolved(folder, path), *tree, index_pages):
+            rows.append(number)
     return rows
 
 
@@ -110,7 +139,7 @@ def unlinked_paths(text: str, folder: str, tree: tuple, index_pages: list) -> li
     files, folders = tree
     rows = []
     for number, line in prose_lines(text):
-        for match in CODE_SPAN.finditer(LINK_TEXT.sub("", line)):
+        for match in CODE_SPAN.finditer(LINK.sub("", line)):
             span = match.group(2)
             path = resolved(folder, span.strip().rstrip("/"))
             if candidate(span) and path in folders and standing(path, files, folders, index_pages):

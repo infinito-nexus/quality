@@ -1,0 +1,191 @@
+import bisect
+import html
+import re
+import unicodedata
+
+RUN = re.compile(r"`+")
+LITERAL = "\0"
+EDGE = "\1"
+MASKS = (LITERAL, EDGE)
+UNDERSCORE = "_"
+DESTINATION = r"\([ \t]*(?:<[^<>]*>|[^\s()<]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?[ \t]*\)"
+TOKEN = re.compile(
+    r"\\(?P<escaped>[!-/:-@\[-`{-~])"
+    r"|(?P<ticks>`+)"
+    r"|(?P<tag></?[A-Za-z][A-Za-z0-9-]*(?:[\s/][^<>]*)?>|<!--[^<>]*-->)"
+    r"|(?P<entity>&(?:\#\d{1,7}|\#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
+    r"|(?P<opening>!?\[)"
+    rf"|\](?P<target>{DESTINATION}|\[(?P<label>[^\[\]]*)\])?"
+)
+DELIMITERS = re.compile("_+")
+TEMPLATE = re.compile(r"\{\{|\{%|<%")
+
+
+class Spans:
+    """
+    Args:
+        text: One line or paragraph.
+    """
+
+    def __init__(self, text: str):
+        self.starts = {}
+        for found in RUN.finditer(text):
+            self.starts.setdefault(len(found[0]), []).append(found.start())
+
+    def closing(self, start: int, length: int) -> int | None:
+        """
+        Args:
+            start: Offset behind an opening run of backticks.
+            length: Backticks in that run.
+
+        Returns:
+            Offset of the next run of the same length, or None without one.
+        """
+        known = self.starts.get(length, [])  # nocheck: clean.default-value -- no run of that length closes nothing
+        index = bisect.bisect_left(known, start)
+        return known[index] if index < len(known) else None
+
+
+def without_code(line: str) -> str:
+    """
+    Args:
+        line: One line of prose.
+
+    Returns:
+        The line with every code span, its backticks included, blanked.
+    """
+    spans = Spans(line)
+    kept = []
+    position = 0
+    for found in RUN.finditer(line):
+        if found.start() < position:
+            continue
+        end = spans.closing(found.end(), len(found[0]))
+        if end is not None:
+            stop = end + len(found[0])
+            kept += [line[position : found.start()], " " * (stop - found.start())]
+            position = stop
+    return "".join(kept) + line[position:]
+
+
+class Reader:
+    """
+    Args:
+        labels: Lower-case labels of the document's reference definitions.
+    """
+
+    def __init__(self, labels: frozenset):
+        self.labels = labels
+        self.parts = []
+        self.opened = []
+        self.bracket = 0
+        self.templated = False
+
+    def read(self, text: str) -> str:
+        """
+        Args:
+            text: Inline Markdown of one heading.
+
+        Returns:
+            The text GitHub shows for it: links and code spans reduced to
+            their text, images and tags left out, entities decoded and the
+            underscores of an emphasis dropped.
+        """
+        spans = Spans(text)
+        position = 0
+        while found := TOKEN.search(text, position):
+            self.plain(text[position : found.start()])
+            position = found.end()
+            if found["ticks"]:
+                position = self.code(text, found, spans)
+            else:
+                self.token(found)
+        self.plain(text[position:])
+        return emphasis_free("".join(self.parts)).replace(LITERAL, UNDERSCORE).replace(EDGE, "")
+
+    def plain(self, piece: str) -> None:
+        self.templated = self.templated or TEMPLATE.search(piece) is not None
+        self.parts.append(piece)
+
+    def literal(self, piece: str) -> None:
+        self.parts.append(piece.replace(UNDERSCORE, LITERAL))
+
+    def code(self, text: str, found: re.Match, spans: Spans) -> int:
+        end = spans.closing(found.end(), len(found["ticks"]))
+        if end is None:
+            return found.end()
+        self.literal(f"{EDGE}{text[found.end() : end]}{EDGE}")
+        return end + len(found["ticks"])
+
+    def token(self, found: re.Match) -> None:
+        self.parts.append(EDGE)
+        if found["escaped"]:
+            self.literal(found["escaped"])
+        elif found["entity"]:
+            self.literal(html.unescape(found["entity"]))
+        elif found["opening"]:
+            self.opened.append((len(self.parts), found["opening"] == "!["))
+            self.bracket = len(self.parts)
+        elif not found["tag"]:
+            self.closed(found["target"], found["label"])
+
+    def closed(self, target: str | None, label: str | None) -> None:
+        if not self.opened:
+            self.plain(target or "")
+            return
+        start, image = self.opened.pop()
+        reference = label or ("".join(self.parts[start:-1]) if self.bracket == start else "")
+        linked = (target is not None and label is None) or reference.strip().lower() in self.labels
+        if image and linked:
+            del self.parts[start:]
+        elif not linked and target:
+            self.plain(target)
+        self.parts.append(EDGE)
+        self.bracket = len(self.parts)
+
+
+def flanks(before: str, after: str) -> tuple:
+    """
+    Args:
+        before: Character in front of a run of underscores, a space at the
+            start.
+        after: Character behind it, a space at the end.
+
+    Returns:
+        Whether the run may open and whether it may close an emphasis, by the
+        rules of CommonMark.
+    """
+    marks = [unicodedata.category(char)[0] in "PS" or char in MASKS for char in (before, after)]
+    left = not after.isspace() and (not marks[1] or before.isspace() or marks[0])
+    right = not before.isspace() and (not marks[0] or after.isspace() or marks[1])
+    return left and (not right or marks[0]), right and (not left or marks[1])
+
+
+def emphasis_free(text: str) -> str:
+    """
+    Args:
+        text: Text whose literal underscores are masked.
+
+    Returns:
+        The text without the underscores that open and close an emphasis.
+    """
+    padded = f" {text} "
+    runs = list(DELIMITERS.finditer(padded))
+    left = [len(found[0]) for found in runs]
+    openers = []
+    for index, found in enumerate(runs):
+        opens, closes = flanks(padded[found.start() - 1], padded[found.end()])
+        while closes and left[index] and openers:
+            used = min(left[index], left[openers[-1]])
+            left[index] -= used
+            left[openers[-1]] -= used
+            if not left[openers[-1]]:
+                openers.pop()
+        if opens and left[index]:
+            openers.append(index)
+    kept = []
+    position = 1
+    for index, found in enumerate(runs):
+        kept += [padded[position : found.start()], UNDERSCORE * left[index]]
+        position = found.end()
+    return "".join(kept) + padded[position:-1]
