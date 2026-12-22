@@ -382,11 +382,11 @@ def new_hits(hits: list, baseline: Baseline, added: dict) -> list:
         vulnerability id the same lockfile and package lacked on the base side.
     """
     packages = [hit for hit in hits if hit.ids]
-    plain = [hit for hit in hits if not hit.ids and hit.rule.metric is None and on_changed_lines(hit, added)]
+    plain = [hit for hit in hits if not hit.ids and hit.rule.metric is None]
     metric = [hit for hit in hits if not hit.ids and hit.rule.metric is not None]
     return (
         new_package_hits(packages, baseline)
-        + new_fingerprint_hits(plain, baseline, added)
+        + [hit for hit in new_fingerprint_hits(plain, baseline, added) if on_changed_lines(hit, added)]
         + new_metric_hits(metric, baseline)
     )
 

@@ -72,6 +72,16 @@ def test_only_the_changed_lines_count_until_all_files_are_asked(target, mode):
     assert own(target.check("--all", "--rule", RULE, "--json")) == FOUND
 
 
+def test_an_old_finding_in_the_file_does_not_hide_a_new_one(target, mode):
+    changed(target, mode, {"ruff.toml": SIMPLIFY, "pkg/a.py": NESTED}, {"pkg/a.py": "programs/nested/doubled.txt"})
+    assert own(target.judge(mode, "--rule", RULE, "--json")) == [("pkg/a.py", 11, "SIM117")]
+
+
+def test_a_finding_the_change_only_eases_is_no_new_one(target):
+    changed(target, "staged", {"ruff.toml": "settings/strict.toml", "a.py": "programs/branches.txt"}, {"a.py": "programs/fewer.txt"})
+    assert report(target.judge("staged", "--rule", RULE, "--rule", "clean.complexity", "--json"))["findings"] == []
+
+
 @pytest.mark.parametrize(("bits", "found"), [(0o755, []), (0o644, [("run.py", 1, "EXE001")])])
 def test_ruff_sees_the_executable_bit_git_records(target, bits, found):
     place(target, {"ruff.toml": "settings/executable.toml", "run.py": "programs/script.txt"})

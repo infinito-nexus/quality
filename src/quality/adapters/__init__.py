@@ -223,7 +223,8 @@ class Collector:
             snapshot: Snapshot holding the files.
             paths: Files to check; a whole_snapshot tool in tools.yml gets every file.
             predicate: Selects the rules of this run, less the conventions turned off.
-            tolerant: True records a failing tool instead of aborting.
+            tolerant: True for a base side: a failing tool is recorded instead of
+                aborting, and what the repository's own ruff says stays whole.
 
         Returns:
             All findings unfiltered and tagged with their tool, the skipped files and
@@ -244,8 +245,9 @@ class Collector:
                 found += tagged(hits, tool)
                 snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
-        hits = ownruff.without_known(once_per_gap([item for item in found if not isinstance(item, Skipped)]), self.data.bindings())
-        return hits, [item for item in found if isinstance(item, Skipped)], failures
+        hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
+        known = {} if tolerant else self.data.bindings()
+        return ownruff.without_known(hits, known), [item for item in found if isinstance(item, Skipped)], failures
 
     def run_all(self, tools: list, snapshot) -> list:
         """
