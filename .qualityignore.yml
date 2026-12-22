@@ -62,6 +62,12 @@
 - rule: legal.foreign-origin
   paths: ["tests/scanning/oasis-sarif-2.1.0/NOTICE.md"]
   reason: the OASIS IPR Policy requires its copyright notice and this section on every copy of the vendored SARIF 2.1.0 schema the tests validate against; the file carries the notice, no code under it
+- rule: coding.make-missing-target
+  paths: ["tests/unit/fixtures/shell_logic/background.sh", "tests/unit/fixtures/shell_logic/plain.sh"]
+  reason: tests/unit/test_shell_logic.py reads these scripts as text to tell commands from logic; nothing runs them, so their make goals need no target
+- rule: coding.python-shebang
+  paths: ["tests/egress/probe/probe.py"]
+  reason: the probe stands in for quality and git in the scan image, whose nix-built root holds /bin/python3 and no /usr/bin/env
 - rule: coding.distro-codename-tag
   paths: ["service/web/Dockerfile"]
   reason: python's slim tag without the codename moves to the next Debian release silently; the web image pins Debian trixie on purpose

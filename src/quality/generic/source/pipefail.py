@@ -73,10 +73,10 @@ def starts(text: str) -> tuple:
     commands = commands_of(text) if OPTION in text or MARK in text else []
     sizes = Counter(command.scope for command in commands)
     for command in commands:
-        name, *values = called_values(command.words) or [""]
-        pieces = name.split(MARK)
+        values = called_values(command.words)
+        pieces = "".join(values[:1]).split(MARK)
         parts += pieces[1::2]
-        if "".join(pieces[::2]) == SET and OPTION in values:
+        if "".join(pieces[::2]) == SET and OPTION in values[1:]:
             setting.append(command.scope != TOP and sizes[command.scope] == 1)
     return bool(setting) and not any(setting), parts
 
@@ -134,7 +134,7 @@ class Texts:
             if isinstance(node, (ast.List, ast.Tuple)):
                 self.lists.append((scope, node))
             elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and node.value is not None:
-                for target in getattr(node, "targets", None) or [node.target]:
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                     if isinstance(target, ast.Name):
                         self.values.setdefault((scope, target.id), []).append(node.value)
             if isinstance(node, SCOPES):

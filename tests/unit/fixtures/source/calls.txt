@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+set -eu
 cd "$(dirname "$0")/.." && make gone >log 2>&1
 (cd /tmp/redis && make install)
 make -C web gone

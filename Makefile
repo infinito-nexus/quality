@@ -21,12 +21,21 @@ install:
 	bash scripts/install.sh skills
 	bash scripts/install.sh python
 
-test-unit:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/unit tests/scanning tests/workflows tests/skills --ignore=tests/skills/integration
+$(SERVICE_VENV)/bin/pytest: service/web/requirements.txt tests/service/requirements.txt
+	python3 -m venv $(SERVICE_VENV)
+	env -u PYTHONPATH $(SERVICE_VENV)/bin/pip install --quiet -r service/web/requirements.txt -r tests/service/requirements.txt
+	touch $@
 
-# Param: TEST_WORKERS - pytest-xdist workers; with each tool's parallel work capped at TOOL_THREADS of tests/integration/support.py, the run stays near this many cores on a shared host
-test-integration:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/integration tests/skills/integration -n $(TEST_WORKERS) --dist worksteal
+$(WEB_SECRET):
+	@mkdir -p $(dir $@)
+	@head -c 48 /dev/urandom | base64 > $@
+	@chmod 0644 $@
+
+down:
+	$(INSPECT_COMPOSE) --profile image down -v
+
+flake:
+	nix --extra-experimental-features "nix-command flakes" build path:.#default path:.#image --out-link $(FLAKE_RESULT)
 
 # Param: QUALITY_CORE_DIR (required) - core checkout the benchmarks read, never change; it must hold the core commit of tests/bench/default-value-hits.json
 # Param: QUALITY_DB_DIR (required) - fresh bundle of `quality db update` for the deep tier
@@ -35,17 +44,6 @@ test-bench:
 	@test -n "$(QUALITY_DB_DIR)" || { echo "QUALITY_DB_DIR is required" >&2; exit 2; }
 	QUALITY_CORE_DIR='$(QUALITY_CORE_DIR)' QUALITY_DB_DIR='$(QUALITY_DB_DIR)' \
 		PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/bench tests/distribution/test_distribution.py::test_version_stays_within_its_budget -rs --durations=0
-
-$(SERVICE_VENV)/bin/pytest: service/web/requirements.txt tests/service/requirements.txt
-	python3 -m venv $(SERVICE_VENV)
-	env -u PYTHONPATH $(SERVICE_VENV)/bin/pip install --quiet -r service/web/requirements.txt -r tests/service/requirements.txt
-	touch $@
-
-test-service: $(SERVICE_VENV)/bin/pytest
-	env -u PYTHONPATH PATH="$(abspath $(SERVICE_VENV))/bin:$$PATH" PYTHONDONTWRITEBYTECODE=1 $(SERVICE_VENV)/bin/python -m pytest tests/service
-
-flake:
-	nix --extra-experimental-features "nix-command flakes" build path:.#default path:.#image --out-link $(FLAKE_RESULT)
 
 test-distribution: flake
 	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/distribution
@@ -59,6 +57,18 @@ test-e2e:
 	QUALITY_E2E_BINARY=$(abspath $(FLAKE_RESULT))/bin/quality QUALITY_E2E_IMAGE=$(abspath $(FLAKE_RESULT))-1 \
 		PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/e2e/test_host_vs_image.py
 
+# Fails without the running stack of `make up`: the tests join its images and fetch network
+# Param: INFINITO_CORE_DIR (required) - core checkout whose container wrapper test_stage_flags runs the step flags through
+# Param: EGRESS_RUNTIMES (required) - space-separated container runtimes, e.g. "runc sysbox-runc"; every launcher and test-proxy test runs once under each, and docker info must offer all of them
+test-egress:
+	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
+	@test -n "$(EGRESS_RUNTIMES)" || { echo "EGRESS_RUNTIMES is required" >&2; exit 2; }
+	EGRESS_RUNTIMES='$(EGRESS_RUNTIMES)' PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/egress -rs
+
+# Param: TEST_WORKERS - pytest-xdist workers; with each tool's parallel work capped at TOOL_THREADS of tests/integration/support.py, the run stays near this many cores on a shared host
+test-integration:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/integration tests/skills/integration -n $(TEST_WORKERS) --dist worksteal
+
 # Param: INFINITO_CORE_DIR (required) - core checkout whose stack `make verify-compose` deployed
 # Param: QUALITY_LIVE_MEMBER (required) - Keycloak member the realm test signs in as
 # Param: QUALITY_LIVE_MEMBER_PASSWORD_FILE (required) - file holding that member's password
@@ -68,18 +78,11 @@ test-live: $(SERVICE_VENV)/bin/pytest
 	@test -n "$(QUALITY_LIVE_MEMBER_PASSWORD_FILE)" || { echo "QUALITY_LIVE_MEMBER_PASSWORD_FILE is required: the file holding that member's password" >&2; exit 2; }
 	PYTHONDONTWRITEBYTECODE=1 $(SERVICE_VENV)/bin/python -m pytest tests/e2e/test_live.py -rs
 
-# Fails without the running stack of `make up`: the tests join its images and fetch network
-# Param: INFINITO_CORE_DIR (required) - core checkout whose container wrapper test_stage_flags runs the step flags through
-# Param: EGRESS_RUNTIMES (required) - space-separated container runtimes, e.g. "runc sysbox-runc"; every launcher and test-proxy test runs once under each, and docker info must offer all of them
-test-egress:
-	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
-	@test -n "$(EGRESS_RUNTIMES)" || { echo "EGRESS_RUNTIMES is required" >&2; exit 2; }
-	EGRESS_RUNTIMES='$(EGRESS_RUNTIMES)' PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/egress -rs
+test-service: $(SERVICE_VENV)/bin/pytest
+	env -u PYTHONPATH PATH="$(abspath $(SERVICE_VENV))/bin:$$PATH" PYTHONDONTWRITEBYTECODE=1 $(SERVICE_VENV)/bin/python -m pytest tests/service
 
-$(WEB_SECRET):
-	@mkdir -p $(dir $@)
-	@head -c 48 /dev/urandom | base64 > $@
-	@chmod 0644 $@
+test-unit:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/unit tests/scanning tests/workflows tests/skills --ignore=tests/skills/integration
 
 # Param: QUALITY_DEV_DB - directory whose bundle/ every scan step of the stack mounts read-only at /db and whose manifest the launcher reads for the report header; the stack never updates it. Under the XDG cache by default, so one `quality db update --db <it>/bundle` serves every later stack
 # Param: QUALITY_DEV_PORT - port on 127.0.0.1 the stack serves on; 18098 is the port this repository's docs name, and a host where another stack holds it passes a free one
@@ -89,14 +92,6 @@ up: $(WEB_SECRET)
 	$(INSPECT_COMPOSE) --profile image build
 	$(INSPECT_COMPOSE) up -d --wait
 	@echo "Inspection mode: http://localhost:$(QUALITY_DEV_PORT)/"
-
-down:
-	$(INSPECT_COMPOSE) --profile image down -v
-
-# Param: INFINITO_CORE_DIR (required) - core checkout with custom-role support (make roles-pull)
-verify-test:
-	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
-	set -o pipefail; bash service/verify/core.sh test 2>&1 | tee /tmp/quality-check-verify-test.log
 
 # Param: INFINITO_CORE_DIR (required) - core checkout with custom-role support (make roles-pull)
 # Param: VERIFY_APPS - roles the deploy runs; Keycloak by default, because the role brings its own OIDC client
@@ -110,3 +105,8 @@ verify-compose: verify-test
 verify-playwright:
 	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
 	set -o pipefail; bash service/verify/core.sh playwright 2>&1 | tee /tmp/quality-check-verify-playwright.log
+
+# Param: INFINITO_CORE_DIR (required) - core checkout with custom-role support (make roles-pull)
+verify-test:
+	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
+	set -o pipefail; bash service/verify/core.sh test 2>&1 | tee /tmp/quality-check-verify-test.log

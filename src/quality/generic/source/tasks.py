@@ -85,9 +85,9 @@ def task_at(line: int, value: yaml.Node, asked: yaml.Node | None) -> Task:
         Its Task.
     """
     inner = dict(mapping_items(value))
-    command = inner.get(ARGV, inner.get(SCRIPT)) if inner else value
+    command = next((inner[key] for key in (ARGV, SCRIPT) if key in inner), None) if inner else value
     words = [Word(scalar(item) or "", item.start_mark.line + 1, 0) for item in sequence_items(command)]
-    return Task(line, words or None, scalar(command), inner.get(EXECUTABLE, asked))
+    return Task(line, words or None, scalar(command), inner[EXECUTABLE] if EXECUTABLE in inner else asked)
 
 
 def task_commands(task: Task) -> list:
