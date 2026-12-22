@@ -1,0 +1,79 @@
+import json
+
+from quality_web import i18n
+
+from tests.service import webapp
+from tests.service.support import Harness, ident
+
+ALICE, BOB = "198.51.100.7", "198.51.100.8"
+
+
+def submit(app, address, **extra):
+    path = "/account/submit" if extra else "/submit"
+    response = app.test_client(use_cookies=False).post(path, data=webapp.text_job(), headers=webapp.headers(address, **extra))
+    assert response.status_code == 303
+    return response.headers["Location"]
+
+
+def principals(state):
+    return {name.removesuffix(".json").split("-", 2)[2] for name in webapp.queued(state)}
+
+
+def app_without_captcha(tmp_path):
+    return webapp.build(tmp_path, access={"anonymous": True, "captcha": False})
+
+
+def test_a_visitor_keeps_one_principal_over_a_restart(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    submit(app, ALICE)
+    app, state = app_without_captcha(tmp_path)
+    submit(app, ALICE)
+    assert len(webapp.queued(state)) == 2
+    assert len(principals(state)) == 1
+
+
+def test_each_address_and_each_account_is_a_principal_of_its_own(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    for address in (ALICE, BOB, "2001:db8::1", "2001:db8::2"):
+        submit(app, address)
+    assert len(principals(state)) == 3
+    for name in ("alice", "carol"):
+        for address in (ALICE, BOB):
+            submit(app, address, **webapp.session_cookie(webapp.login(app, name=name)))
+    assert len(principals(state)) == 5
+
+
+def test_a_job_file_names_neither_the_address_nor_the_account(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    submit(app, ALICE)
+    submit(app, ALICE, **webapp.session_cookie(webapp.login(app, name="canary-user")))
+    files = {path.name: path.read_text(encoding="utf-8") for path in (state / "spool").iterdir()}
+    assert len(files) == 2
+    assert not any(personal in text for name, text in files.items() for text in (name, text) for personal in (ALICE, "canary-user"))
+
+
+def test_a_visitor_at_their_share_does_not_stop_the_next_one(tmp_path):
+    harness = Harness(tmp_path)
+    limits = harness.config["limits"]
+    limits.update(state_inodes=160, state_bytes=16_000_000)
+    limits["report_percent"]["anonymous"], limits["principal_percent"]["anonymous"] = 50, 10
+    app, _state = app_without_captcha(tmp_path)
+    links = [submit(app, address) for address in (ALICE, ALICE, ALICE)]
+    harness.run()
+    links.append(submit(app, BOB))
+    harness.run()
+    pages = [app.test_client(use_cookies=False).get(link, headers=webapp.headers()) for link in links]
+    assert sorted(page.status_code for page in pages[:3]) == [200, 200, 404]
+    assert pages[3].status_code == 200
+
+
+def test_a_report_that_found_no_room_says_when_to_try_again_and_not_that_nothing_was_scanned(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    for number, reason in ((1, "report storage full"), (2, "timeout")):
+        report = {"status": "failed", "reason": reason, "finished": 0}
+        (state / "reports" / f"{ident(number)}.json").write_text(json.dumps(report), encoding="utf-8")
+    full, timeout = (app.test_client(use_cookies=False).get(f"/r/{ident(number)}", headers=webapp.headers()).get_data(as_text=True) for number in (1, 2))
+    hours = app.extensions["quality"]["settings"]["limits"]["retention_hours"]
+    assert i18n.SOURCE["report.storage_full"].format(hours=hours) in full
+    assert i18n.SOURCE["report.not_scanned"] not in full
+    assert i18n.SOURCE["report.not_scanned"] in timeout

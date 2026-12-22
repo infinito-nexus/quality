@@ -5,6 +5,7 @@ import threading
 import time
 from collections import Counter
 
+PRINCIPAL_KEY_LABEL = b"quality-check storage principal"
 
 def client_address(header):
     """
@@ -23,6 +24,20 @@ def client_address(header):
     if address.ipv4_mapped:
         return str(address.ipv4_mapped)
     return str(ipaddress.ip_network(f"{address}/64", strict=False))
+
+
+def principal(secret, kind, identity):
+    """
+    Args:
+        secret: The web app's secret.
+        kind: "address" or "account", so an account never shares with an address of the same text.
+        identity: The client address, or the user ID of the account.
+
+    Returns:
+        32 hexadecimal digits that stand for the submitter in a job's file name; they stay the same over a restart and for longer than a report lives, and name nobody without the secret.
+    """
+    key = hmac.new(secret, PRINCIPAL_KEY_LABEL, hashlib.sha256).digest()
+    return hmac.new(key, f"{kind}:{identity}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 class Limiter:

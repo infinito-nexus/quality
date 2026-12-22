@@ -44,7 +44,7 @@ def test_no_report_data_stays_behind_when_an_earlier_launcher_takes_over_a_store
 def test_ledger_links_of_an_earlier_release_keep_charging_their_tier(harness):
     linked(harness, 1, "member")
     harness.run()
-    assert {tier: len(launcher.reports.held(harness.state, tier)) for tier in launcher.TIERS} == {"member": 1, "registered": 0, "anonymous": 0}
+    assert set(launcher.reports.held(harness.state, harness.config["limits"], None)) == {("member", ident(1))}
 
 
 def test_a_ledger_link_whose_report_expired_goes_with_the_first_run(harness):

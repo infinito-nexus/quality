@@ -10,7 +10,6 @@ Exit codes:
 import base64
 import concurrent.futures
 import contextlib
-import errno
 import ipaddress
 import json
 import os
@@ -34,7 +33,14 @@ from job_storage import (
     touch_beneath,
     unmount,
 )
-from reports import JOB_FILE, REPORT, REPORT_FILE, REPORT_SHARE, TIERS, fits
+from reports import (
+    JOB_FILE,
+    REPORT,
+    REPORT_FILE,
+    TIERS,
+    fits,
+    job_file_name,
+)
 
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 HOST_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
@@ -98,10 +104,6 @@ def valid_host(host):
 def safe_name(name):
     base = re.split(r"[/\\]", str(name))[-1]
     return UNSAFE_NAME.sub("_", base).lstrip(".-")[:100] or "upload"  # nocheck: clean.default-value -- the specified name of an upload whose name strips to nothing
-
-
-def job_file_name(tier, job_id):
-    return f"{TIERS.index(tier)}-{job_id}.json"
 
 
 def queued(spool, tier):
@@ -210,8 +212,9 @@ class Launcher:
             with contextlib.suppress(FileNotFoundError):
                 for name in os.listdir(self.path("ledger", tier)):
                     if os.path.lexists(self.path("reports", name)):
-                        os.rename(self.path("ledger", tier, name), self.path("claimed", job_file_name(tier, name[:32])))
-        discard(self.state, "ledger")
+                        os.rename(self.path("ledger", tier, name), self.path("claimed", job_file_name(tier, name[:32], name[:32])))
+        for kept in ("ledger", "unstored"):
+            discard(self.state, kept)
 
     def sort_markers(self):
         published = self.path("reports")
@@ -220,7 +223,7 @@ class Launcher:
             if name.startswith(".") or (name.endswith(".running") and name[:32] in waiting):
                 os.unlink(os.path.join(published, name))
             elif name.endswith(".running") and name[:32] not in claimed:
-                blank(self.path("claimed"), job_file_name("anonymous", name[:32]))
+                blank(self.path("claimed"), job_file_name("anonymous", name[:32], name[:32]))
 
     def recover(self):
         self.sort_markers()
@@ -242,12 +245,11 @@ class Launcher:
         for entry in os.scandir(self.path("reports")):
             if REPORT_FILE.match(entry.name) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
                 os.unlink(entry.path)
-        reports.drop_unlinked_unstored(self.state)
         for name in os.listdir(self.path("claimed")):
             if not os.path.lexists(self.path("reports", f"{name[2:34]}.json")):
                 discard(self.path("claimed"), name)
 
-    def claim(self):
+    def waiting(self):
         spool = self.path("spool")
         candidates = []
         for entry in os.scandir(spool):
@@ -259,9 +261,15 @@ class Launcher:
                 candidates.append((entry.name[0], modified, entry.name))
             else:
                 discard(spool, entry.name)
-        names = [name for _tier, _modified, name in sorted(candidates)[: self.limits["jobs_per_run"]]]
-        claimed = []
-        for name in names:
+        return [name for _tier, _modified, name in sorted(candidates)[: self.limits["jobs_per_run"]]]
+
+    def claim(self):
+        spool, claimed = self.path("spool"), []
+        for name in self.waiting():
+            if not self.has_room(name, 0):
+                print(f"launcher: job {name[2:34]} dropped, its submitter's share is full until a report expires; to give everybody more, set a higher limits.principal_percent", file=sys.stderr)
+                discard(spool, name)
+                continue
             marker = self.marker(name)
             try:
                 with open(marker, "w", encoding="utf-8"):
@@ -425,23 +433,16 @@ class Launcher:
         if self.stopping:
             return
         size = len(json.dumps(document, sort_keys=True))
-        if size > self.limits["state_bytes"] // REPORT_SHARE:
-            document = failed("too large")
-            size = len(json.dumps(document, sort_keys=True))
         with self.writer:
-            self.publish(name, document, size)
+            refusal = reports.refusal(self.state, self.limits, name, size)
+            self.publish(name[2:34], failed(refusal) if refusal else document)
 
-    def publish(self, name, document, size):
-        tier, job_id = TIERS[int(name[0])], name[2:34]
+    def publish(self, job_id, document):
         final = self.path("reports", f"{job_id}.json")
         if os.path.lexists(final):
             return
         temporary = self.path("reports", f".{job_id}.{threading.get_ident()}.tmp")
         try:
-            if not self.has_room(size, tier):
-                document = failed("report storage full")
-                if not reports.has_inode(self.state, self.limits, tier):
-                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
             with open(temporary, "x", encoding="utf-8") as handle:
                 json.dump(document, handle, sort_keys=True)
             os.chmod(temporary, 0o644)
@@ -451,15 +452,12 @@ class Launcher:
             print(f"launcher: job {job_id} report not stored ({error.strerror}), shown as not checked", file=sys.stderr)
             self.unstored = True
             with contextlib.suppress(OSError):
-                try:
-                    reports.link_unstored(self.state, final)
-                except OSError:
-                    os.rename(self.marker(name), final)
+                os.rename(self.path("reports", f"{job_id}.running"), final)
         finally:
             discard(*os.path.split(temporary))
 
-    def has_room(self, size, tier):
-        return reports.has_room(self.state, self.limits, size, tier)
+    def has_room(self, name, size):
+        return reports.has_room(self.state, self.limits, name, size)
 
     def update_database(self):
         age = self.database_age()

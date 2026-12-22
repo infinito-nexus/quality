@@ -164,7 +164,7 @@ msgid "The submission was refused."
 msgstr ""
 
 msgctxt "quality:error.404"
-msgid "There is no such page or report."
+msgid "There is no such page or report. Old reports are deleted, and a new one is not kept while there is no room for it. You can submit it again later."
 msgstr ""
 
 msgctxt "quality:legal.english_only"
@@ -173,6 +173,11 @@ msgstr ""
 
 msgctxt "quality:report.not_scanned"
 msgid "This submission was not scanned, so nothing can be said about its quality."
+msgstr ""
+
+#, python-brace-format
+msgctxt "quality:report.storage_full"
+msgid "There was not enough room left to keep this report. Reports are deleted after {hours} hours, so please try again later."
 msgstr ""
 
 msgctxt "quality:error.429"

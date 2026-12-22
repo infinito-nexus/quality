@@ -5,6 +5,8 @@ import os
 import threading
 import time
 
+import pytest
+
 from tests.service.support import REPORT, TEXT_JOB, ident, load_launcher
 
 launcher = load_launcher()
@@ -27,14 +29,15 @@ def hold(harness, numbers, text):
     return stored_sizes(harness)
 
 
+@pytest.fixture(autouse=True)
+def one_principal_may_fill_its_tier(harness):
+    harness.config["limits"]["principal_percent"] = dict.fromkeys(launcher.TIERS, 100)
+
+
 def store(harness, writer, number, tier):
-    name = launcher.job_file_name(tier, ident(number))
+    name = launcher.job_file_name(tier, ident(number), ident(number))
     (harness.state / "claimed" / name).touch()
     writer.write_report(name, padded(number))
-
-
-def charged(harness, tier):
-    return len(launcher.reports.held(harness.state, tier))
 
 
 def partly_written(_document, handle, **_options):
@@ -46,7 +49,7 @@ def test_concurrent_writers_keep_the_report_store_within_its_share(harness, monk
     size = len(json.dumps(padded(1), sort_keys=True))
     share = size * 3 // 2
     percent = harness.config["limits"]["report_percent"]["member"]
-    harness.config["limits"]["state_bytes"] = share * launcher.REPORT_SHARE * 100 // percent
+    harness.config["limits"]["state_bytes"] = share * launcher.reports.REPORT_SHARE * 100 // percent
     writer = launcher.Launcher(harness.config)
     meeting = threading.Barrier(2, timeout=1)
     has_room = launcher.Launcher.has_room
@@ -74,7 +77,7 @@ def test_recovery_keeps_a_finished_report_over_the_share(harness):
     final = harness.state / "reports" / f"{ident(1)}.json"
     final.write_text(json.dumps(finished, sort_keys=True), encoding="utf-8")
     (harness.state / "reports" / f"{ident(1)}.running").write_text("", encoding="utf-8")
-    harness.config["limits"]["state_bytes"] = (final.stat().st_size + 10) * launcher.REPORT_SHARE
+    harness.config["limits"]["state_bytes"] = (final.stat().st_size + 10) * launcher.reports.REPORT_SHARE
     assert harness.run() == 0
     assert harness.report(1) == finished
     assert not (harness.state / "reports" / f"{ident(1)}.running").exists()
@@ -82,7 +85,7 @@ def test_recovery_keeps_a_finished_report_over_the_share(harness):
 
 def test_report_over_the_store_share_is_stored_as_too_large(harness):
     held = hold(harness, (11, 12), "x" * 200)
-    harness.config["limits"]["state_bytes"] = 2000 * launcher.REPORT_SHARE
+    harness.config["limits"]["state_bytes"] = 2000 * launcher.reports.REPORT_SHARE
     harness.step(scan=(0, json.dumps({**REPORT, "notes": ["n" * 3000]})))
     harness.submit(1, TEXT_JOB)
     harness.run()
@@ -90,85 +93,34 @@ def test_report_over_the_store_share_is_stored_as_too_large(harness):
     assert set(stored_sizes(harness)) == {*held, f"{ident(1)}.json"}
 
 
-def test_full_byte_share_keeps_every_held_report_and_fails_the_new_one_as_storage_full(harness):
-    held = hold(harness, (11, 12), "x" * 1000)
-    harness.config["limits"]["state_bytes"] = (sum(held.values()) + 10) * launcher.REPORT_SHARE
+@pytest.mark.parametrize("full", [{"state_bytes": 3000 * launcher.reports.REPORT_SHARE}, {"state_inodes": 3 * launcher.reports.REPORT_SHARE}])
+def test_a_full_share_keeps_every_held_report_and_takes_no_further_one(harness, full):
+    held = hold(harness, (11, 12, 13), "x" * 1000)
+    harness.config["limits"].update(full)
     harness.submit(1, TEXT_JOB)
-    harness.run()
-    assert harness.report(1)["reason"] == "report storage full"
-    assert {name: size for name, size in stored_sizes(harness).items() if name in held} == held
-
-
-def test_full_inode_share_keeps_every_held_report_and_stores_the_new_one_as_the_empty_marker(harness):
-    held = hold(harness, (11, 12, 13), "{}")
-    harness.config["limits"]["state_inodes"] = len(held) * launcher.REPORT_SHARE
-    harness.submit(1, TEXT_JOB)
-    assert harness.run() == 1
-    assert stored_sizes(harness) == {**held, f"{ident(1)}.json": 0}
-
-
-def crowd(harness, writer, numbers):
-    held = hold(harness, (11, 12, 13), "{}")
-    harness.config["limits"]["state_inodes"] = len(held) * launcher.REPORT_SHARE
-    for number in numbers:
-        (harness.state / "reports" / f"{ident(number)}.running").write_text("", encoding="utf-8")
-        store(harness, writer, number, "anonymous")
-    return held
-
-
-def unstored_path(harness):
-    return harness.state / launcher.reports.UNSTORED
-
-
-def test_fallback_reports_share_one_inode(harness):
-    writer = launcher.Launcher(harness.config)
-    crowd(harness, writer, (1, 2, 3))
-    shared = unstored_path(harness).stat()
-    for number in (1, 2, 3):
-        assert (harness.state / "reports" / f"{ident(number)}.json").stat().st_ino == shared.st_ino
-    assert shared.st_nlink == 4
-
-
-def test_fallback_reports_are_not_charged_to_any_tier(harness):
-    writer = launcher.Launcher(harness.config)
-    held = crowd(harness, writer, (1, 2, 3, 4))
-    assert charged(harness, "anonymous") == len(held)
-    assert charged(harness, "member") == len(held)
-
-
-def no_shared_file(_state, _final):
-    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-
-
-def test_a_report_the_shared_file_cannot_take_is_charged_to_its_own_tier_only(harness, monkeypatch):
-    writer = launcher.Launcher(harness.config)
-    monkeypatch.setattr(launcher.reports, "link_unstored", no_shared_file)
-    held = crowd(harness, writer, (1,))
-    assert charged(harness, "anonymous") == len(held) + 1
-    assert charged(harness, "member") == len(held)
-
-
-def test_fallback_reports_expire_together_and_leave_no_link_behind(harness):
-    writer = launcher.Launcher(harness.config)
-    crowd(harness, writer, (1, 2))
-    old = time.time() - harness.config["limits"]["retention_hours"] * 3600 - 60
-    for path in (*(harness.state / "reports").glob("*.json"), unstored_path(harness)):
-        os.utime(path, (old, old))
-    writer.expire()
-    assert not any((harness.state / "reports" / f"{ident(number)}.json").exists() for number in (1, 2))
-    assert not unstored_path(harness).exists()
+    assert harness.run() == 0
+    assert stored_sizes(harness) == held
     assert list((harness.state / "claimed").iterdir()) == []
 
 
-def test_a_new_fallback_report_keeps_the_older_ones_until_it_expires_itself(harness):
+def store_empty(harness, writer, number):
+    (harness.state / "reports" / f"{ident(number)}.running").touch()
+    store(harness, writer, number, "anonymous")
+    path = harness.state / "reports" / f"{ident(number)}.json"
+    assert path.stat().st_size == 0
+    return path
+
+
+def test_a_new_empty_report_does_not_renew_the_older_ones(harness, monkeypatch):
+    monkeypatch.setattr(json, "dump", partly_written)
     writer = launcher.Launcher(harness.config)
-    crowd(harness, writer, (1,))
+    first = store_empty(harness, writer, 1)
     old = time.time() - harness.config["limits"]["retention_hours"] * 3600 - 60
-    os.utime(unstored_path(harness), (old, old))
-    store(harness, writer, 2, "anonymous")
+    os.utime(first, (old, old))
+    second = store_empty(harness, writer, 2)
     writer.expire()
-    assert (harness.state / "reports" / f"{ident(1)}.json").exists()
-    assert (harness.state / "reports" / f"{ident(2)}.json").exists()
+    assert not first.exists() and second.exists()
+    assert [path.name[2:34] for path in (harness.state / "claimed").iterdir()] == [ident(2)]
 
 
 def test_anonymous_reports_leave_room_for_a_member_report(harness):
@@ -176,7 +128,7 @@ def test_anonymous_reports_leave_room_for_a_member_report(harness):
     harness.submit(1, TEXT_JOB)
     harness.run()
     size = stored_sizes(harness)[f"{ident(1)}.json"]
-    harness.config["limits"]["state_bytes"] = (4 * size + 1000) * launcher.REPORT_SHARE
+    harness.config["limits"]["state_bytes"] = (4 * size + 1000) * launcher.reports.REPORT_SHARE
     for number in (2, 3, 4, 5):
         harness.submit(number, TEXT_JOB)
     harness.run()
@@ -186,9 +138,9 @@ def test_anonymous_reports_leave_room_for_a_member_report(harness):
     assert harness.report(6)["status"] == "done"
 
 
-def test_storage_failure_on_a_full_share_loses_no_held_report(harness, monkeypatch):
+def test_storage_failure_on_a_nearly_full_share_loses_no_held_report(harness, monkeypatch):
     held = hold(harness, (11, 12), "x" * 1000)
-    harness.config["limits"]["state_bytes"] = (sum(held.values()) + 10) * launcher.REPORT_SHARE
+    harness.config["limits"]["state_bytes"] = (sum(held.values()) + 500) * launcher.reports.REPORT_SHARE * 2
     monkeypatch.setattr(json, "dump", partly_written)
     harness.submit(1, TEXT_JOB)
     assert harness.run() == 1
@@ -198,7 +150,7 @@ def test_storage_failure_on_a_full_share_loses_no_held_report(harness, monkeypat
 
 def test_reports_of_one_tier_cannot_fill_the_share_of_another(harness):
     size = len(json.dumps(padded(0), sort_keys=True))
-    harness.config["limits"]["state_bytes"] = size * 50 * launcher.REPORT_SHARE
+    harness.config["limits"]["state_bytes"] = size * 50 * launcher.reports.REPORT_SHARE
     writer = launcher.Launcher(harness.config)
     for number in range(1, 13):
         store(harness, writer, number, "registered")
@@ -208,25 +160,14 @@ def test_reports_of_one_tier_cannot_fill_the_share_of_another(harness):
     assert harness.report(99)["status"] == "done"
 
 
-def fill_anonymous(harness, inodes):
-    harness.config["limits"]["state_inodes"] = inodes
-    writer = launcher.Launcher(harness.config)
-    for number in range(1, inodes + 1):
-        store(harness, writer, number, "anonymous")
-
-
-def test_storage_full_fallbacks_stay_within_the_tier_inode_share(harness):
-    fill_anonymous(harness, 40)
-    assert len({path.stat().st_ino for path in (harness.state / "reports").glob("*.json")}) <= 10 + 1
-
-
-def test_stored_reports_and_their_ledger_entries_stay_within_the_tier_inode_share(harness):
-    fill_anonymous(harness, 40)
-    shared = launcher.reports.unstored_inode(harness.state)
-    stored = [path for path in (harness.state / "reports").glob("*.json") if path.stat().st_ino != shared]
-    share = 40 // launcher.REPORT_SHARE * harness.config["limits"]["report_percent"]["anonymous"]
-    assert stored
-    assert len(stored) * launcher.reports.REPORT_INODES * 100 <= share
+def test_running_jobs_and_reports_stay_within_the_tier_inode_share(harness):
+    harness.config["limits"].update(state_inodes=40, jobs_per_run=40)
+    for number in range(1, 41):
+        harness.submit(number, TEXT_JOB)
+    claimed = launcher.Launcher(harness.config).claim()
+    share = 40 // launcher.reports.REPORT_SHARE * harness.config["limits"]["report_percent"]["anonymous"]
+    assert claimed
+    assert len(claimed) * launcher.reports.REPORT_INODES * 100 <= share
 
 
 def test_claim_without_a_free_inode_leaves_the_job_queued_and_fails_the_run(harness, monkeypatch, capsys):

@@ -119,6 +119,6 @@ def test_report_schema_refuses(document):
 
 
 def test_job_file_name_orders_members_first():
-    names = [launcher.job_file_name(tier, "a" * 32) for tier in ("anonymous", "member", "registered")]
+    names = [launcher.job_file_name(tier, "a" * 32, "b" * 32) for tier in ("anonymous", "member", "registered")]
     assert sorted(names)[0].startswith("0-")
     assert all(launcher.JOB_FILE.match(name) for name in names)

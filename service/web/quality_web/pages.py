@@ -17,6 +17,7 @@ from flask import (
 from werkzeug.exceptions import TooManyRequests
 
 from quality_web import i18n
+from quality_web.access import principal
 from quality_web.login import SessionsFull
 from quality_web.spool import SpoolFull
 
@@ -136,9 +137,9 @@ def read_job():
     return content_job({"kind": "file", "name": launcher.safe_name(upload.filename or "")}, data)
 
 
-def enqueue(tier, job):
+def enqueue(tier, job, kind, identity):
     try:
-        job_id = quality()["spool"].submit(tier, job)
+        job_id = quality()["spool"].submit(tier, job, principal(quality()["settings"]["secret"], kind, identity))
     except SpoolFull:
         abort(429)
     return redirect(url_for("pages.report", job_id=job_id), code=303)
@@ -164,7 +165,7 @@ def submit_anonymous():
         checks.append(("host", urlsplit(job["url"]).hostname, limits["per_host_hour"]))
     if not quality()["limiter"].allow(checks):
         abort(429)
-    return enqueue("anonymous", job)
+    return enqueue("anonymous", job, "address", request.environ["quality.address"])
 
 
 @pages.post("/account/submit")
@@ -175,14 +176,14 @@ def submit_account():
         abort(403)
     job = read_job()
     if user["member"]:
-        return enqueue("member", job)
+        return enqueue("member", job, "account", user["subject"])
     settings = quality()["settings"]
     if quality()["spool"].queued("registered") >= settings["limits"]["registered_queue"]:
         abort(429)
     limit = settings["rate_limits"]["registered_per_user_hour"]
     if not quality()["limiter"].allow([("user", user["subject"], limit)]):
         abort(429)
-    return enqueue("registered", job)
+    return enqueue("registered", job, "account", user["subject"])
 
 
 def tagged(notes, prefix):
@@ -262,7 +263,8 @@ def build_page(spool, job_id, size):
         return render_template("pending.html.j2", state=state)
     if size is None:
         count_report_view(len(json.dumps(document)))
-    return render_template("report.html.j2", report=document, **coverage(document))
+    hours = quality()["settings"]["limits"]["retention_hours"]
+    return render_template("report.html.j2", report=document, hours=hours, **coverage(document))
 
 
 @pages.get("/<any(privacy, terms):page>")

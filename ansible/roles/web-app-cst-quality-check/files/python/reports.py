@@ -1,10 +1,9 @@
 # nocheck: mirrored-unit-test (its tests live in this role's own repository under tests/service, which core cannot mirror); nocheck: clean.comment -- the marker before this one is core's lint directive
-import contextlib
 import os
 import re
+from collections import Counter
 
-UNSTORED = "unstored"
-JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
+JOB_FILE = re.compile(r"^[0-2]-[0-9a-f]{32}(-[0-9a-f]{32})?\.json$")
 REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
 TIERS = ("member", "registered", "anonymous")
 REPORT_SHARE = 2
@@ -42,90 +41,116 @@ def fits_map(value, kind):
     return shaped and all(fits(value[key], kind[key]) for key in value)
 
 
-def unstored_inode(state):
+def job_file_name(tier, job_id, principal):
+    """
+    Args:
+        tier: Tier the job is charged to.
+        job_id: Id of the job and of its report.
+        principal: Hexadecimal name of the visitor or account whose share the report takes; the job id when nobody is known.
+    """
+    return f"{TIERS.index(tier)}-{job_id}-{principal}.json"
+
+
+def charged_to(name):
+    """
+    Args:
+        name: Job file name; a web app from before the share per principal leaves the principal out.
+
+    Returns:
+        (tier, principal) whose share the job's report takes; a job without a principal is one of its own.
+    """
+    return TIERS[int(name[0])], name.removesuffix(".json").rsplit("-", 1)[1]
+
+
+def charge(limits, size):
+    """
+    Args:
+        limits: The launcher's limits.
+        size: Bytes of the report, 0 while its job runs or when it is empty.
+
+    Returns:
+        Bytes the report takes of the share: its size, or the bytes that belong to its REPORT_INODES of state_inodes when it is smaller, so that one sum bounds both bytes and inodes.
+    """
+    return max(size, limits["state_bytes"] * REPORT_INODES // limits["state_inodes"])
+
+
+def stored_sizes(state):
     """
     Args:
         state: The launcher's state directory.
 
     Returns:
-        Inode number of the shared empty report every "not stored" report links to, or None while it does not exist.
+        Counter of the bytes of every stored report by its id.
     """
-    try:
-        return os.stat(os.path.join(state, UNSTORED), follow_symlinks=False).st_ino
-    except FileNotFoundError:
-        return None
+    found = [(REPORT_FILE.match(entry.name), entry) for entry in os.scandir(os.path.join(state, "reports"))]
+    return Counter({match.group(1): entry.stat(follow_symlinks=False).st_size for match, entry in found if match and match.group(2) == "json"})
 
 
-def link_unstored(state, final):
+def held(state, limits, left_out):
     """
     Args:
         state: The launcher's state directory.
-        final: Path of the report that becomes a hard link to the shared empty file, whose mtime this refreshes, so every link lives until retention_hours after the newest one.
-    """
-    shared = os.path.join(state, UNSTORED)
-    with contextlib.suppress(FileExistsError):
-        with open(shared, "x", encoding="utf-8"):
-            os.chmod(shared, 0o644)
-    os.utime(shared)
-    os.link(shared, final)
-
-
-def drop_unlinked_unstored(state):
-    """
-    Args:
-        state: The launcher's state directory, whose shared empty file goes once no report links to it.
-    """
-    shared = os.path.join(state, UNSTORED)
-    with contextlib.suppress(FileNotFoundError):
-        if os.stat(shared, follow_symlinks=False).st_nlink < 2:
-            os.unlink(shared)
-
-
-def held(state, tier):
-    """
-    Args:
-        state: The launcher's state directory.
-        tier: Tier whose reports are counted.
+        limits: The launcher's limits.
+        left_out: Job file name that is not counted, or None.
 
     Returns:
-        Size of each stored report charged to the tier: those whose job file in claimed/, their ledger entry, names the tier and every report without an entry; links to the shared empty file are not charged.
+        Counter of the charge per (tier, principal): of every job file in claimed/, which is a running job or the ledger entry of a report, and of every report without one, which counts as an anonymous visitor of its own.
     """
-    shared, digit = unstored_inode(state), str(TIERS.index(tier))
-    tiers = {name[2:34]: name[0] for name in os.listdir(os.path.join(state, "claimed")) if JOB_FILE.match(name)}
-    sizes = []
-    for entry in os.scandir(os.path.join(state, "reports")):
-        match = REPORT_FILE.match(entry.name)
-        if match and match.group(2) == "json" and (match.group(1) not in tiers or tiers[match.group(1)] == digit):
-            info = entry.stat(follow_symlinks=False)
-            if info.st_ino != shared:
-                sizes.append(info.st_size)
-    return sizes
+    sizes = stored_sizes(state)
+    jobs = [name for name in os.listdir(os.path.join(state, "claimed")) if JOB_FILE.match(name)]
+    jobs += [job_file_name("anonymous", report_id, report_id) for report_id in sizes.keys() - {name[2:34] for name in jobs}]
+    charges = Counter()
+    for name in jobs:
+        if name != left_out:
+            charges[charged_to(name)] += charge(limits, sizes[name[2:34]])
+    return charges
 
 
-def has_inode(state, limits, tier):
+def most(limits, tier, others):
     """
     Args:
-        state: The launcher's state directory.
         limits: The launcher's limits.
         tier: Tier of the job.
+        others: Charge of the tier's other principals.
 
     Returns:
-        True when one more report and its ledger entry stay within the tier's part of state_inodes.
+        Bytes one principal may hold: principal_percent of what the others leave free of the tier's report_percent of the store's share.
     """
-    share = limits["state_inodes"] // REPORT_SHARE * limits["report_percent"][tier]
-    return (len(held(state, tier)) + 1) * REPORT_INODES * 100 <= share
+    share = limits["state_bytes"] // REPORT_SHARE * limits["report_percent"][tier] // 100
+    return (share - others) * limits["principal_percent"][tier] // 100
 
 
-def has_room(state, limits, size, tier):
+def has_room(state, limits, name, size):
     """
     Args:
         state: The launcher's state directory.
         limits: The launcher's limits.
-        size: Bytes of the report about to be stored.
-        tier: Tier of the job; each tier may only fill its report_percent of the store's share.
+        name: Job file name.
+        size: Bytes of the job's report, 0 before it runs.
 
     Returns:
-        True when the tier's stored reports plus this one stay within the tier's part of the store's share of state_bytes and state_inodes.
+        True when the job's principal may hold the report next to everything already charged to it.
     """
-    fits_bytes = (sum(held(state, tier)) + size) * 100 <= limits["state_bytes"] // REPORT_SHARE * limits["report_percent"][tier]
-    return fits_bytes and has_inode(state, limits, tier)
+    tier, principal = charged_to(name)
+    charges = held(state, limits, name)
+    mine = charges[tier, principal]
+    others = sum(cost for (owner, _principal), cost in charges.items() if owner == tier) - mine
+    return mine + charge(limits, size) <= most(limits, tier, others)
+
+
+def refusal(state, limits, name, size):
+    """
+    Args:
+        state: The launcher's state directory.
+        limits: The launcher's limits.
+        name: Claimed job file name, for which claim() found room for the least charge.
+        size: Bytes of the job's report.
+
+    Returns:
+        Reason not to store the report, or None.
+    """
+    if size <= charge(limits, 0):
+        return None
+    if size > most(limits, charged_to(name)[0], 0):
+        return "too large"
+    return None if has_room(state, limits, name, size) else "report storage full"

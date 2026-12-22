@@ -3,11 +3,7 @@ from tests.service.support import TEXT_JOB, Harness, ident, load_launcher
 
 launcher = load_launcher()
 SUBMISSION = TEXT_JOB["content"].encode()
-MEMBER, ANONYMOUS = 0, 2
-
-
-def charged(harness):
-    return {tier: len(launcher.reports.held(harness.state, tier)) for tier in launcher.TIERS}
+MEMBER = 0
 
 
 def stop(harness, monkeypatch, number):
@@ -32,7 +28,7 @@ def test_a_job_stopped_before_any_change_ends_as_one_report_charged_to_its_own_t
         stopped = stop(harness, monkeypatch, number)
         harness.run()
         assert harness.report(1)["reason"] in (None, "interrupted"), number
-        assert charged(harness) == {"member": 1, "registered": 0, "anonymous": 0}, number
+        assert set(launcher.reports.held(harness.state, harness.config["limits"], None)) == {("member", ident(1))}, number
         assert [path.name for path in (harness.state / "reports").iterdir()] == [f"{ident(1)}.json"], number
         assert not any(SUBMISSION in path.read_bytes() for path in harness.state.rglob("*") if path.is_file()), number
         number += 1

@@ -15,6 +15,7 @@ The role deploys the web app, an egress proxy, and an idle anchor of the scan im
 - **Egress control:** the fetch network has no route of its own; the proxy denies private ranges and, through [templates/site.conf.j2](./templates/site.conf.j2), the host's own addresses.
 - **Anonymous access with limits:** a proof-of-work captcha and per-IP, per-host and global hourly limits; `services.quality-check.access.anonymous` turns anonymous submissions off.
 - **Optional SSO:** with Keycloak the app signs users in through its own OIDC code flow with S256 PKCE ([templates/keycloak/clients.json.j2](./templates/keycloak/clients.json.j2)); members of the role's RBAC group get larger limits.
+- **Fair report storage:** within its tier, a visitor or an account may hold only `limits.principal_percent` of the space the others leave free, so one busy visitor cannot use up the storage of the others.
 - **Private reports:** a report is reachable only through its random link, sent with `no-referrer` and `noindex`.
 - **Cached Nix builds:** a source build fetches the Nix closure through the package cache's `raw-nixos-cache` repository when `dev-nix` names one in `services.nix.package_cache`, and from `cache.nixos.org` otherwise.
 
@@ -23,6 +24,8 @@ The role deploys the web app, an egress proxy, and an idle anchor of the scan im
 An older release takes over the store without a step on the host. The launcher keeps report data only in `reports/`, whose files every release deletes after `retention_hours`, and its job files in `claimed/`, which every release empties or sorts out when it starts.
 
 v1.6.0 and v1.7.0 also kept a second link to each report in `ledger/`, which no release before them deletes. The first run of a later release removes that directory. To go from one of these two straight back to v1.5.0 or older, stop the launcher's timer and delete `ledger/` in the state directory, or restart the host, which empties the state mount with every report in it.
+
+A release from before the share per visitor and account drops the jobs that are still queued when it takes over; their links then answer 404, and the visitor can submit again.
 
 ## Biber coverage
 

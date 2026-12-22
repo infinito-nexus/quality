@@ -141,6 +141,10 @@ quality-check:
       member: 30
       registered: 20
       anonymous: 50
+    principal_percent:
+      member: 50
+      registered: 25
+      anonymous: 10
     jobs_per_run: 10
     run_seconds: 3600
     concurrency: 2
