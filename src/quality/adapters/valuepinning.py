@@ -1,7 +1,7 @@
 import ast
 from collections import Counter
 
-from quality.adapters.presenceflow import write_targets
+from quality.adapters.presenceflow import executed, write_targets
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import DATA, MUTATORS, ORIGINS, SELF, TEMP_ONLY, is_name
 from quality.adapters.pymodules import Module, assigned_names
@@ -219,7 +219,7 @@ class Pinning(Analyzer):
             tree: An expression or `with` item the test has run, whose
                 writes count from now on.
         """
-        for target in write_targets(tree):
+        for target in write_targets(executed(tree)):
             if isinstance(target, ast.Name):
                 self.env[target.id] = written_over(self.taint(target))
                 continue

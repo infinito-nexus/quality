@@ -190,6 +190,22 @@ CASES = {
             "        assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
         ),
     ),
+    "a write a cleanup makes later against one made before the read": (
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        path = ROOT / 'caps.json'\n"
+            "        self.addCleanup(lambda: path.write_text('{}'))\n"
+            "        self.assertEqual(json.loads(path.read_text())['a'], 3)\n"
+        ),
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        path = ROOT / 'caps.json'\n"
+            "        self.addCleanup(path.write_text('{\"a\": 3}'))\n"
+            "        self.assertEqual(json.loads(path.read_text())['a'], 3)\n"
+        ),
+    ),
     "a file name with the letter of a write mode against that mode": (
         (
             "def test_the_caps_of_the_store():\n"

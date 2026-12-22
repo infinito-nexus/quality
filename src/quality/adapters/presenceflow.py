@@ -75,18 +75,18 @@ def written(function) -> set:
         receiver of `write_text` or `write_bytes` and the first argument of
         an `open` in a writing mode.
     """
-    return {ast.unparse(target) for target in write_targets(function)}
+    return {ast.unparse(target) for target in write_targets(ast.walk(function))}
 
 
-def write_targets(tree) -> list:
+def write_targets(nodes) -> list:
     """
     Args:
-        tree: A statement or function definition.
+        nodes: Syntax nodes.
 
     Returns:
-        The write_target() of every call in it that writes a path.
+        The write_target() of every call among them that writes a path.
     """
-    return [target for node in ast.walk(tree) if isinstance(node, ast.Call) for target in [write_target(node)] if target is not None]
+    return [target for node in nodes if isinstance(node, ast.Call) for target in [write_target(node)] if target is not None]
 
 
 def write_target(call):
