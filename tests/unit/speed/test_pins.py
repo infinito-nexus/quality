@@ -1,5 +1,6 @@
 import pytest
 
+from quality import QualityError
 from quality.declared import pins
 from quality.version.pinrules import BUILTINS
 from tests.unit.deep.support import bound_of, snapshot_of
@@ -23,19 +24,23 @@ RULES = {
 }
 
 
-@pytest.mark.parametrize("builtin", sorted(RULES))
-def test_a_pin_rule_scans_only_the_files_of_the_run(tmp_path, monkeypatch, builtin):
-    rule, line = RULES[builtin]
-    scans = called_with(monkeypatch, pins, "dockerfile_pins")
-    keyed = called_with(monkeypatch, pins, "keyed_pins")
-    hits = BUILTINS[builtin](bound_of(rule, "builtin", {"app/Dockerfile": "dockerfile"}), snapshot_of(tmp_path, FILES))
-    assert [(hit.path, hit.line) for hit in hits] == [("app/Dockerfile", line)]
-    assert [scanned.path for scanned in scans] == ["app/Dockerfile"]
-    assert not keyed
-
-
-@pytest.mark.parametrize("builtin", sorted(RULES))
-def test_a_clean_file_of_the_run_gets_no_finding_of_another(tmp_path, builtin):
+def findings(builtin: str, path: str, snapshot) -> list:
     rule, _line = RULES[builtin]
+    return [(hit.path, hit.line) for hit in BUILTINS[builtin](bound_of(rule, "builtin", {path: "dockerfile"}), snapshot)]
+
+
+def test_the_pin_rules_scan_each_file_once_together(tmp_path, monkeypatch):
+    scans = called_with(monkeypatch, pins, "dockerfile_pins")
     snapshot = snapshot_of(tmp_path, FILES)
-    assert BUILTINS[builtin](bound_of(rule, "builtin", {"clean/Dockerfile": "dockerfile"}), snapshot) == []
+    for builtin, (_rule, line) in RULES.items():
+        assert findings(builtin, "app/Dockerfile", snapshot) == [("app/Dockerfile", line)]
+        assert findings(builtin, "clean/Dockerfile", snapshot) == []
+    assert sorted(scanned.path for scanned in scans) == ["app/Dockerfile", "clean/Dockerfile", "other/Dockerfile"]
+
+
+def test_a_file_outside_the_run_that_nests_too_deep_stops_the_check(tmp_path):
+    deep = "services:\n  app:\n    image: nginx\nx: " + "[" * 2000 + "]" * 2000 + "\n"
+    snapshot = snapshot_of(tmp_path, {**FILES, "compose.yml": deep})
+    for builtin in RULES:
+        with pytest.raises(QualityError, match="compose.yml nests too deep to parse"):
+            findings(builtin, "clean/Dockerfile", snapshot)

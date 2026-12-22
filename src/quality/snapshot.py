@@ -96,6 +96,7 @@ class Snapshot:
     comment_cache: dict = field(default_factory=dict)
     blank_cache: dict = field(default_factory=dict)
     markup_cache: dict = field(default_factory=dict)
+    pin_cache: list = field(default_factory=list)
     unparsed: set = field(default_factory=set)
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
