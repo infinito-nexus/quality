@@ -96,7 +96,7 @@ def test_doctor_names_every_tool_of_an_empty_manifest(setup):
 
 def test_doctor_lists_an_unbundled_tool_without_a_gap_present_or_not(setup):
     directory, _pins, pins_path, bundle = setup
-    unbundled = sorted(set(tools()) - set(bundled_tools()))
+    unbundled = sorted(name for name, settings in tools().items() if settings.get("unbundled"))
     assert unbundled
 
     def unbundled_lines():
