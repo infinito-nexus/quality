@@ -186,6 +186,7 @@ class Pages:
         self.snapshot = snapshot
         self.known = {}
         self.templates = {}
+        self.filled = {}
         for path in snapshot.paths():
             name, suffix, rest = posixpath.basename(path).partition(f"{SUFFIX}.")
             if suffix and rest:
@@ -209,6 +210,18 @@ class Pages:
             self.known[path] = (set(), True) if text is None else anchors(text)
         return self.known[path]
 
+    def template_anchors(self, name: str) -> set:
+        """
+        Args:
+            name: File name of a Markdown file.
+
+        Returns:
+            Every anchor the templates of that name hold.
+        """
+        if name not in self.filled:
+            self.filled[name] = {anchor for path in self.templates.get(name, []) for anchor in self.anchors(path)[0]}
+        return self.filled[name]
+
     def holds(self, path: str, name: str) -> bool:
         """
         Args:
@@ -221,8 +234,7 @@ class Pages:
             README.md.j2 for every README.md, holds the anchor.
         """
         names, templated = self.anchors(path)
-        filled = self.templates.get(posixpath.basename(path), [])
-        return templated or name in names or any(name in self.anchors(template)[0] for template in filled)
+        return templated or name in names or name in self.template_anchors(posixpath.basename(path))
 
 
 def fragment_of(target: str) -> str | None:
