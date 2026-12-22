@@ -99,7 +99,7 @@ def told(past: dict) -> str:
         date = past["date"] or UNKNOWN
         parts.append(f"accepted {past['count']}x, last {date[:DAY]}: {past['reason'] or UNKNOWN}")
     if past["elsewhere"]:
-        parts.append(f"accepted {past['elsewhere']}x in other repositories")
+        parts.append(f"accepted {past['elsewhere']}x in other or unknown repositories")
     return "; ".join(parts)
 
 

@@ -29,15 +29,17 @@ The 🛡️ value of the `kvb-quality-score` block:
 kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/security.py --repo <root> --base <ref>
 ```
 
-It scans the files changed since `<ref>`, untracked ones included, once and
-prints one line: 100 % is safe, each critical, high, medium and low finding
-costs 50, 25, 10 and 2. Below it every open hit has a line with its rule and
-what that rule looks for. `NEW` marks one nobody judged before: read it
+It scans the files changed since `<ref>`, untracked ones included, once. Its
+first line is the value: 100 % is safe, each critical, high, medium and low
+finding costs 50, 25, 10 and 2. Below it every open hit has a line with its
+rule and what that rule looks for; `…` stands for words the flagged line may
+hold, read them there. `NEW` marks one nobody judged before: read it
 closely. The others name how often the same rule and line text, or the same
 rule in that file, was accepted, last when and why; that only informs, so
-check that the old reason fits and accept the hit itself. Pass the value as `--security` and the `critical <n>`
-count as `--critical` to `score.py`. A complete run is cached. Run long
-scans in the background, the log outside the repository.
+check that the old reason fits and accept the hit itself. Pass the value as
+`--security` and the `critical <n>` count as `--critical` to `score.py`. A
+complete run is cached. Run long scans in the background, the log outside
+the repository.
 
 - Exit 0: 100 %. Exit 3: below 100 without a critical; the score gate asks
   the operator. Exit 1: a critical; the gate forbids the commit. Exit 2: usage.
@@ -49,16 +51,18 @@ scans in the background, the log outside the repository.
   one of the two lines above or below it changes; lines inserted around it
   keep it accepted while those neighbours stay within ten lines, in order.
   A line finding needs `--line`; without it only a file-level finding is
-  accepted, by the sha1 of the whole file. Several hits of one scan take
-  one call: save the report of `--open`, which holds the counts and the open
-  hits alone, outside the repository and pass `--scan <report> --rule <id>
-  ... --sha1 <sha1> ...` without `--path` and `--line`;
-  it accepts every open hit with one of the rules and one of the line texts,
-  so name only what you reviewed. The row
+  accepted, by the sha1 of the whole file. The row
   lands in the shared ledger `security-accepted.jsonl` under the council
   root; a link there, or a linked council root, stops accept with exit 2
   and writes nothing. Accept only after a skeptical review judged it a false positive or
   by design; name each acceptance in the commit message.
+- **Several hits, or one with its description**: save the report of `--open`,
+  which holds the counts and the open hits alone, outside the repository and
+  run `accept --repo <root> --scan <report> --rule <id> ... --sha1 <sha1> ...
+  --reason "<one line>"`. It accepts every open hit with one of the rules and
+  one of the line texts, in every file, so name only what you reviewed.
+- An acceptance belongs to the repository its `origin` remote names. Under a
+  new address accept again; a shallow clone is refused.
 - **Rules that cost the most**: `security.py rules` lists every accepted rule,
   the most frequent first, with its count, files, last date and what it looks
   for; `?` stands for a rule MEDUSA's rule files do not describe until one of

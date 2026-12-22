@@ -182,7 +182,7 @@ class TestEarlier(MemoryCase):
         self.ledger({**judged("app.py", LINE, 8, "their secret reason"), **OTHER}, {**judged("app.py", "key = 2", 8, "their secret reason"), **OTHER})
         earlier, text = self.told()
         self.assertEqual(earlier, {"same_line": {**NEVER, "elsewhere": 1}, "same_file": {**NEVER, "elsewhere": 1}})
-        self.assertEqual(text[1:], ["  same line: accepted 1x in other repositories", "  same file: accepted 1x in other repositories"])
+        self.assertEqual(text[1:], ["  same line: accepted 1x in other or unknown repositories", "  same file: accepted 1x in other or unknown repositories"])
 
     def test_a_judged_hit_counts_until_its_own_path_and_line_are_accepted(self):
         self.ledger(judged("b.py", LINE, 9, "a test key"))

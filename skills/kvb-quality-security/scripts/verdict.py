@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from launch import TIMED
 from ledger import fingerprint, flagged, neighbours, text_at
-from memory import NEW, fresh, lines
+from memory import NEW, UNKNOWN, fresh, lines
 from staging import located
 from words import described, texts
 
@@ -21,7 +21,6 @@ SAFE = 100
 AROUND = ("context", "before", "after")
 SHOWN = 5
 COUNTS = ("files_scanned", "lines_scanned")
-UNKNOWN = "?"
 FAULT = re.compile(rf"{TIMED.pattern}|could not be read and were skipped")
 SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
@@ -88,10 +87,11 @@ def report(reports: Path) -> tuple[str, list, dict]:
     return name, entries, summary
 
 
-def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
+def finding(entry: object, tree: Path, names: dict[str, str], known: dict[str, list[str]]) -> dict | None:
     """Returns:
-        one entry of medusa's findings at its repository path, None for one
-        without a known severity.
+        one entry of medusa's findings at its repository path, described() by
+        known, the texts() of medusa's rule files; None for one without a
+        known severity.
     """
     severity = str(entry.get("severity", "")).lower() if isinstance(entry, dict) else ""
     if severity not in WEIGHTS:
@@ -110,17 +110,8 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
         "context": context,
         "before": list(before),
         "after": list(after),
+        "description": described(entry.get("issue"), known.get(ruled(entry), []), flagged(tree, scratch, line)),
     }
-
-
-def worded(entry: dict, tree: Path, known: dict[str, list[str]]) -> str | None:
-    """Returns:
-        described() of one entry of medusa's findings, known the texts() of
-        medusa's rule files.
-    """
-    line = entry.get("line") if isinstance(entry.get("line"), int) else None
-    source = flagged(tree, located(str(entry.get("file") or UNKNOWN), tree), line)
-    return described(entry.get("issue"), known.get(ruled(entry), []), source)
 
 
 def ruled(entry: object) -> str | None:
@@ -182,19 +173,18 @@ def order(entry: dict) -> tuple[int, str, int]:
 def findings(reports: Path, tree: Path, names: dict[str, str], folder: Path) -> tuple[list[dict], dict]:
     """Returns:
         the findings of medusa's report at their repository paths, by
-        severity, path and line, each worded() by the rule files in medusa's
+        severity, path and line, described by the rule files in medusa's
         package folder, without the block_valued ones and those of
         UNFOLLOWED, which shellcheck prints for every sourced file unless it
         runs with -x, as medusa never does, and its `scan_summary`.
     """
     name, entries, summary = report(reports)
     counted = [entry for entry in entries if ruled(entry) != UNFOLLOWED and not block_valued(entry, tree)]
-    found = [finding(entry, tree, names) for entry in counted]
+    known = texts(folder, {ruled(entry) for entry in counted} - {None})
+    found = [finding(entry, tree, names, known) for entry in counted]
     if None in found:
         raise Unreadable(f"{name}: a finding without a known severity")
-    known = texts(folder, {f["rule"] for f in found} - {None})
-    worded_found = [{**f, "description": worded(entry, tree, known)} for f, entry in zip(found, counted, strict=True)]
-    return sorted(worded_found, key=order), summary
+    return sorted(found, key=order), summary
 
 
 def uncovered(said: list[str], summary: dict, sizes: dict[str, tuple[int, int, int]]) -> str | None:

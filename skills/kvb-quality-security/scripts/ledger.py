@@ -106,7 +106,7 @@ def listed() -> list[shared.Entry]:
         fail(f"accepted-findings ledger: {error}")
 
 
-def recorded(root: Path) -> tuple[str | None, list[shared.Entry], list[shared.Entry]]:
+def judgements(root: Path) -> tuple[str | None, list[shared.Entry], list[shared.Entry]]:
     """Args:
         root: The scanned repository's top level.
 

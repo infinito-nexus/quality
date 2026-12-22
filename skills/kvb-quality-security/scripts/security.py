@@ -137,20 +137,21 @@ Outputs:
         no row of the ledger was accepted for its rule and line text or for
         its rule in its file, else a line for each of the two that was:
         `  same line: accepted <n>x, last <date>: <reason>; accepted <k>x in
-        other repositories` and `  same file: ...`, a row counted once. The
-        reason and the date are those of the last row of this repository;
-        of the others only the number is told. --json holds the same under
+        other or unknown repositories` and `  same file: ...`, a row counted
+        once. The reason and the date are those of the last row of this
+        repository; of the others only the number is told. --json holds the same under
         `earlier`: same_line and same_file, each with count, reason, date and
         elsewhere. It only informs: the finding counts until accept names
         its path and line. The description is medusa's
         message when a rule file in <its package>/rules defines the rule with
         that text, else the text such a file gives the rule. A message no
-        rule file holds may quote the matched line, so words.plain() leaves
-        only its words that the line does not contain.
+        rule file holds may quote the matched line, so words.plain() puts
+        `…` for every quote and for every word the text of ledger.flagged()
+        holds too.
     `<n>x in <m> files, last <date>: <rule>: <description>` per rule for
         rules: its accepted rows, the files they lie in, a path once per
         repository, and what medusa's rule files say it looks for, else the
-        description of its last row that has one, else UNKNOWN. No reason
+        fullest description a row of accept --scan has, else UNKNOWN. No reason
         and no path is told, since the rows of every repository count.
     Cache: the findings of a complete scan, keyed by the sha256 of every
         script of this skill, the resolved medusa binary with its mtime and
@@ -182,7 +183,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from launch import CEILING, DEADLINE, TIMEOUT, Budget, Incomplete, Stopped, medusa
-from ledger import accept, listed, recorded, separated
+from ledger import accept, judgements, listed, separated
 from memory import DAY, annotated, ranked
 from rulebook import package
 from shelf import shelf
@@ -276,8 +277,7 @@ def problem(reason: str, as_json: bool) -> int:
 def rules() -> int:
     """Returns:
         0 once every accepted rule is printed, the most accepted first, with
-        what it looks for by medusa's rule files or else by its last row that
-        says so; a reader that stops early, as head does, ends it quietly.
+        what it looks for by medusa's rule files or else by its rows; a reader that stops early, as head does, ends it quietly.
     """
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     argparse.ArgumentParser(prog="security.py rules", description="List how often each rule was accepted.").parse_args(sys.argv[2:])
@@ -297,7 +297,7 @@ def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
     found = places()
-    subject, own, others = recorded(root)
+    subject, own, others = judgements(root)
     tool = medusa(found.pins)
     if tool is None:
         return problem("medusa missing", args.form is not None)

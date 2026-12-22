@@ -10,20 +10,22 @@ As the operator, I want `security.py` to read the ledger of accepted findings ba
 
 7443 accepted hits over 634 scanner rules: 42 % were the first of their kind, 29 % the same rule and file on a new line, 18 % the same rule and line text in another file, 9 % the same line with other neighbours and 2 % exact repeats. 25 rules hold 40 % of all, `SC1091` alone 93.
 
-## Decisions (operator order of 2026-12-22; do not re-litigate)
+## Decisions
+
+The operator's order of 2026-12-22 fixes decision 1 (do not re-litigate). How the others are met is proposed here and confirmed with the merge.
 
 1. **The memory only informs**: a hit still leaves the score through `accept` for exactly its path and line, never by itself. Scores, exit codes and what an acceptance covers stay as they are. Rejected: accepting a repeat automatically.
 2. **Two kinds of earlier judgement per open hit**, each row counted once: `same_line`, the same rule and the same line text in any file, then `same_file`, the same rule in the same file on another line text. Each has the count, the last reason and its date from this repository, and `elsewhere`, the count alone from every other one, because a report may be pasted into a public place. A hit without either is marked `NEW` in the text report.
 3. **Several hits, one call**: `accept --scan <report>` takes the JSON of one scan and picks its open hits by rule and by the sha1 of the line text. Each hit becomes its own row with its own path, line and neighbours and passes the check a single one passes; one refused hit records none. The sha1 names the line text, since the report never prints the text itself.
-4. **A rule in the scanner's own words**: a description comes from MEDUSA's rule files. MEDUSA's own message may quote the matched line, as its markdown and password checks do, so a message its rule files do not hold keeps only plain words the line does not contain. Rejected: printing the message as it comes.
-5. **`security.py rules`** lists per rule its description, how often it was accepted, in how many files and when last, most frequent first, over every repository of the ledger and without a reason. The owner decides from it which rules to drop; it drops none.
+4. **A rule in the scanner's own words**: a description comes from MEDUSA's rule files. MEDUSA's own message may quote the matched line, as its markdown and password checks do, so a message its rule files do not hold keeps only plain words the line does not contain, with `…` for the rest. Where the line is unknown, and in data files whose keys a scanner names, the whole file counts as the line. Rejected: printing the message as it comes.
+5. **`security.py rules`** lists per rule its description, how often it was accepted, in how many files and when last, most frequent first, over every repository of the ledger and without a reason. A rule the rule files do not describe, such as those of shellcheck and bandit, takes the description of a row recorded with `--scan` and reads `?` until there is one. The owner decides from it which rules to drop; it drops none.
 6. **`SC1091` never counts**: MEDUSA runs shellcheck without `-x`, and then shellcheck prints that code for every sourced file whether it exists or not, so the code carries no information. Rejected: copying the sourced file along, which shellcheck does not read without `-x` and which would add files nobody changed to the scan.
 7. **`--open`** prints the counts and the open hits as JSON and leaves the accepted list out; `--json` keeps its shape.
 8. **A row belongs to a governed repository** (issue 164), which is its root commits and the place its `origin` remote names, without scheme, user, password and port:
-   - a clone of a local path belongs to that path's repository, and a repository without a remote is named by its own folder;
+   - a clone of a local path belongs to that path's repository, and a repository without a remote is named by its own folder and keeps its rows when it gets its first one; one that moves to another address starts without its rows;
    - a row holds while its root commits are among the scanned ones, so a merge that imports a second history keeps it;
    - an old row without an origin still holds by its root commits, except in a checkout whose remote is another one than that of the folder it was recorded in;
-   - an old row with a folder alone belongs to the repository later rows name for that folder, else to the one found there, unless that one began after the row was written;
+   - an old row with a folder alone belongs to the repository later rows name for that folder, else to the one found there, and never to one that began after the row was written;
    - `accept` refuses a shallow checkout, whose root commits change once it is deepened, and a report taken in another repository;
    - the review looks acceptances up at the commit its findings came from.
 
@@ -81,8 +83,8 @@ flowchart TD
 ### Repository key
 
 - [x] A fork with the same root commits and another `origin` inherits no row, a clone of the accepted repository does. (`test_a_fork_with_the_same_roots_inherits_no_row_and_a_clone_does`)
-- [x] A folder reused by another repository hands it no old row, and the old rows keep holding for the repository they were recorded in. (`test_a_reused_folder_hands_the_newcomer_no_old_row`)
-- [x] A row recorded before this change holds as before in its own repository. (`test_an_old_row_whose_folder_is_gone_keeps_holding_by_its_roots`)
+- [x] A folder reused by a younger repository hands it no old row, and the old rows keep holding for the repository they were recorded in. (`test_a_reused_folder_hands_the_newcomer_no_old_row`, `test_a_newcomer_that_accepts_a_hit_of_its_own_still_gets_no_older_row`)
+- [x] A row recorded before this change holds as before in its own repository. (`test_an_old_row_whose_folder_is_gone_keeps_holding_by_its_roots`, `test_an_old_row_stays_with_its_owner_after_a_merge_and_leaves_a_fork_out`)
 - [x] A merge that imports a second history keeps the rows, and `accept` in a shallow checkout exits 2. (`test_a_merge_of_a_second_history_keeps_the_rows`, `test_a_shallow_checkout_is_refused_until_its_history_is_whole`)
 
 ### Tests
