@@ -1,3 +1,33 @@
+- id: convention.docs-only-documents
+  severity: low
+  summary: File under docs/ is no document, picture or diagram; keep the code that writes a page outside docs/
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["/docs/**"]
+      pattern: '^(?!(?:\.nocheck|\.nojekyll|\.gitkeep|CNAME|CODEOWNERS|LICENSE|_config\.yml|conf\.py)$)(?!.*\.(?i:mdx?|rst|adoc|txt|html?|pdf|svg|png|jpe?g|gif|webp|avif|ico|mp4|webm|drawio|excalidraw|puml|mmd)$)'
+- id: convention.test-file-prefix
+  severity: low
+  summary: Python file under tests/ starts neither with test_ nor with an underscore, the mark of a helper module
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["/tests/**/*.py", "!/tests/utils/**", "!/tests/**/fixtures/**"]
+      pattern: '^(?!_|test_|conftest\.py$)'
+- id: convention.test-file-location
+  severity: low
+  summary: Test file test_*.py lies outside the top-level tests/ folder
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["*.py", "!/tests/**"]
+      pattern: '^test_'
 - id: convention.upper-case-readme
   severity: low
   summary: README.md or TODO.md is not spelled in capitals
