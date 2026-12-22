@@ -309,6 +309,14 @@
   enforcer:
     any:
       builtin: self-path-reference
+- id: clean.static-template
+  severity: low
+  summary: Role template holds no Jinja tag; move it to files/ and copy it
+  file_level: true
+  enforcer:
+    jinja:
+      builtin: static-template
+      files: ["**/roles/*/templates/**/*.j2"]
 - id: clean.todo-without-link
   severity: low
   summary: TODO without a link to its issue; link the issue or do it now

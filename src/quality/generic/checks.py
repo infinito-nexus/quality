@@ -3,7 +3,16 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
-from quality.generic.source import envfile, pipefail, scripts, tasks, testfile, unused
+from quality.generic.source import (
+    envfile,
+    fallback,
+    markup,
+    pipefail,
+    scripts,
+    tasks,
+    testfile,
+    unused,
+)
 from quality.generic.source.make import calls as make_calls
 from quality.generic.source.make import reader as make_reader
 from quality.generic.source.make import tree as make_tree
@@ -144,6 +153,10 @@ BUILTINS = {
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
     "download-no-retry": per_file(shell.download_no_retry),
+    "css-vendor-pseudo-list": per_file(markup.mixed_vendor_lists),
+    "jinja-leaked-expression": markup.leaked_expressions,
+    "static-template": per_data(markup.without_tags),
+    "env-empty-fallback": per_file(fallback.unhandled_empty),
     "sh-pipefail-python": per_file(pipefail.python_rows),
     "sh-pipefail-yaml": per_data(pipefail.task_rows),
     "dnf-no-assume-yes": per_data(tasks.unanswered),

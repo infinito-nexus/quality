@@ -162,6 +162,42 @@
     python:
       tool: ruff
       codes: [S110, S112]
+- id: coding.css-split-var-fallback
+  severity: medium
+  summary: var() fallback ends in a blank, so its last value stands behind the parenthesis and the declaration is invalid once the variable is set; move it inside
+  enforcer:
+    any:
+      tool: rg
+      pattern: 'var\(--[\w-]+,[^()\n]*[ \t]\)'
+      size_guard: false
+      files: &style-files ["*.css", "*.css.j2", "*.scss", "*.scss.j2"]
+- id: coding.css-vendor-pseudo-list
+  severity: medium
+  summary: Selector list holds a vendor-prefixed pseudo beside selectors without it, so other browsers drop the whole rule; give the pseudo a rule of its own
+  enforcer:
+    any:
+      builtin: css-vendor-pseudo-list
+      size_guard: false
+      files: *style-files
+- id: coding.jinja-leaked-expression
+  severity: medium
+  summary: Piece of a Jinja expression stands outside every tag, so the template writes it as text; put it into a tag
+  enforcer:
+    jinja: {builtin: jinja-leaked-expression}
+- id: coding.env-empty-fallback
+  severity: low
+  summary: Environment variable falls back to an empty text that nothing handles, so a missing value goes unnoticed; require it, or handle the empty text
+  enforcer:
+    javascript: {builtin: env-empty-fallback}
+    typescript: {builtin: env-empty-fallback}
+    tsx: {builtin: env-empty-fallback}
+- id: coding.playwright-ignored-timeout
+  severity: low
+  summary: Playwright ignores the timeout of isVisible() and isHidden(), which answer at once; drop it, or wait with waitFor({state})
+  enforcer:
+    javascript: {tool: ast-grep, language: javascript}
+    typescript: {tool: ast-grep, language: typescript}
+    tsx: {tool: ast-grep, language: tsx}
 - id: coding.sh-pipefail
   severity: medium
   summary: sh runs a text that sets pipefail, which dash, the sh of Debian and Ubuntu, refuses; run it by bash
