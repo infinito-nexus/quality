@@ -5,6 +5,10 @@
     python:
       tool: ruff
       codes: [F401]
+    any:
+      builtin: unused-alias
+      size_guard: false
+      files: ["*.py"]
 - id: coding.undefined-name
   severity: high
   summary: Name is used but never defined
@@ -158,6 +162,15 @@
     python:
       tool: ruff
       codes: [S110, S112]
+- id: coding.shell-not-executable
+  severity: medium
+  summary: Script lacks the execute bit, so calling it by its path fails; run git update-index --chmod=+x on it
+  file_level: true
+  enforcer:
+    shell:
+      builtin: shell-not-executable
+      parses: true
+      folders: [bin, script, scripts]
 - id: coding.shell-or-true
   severity: medium
   summary: Command failure silenced with || true; handle the failure or let it stop the script
@@ -260,6 +273,13 @@
   summary: Module is imported with import m and with from m import x in one file; use one form
   enforcer:
     python: {builtin: import-both-forms}
+- id: coding.python-shebang
+  severity: low
+  summary: Python script names its interpreter in another way than `#!/usr/bin/env python3`, an Ansible module than `#!/usr/bin/python`, so it runs under another Python than the PATH or the host names
+  enforcer:
+    python:
+      builtin: python-shebang
+      module_folders: [library, plugins/modules]
 - id: coding.all-imported-name
   severity: low
   summary: __all__ lists a class the module only imports, so documentation tools document it on the package page and on the page of the module that defines it; drop the entry
@@ -279,6 +299,18 @@
     python:
       tool: ruff
       codes: [F841]
+    any:
+      builtin: unused-hidden-local
+      size_guard: false
+      files: ["*.py"]
+- id: coding.unused-global
+  severity: low
+  summary: Module variable that its module never reads, __all__ does not list and no other module takes; delete it, or list it in __all__
+  enforcer:
+    python:
+      builtin: unused-global
+      size_guard: false
+      files: ["*.py"]
 - id: coding.timeout-foreground
   severity: low
   summary: timeout without --foreground moves the child out of the caller's process group, so the caller's terminal and signals miss it

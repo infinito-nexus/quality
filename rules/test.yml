@@ -25,6 +25,14 @@
   waivable: false
   enforcer:
     python: {builtin: value-pinning}
+- id: test.empty-test-file
+  severity: medium
+  summary: Test file holds no test, so the runner passes it unread; add the test, or name the file as the helper it is
+  file_level: true
+  enforcer:
+    python:
+      builtin: empty-test-file
+      files: ["/tests/**/test_*.py", "/test/**/test_*.py"]
 - id: test.declares-inputs
   severity: high
   summary: "passledger lint fails a test or source: declare the test's inputs in covers:, or fix what passledger names"

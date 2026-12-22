@@ -14,6 +14,14 @@ CASES = [
     ("convention.env-key-order", "web.env", "B=1\nA=2\n", "A=2\nB=1\n", 2),
     ("convention.env-comment-lines", "web.env", "# one\n# two\nA=1\n", "# one\nA=1\n", 3),
     ("convention.env-comment-lines", "env/web.env", "A=1\n", "# one\nA=1\n", 1),
+    ("coding.unused-global", "app.py", "__all__ = ['run']\nLIMIT = 3\n", "__all__ = ['run', 'LIMIT']\nLIMIT = 3\n", 2),
+    ("coding.unused-import", "app.py", "from shared import mask as mask\n", "from shared import mask as mask\n\nmask()\n", 1),
+    ("coding.unused-local", "app.py", "def f():\n    _name = g()\n", "def f():\n    _name = g()\n    return _name\n", 2),
+    ("coding.python-shebang", "tools/run", "#!/usr/bin/python3\nx = 1\n", "#!/usr/bin/env python3\nx = 1\n", 1),
+    ("coding.python-shebang", "library/ping.py", "#!/usr/bin/env python3\nimport ansible\n", "#!/usr/bin/python\nimport ansible\n", 1),
+    ("coding.shell-not-executable", "scripts/run.sh", "#!/bin/sh\necho\n", "echo\n", None),
+    ("clean.self-path-reference", "docs/setup.md", "# Setup\n\nSee docs/setup.md.\n", "# Setup\n\nSee docs/start.md.\n", 3),
+    ("test.empty-test-file", "tests/unit/test_app.py", "import app\n", "def test_app():\n    pass\n", None),
 ]
 
 
@@ -49,3 +57,33 @@ def test_a_file_of_another_format_is_no_env_file(target):
     target.write("env.md", "# Env\n")
     target.stage()
     assert findings_of_rule(target.check("--staged", "--json"), "coding.env-file-syntax") == []
+
+
+def test_a_name_another_module_takes_is_used(target):
+    target.write("pkg/settings.py", "from shared import mask as mask\n\n__all__ = ['run']\nLIMIT = 3\nDEPTH = 4\nWIDTH = 5\nHEIGHT = 6\n")
+    target.write("pkg/names.py", "from shared import cover as cover\n")
+    target.write("pkg/app.py", "import settings\nfrom .settings import LIMIT, mask\nfrom .names import cover\nfrom other import HEIGHT\n\nprint(LIMIT, mask, cover, HEIGHT, settings.DEPTH)\n")
+    target.write("tests/test_app.py", "from unittest.mock import patch\n\n\n@patch('pkg.settings.WIDTH', 1)\ndef test_app():\n    pass\n")
+    target.stage()
+    result = target.check("--staged", "--json")
+    assert findings_of_rule(result, "coding.unused-global") == [("pkg/settings.py", 7)]
+    assert findings_of_rule(result, "coding.unused-import") == []
+
+
+def test_only_a_script_in_a_program_folder_needs_the_execute_bit(target):
+    for path in ("scripts/run.sh", "lib/run.sh", "scripts/ready.sh"):
+        target.write(path, "#!/bin/sh\necho\n")
+    target.write("scripts/run.sh.j2", "#!/bin/sh\n{{ body }}\n")
+    (target.path / "scripts/ready.sh").chmod(0o755)
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.shell-not-executable") == [("scripts/run.sh", None)]
+
+
+def test_a_file_may_name_itself_where_it_has_to(target):
+    target.write(".github/workflows/ci.yml", "# .github/workflows/ci.yml\non:\n  push:\n    paths:\n      - .github/workflows/ci.yml\n  pull_request:\n    paths: ['.github/workflows/ci.yml']\n")
+    target.write(".github/CODEOWNERS", "* @owner\n.github/CODEOWNERS @owner\n")
+    target.write("root.md", "See root.md.\n")
+    (target.path / "docs").mkdir()
+    (target.path / "docs/link.md").symlink_to("../docs/link.md")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "clean.self-path-reference") == [(".github/workflows/ci.yml", 1)]

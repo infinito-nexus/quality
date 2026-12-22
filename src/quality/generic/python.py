@@ -60,21 +60,20 @@ def import_both_forms(text: str, path: str) -> list:
 def statements(body: list) -> list:
     """
     Args:
-        body: The statements of a module or of a block it descends into.
+        body: The statements of a module.
 
     Returns:
-        Them and those of every `if` and `try` block below, which bind
-        module-level names too.
+        Them and those of every block below, such as an `if`, a `try` or a
+        `with`, which bind module-level names too; those of a function or
+        class are none. No recursion, so a long `elif` chain is read.
     """
-    found = []
-    for node in body:
-        found.append(node)
-        if isinstance(node, ast.If):
-            found += statements(node.body) + statements(node.orelse)
-        elif isinstance(node, ast.Try):
-            found += statements(node.body) + statements(node.orelse) + statements(node.finalbody)
-            for handler in node.handlers:
-                found += statements(handler.body)
+    found, pending = [], list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.stmt):
+            found.append(node)
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pending += [child for child in ast.iter_child_nodes(node) if isinstance(child, (ast.stmt, ast.excepthandler, ast.match_case))]
     return found
 
 

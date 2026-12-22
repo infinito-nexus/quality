@@ -92,13 +92,13 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/repository/python/test_all_declares_no_import.py` → `coding.all-imported-name`.
 - [x] `lint/repository/python/test_import_and_import_from.py` → `coding.import-both-forms`.
 - [x] `lint/repository/python/test_mixed_tuple_returns.py` → `coding.mixed-tuple-return`.
-- [ ] `lint/repository/python/test_unused_global_variables.py` → `coding.unused-global`.
-- [ ] `lint/repository/python/test_unused_imports_hidden_from_ruff.py` → `coding.unused-import` (redundant-alias enforcer added).
-- [ ] `lint/repository/python/test_unused_local_variables.py` → `coding.unused-local`.
-- [ ] `lint/filesystem/python/test_python_shebangs.py` → `coding.python-shebang`.
-- [ ] `lint/filesystem/python/test_no_self_path_reference.py` → `clean.self-path-reference`.
-- [ ] `lint/repository/naming/test_all_test_files_have_tests.py` → `test.empty-test-file`.
-- [ ] `lint/filesystem/shell/test_executable.py` → `coding.shell-not-executable`.
+- [x] `lint/repository/python/test_unused_global_variables.py` → `coding.unused-global`.
+- [x] `lint/repository/python/test_unused_imports_hidden_from_ruff.py` → `coding.unused-import` (redundant-alias enforcer added).
+- [x] `lint/repository/python/test_unused_local_variables.py` → `coding.unused-local`.
+- [x] `lint/filesystem/python/test_python_shebangs.py` → `coding.python-shebang`.
+- [x] `lint/filesystem/python/test_no_self_path_reference.py` → `clean.self-path-reference`.
+- [x] `lint/repository/naming/test_all_test_files_have_tests.py` → `test.empty-test-file`.
+- [x] `lint/filesystem/shell/test_executable.py` → `coding.shell-not-executable`.
 - [ ] `lint/filesystem/shell/test_no_inline_multiline_php_in_sh.py` → `clean.embedded-code` (built by requirement 018).
 - [ ] `lint/repository/test_shell_download_retry.py` → `coding.download-no-retry`.
 - [ ] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.

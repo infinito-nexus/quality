@@ -3,7 +3,7 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
-from quality.generic.source import envfile, makecalls, makefile, maketree
+from quality.generic.source import envfile, makecalls, makefile, maketree, scripts, testfile, unused
 from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
 from quality.ruledata import require
 
@@ -135,4 +135,11 @@ BUILTINS = {
     "import-both-forms": per_path(python.import_both_forms),
     "all-imported-name": outside_trees(python.all_imported_name),
     "mixed-tuple-return": per_file(python.mixed_tuple_return),
+    "python-shebang": scripts.python_shebang,
+    "shell-not-executable": scripts.not_executable,
+    "self-path-reference": scripts.self_reference,
+    "empty-test-file": per_file(testfile.empty_test_file),
+    "unused-global": unused.unread_everywhere(unused.unread_globals),
+    "unused-alias": unused.unread_everywhere(unused.unread_aliases),
+    "unused-hidden-local": per_file(unused.unread_hidden_locals),
 }

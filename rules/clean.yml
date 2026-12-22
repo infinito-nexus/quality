@@ -303,6 +303,12 @@
       tool: rg
       pcre2: true
       pattern: '\]\((?:[^)\s]*#L[0-9]+|(?![A-Za-z][A-Za-z0-9+.-]*://)[^)\s]*:[0-9]+)\)'
+- id: clean.self-path-reference
+  severity: low
+  summary: File names its own path, which goes stale when the file moves; drop it, or derive it at run time
+  enforcer:
+    any:
+      builtin: self-path-reference
 - id: clean.todo-without-link
   severity: low
   summary: TODO without a link to its issue; link the issue or do it now

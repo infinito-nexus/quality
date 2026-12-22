@@ -1,6 +1,6 @@
 - id: version.spot-drift
   severity: medium
-  summary: Version copy differs from the source pin of its pair in rules/spot.yml; derive the copy from the source
+  summary: Version copy differs from the source pin of its pair in rules/spot.yml; derive the copy from the source # nocheck: clean.self-path-reference -- the message sends the reader to this file
   lens: DRY
   enforcer:
     any:
@@ -44,7 +44,7 @@
           copy: mcr.microsoft.com/playwright:v<version>
 - id: version.spot-literal
   severity: medium
-  summary: Version copy of a pair in rules/spot.yml is a literal; compute it from the source pin at build time
+  summary: Version copy of a pair in rules/spot.yml is a literal; compute it from the source pin at build time # nocheck: clean.self-path-reference -- the message sends the reader to this file
   lens: DRY
   enforcer:
     any:
