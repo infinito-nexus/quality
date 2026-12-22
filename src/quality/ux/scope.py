@@ -8,10 +8,11 @@ from quality.ux.speech import skill_rows, speaking_rows
 
 PAGE_KINDS = frozenset({"css", "html", "markup-template", "phtml", "svelte", "tsx", "vue", "xhtml"})
 PAGE_SUFFIXES = frozenset(
-    {".ejs", ".handlebars", ".hbs", ".heex", ".jsx", ".less", ".liquid", ".mustache", ".njk", ".sass", ".scss", ".twig"}
+    {".astro", ".cshtml", ".ejs", ".gohtml", ".haml", ".handlebars", ".hbs", ".heex", ".jsp", ".jsx", ".less", ".liquid"}
+    | {".mustache", ".njk", ".pug", ".razor", ".sass", ".scss", ".twig"}
 )
 SCRIPT_KINDS = frozenset({"javascript", "typescript"})
-PAGE_SCRIPT = re.compile(r"\b(?:document|window)\??\.\w|\b(?:addEventListener|customElements)\b")
+PAGE_SCRIPT = re.compile(r"\b(?:document|window)\??\.\w|\b(?:addEventListener|customElements|jQuery)\b|(?<![\w$])\$\(")
 SKILL = "SKILL.md"
 TEST = re.compile(r"(?:^|/)(?:(?:tests?|specs?|__tests__)/|(?:test_[^/]*|conftest\.py|[^/]*[._-](?:test|spec)\.[^/]*)$)")
 RETYPED = "type"
@@ -85,10 +86,19 @@ def speaks_anew(change, before, head) -> bool:
 
 
 def side_text(snapshot, path: str) -> tuple:
+    """
+    Args:
+        snapshot: One side of the change.
+        path: Path of the file on that side.
+
+    Returns:
+        Its kinds and its text with LF line ends and without a byte order
+        mark, so that every reader counts the same lines.
+    """
     if path not in snapshot.files:
         return frozenset(), ""
     data = snapshot.text(path)
-    return snapshot.kinds_of(path), "" if data is None else data.decode("utf-8", "replace")
+    return snapshot.kinds_of(path), "" if data is None else re.sub("\r\n?", "\n", data.decode("utf-8-sig", "replace"))
 
 
 def spoken(path: str, kinds: frozenset, text: str) -> Counter:

@@ -86,6 +86,24 @@ def test_ux_is_a_number_only_where_the_change_speaks_to_a_person(target, mode, p
     assert shown == [f"ux: {'–' if value is None else value}"]
 
 
+@pytest.mark.parametrize(
+    ("name", "place", "message", "ending"),
+    [
+        ("tool.py", "tool.py", "the file is not readable", b"\r"),
+        ("tool.py", "tool.py", "the file is not readable", b"\r\n"),
+        ("skill.md", "skills/count/SKILL.md", "Count the lines", b"\r\n"),
+    ],
+)
+def test_no_line_end_and_no_byte_order_mark_hides_a_message(target, name: str, place: str, message: str, ending: bytes):
+    text = b"\xef\xbb\xbf" + (FIXTURES / name).read_bytes().replace(b"\n", ending)
+    (target.path / place).parent.mkdir(parents=True, exist_ok=True)
+    (target.path / place).write_bytes(text)
+    target.start_feature("staged")
+    (target.path / place).write_bytes(text.replace(message.encode(), b"Say it anew"))
+    target.advance("staged")
+    assert report(target.judge("staged", "--json"))["ux"] == 100
+
+
 def test_a_moved_message_stays_outside_the_scope(target, mode):
     text = (FIXTURES / "tool.py").read_text(encoding="utf-8")
     target.write("tool.py", text)

@@ -14,3 +14,9 @@ run it again" >&2
 >&2 echo "or ask for help"
 read -r -p "Push now? " reply
 printf '%s\n' "$reply"
+{
+  echo "nothing was pushed"
+} >&2
+echo >&2 "check the remote"
+echo "no remote" > /dev/stderr
+[ -n "$reply" ] || echo "use echo here"

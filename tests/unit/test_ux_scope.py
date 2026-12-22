@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import process_time
 from types import SimpleNamespace
 
 import pytest
@@ -7,15 +8,17 @@ from quality.report import ux_of
 from quality.ux.speech import skill_rows, speaking_rows
 
 FIXTURES = Path(__file__).with_name("fixtures") / "ux"
+HOSTILE = 160_000
+SECONDS = 5
 
 
 @pytest.mark.parametrize(
     ("name", "kind", "rows"),
     [
         ("change/tool.py", "python", {6, 7, 13}),
-        ("speech/block.py", "python", {8, 11, 12, 14}),
+        ("speech/block.py", "python", {1, 8, 15, 18, 19, 21, 25}),
         ("change/hook.sh", "shell", {5}),
-        ("speech/push.sh", "shell", {2, 4, 5, 6, 12, 13, 14, 15}),
+        ("speech/push.sh", "shell", {2, 4, 5, 6, *range(12, 16), *range(17, 22)}),
         ("change/load.js", "javascript", {6}),
         ("speech/read.js", "javascript", {4, 5, 6, 7}),
         ("change/toggle.js", "javascript", set()),
@@ -25,8 +28,19 @@ def test_only_the_lines_that_speak_to_a_person_count(name: str, kind: str, rows:
     assert speaking_rows(frozenset({kind}), (FIXTURES / name).read_text(encoding="utf-8")) == rows
 
 
-def test_python_that_does_not_parse_speaks_to_nobody():
-    assert speaking_rows(frozenset({"python"}), "def (:\n") == set()
+@pytest.mark.parametrize("text", ["def (:\n", "x = " + "-" * HOSTILE + "1\n", "a" + "+a" * HOSTILE])
+def test_python_that_does_not_parse_speaks_to_nobody(text: str):
+    assert speaking_rows(frozenset({"python"}), text) == set()
+
+
+@pytest.mark.parametrize(
+    ("kind", "part"),
+    [("shell", "cat <<a "), ("shell", "cat a "), ("shell", 'echo "a" '), ("shell", 'echo "use echo here"\n'), ("shell", "read -a "), ("javascript", "stderr(\n")],
+)
+def test_a_hostile_text_is_read_in_linear_time(kind: str, part: str):
+    started = process_time()
+    speaking_rows(frozenset({kind}), part * (HOSTILE // len(part)))
+    assert process_time() - started < SECONDS
 
 
 def test_the_front_matter_of_a_skill_speaks_and_its_body_does_not():

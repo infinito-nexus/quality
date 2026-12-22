@@ -1,21 +1,27 @@
 import ast
 import re
+from bisect import bisect_right
 
-from quality.adapters.uxrules import ERROR_CALLS, line_of, to_stderr
+from quality.adapters.uxrules import ERROR_CALLS, is_stderr, to_stderr
 
 PROMPT_CALLS = frozenset({"input", "getpass", "prompt", "confirm"})
 HELP_KEYWORDS = frozenset({"help", "description", "epilog", "usage", "prompt"})
 HOOK_KEYS = frozenset({"reason", "permissionDecisionReason", "stopReason", "systemMessage"})
+WRITES = frozenset({"write", "writelines"})
+UNPARSED = (SyntaxError, ValueError, RecursionError, MemoryError)
 CALL_LINES = 12
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---$", re.DOTALL | re.MULTILINE)
+STDERR = r"(?:>&2|>[ \t]*+/dev/stderr\b)"
+ARGUMENTS = rf"""(?:"(?:[^"\\]|\\.)*+"|'[^']*+'|\\.|[^"'\\>|;&\n]|(?!{STDERR})>)*+"""
 SHELL_SPEECH = re.compile(
-    r"""
-    \b(?:echo|printf)\b(?:"(?:[^"\\]|\\.)*+"|'[^']*+'|\\.|[^"'\\>|;&\n]|>(?!&2))*+>&2
-    |>&2[ \t]*(?:echo|printf)\b[^\n]*
-    |^[ \t]*cat\b[^\n>]*(?:>&2)?[^\n>]*<<-?[ \t]*["']?(?P<end>\w+)["']?[ \t]*(?:>&2)?[ \t]*\n(?:[^\n]*\n){0,200}?[ \t]*(?P=end)$
-    |\bread[ \t]+(?:-\w+[ \t]+)*-\w*p\b[^\n]*
-    |\$\{\w+:?\?[^\n]*
-    |(?:^|[;&|{(])[ \t]*(?:die|fail|abort|warn|usage)[ \t]+["'][^\n]*
+    rf"""
+    \{{(?:\$\{{[^{{}}]*+\}}|[^{{}}])*+\}}[ \t]*+{STDERR}
+    |(?:^|[;&|{{()!]|\b(?:then|do|else)\b)[ \t]*+[@-]*+(?:echo|printf)\b{ARGUMENTS}(?:{STDERR}{ARGUMENTS}|(?P<silent>))
+    |{STDERR}[ \t]*+(?:echo|printf)\b{ARGUMENTS}
+    |^[ \t]*+cat\b(?:[^\n<>]|{STDERR}|<(?!<))*+<<-?[ \t]*+["'\\]?(?P<end>\w++)(?:[^\n>]|{STDERR})*+$(?:\n(?![ \t]*+(?P=end)$)[^\n]*+)*+(?:\n[^\n]*+)?
+    |\bread[ \t]++(?:-\w++[ \t]++){{0,8}}?-\w*p\b[^\n]*+
+    |\$\{{\w++:?\?[^\n]*+
+    |(?:^|[;&|{{(])[ \t]*+(?:die|fail|abort|warn|usage)[ \t]++["'][^\n]*+
     """,
     re.VERBOSE | re.MULTILINE | re.DOTALL,
 )
@@ -41,10 +47,11 @@ def said_by_call(node) -> list:
 
     Returns:
         The arguments of it a person reads: those of an error call, a print
-        to `sys.stderr` and a prompt, and every help keyword.
+        or write to `sys.stderr` and a prompt, and every help keyword.
     """
     name = called(node)
-    speaks = name in ERROR_CALLS | PROMPT_CALLS or (name == "print" and to_stderr(node))
+    writes = name in WRITES and isinstance(node.func, ast.Attribute) and is_stderr(node.func.value)
+    speaks = writes or name in ERROR_CALLS | PROMPT_CALLS or (name == "print" and to_stderr(node))
     return [*(node.args if speaks else []), *(item.value for item in node.keywords if item.arg in HELP_KEYWORDS)]
 
 
@@ -61,11 +68,39 @@ def said_by(node) -> list:
     if isinstance(node, ast.Call):
         return said_by_call(node)
     if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
-        return node.exc.args
+        return [*node.exc.args, *(item.value for item in node.exc.keywords)]
     if isinstance(node, ast.Dict):
         pairs = zip(node.keys, node.values, strict=True)
         return [value for key, value in pairs if isinstance(key, ast.Constant) and key.value in HOOK_KEYS]
     return []
+
+
+def root_name(node) -> str | None:
+    """
+    Args:
+        node: An expression a person reads.
+
+    Returns:
+        The name it starts with, such as TEXT for `TEXT.format(x)` and
+        `TEXT % x`, or None.
+    """
+    while isinstance(node, (ast.Call, ast.Attribute, ast.BinOp)):
+        node = getattr(node, {ast.Call: "func", ast.Attribute: "value", ast.BinOp: "left"}[type(node)])
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def values_of(tree: ast.Module, names: set) -> list:
+    """
+    Args:
+        tree: A Python module.
+        names: The names wanted.
+
+    Returns:
+        What the module assigns to them; `__doc__` is its docstring.
+    """
+    docstring = [tree.body[0].value] if "__doc__" in names and ast.get_docstring(tree, clean=False) is not None else []
+    assigned = [node for node in ast.walk(tree) if isinstance(node, ast.Assign)]
+    return docstring + [node.value for node in assigned if any(isinstance(at, ast.Name) and at.id in names for at in node.targets)]
 
 
 def python_rows(text: str) -> set:
@@ -74,28 +109,39 @@ def python_rows(text: str) -> set:
         text: Python source.
 
     Returns:
-        The lines holding a string literal a person reads, see said_by();
-        none for source that does not parse.
+        The lines holding a string literal a person reads, see said_by(),
+        also one a name stands for; none for source that does not parse.
     """
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):
+    except UNPARSED:
         return set()
+    said = [item for node in ast.walk(tree) for item in said_by(node)]
     literals = [
         part
-        for node in ast.walk(tree)
-        for said in said_by(node)
-        for part in ast.walk(said)
+        for item in [*said, *values_of(tree, {root_name(item) for item in said})]
+        for part in ast.walk(item)
         if isinstance(part, ast.JoinedStr) or (isinstance(part, ast.Constant) and isinstance(part.value, str))
     ]
     return {row for part in literals for row in range(part.lineno, part.end_lineno + 1)}
 
 
 def span_rows(text: str, pattern) -> set:
+    """
+    Args:
+        text: Any source.
+        pattern: Compiled pattern; a match with the group `silent` only
+            skips text.
+
+    Returns:
+        The lines its matches lie on.
+    """
+    starts = [0, *(found.end() for found in re.finditer("\n", text))]
     return {
         row
         for found in pattern.finditer(text)
-        for row in range(line_of(text, found.start()), line_of(text, found.end()) + 1)
+        if found.groupdict().get("silent") is None
+        for row in range(bisect_right(starts, found.start()), bisect_right(starts, found.end()) + 1)
     }
 
 
