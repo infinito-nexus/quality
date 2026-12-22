@@ -14,8 +14,11 @@ VERIFY_VARIANT := 0
 SERVICE_VENV := .venv/service
 TEST_WORKERS := 4
 FLAKE_RESULT := build/flake/result
+RENDERED := build/rendered
+RENDERED_BASE = $(shell git describe --tags --abbrev=0 --match 'v[0-9]*')
+RENDERED_SHELL := nix --extra-experimental-features "nix-command flakes" develop .\#rendered --command
 
-.PHONY: install test-unit test-integration test-bench test-service test-egress test-distribution test-e2e test-live flake up down verify-test verify-compose verify-playwright
+.PHONY: install test-unit test-integration test-bench test-service test-egress test-distribution test-e2e test-live test-rendered rendered flake up down verify-test verify-compose verify-playwright
 
 install:
 	bash scripts/install.sh skills
@@ -58,6 +61,19 @@ test-e2e:
 	$(MAKE) --no-print-directory flake
 	QUALITY_E2E_BINARY=$(abspath $(FLAKE_RESULT))/bin/quality QUALITY_E2E_IMAGE=$(abspath $(FLAKE_RESULT))-1 \
 		PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/e2e/test_host_vs_image.py
+
+test-rendered:
+	PYTHONDONTWRITEBYTECODE=1 $(RENDERED_SHELL) python3 -m pytest tests/e2e/test_rendered.py
+
+# Before a release: pictures, axe-core report and layout of every page of the web app under $(RENDERED)/result, and the value for score.py --ux
+# Param: RENDERED_BASE - commit or tag whose pages stand for before; the newest tag by default
+rendered: $(SERVICE_VENV)/bin/pytest
+	rm -rf $(RENDERED)
+	mkdir -p $(RENDERED)/base
+	git archive '$(RENDERED_BASE)' service/web service/dev/config.json ansible/roles/web-app-cst-quality-check/files | tar -x -C $(RENDERED)/base
+	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree $(RENDERED)/base --out $(RENDERED)/before
+	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree . --out $(RENDERED)/after
+	$(RENDERED_SHELL) python3 -B service/rendered/check.py --before $(RENDERED)/before --after $(RENDERED)/after --out $(RENDERED)/result
 
 # Param: INFINITO_CORE_DIR (required) - core checkout whose stack `make verify-compose` deployed
 # Param: QUALITY_LIVE_MEMBER (required) - Keycloak member the realm test signs in as
