@@ -262,16 +262,20 @@ def owners_of(bindings: dict) -> dict:
     return owners
 
 
-def without_known(hits: list, bindings: dict) -> list:
+def without_known(hits: list, bindings: dict, base: bool) -> list:
     """
     Args:
         hits: Every finding of one side, before any waiver.
         bindings: Tool name to its rule bindings.
+        base: Whether the side is a base, whose findings all stay, so that
+            one a catalogue rule no longer reports is still an old one.
 
     Returns:
         The findings less those of the repository's settings that owners_of
         gives a catalogue rule which reports the same line or whole file.
     """
+    if base:
+        return hits
     owners = owners_of(bindings)
     reported = {(hit.rule.id, hit.path, hit.line) for hit in hits}
 

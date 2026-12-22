@@ -212,6 +212,10 @@ def whole_scope(snapshot, active: list) -> dict:
     return {path: snapshot.kinds_of(path) for path in paths}
 
 
+def runner_of(adapter):
+    return adapter.bounded if hasattr(adapter, "bounded") else run
+
+
 class Collector:
     def __init__(self, data: RuleData, runtime: Runtime):
         self.data = data
@@ -246,8 +250,7 @@ class Collector:
                 snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
         hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
-        known = {} if tolerant else self.data.bindings()
-        return ownruff.without_known(hits, known), [item for item in found if isinstance(item, Skipped)], failures
+        return ownruff.without_known(hits, self.data.bindings(), tolerant), [item for item in found if isinstance(item, Skipped)], failures
 
     def run_all(self, tools: list, snapshot) -> list:
         """
@@ -425,7 +428,7 @@ class Collector:
         settings = self.data.tool(tool)
         threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
         adapter = REGISTRY[tool]
-        result = getattr(adapter, "bounded", run)(
+        result = runner_of(adapter)(
             invocation.argv,
             str(invocation.cwd),
             {**self.runtime.env, **thread_environment(threads)},

@@ -149,8 +149,9 @@ def test_only_the_problem_a_catalogue_rule_reports_there_is_left_out(tmp_path):
     same = [("a.py", 1, "F401"), ("a.py", 2, "C901"), ("b.py", 1, "INP001")]
     other = [("a.py", 2, "F401"), ("a.py", 1, "SIM117"), ("b.py", 1, "C901")]
     mine = [found(ownruff.TOOL, RULE, (path, row), code, snapshot) for path, row, code in same + other]
-    kept = ownruff.without_known([unused, folder, complex_, *mine], DATA.bindings())
-    assert kept == [unused, folder, complex_, *mine[len(same) :]]
+    hits = [unused, folder, complex_, *mine]
+    assert ownruff.without_known(hits, DATA.bindings(), False) == [unused, folder, complex_, *mine[len(same) :]]
+    assert ownruff.without_known(hits, DATA.bindings(), True) == hits
 
 
 def test_the_second_run_of_ruff_uses_the_executable_of_the_first():

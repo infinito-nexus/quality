@@ -212,12 +212,12 @@ def on_changed_lines(hit: Hit, added: dict) -> bool:
 
     Returns:
         False for a line finding of a changed_lines rule on a line the change
-        does not add; True for every other finding, so a changed_only rule
+        does not add, and for a pair without an added line in either half;
+        True for every other finding, so a changed_only rule
         such as coding.parse-incomplete still judges a changed file in full.
     """
-    if not hit.rule.changed_lines or hit.line is None:
-        return True
-    return touches_added(hit, added)
+    judged = hit.group or (hit.rule.changed_lines and hit.line is not None)
+    return not judged or touches_added(hit, added)
 
 
 def new_fingerprint_hits(hits: list, baseline: Baseline, added: dict) -> list:
@@ -226,7 +226,7 @@ def new_fingerprint_hits(hits: list, baseline: Baseline, added: dict) -> list:
     classes = Counter(gate_class(hit) for hit in preferred) - baseline.per_class
     favoured = Counter(gate_class(hit) for hit in preferred if touches_added(hit, added)) & classes
     picked = {id(hit) for hit in chosen(preferred, matched_counts((favoured, classes), *rises(hits, baseline)))}
-    return [hit for hit in ordered if id(hit) in picked and (not hit.group or touches_added(hit, added))]
+    return [hit for hit in ordered if id(hit) in picked and on_changed_lines(hit, added)]
 
 
 def rises(hits: list, baseline: Baseline) -> tuple:
@@ -386,7 +386,7 @@ def new_hits(hits: list, baseline: Baseline, added: dict) -> list:
     metric = [hit for hit in hits if not hit.ids and hit.rule.metric is not None]
     return (
         new_package_hits(packages, baseline)
-        + [hit for hit in new_fingerprint_hits(plain, baseline, added) if on_changed_lines(hit, added)]
+        + new_fingerprint_hits(plain, baseline, added)
         + new_metric_hits(metric, baseline)
     )
 
