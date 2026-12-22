@@ -42,7 +42,7 @@ flowchart TD
 
 ### Export
 
-- [ ] `quality export ruff`, `bandit`, `lizard` and `prospector` each write a config that the tool itself loads without error.
+- [x] `quality export ruff`, `bandit`, `lizard` and `prospector` each write a config that the tool itself loads without error.
 - [x] Every number in an exported file traces to a key in `rules/*.yml`; a unit test changes `clean.complexity`'s limit and sees the export follow.
 - [x] `quality export codacy` disables every engine quality covers and prints the Codacy UI settings as operator steps.
 
@@ -57,5 +57,5 @@ flowchart TD
 ### Tests
 
 - Unit: every exporter, the limit tracing, the docstring style, the drift rule, the opt-out.
-- Integration: each exported config loads in its bundled tool on a fixture repository.
+- Integration: each exported config loads in its tool on a fixture repository. Bandit and Prospector come from the flake's development shell, pinned by `flake.lock`; the package does not carry them.
 - E2E: the exports replace PKGMGR's hand-written `.codacy.yml` and `.prospector.yaml` on its Codacy branch; Codacy on that pull request shows no issue quality does not report; operator checkpoint with a Codacy screenshot.

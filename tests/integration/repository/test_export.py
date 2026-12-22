@@ -1,7 +1,7 @@
-import shutil
+import json
 import tomllib
+from pathlib import Path
 
-import pytest
 import yaml
 
 from quality.export.render import drift_settings, limit_of
@@ -11,6 +11,7 @@ from tests.integration.support import RULES, quality, raw_tool, report
 DRIFT = "repo.tool-config-drift"
 SCANNING = ".quality/scanning.yml"
 ARGS_RETURNS = "args-returns"
+BRANCHES = Path(__file__).resolve().parents[1] / "hardening" / "own_ruff" / "programs" / "branches.txt"
 PKGMGR_STYLE = '''def merge(left: dict, right: dict) -> dict:
     """
     Args:
@@ -80,7 +81,6 @@ def test_lizard_loads_the_exported_arguments(target):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.skipif(shutil.which("bandit") is None, reason="bandit is not installed")
 def test_bandit_loads_the_export_and_judges_code_by_it(target):
     export(target, "bandit", "--write")
     target.write("sample.py", PKGMGR_STYLE)
@@ -92,10 +92,15 @@ def test_bandit_loads_the_export_and_judges_code_by_it(target):
     assert "B602" in failed.stdout
 
 
-def test_bandit_and_prospector_exports_are_yaml_mappings(target):
-    for name, file in (("bandit", ".bandit.yml"), ("prospector", ".prospector.yaml")):
-        export(target, name, "--write")
-        assert isinstance(yaml.safe_load((target.path / file).read_text(encoding="utf-8")), dict)
+def test_prospector_loads_the_export_and_judges_code_by_it(target):
+    export(target, "prospector", "--write")
+    target.write("sample.py", PKGMGR_STYLE)
+    passed = raw_tool(target.path, "prospector", "--profile", ".prospector.yaml", "sample.py")
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    target.write("branches.py", BRANCHES.read_text(encoding="utf-8"))
+    failed = raw_tool(target.path, "prospector", "--profile", ".prospector.yaml", "--output-format", "json", "branches.py")
+    assert failed.returncode == 1, failed.stdout + failed.stderr
+    assert "mccabe" in {message["source"] for message in json.loads(failed.stdout)["messages"]}
 
 
 def test_codacy_export_prints_the_operator_steps(target):
