@@ -45,8 +45,6 @@ Output:
     value; with notes a `---` line and one `<marker> <text>` line per note; then
     a blank line and `🚦 Gate: <verdict>`.
     Values: `<n> %`, `~<n> %` for an estimate, `–` for `-`, `new` for `new`.
-    Score: fix * (100 - break) / 100 * 100 / tokens * 100 / velocity * security / 100
-        * legal / 100 * architecture / 100, capped to 0..100, rounded half up.
     Verdict: `✅ <rule met>`, `⚠️ ask: <causes>` or `⛔ do not commit: <causes>`.
 
 Exit codes:

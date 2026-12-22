@@ -35,13 +35,34 @@ def reads_patched(function) -> bool:
         `builtins.open` or `Path.read_text`, so the asserted text is no
         repository file.
     """
-    for decorator in function.decorator_list:
-        if not (isinstance(decorator, ast.Call) and call_name(decorator.func) in PATCHES):
-            continue
-        targets = [arg.value for arg in decorator.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
-        if any(target.rsplit(".", 1)[-1] in READ_PATCHES for target in targets):
-            return True
-    return False
+    return any(patches_read(decorator) for decorator in function.decorator_list)
+
+
+def patches_read(node) -> bool:
+    """
+    Args:
+        node: An expression, a decorator or a `with` item.
+
+    Returns:
+        True where it is a patch call whose string target names a read.
+    """
+    if not (isinstance(node, ast.Call) and call_name(node.func) in PATCHES):
+        return False
+    targets = [arg.value for arg in node.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+    return any(target.rsplit(".", 1)[-1] in READ_PATCHES for target in targets)
+
+
+def patched_lines(function) -> set:
+    """
+    Args:
+        function: A test function definition.
+
+    Returns:
+        The line of each statement inside a `with` block that patches a
+        read, the only scope where the read is replaced.
+    """
+    scoped = [node for node in ast.walk(function) if isinstance(node, (ast.With, ast.AsyncWith)) and any(patches_read(item.context_expr) for item in node.items)]
+    return {inner.lineno for node in scoped for statement in node.body for inner in ast.walk(statement) if isinstance(inner, ast.stmt)}
 
 
 def written(function) -> set:
@@ -87,7 +108,7 @@ def derived_names(function, origins: set) -> set:
     Returns:
         The names assigned in it from an origin or from another such name.
     """
-    assigns = [node for node in ast.walk(function) if isinstance(node, ast.Assign)]
+    assigns = [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None]
     names = set()
     while fresh := {name for assign in assigns if uses(assign.value, origins, names) for name in assigned(assign)} - names:
         names |= fresh
@@ -102,7 +123,30 @@ def assigned(assign) -> set:
     Returns:
         Every name its targets bind.
     """
-    return {node.id for target in assign.targets for node in ast.walk(target) if isinstance(node, ast.Name)}
+    targets = [assign.target] if isinstance(assign, ast.AnnAssign) else assign.targets
+    return {node.id for target in targets for node in ast.walk(target) if isinstance(node, ast.Name)}
+
+
+def aliases(function, paths: set) -> set:
+    """
+    Args:
+        function: A test function definition.
+        paths: Source text of the path expressions the test writes.
+
+    Returns:
+        The paths and every name bound to one by a plain `a = b` assignment,
+        in either direction, so a write through one name matches a read
+        through the other.
+    """
+    links = [
+        (node.targets[0].id, node.value.id)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Name)
+    ]
+    known = set(paths)
+    while fresh := {other for pair in links for one, other in (pair, pair[::-1]) if one in known} - known:
+        known |= fresh
+    return known
 
 
 def uses(statement, origins: set, names: set) -> bool:
@@ -127,7 +171,7 @@ def generated_lines(function) -> set:
         The line of each assertion statement that reads a path the test
         writes, straight or through a name assigned from it.
     """
-    paths = written(function)
+    paths = aliases(function, written(function))
     origins = {id(node) for node in ast.walk(function) if isinstance(node, ast.expr) and ast.unparse(node) in paths}
     names = derived_names(function, origins)
     return {node.lineno for node in ast.walk(function) if isinstance(node, (ast.Assert, ast.Expr)) and uses(node, origins, names)}

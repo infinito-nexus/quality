@@ -4,6 +4,7 @@ from quality.adapters.presenceflow import (
     derived_names,
     executed,
     generated_lines,
+    patched_lines,
     reads_patched,
 )
 from quality.adapters.pychecks import POSITIVE, Analyzer, classify
@@ -12,6 +13,7 @@ from quality.adapters.textpresence import Tests, judged, tests
 
 REGEX_ASSERTS = ("assertRegex", "assertRegexpMatches")
 REGEX_CALLS = ("search", "match", "fullmatch")
+NEGATIVE_ASSERTS = ("assertFalse", "assertIsNone", "assertNotRegex")
 
 
 def statement_lists(function) -> list:
@@ -150,6 +152,35 @@ def form_lines(function) -> set:
     return {node.lineno for node in ast.walk(function) if isinstance(node, ast.stmt) and presence_form(node, regexed)}
 
 
+def negative(statement) -> bool:
+    """
+    Args:
+        statement: One statement.
+
+    Returns:
+        True where it asserts an absence: `assert not x`, `assert x is None`,
+        `assertFalse`, `assertIsNone` or `assertNotRegex`.
+    """
+    if isinstance(statement, ast.Assert):
+        test = statement.test
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return True
+        return isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.Is) and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value is None
+    call = method_call(statement)
+    return call is not None and call.func.attr in NEGATIVE_ASSERTS
+
+
+def negative_lines(function) -> set:
+    """
+    Args:
+        function: A test function definition.
+
+    Returns:
+        The line of each statement in it that negative() accepts.
+    """
+    return {node.lineno for node in ast.walk(function) if isinstance(node, ast.stmt) and negative(node)}
+
+
 def guards(function) -> set:
     """
     Args:
@@ -206,7 +237,8 @@ class Presence(Tests):
             return []
         analyzer = Lines(self, *self.setting(module, cls, function))
         analyzer.block(function.body)
-        skipped, forms = guards(function) | generated_lines(function), form_lines(function)
+        skipped = guards(function) | generated_lines(function) | patched_lines(function) | negative_lines(function)
+        forms = form_lines(function)
         return sorted({line for line, verdict in analyzer.lines if verdict == POSITIVE and line in forms and line not in skipped})
 
     def flagged(self, path: str) -> list:

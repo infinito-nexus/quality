@@ -9,7 +9,7 @@ def commit_pinned(ref: str) -> bool:
     Returns:
         True where the revision is a full 40-digit hexadecimal commit.
     """
-    return re.fullmatch(r"[0-9a-f]{40}", ref.rpartition("@")[2]) is not None
+    return re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref) is not None
 
 
 def version_commented(comment: str) -> bool:

@@ -5,7 +5,7 @@
     "tokens": {"emoji": "💸", "label": "Tokens", "former": ["Cost", "Efficiency"], "meaning": "Token cost after over before in percent; over 100 costs more"},
     "velocity": {"emoji": "⏱️", "label": "Velocity", "former": ["Time", "Speed"], "meaning": "Run time after over before in percent; over 100 is slower"},
     "security": {"emoji": "🛡️", "label": "Security", "former": [], "meaning": "Security scan result; below 100 means open findings"},
-    "score": {"emoji": "🏆", "label": "Score", "former": [], "meaning": "Fix times the share left by break, tokens, velocity, security, legal and architecture"}
+    "score": {"emoji": "🏆", "label": "Score", "former": [], "meaning": "Fix times the share every other metric leaves"}
   },
   "extras": {
     "value": {"emoji": "💰", "label": "Value", "former": [], "meaning": "Cost to value quotient of a skill change"},

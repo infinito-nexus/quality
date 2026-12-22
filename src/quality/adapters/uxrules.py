@@ -8,14 +8,30 @@ CONTROLS = r"(?:button|input|select|textarea|\.btn[\w-]*)"
 RAW_SIZE = re.compile(r"(?<![\w.-])(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)px\b")
 RAW_COLOR = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
 CSS_COMMENT = re.compile(r"/\*.*?\*/|^[ \t]*//[^\n]*", re.DOTALL | re.MULTILINE)
-CSS_RULE = re.compile(r"(?<![^{};])([^{}@;]+)\{([^{}]*)\}")
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+COLOR_NAMES = (
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral "
+    "cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange "
+    "darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey "
+    "dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred "
+    "indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey "
+    "lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon "
+    "mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue "
+    "mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred "
+    "papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna "
+    "silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow "
+    "yellowgreen"
+)
+NAMED_COLOR = re.compile(r"(?<![\w#./-])(?:" + "|".join(sorted(COLOR_NAMES.split(), key=len, reverse=True)) + r")(?![\w./-])", re.IGNORECASE)
+FUNCTION_COLOR = re.compile(r"(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?![^)]*var\()", re.IGNORECASE)
+COLOR_PROPERTY = re.compile(r"color|background|border|outline|fill|stroke|shadow|decoration")
 DECLARATION = re.compile(r"(?<![\w-])([\w-]+)\s*:\s*([^;]*)")
 CONTROL_HEIGHT = re.compile(r"var\(\s*--control-h\s*[,)]")
-CONTROL_SELECTOR = re.compile(rf"(?:^|[\s,>+~]){CONTROLS}(?=$|[\s,.:\[#>+~])")
+CONTROL_SUBJECT = re.compile(rf"{CONTROLS}(?=$|[.:\[#])")
 BASE_CONTROL = re.compile(rf"^\s*({CONTROLS})\s*\{{")
 BUTTON = re.compile(r"<button\b(?P<attrs>[^>]*)>(?P<body>.*?)</button>", re.DOTALL | re.IGNORECASE)
 ICON = re.compile(r"<(?:svg|i|img|use)\b|^[^\w\s<>{}]$", re.IGNORECASE)
-LABELLED = re.compile(r"(?<![\w-])(?:aria-label|aria-labelledby|title)\s*=", re.IGNORECASE)
+LABELLED = re.compile(r"""(?<![\w-])(?:aria-label|aria-labelledby|title)\s*=\s*(?:"[^"]*\S[^"]*"|'[^']*\S[^']*'|[^\s"'>=]+)""", re.IGNORECASE)
 TAG = re.compile(r"<[^>]*>")
 SYMBOL_WORDS = frozenset({"add", "back", "close", "delete", "edit", "menu", "next", "refresh", "remove", "save", "search", "settings"})
 NEXT_STEP = re.compile(
@@ -39,13 +55,45 @@ def raw_values(text: str) -> list:
         literal; a custom-property definition and an at-rule, which state
         the design tokens and breakpoints, are left out.
     """
-    found = []
+    found = set()
     for _selector, body, offset in css_rules(text):
         for declaration in DECLARATION.finditer(body):
             prop, value = declaration.groups()
-            if not prop.startswith("--") and (RAW_SIZE.search(value) or RAW_COLOR.search(value)):
-                found.append(line_of(text, offset + declaration.start()))
-    return sorted(set(found))
+            start = offset + declaration.start(2)
+            found |= {line_of(text, start + position) for position in raw_offsets(prop, value)}
+    return sorted(found)
+
+
+def raw_offsets(prop: str, value: str) -> list:
+    """
+    Args:
+        prop: A declaration's property.
+        value: Its value.
+
+    Returns:
+        The offset in the value of each pixel size above 0 and colour
+        literal, a named or functional colour counting in a property that
+        holds colours; none for a custom property.
+    """
+    if prop.startswith("--"):
+        return []
+    patterns = [RAW_SIZE, RAW_COLOR]
+    if COLOR_PROPERTY.search(prop):
+        patterns += [NAMED_COLOR, FUNCTION_COLOR]
+    return [found.start() for pattern in patterns for found in pattern.finditer(value)]
+
+
+def blanked(text: str, comment) -> str:
+    """
+    Args:
+        text: Source text.
+        comment: Compiled pattern of a comment.
+
+    Returns:
+        The text with every comment replaced by spaces, newlines kept, so
+        offsets and lines hold.
+    """
+    return comment.sub(lambda found: re.sub(r"[^\n]", " ", found.group()), text)
 
 
 def css_rules(text: str) -> list:
@@ -55,10 +103,29 @@ def css_rules(text: str) -> list:
 
     Returns:
         A (selector, body, offset of the body) triple for each rule block
-        outside an at-rule header, comments blanked so offsets and lines hold.
+        outside an at-rule header in source order, comments blanked so
+        offsets and lines hold; a nested block's text is blanked out of its
+        outer body, which keeps its own declarations.
     """
-    blank = CSS_COMMENT.sub(lambda comment: re.sub(r"[^\n]", " ", comment.group()), text)
-    return [(rule.group(1), rule.group(2), rule.start(2)) for rule in CSS_RULE.finditer(blank)]
+    blank = blanked(text, CSS_COMMENT)
+    stack, rules, mark = [], [], 0
+    for index, char in enumerate(blank):
+        if char == "{":
+            stack.append((blank[mark:index], mark, index + 1, []))
+            mark = index + 1
+        elif char == "}" and stack:
+            header, begin, opened, nested = stack.pop()
+            body = blank[opened:index]
+            for first, last in nested:
+                body = body[: first - opened] + re.sub(r"[^\n]", " ", blank[first:last]) + body[last - opened :]
+            if not header.lstrip().startswith("@"):
+                rules.append((header, body, opened))
+            if stack:
+                stack[-1][3].append((begin, index + 1))
+            mark = index + 1
+        elif char == ";":
+            mark = index + 1
+    return sorted(rules, key=lambda rule: rule[2])
 
 
 def icon_only_controls(text: str) -> list:
@@ -71,14 +138,38 @@ def icon_only_controls(text: str) -> list:
         that has neither `aria-label` nor `title`.
     """
     found = []
-    for match in BUTTON.finditer(text):
-        body = match.group("body")
-        shown = html.unescape(TAG.sub("", body)).strip()
+    text = blanked(text, HTML_COMMENT)
+    for match, body, shown in buttons(text):
         if shown and not ICON.fullmatch(shown):
             continue
-        if (ICON.search(body) or ICON.fullmatch(shown)) and not LABELLED.search(match.group("attrs")):
-            found.append(line_of(text, match.start()))
+        icon = ICON.search(body)
+        if (icon or ICON.fullmatch(shown)) and not LABELLED.search(match.group("attrs")):
+            found.append(line_of(text, match.start("body") + (icon.start() if icon else shown_offset(body))))
     return found
+
+
+def buttons(text: str) -> list:
+    """
+    Args:
+        text: Markup source, comments blanked.
+
+    Returns:
+        A (match, body, shown text) triple for each button, the shown text
+        being its content without tags, entities decoded and stripped.
+    """
+    return [(match, match.group("body"), html.unescape(TAG.sub("", match.group("body"))).strip()) for match in BUTTON.finditer(text)]
+
+
+def shown_offset(body: str) -> int:
+    """
+    Args:
+        body: The markup between a button's tags.
+
+    Returns:
+        The offset in it of the first character a user reads, tags skipped.
+    """
+    plain = TAG.sub(lambda tag: " " * len(tag.group()), body)
+    return len(plain) - len(plain.lstrip())
 
 
 def worded_controls(text: str) -> list:
@@ -89,13 +180,12 @@ def worded_controls(text: str) -> list:
     Returns:
         The line of each button that shows one word a symbol serves and no icon.
     """
-    found = []
-    for match in BUTTON.finditer(text):
-        body = match.group("body")
-        shown = html.unescape(TAG.sub("", body)).strip()
-        if shown.lower() in SYMBOL_WORDS and not ICON.search(body):
-            found.append(line_of(text, match.start()))
-    return found
+    text = blanked(text, HTML_COMMENT)
+    return [
+        line_of(text, match.start("body") + shown_offset(body))
+        for match, body, shown in buttons(text)
+        if shown.lower() in SYMBOL_WORDS and not ICON.search(body)
+    ]
 
 
 def stateless_buttons(text: str) -> list:
@@ -108,6 +198,7 @@ def stateless_buttons(text: str) -> list:
         no `:hover` or no `:focus-visible` rule anywhere in the file.
     """
     found = []
+    text = blanked(text, CSS_COMMENT)
     for row, line in enumerate(text.splitlines(), start=1):
         base = BASE_CONTROL.match(line)
         if base is None or not base.group(1).startswith(("button", ".btn")):
@@ -117,6 +208,19 @@ def stateless_buttons(text: str) -> list:
         if not (re.search(rf"{edge}{name}:hover\b", text) and re.search(rf"{edge}{name}:focus-visible\b", text)):
             found.append(row)
     return found
+
+
+def control_subject(selector: str) -> bool:
+    """
+    Args:
+        selector: A rule's selector list.
+
+    Returns:
+        True where the last compound selector of one of its parts, the
+        element that receives the declarations, is a control.
+    """
+    subjects = (re.split(r"[\s>+~]+", part.strip())[-1] for part in selector.split(","))
+    return any(CONTROL_SUBJECT.match(subject) for subject in subjects)
 
 
 def uneven_heights(text: str) -> list:
@@ -130,7 +234,7 @@ def uneven_heights(text: str) -> list:
     """
     found = []
     for selector, body, offset in css_rules(text):
-        if not CONTROL_SELECTOR.search(selector):
+        if not control_subject(selector):
             continue
         for declaration in DECLARATION.finditer(body):
             prop, value = declaration.groups()
@@ -172,7 +276,21 @@ def vague_messages(text: str) -> list:
         tree = ast.parse(text)
     except SyntaxError:
         return []
-    return [node.lineno for node in ast.walk(tree) if vague(node)]
+    return [message_line(node) for node in ast.walk(tree) if vague(node)]
+
+
+def message_line(node) -> int:
+    """
+    Args:
+        node: An error call that vague() accepts.
+
+    Returns:
+        The line of its message literal, the last argument of a `print`
+        since the next step ends the text, else the first argument.
+    """
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+    return (node.args[-1] if name == "print" else node.args[0]).lineno
 
 
 def vague(node) -> bool:

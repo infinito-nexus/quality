@@ -153,6 +153,74 @@ CASES = {
         "    assert 'ok' in Path('Dockerfile').read_text()\n",
         ["assert 'ok' in Path('Dockerfile').read_text()"],
     ),
+    "a file the test writes, read into an annotated name": (
+        "def test_written():\n"
+        "    path = Path('generated.txt')\n"
+        "    path.write_text('ok')\n"
+        "    subprocess.run(['build', str(path)], check=True)\n"
+        "    text: str = path.read_text()\n"
+        "    assert 'ok' in text\n",
+        [],
+    ),
+    "a regex extract held in an annotated name": (
+        "def test_release():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    release: str = RE.search(Path('Dockerfile').read_text()).group(1)\n"
+        "    assert release == 'v1'\n",
+        ["assert release == 'v1'"],
+    ),
+    "a file written through an alias": (
+        "def test_written():\n"
+        "    path = Path('generated.txt')\n"
+        "    alias = path\n"
+        "    alias.write_text('ok')\n"
+        "    subprocess.run(['build', str(path)], check=True)\n"
+        "    assert 'ok' in path.read_text()\n",
+        [],
+    ),
+    "a repository file beside a file written through an alias": (
+        "def test_written():\n"
+        "    path = Path('generated.txt')\n"
+        "    alias = path\n"
+        "    alias.write_text('ok')\n"
+        "    subprocess.run(['build', str(path)], check=True)\n"
+        "    assert 'ok' in Path('Dockerfile').read_text()\n",
+        ["assert 'ok' in Path('Dockerfile').read_text()"],
+    ),
+    "a read patched by a context manager": (
+        "def test_page():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    with patch('pathlib.Path.read_text', return_value='held'):\n"
+        "        assert 'held' in Path('page.js').read_text()\n",
+        [],
+    ),
+    "a read after the context manager of the patch": (
+        "def test_page():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    with patch('pathlib.Path.read_text', return_value='held'):\n"
+        "        pass\n"
+        "    assert 'held' in Path('page.js').read_text()\n",
+        ["assert 'held' in Path('page.js').read_text()"],
+    ),
+    "a context manager patching an unrelated target": (
+        "def test_page():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    with patch('time.time'):\n"
+        "        assert 'held' in Path('page.js').read_text()\n",
+        ["assert 'held' in Path('page.js').read_text()"],
+    ),
+    "a negated regex search": (
+        "def test_page():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    assert not re.search('held', Path('page.js').read_text())\n",
+        [],
+    ),
+    "a positive regex search": (
+        "def test_page():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    assert re.search('held', Path('page.js').read_text())\n",
+        ["assert re.search('held', Path('page.js').read_text())"],
+    ),
     "a startswith check is no listed form": (
         "class IdTest(unittest.TestCase):\n"
         "    def test_id(self):\n"

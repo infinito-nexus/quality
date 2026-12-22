@@ -36,8 +36,7 @@ measured or not relevant (skills have no velocity) and counts as
 100; it shows as `–`. `new` (changed skill text without a base) counts as 100
 in the score, yet still asks. Never invent a value: measure it or pass `-`.
 
-Score = `fix * (100 - break) / 100 * 100 / tokens * 100 / velocity * security / 100 * legal / 100 * architecture / 100`,
-capped to 0..100 and rounded.
+The score is `score()` in `scripts/score.py`; read it there, never restate it.
 
 ## Block
 
