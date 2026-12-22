@@ -1,10 +1,21 @@
-from tests.integration.support import rule_for
+from pathlib import Path
+
+from tests.integration.support import install_stub, rule_for
 
 F401 = rule_for("F401")
 
 
-def canary_script(marker) -> str:
-    return f'#!/bin/sh\ntouch "{marker}"\n'
+def plant_canary(directory: Path, name: str, marker) -> Path:
+    """
+    Args:
+        directory: Folder the canary program goes into.
+        name: File name of the canary.
+        marker: File the canary creates once it runs.
+
+    Returns:
+        The executable canary.
+    """
+    return install_stub(directory, name, "shell/tool.sh", {"touch": marker})
 
 
 def python_canary(marker) -> str:

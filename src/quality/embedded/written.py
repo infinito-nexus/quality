@@ -1,22 +1,16 @@
 import ast
 import re
+from collections import Counter
 
-from quality.embedded.program import JS_STRING, js_value, line_at, line_starts, literal
+from quality.embedded.program import literal
 
 WRITTEN = "written program"
 MIN_LINES = 2
 EXEC_BITS = 0o111
 SCRIPT_START = re.compile(r"\s*(?:#!|<\?php)")
-SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".fish", ".php", ".py", ".pl", ".rb", ".ps1", ".js", ".mjs", ".cjs", ".ts")
-JS_WRITE = re.compile(r"(?<![\w$])(?:[\w$]+\.)*(?:writeFileSync|writeFile|appendFileSync|appendFile)\s*\(")
-JS_CHMOD = re.compile(r"(?<![\w$])(?:[\w$]+\.)*(?:chmodSync|chmod)\s*\(")
-JS_CONST = re.compile(r"(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]+)?=\s*(" + JS_STRING.pattern + ")", re.S)
-JS_MODE = re.compile(r"""['"]?(?:0o)?([0-7]{3,4})['"]?""")
-JS_OPTION_MODE = re.compile(r"\bmode\s*:\s*([^,}\s]+)")
-JS_TEMPLATE_PART = re.compile(r"\$\{[^}]*\}")
-JS_NAME = re.compile(r"[\w$]+")
-OPENERS = "([{"
-CLOSERS = ")]}"
+SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".php")
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+WITHS = (ast.With, ast.AsyncWith)
 
 
 def is_program(text: str, paths: list, executable: bool) -> bool:
@@ -28,8 +22,8 @@ def is_program(text: str, paths: list, executable: bool) -> bool:
 
     Returns:
         True when the text is not blank and starts with a shebang or `<?php`,
-        or the file is executable, or a path ends in a script suffix and the
-        text has two or more non-blank lines.
+        or the file is executable, or a path ends in a shell or PHP suffix
+        and the text has two or more non-blank lines.
     """
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
@@ -42,14 +36,62 @@ def written_hit(line: int, text: str) -> tuple:
     return (line, WRITTEN, max(MIN_LINES, text.count("\n") + 1))
 
 
-def bindings(tree) -> dict:
-    found = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    found.setdefault(target.id, node.value)
+def scope_nodes(scope) -> list:
+    """
+    Args:
+        scope: A module, function or lambda node.
+
+    Returns:
+        Its nodes in pre-order, an ancestor before its descendants, without
+        the bodies of nested functions and lambdas.
+    """
+    found = []
+    stack = list(reversed(list(ast.iter_child_nodes(scope))))
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if not isinstance(node, SCOPES):
+            stack.extend(reversed(list(ast.iter_child_nodes(node))))
     return found
+
+
+def scope_names(nodes: list, outer: dict) -> tuple:
+    """
+    Args:
+        nodes: The nodes of one scope.
+        outer: Resolvable names of the enclosing scope.
+
+    Returns:
+        (names, ambiguous): each name the scope or an enclosing one binds
+        exactly once by a plain assignment, mapped to its value, and the
+        names the scope binds more than once.
+    """
+    stores = binding_counts(nodes)
+    names = {name: value for name, value in outer.items() if name not in stores}
+    for target, value in plain_assignments(nodes):
+        if stores[target] == 1:
+            names[target] = value
+    return names, {name for name, count in stores.items() if count > 1}
+
+
+def binding_counts(nodes: list) -> Counter:
+    stores = Counter(node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
+    stores.update(node.arg for node in nodes if isinstance(node, ast.arg))
+    return stores
+
+
+def plain_assignments(nodes: list) -> list:
+    assigns = [node for node in nodes if isinstance(node, ast.Assign) and len(node.targets) == 1]
+    return [(node.targets[0].id, node.value) for node in assigns if isinstance(node.targets[0], ast.Name)]
+
+
+def scopes(scope, outer: dict):
+    nodes = scope_nodes(scope)
+    names, ambiguous = scope_names(nodes, outer)
+    yield nodes, names, ambiguous
+    for node in nodes:
+        if isinstance(node, SCOPES):
+            yield from scopes(node, names)
 
 
 def text_of(node, names: dict) -> str | None:
@@ -70,6 +112,10 @@ def path_strings(expr, names: dict, seen: frozenset) -> list:
     return found
 
 
+def known(expr, ambiguous: set) -> bool:
+    return not any(isinstance(node, ast.Name) and node.id in ambiguous for node in ast.walk(expr))
+
+
 def mode_executable(node) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, int):
         return bool(node.value & EXEC_BITS)
@@ -85,9 +131,9 @@ def chmod_target(call) -> tuple | None:
     return (func.value, call.args[0]) if call.args else None
 
 
-def chmod_keys(calls: list) -> set:
-    targets = [chmod_target(call) for call in calls]
-    return {ast.unparse(path) for path, mode in filter(None, targets) if mode_executable(mode)}
+def chmod_keys(calls: list, ambiguous: set) -> set:
+    targets = filter(None, (chmod_target(call) for call in calls))
+    return {ast.unparse(path) for path, mode in targets if mode_executable(mode) and known(path, ambiguous)}
 
 
 def open_path(call):
@@ -99,19 +145,35 @@ def open_path(call):
     return func.value if isinstance(func, ast.Attribute) and func.attr == "open" else None
 
 
-def open_targets(tree) -> dict:
+def handle_write(node, handle: str) -> bool:
+    func = node.func if isinstance(node, ast.Call) else None
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == handle
+
+
+def handle_paths(nodes: list) -> dict:
+    """
+    Args:
+        nodes: The nodes of one scope, an ancestor before its descendants.
+
+    Returns:
+        The id of each `handle.write` call inside a `with open(...) as
+        handle` block, mapped to the path of the innermost such block.
+    """
     found = {}
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.With):
+    for node in nodes:
+        if not isinstance(node, WITHS):
             continue
         for item in node.items:
             path = open_path(item.context_expr)
-            if path is not None and isinstance(item.optional_vars, ast.Name):
-                found[item.optional_vars.id] = path
+            if path is None or not isinstance(item.optional_vars, ast.Name):
+                continue
+            for inner in (child for statement in node.body for child in ast.walk(statement)):
+                if handle_write(inner, item.optional_vars.id):
+                    found[id(inner)] = path
     return found
 
 
-def write_sink(call, opened: dict) -> tuple | None:
+def write_sink(call, handles: dict) -> tuple | None:
     func = call.func
     if not isinstance(func, ast.Attribute) or not call.args:
         return None
@@ -119,10 +181,24 @@ def write_sink(call, opened: dict) -> tuple | None:
         return func.value, call.args[0]
     if func.attr != "write":
         return None
-    if isinstance(func.value, ast.Name) and func.value.id in opened:
-        return opened[func.value.id], call.args[0]
-    path = open_path(func.value)
+    path = handles[id(call)] if id(call) in handles else open_path(func.value)
     return None if path is None else (path, call.args[0])
+
+
+def scope_written(nodes: list, names: dict, ambiguous: set) -> list:
+    calls = [node for node in nodes if isinstance(node, ast.Call)]
+    keys = chmod_keys(calls, ambiguous)
+    handles = handle_paths(nodes)
+    found = []
+    for call in calls:
+        sink = write_sink(call, handles)
+        text = None if sink is None else text_of(sink[1], names)
+        if text is None:
+            continue
+        executable = known(sink[0], ambiguous) and ast.unparse(sink[0]) in keys
+        if is_program(text, path_strings(sink[0], names, frozenset()), executable):
+            found.append(written_hit(call.lineno, text))
+    return found
 
 
 def python_written(data: bytes) -> list:
@@ -132,110 +208,16 @@ def python_written(data: bytes) -> list:
 
     Returns:
         (line, name, lines) per `write_text`, `write` or `open().write` whose
-        text, resolved from a literal or a string name of the module, is a
-        program: see is_program(). Empty when it does not parse.
+        text, resolved from a literal or a name its scope or an enclosing one
+        binds once, is a program: see is_program(). A `chmod` counts only in
+        the scope of the write, and a name bound twice there has no value.
+        Empty when it does not parse.
     """
     try:
         tree = ast.parse(data)
     except (SyntaxError, ValueError, RecursionError):
         return []
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    names = bindings(tree)
-    keys = chmod_keys(calls)
-    opened = open_targets(tree)
     found = []
-    for call in calls:
-        sink = write_sink(call, opened)
-        text = None if sink is None else text_of(sink[1], names)
-        if text is not None and is_program(text, path_strings(sink[0], names, frozenset()), ast.unparse(sink[0]) in keys):
-            found.append(written_hit(call.lineno, text))
-    return found
-
-
-def js_args(text: str, pos: int) -> list:
-    """
-    Args:
-        text: JavaScript source.
-        pos: Offset just after the opening parenthesis of a call.
-
-    Returns:
-        The top-level arguments of the call as stripped source text.
-    """
-    args = []
-    depth = 0
-    start = pos
-    index = pos
-    while index < len(text):
-        string = JS_STRING.match(text, index)
-        char = text[index]
-        if string is not None:
-            index = string.end()
-            continue
-        if char in OPENERS:
-            depth += 1
-        elif char in CLOSERS and depth:
-            depth -= 1
-        elif char in CLOSERS or (char == "," and depth == 0):
-            args.append(text[start:index].strip())
-            start = index + 1
-            if char in CLOSERS:
-                return args
-        index += 1
-    return args
-
-
-def js_constants(text: str) -> dict:
-    return {found.group(1): js_value(found.group(2)) for found in JS_CONST.finditer(text)}
-
-
-def js_text(arg: str, names: dict) -> str | None:
-    if JS_STRING.fullmatch(arg):
-        return JS_TEMPLATE_PART.sub("", js_value(arg)) if arg.startswith("`") else js_value(arg)
-    return names.get(arg)
-
-
-def js_path_strings(arg: str, names: dict) -> list:
-    quoted = [js_value(found.group()) for found in JS_STRING.finditer(arg)]
-    return quoted + [names[word] for word in JS_NAME.findall(arg) if word in names]
-
-
-def js_mode_executable(arg: str) -> bool:
-    found = JS_MODE.fullmatch(arg)
-    return True if found is None else bool(int(found.group(1), 8) & EXEC_BITS)
-
-
-def js_chmod_keys(text: str) -> set:
-    keys = set()
-    for call in JS_CHMOD.finditer(text):
-        args = js_args(text, call.end())
-        if len(args) > 1 and js_mode_executable(args[1]):
-            keys.add(args[0])
-    return keys
-
-
-def js_write_executable(args: list) -> bool:
-    options = JS_OPTION_MODE.search(args[2]) if len(args) > 2 else None
-    return options is not None and js_mode_executable(options.group(1))
-
-
-def javascript_written(text: str) -> list:
-    """
-    Args:
-        text: JavaScript or TypeScript source.
-
-    Returns:
-        (line, name, lines) per writeFile, writeFileSync, appendFile or
-        appendFileSync call whose text, a literal or a string constant of
-        the module, is a program: see is_program().
-    """
-    found = []
-    starts = line_starts(text)
-    names = js_constants(text)
-    keys = js_chmod_keys(text)
-    for call in JS_WRITE.finditer(text):
-        args = js_args(text, call.end())
-        content = js_text(args[1], names) if len(args) > 1 else None
-        executable = args[0] in keys if args else False
-        if content is not None and is_program(content, js_path_strings(args[0], names), executable or js_write_executable(args)):
-            found.append(written_hit(line_at(starts, call.start()), content))
-    return found
+    for nodes, names, ambiguous in scopes(tree, {}):
+        found += scope_written(nodes, names, ambiguous)
+    return sorted(found)

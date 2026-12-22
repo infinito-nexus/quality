@@ -8,7 +8,7 @@ import pytest
 from quality.db import tree_digest, write_manifest
 from quality.doctor import diagnose
 from tests.distribution.support import ROOT, built, needs_nix
-from tests.integration.support import bundled_tools, quality, tools, write_shim
+from tests.integration.support import bundled_tools, install_stub, quality, tools
 
 VERSION = "1.2.3"
 
@@ -32,7 +32,7 @@ def shims(directory: Path, versions: dict) -> dict:
     """
     pins = {}
     for name, version in versions.items():
-        write_shim(directory, name, f"echo '{name} version {version}'")
+        install_stub(directory, name, "shell/tool.sh", {"stdout": f"{name} version {version}\n"})
         pins[name] = {"package": name, "version": version, "path": str(directory / name), "licences": ["MIT"]}
     return pins
 
@@ -62,12 +62,12 @@ def test_doctor_lists_every_tool_with_its_version(setup):
 @pytest.mark.parametrize(
     "change, gap",
     [
-        (lambda directory, _pins: write_shim(directory, "ruff", "echo 'ruff 9.9.9'"), "ruff: pinned 1.2.3, but `ruff --version` reports 9.9.9"),
-        (lambda directory, _pins: write_shim(directory, "trivy", f"echo 'Version: {VERSION}0'"), "trivy: pinned 1.2.3, but `trivy --version` reports 1.2.30"),
+        (lambda directory, _pins: install_stub(directory, "ruff", "shell/tool.sh", {"stdout": "ruff 9.9.9\n"}), "ruff: pinned 1.2.3, but `ruff --version` reports 9.9.9"),
+        (lambda directory, _pins: install_stub(directory, "trivy", "shell/tool.sh", {"stdout": f"Version: {VERSION}0\n"}), "trivy: pinned 1.2.3, but `trivy --version` reports 1.2.30"),
         (lambda directory, _pins: (directory / "jscpd").unlink(), "jscpd: missing tool"),
-        (lambda directory, _pins: write_shim(directory, "lizard", "exit 3"), "lizard: `lizard --version` exited 3"),
+        (lambda directory, _pins: install_stub(directory, "lizard", "shell/tool.sh", {"exit": 3}), "lizard: `lizard --version` exited 3"),
         (
-            lambda directory, _pins: write_shim(directory, "lizard", "echo first >&2\necho 'cannot write ~/.cache' >&2\nexit 3"),
+            lambda directory, _pins: install_stub(directory, "lizard", "shell/tool.sh", {"stderr": "first\ncannot write ~/.cache\n", "exit": 3}),
             "lizard: `lizard --version` exited 3: cannot write ~/.cache",
         ),
         (lambda _directory, pins: pins.pop("semgrep"), "semgrep: no pinned version"),

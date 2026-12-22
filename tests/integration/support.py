@@ -13,6 +13,7 @@ import yaml
 from quality.adapters.base import thread_environment
 
 ROOT = Path(__file__).resolve().parents[2]
+STUBS = ROOT / "tests" / "unit" / "fixtures" / "stubs"
 SRC = ROOT / "src"
 RULES = ROOT / "rules"
 RESERVED = ("tools.yml", "limits.yml", "kinds.yml", "comments.yml", "bots.yml")
@@ -299,15 +300,34 @@ def add_rules(directory: Path, rules: list) -> None:
     (directory / "fixture.yml").write_text(yaml.safe_dump(rules), encoding="utf-8")
 
 
-def write_shim(directory: Path, name: str, body: str) -> None:
-    directory.mkdir(exist_ok=True)
-    shim = directory / name
-    shim.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
-    shim.chmod(0o755)
-
-
 def path_with(directory: Path) -> str:
     return f"{directory}{os.pathsep}{os.environ['PATH']}"
+
+
+def install_stub(directory: Path, name: str, stub: str, behaviour: dict) -> Path:
+    """
+    Args:
+        directory: Folder the stub goes into, created when missing.
+        name: File name the stub is installed under, such as the tool it fakes.
+        stub: Path of the stub program below STUBS, such as shell/tool.sh.
+        behaviour: What the stub reads at run time, one file per key in the
+            folder `<name>.stub` beside it, which a reinstall replaces;
+            shell/tool.sh reads log, log_format (name, args or pwd), touch,
+            stdout, cat, stderr, background, sleep, signal and exit.
+
+    Returns:
+        The installed, executable stub.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    installed = directory / name
+    shutil.copyfile(STUBS / stub, installed)
+    installed.chmod(0o755)
+    data = directory / f"{name}.stub"
+    shutil.rmtree(data, ignore_errors=True)
+    data.mkdir()
+    for key, value in behaviour.items():
+        (data / key).write_text(str(value), encoding="utf-8")
+    return installed
 
 
 def path_without(directory: Path, missing: str) -> str:

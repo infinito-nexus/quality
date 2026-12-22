@@ -11,11 +11,11 @@ from tests.integration.support import (
     TEST_DB,
     VULNERABLE_PIN,
     edit_yaml,
+    install_stub,
     path_with,
     report,
     rules_copy,
     rules_with_enforcers,
-    write_shim,
 )
 
 SECRET_RULE = "security.secret"
@@ -274,7 +274,7 @@ def test_a_broken_lockfile_next_to_a_vulnerable_one_is_still_a_partial_scan(targ
     ids=["database-error", "silent"],
 )
 def test_a_lockfile_scanner_failing_without_naming_a_file_still_stops_the_check(target, tmp_path, printed, message):
-    write_shim(tmp_path / "shims", "osv-scanner", f'echo "{printed}" >&2\nexit 127')
+    install_stub(tmp_path / "shims", "osv-scanner", "shell/tool.sh", {"stderr": f"{printed}\n", "exit": 127})
     target.write("package-lock.json", '{"name": "x", "lockfileVersion": 3, "packages": {"": {}}}\n')
     target.commit()
     result = target.check("--all", path_value=path_with(tmp_path / "shims"))
@@ -308,7 +308,7 @@ def test_a_lockfile_osv_scanner_does_not_confirm_is_a_partial_scan(target):
 def test_a_lockfile_osv_scanner_neither_confirms_nor_names_is_a_partial_scan(target, tmp_path, files, silent):
     shims = tmp_path / "shims"
     real = shutil.which("osv-scanner")
-    write_shim(shims, "osv-scanner", f'log=$(mktemp)\n"{real}" "$@" 2>"$log"\ncode=$?\ngrep -v "{silent}" "$log" >&2\nrm -f "$log"\nexit $code')
+    install_stub(shims, "osv-scanner", "shell/stderr-filter.sh", {"real": real, "silent": silent})
     target.write("seed.py", "x = 1\n")
     target.commit()
     target.git("checkout", "-q", "-b", "feature")

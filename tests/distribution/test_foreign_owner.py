@@ -4,7 +4,13 @@ import subprocess
 
 from quality.environment import trusted_worktree
 from quality.repo import hardened_env
-from tests.integration.support import Target, path_with, quality, rules_copy, write_shim
+from tests.integration.support import (
+    Target,
+    install_stub,
+    path_with,
+    quality,
+    rules_copy,
+)
 
 NOT_A_WORK_TREE = "not inside a git work tree"
 
@@ -18,7 +24,7 @@ def foreign_git(directory) -> str:
         PATH with a git first that treats every repository as owned by
         another user.
     """
-    write_shim(directory, "git", f'GIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec {shutil.which("git")} "$@"')
+    install_stub(directory, "git", "shell/exec-env.sh", {"env": "GIT_TEST_ASSUME_DIFFERENT_OWNER=1\n", "real": shutil.which("git")})
     return path_with(directory)
 
 
