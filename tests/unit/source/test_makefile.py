@@ -1,6 +1,11 @@
 import pytest
 
-from quality.generic.source.makefile import TARGET, Makefile, comment_schema, unsorted_targets
+from quality.generic.source.makefile import (
+    TARGET,
+    Makefile,
+    comment_schema,
+    unsorted_targets,
+)
 
 
 @pytest.mark.parametrize("line", ["all:", "build: deps", "clean::", "run: VAR := 1"])

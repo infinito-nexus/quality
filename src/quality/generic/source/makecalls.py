@@ -4,9 +4,19 @@ import re
 import yaml
 
 from quality.embedded.recipes import MAKE_VARIABLE, make_recipes
-from quality.embedded.workflow import LITERAL_STYLE, POSIX_SHELLS, default_shell, first_visit, mapping_items, mapping_value, scalar, sequence_items, step_shell
+from quality.embedded.workflow import (
+    LITERAL_STYLE,
+    POSIX_SHELLS,
+    default_shell,
+    first_visit,
+    mapping_items,
+    mapping_value,
+    scalar,
+    sequence_items,
+    step_shell,
+)
 from quality.gate import code_hit
-from quality.generic.source.commands import TOP, called, read
+from quality.generic.source.commands import TOP, Word, called, read
 from quality.generic.source.maketree import COMMAND_NAME, EXPANSION, MAKEFILES, Tree
 
 MAKES = frozenset({"make", "gmake"})
@@ -106,27 +116,42 @@ class Calls:
         Returns:
             As gaps(), for that call.
         """
-        goals, waiting = [], None
-        for word in words:
-            text = word.value
-            if waiting is not None:
-                place = self.moved(word) if waiting == "-C" else place
-                waiting = None
-            elif OTHER_FILE.match(text):
-                return []
-            elif FOLDER_OPTION.match(text):
-                word.text = FOLDER_OPTION.sub("", text, count=1)
-                waiting = None if word.text else "-C"
-                place = self.moved(word) if word.text else place
-            elif text in VALUE_OPTIONS:
-                waiting = text
-            else:
-                goals.append(word)
+        goals, folders = split_arguments(words)
+        for folder in folders:
+            place = self.moved(folder)
         return [word.line for word in goals if (name := goal_of(word.value)) and self.unmet(place, name, word.value)]
 
     def unmet(self, place: list, name: str, text: str) -> bool:
         assigned = name != text and any(name in self.tree.known[self.tree.group(path)].variables for path in place)
         return not assigned and self.tree.lacks(place, name)
+
+
+def split_arguments(words: list) -> tuple:
+    """
+    Args:
+        words: The arguments of a make call.
+
+    Returns:
+        The words that are no option, and the folders of its `-C` options;
+        neither where `-f` names a makefile of its own.
+    """
+    if any(OTHER_FILE.match(word.value) for word in words):
+        return [], []
+    goals, folders, waiting = [], [], None
+    for word in words:
+        folder = FOLDER_OPTION.match(word.value)
+        if waiting is not None:
+            waiting.append(word)
+            waiting = None
+        elif folder and folder.end() < len(word.value):
+            folders.append(Word(word.value[folder.end() :], word.line, word.end))
+        elif folder:
+            waiting = folders
+        elif word.value in VALUE_OPTIONS:
+            waiting = []
+        else:
+            goals.append(word)
+    return goals, folders
 
 
 def goal_of(text: str) -> str | None:
@@ -203,15 +228,28 @@ def workflow_steps(data: bytes) -> list:
     for _, job in mapping_items(mapping_value(root, "jobs")):
         listed = mapping_value(job, "steps")
         steps = sequence_items(listed) if first_visit(seen, id(listed)) else []
-        if any(foreign_checkout(step) for step in steps):
+        if any(map(foreign_checkout, steps)):
             continue
-        shells = (default_shell(job), default_shell(root))
+        shells, folders = (default_shell(job), default_shell(root)), [default_folder(job), default_folder(root)]
         for step in steps:
-            run = mapping_value(step, RUN)
-            if isinstance(run, yaml.ScalarNode) and step_shell(step, shells) in POSIX_SHELLS:
-                places = [scalar(mapping_value(step, WORKING_FOLDER)), default_folder(job), default_folder(root)]
-                found.setdefault(id(run), (run, next((place for place in places if place), None)))
+            run = posix_run(step, shells)
+            if run is not None:
+                places = filter(None, [scalar(mapping_value(step, WORKING_FOLDER)), *folders])
+                found.setdefault(id(run), (run, next(places, None)))
     return list(found.values())
+
+
+def posix_run(step: yaml.Node, shells: tuple) -> yaml.ScalarNode | None:
+    """
+    Args:
+        step: A step of a job.
+        shells: The default shell of the job and of the workflow.
+
+    Returns:
+        Its `run:` value where bash or sh runs it, else None.
+    """
+    run = mapping_value(step, RUN)
+    return run if isinstance(run, yaml.ScalarNode) and step_shell(step, shells) in POSIX_SHELLS else None
 
 
 def default_folder(scope) -> str | None:

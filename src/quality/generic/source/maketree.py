@@ -3,7 +3,12 @@ import re
 from dataclasses import dataclass, field
 
 from quality.gate import code_hit
-from quality.generic.source.makefile import PATH_MARKS, REFERENCE, Makefile, names_a_path
+from quality.generic.source.makefile import (
+    PATH_MARKS,
+    REFERENCE,
+    Makefile,
+    names_a_path,
+)
 
 MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 FOLDED_NAMES = frozenset(name.lower() for name in MAKEFILES)
@@ -38,15 +43,32 @@ class Known:
     def learn(self, makefile: Makefile) -> None:
         self.generated |= makefile.evaluates
         self.variables |= makefile.variables
-        for word in dict.fromkeys(word for rule in makefile.rules for word, _ in rule.names):
-            words = None if PATTERN in word else makefile.words(word)
-            self.defined.update(words or [])
-            self.generated |= words is None and not names_a_path(word)
-        for word in dict.fromkeys(word for word, _ in makefile.phony):
-            words = makefile.words(word)
-            self.declared.update(words or [])
-            self.computed |= words is None
+        defined, unknown = spelled(makefile, [word for rule in makefile.rules for word, _ in rule.names])
+        self.defined |= defined
+        self.generated |= not all(names_a_path(word) for word in unknown)
+        declared, unknown = spelled(makefile, [word for word, _ in makefile.phony])
+        self.declared |= declared
+        self.computed |= bool(unknown)
         self.needed.update(word for rule in makefile.rules for word in rule.needs)
+
+
+def spelled(makefile: Makefile, words: list) -> tuple:
+    """
+    Args:
+        makefile: One makefile.
+        words: Words of its target or .PHONY lines.
+
+    Returns:
+        The names they stand for, and the words whose names the file does
+        not tell.
+    """
+    names, unknown = set(), []
+    for word in dict.fromkeys(words):
+        found = None if PATTERN in word else makefile.words(word)
+        names.update(found or [])
+        if found is None:
+            unknown.append(word)
+    return names, unknown
 
 
 class Tree:
@@ -206,7 +228,7 @@ def ancestors(folder: str) -> list:
     return found
 
 
-def built_names(rule) -> set | None:
+def built_names(rule) -> set:
     """
     Args:
         rule: Rule of a makefile.
@@ -214,13 +236,14 @@ def built_names(rule) -> set | None:
     Returns:
         The words that read as a file the rule builds: those its recipe
         names, or without a recipe those an implicit rule links from an
-        object such as `name.o`; None where any target of it does, since the
-        recipe writes `$@` or every prerequisite is a path.
+        object such as `name.o`; every target of it where the recipe writes
+        `$@` or every prerequisite is a path.
     """
-    if any(OWN_NAME in line for line in rule.recipe) or (rule.needs and all(is_path(need) for need in rule.needs)):
-        return None
+    from_files = bool(rule.needs) and all(map(is_path, rule.needs))
+    if from_files or any(OWN_NAME in line for line in rule.recipe):
+        return {name for name, _ in rule.names}
     if rule.recipe:
-        return {name for line in rule.recipe for name in COMMAND_NAME.findall(line)}
+        return set(COMMAND_NAME.findall("\n".join(rule.recipe)))
     return {need.partition(".")[0] for need in rule.needs if "." in need}
 
 
@@ -242,11 +265,10 @@ def undeclared(makefile: Makefile, known: Known) -> list:
         return []
     first, built = {}, set()
     for rule in makefile.rules:
-        names = {name: line for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in known.declared}
-        found = built_names(rule) if names else set()
-        built |= names.keys() if found is None else names.keys() & found
-        for name, line in names.items():
+        names = [(name, line) for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in known.declared]
+        for name, line in names:
             first.setdefault(name, line)
+        built |= built_names(rule).intersection(name for name, _ in names)
     return [line for name, line in first.items() if name not in built]
 
 
@@ -262,14 +284,8 @@ def orphaned(makefile: Makefile, known: Known) -> list:
     """
     if known.generated:
         return []
-    lines = {}
-    for word, line in makefile.phony:
-        lines.setdefault(word, line)
-    return [
-        line
-        for word, line in lines.items()
-        if any(name not in known.defined and name not in known.needed for name in makefile.words(word) or [])
-    ]
+    lines, wanted = {word: line for word, line in reversed(makefile.phony)}, known.defined | known.needed
+    return [line for word, line in lines.items() if not wanted.issuperset(makefile.words(word) or [])]
 
 
 def phony_gaps(item, snapshot) -> list:

@@ -73,10 +73,21 @@ def read_env(text: str, template: bool) -> list:
             continue
         entry = Line(index + 1, kind_of(line, raw), line.removesuffix("\r"), raw.removesuffix("\r"))
         found.append(entry)
-        quote = entry.value.strip()[:1]
-        if entry.kind == ENTRY and quote in QUOTES and entry.value.count(quote) == 1 and last[quote] > index:
-            closing = quote
+        quote = open_quote(entry)
+        closing = quote if quote is not None and last[quote] > index else None
     return found
+
+
+def open_quote(entry: Line) -> str | None:
+    """
+    Args:
+        entry: A line.
+
+    Returns:
+        The quote its value opens and does not close.
+    """
+    quote = entry.value.strip()[:1]
+    return quote if entry.kind == ENTRY and quote in QUOTES and entry.value.count(quote) == 1 else None
 
 
 def broken_lines(text: str, template: bool) -> list:

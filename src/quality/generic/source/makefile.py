@@ -10,6 +10,8 @@ DEFINITION_END = re.compile(r"[ \t]*endef\b")
 EVALUATION = re.compile(r"\$[({]eval[ \t]")
 NESTING = re.compile(r"\$[({]|[(){}:=#;]")
 REFERENCE = re.compile(r"\$[({]([A-Za-z0-9_.-]+)[)}]")
+OPENERS = "({"
+CLOSERS = ")}"
 RECIPE = "\t"
 RECIPE_PREFIX = ".RECIPEPREFIX"
 SEARCH_PATH = "vpath "
@@ -58,6 +60,26 @@ def logical_lines(lines: list) -> list:
     return found
 
 
+def outer_marks(line: str) -> list:
+    """
+    Args:
+        line: One piece of a Makefile.
+
+    Returns:
+        The match of each `:`, `=`, `#` and `;` outside every `$( )`.
+    """
+    found, depth = [], 0
+    for mark in NESTING.finditer(line):
+        text = mark.group()
+        if text[-1] in OPENERS:
+            depth += 1
+        elif text in CLOSERS:
+            depth = max(depth - 1, 0)
+        elif depth == 0:
+            found.append(mark)
+    return found
+
+
 def split_rule(line: str) -> tuple | None:
     """
     Args:
@@ -68,22 +90,11 @@ def split_rule(line: str) -> tuple | None:
         without a comment, or None where the line opens no rule; a colon or
         `=` inside `$( )` counts for neither.
     """
-    depth, colon, stop = 0, None, len(line)
-    for mark in NESTING.finditer(line):
-        text = mark.group()
-        if text[-1] in "({":
-            depth += 1
-        elif text in ")}":
-            depth = max(depth - 1, 0)
-        elif depth == 0 and text == COMMENT:
-            stop = mark.start()
-            break
-        elif depth == 0 and colon is None:
-            if text != ":":
-                return None
-            colon = mark.start()
-    if colon is None or not line[:colon].strip():
+    marks = outer_marks(line)
+    colon = marks[0].start() if marks and marks[0].group() == ":" else 0
+    if not line[:colon].strip():
         return None
+    stop = next((mark.start() for mark in marks if mark.group() == COMMENT), len(line))
     needs = line[colon:stop].lstrip(":")
     return None if needs.startswith("=") else (line[:colon], needs)
 
@@ -146,11 +157,12 @@ class Makefile:
         target = TARGET.match(pieces[0])
         if target is not None:
             self.targets.append((target["name"], line))
-        names = [(word, line + place) for place, piece in enumerate([*pieces[:opened], head]) for word in piece.split()]
+        names = placed([*pieces[:opened], head], line)
+        rest = [needs, *pieces[opened + 1 :]]
         if names[0][0] == PHONY:
-            self.phony += [(word, line + place) for place, piece in enumerate([needs, *pieces[opened + 1 :]], start=opened) for word in uncommented([piece])]
+            self.phony += placed(rest, line + opened)
         elif ASSIGNMENT.fullmatch(needs.strip()) is None:
-            prerequisites, _, inline = " ".join([needs, *pieces[opened + 1 :]]).partition(";")
+            prerequisites, _, inline = " ".join(rest).partition(";")
             self.rules.append(Rule(line, names, prerequisites.split(), [inline] if inline.strip() else []))
 
     def words(self, word: str) -> list | None:
@@ -169,6 +181,18 @@ class Makefile:
         if values is None or any("$" in value for value in values):
             return None
         return [name for value in values for name in uncommented([value])]
+
+
+def placed(pieces: list, line: int) -> list:
+    """
+    Args:
+        pieces: The pieces of a continued line.
+        line: Line of the first one.
+
+    Returns:
+        (word, line) per word of them, comments left out.
+    """
+    return [(word, line + place) for place, piece in enumerate(pieces) for word in uncommented([piece])]
 
 
 def uncommented(pieces: list) -> list:
