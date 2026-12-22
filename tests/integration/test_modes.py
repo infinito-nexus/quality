@@ -260,7 +260,7 @@ def test_rule_of_the_fast_tier_checks_a_base_without_the_database(target, tmp_pa
     target.git("checkout", "-q", "-b", "feature")
     target.write("test_role.py", PRESENCE_TEST)
     target.commit()
-    every = target.check("--base", "main", "--rules", rules)
+    every = target.check("--base", "main", "--no-db-update", "--rules", rules)
     assert every.returncode == 2
     assert "no vulnerability database" in every.stderr
     result = target.check("--base", "main", "--json", "--rules", rules, "--rule", PRESENCE)
