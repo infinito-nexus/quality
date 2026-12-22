@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from quality import QualityError, db, modes
+from quality import QualityError, db, dbhome, modes
 from quality.environment import tool_environment
 from quality.legal import index
 from quality.process import Completed
@@ -349,13 +349,30 @@ def test_license_index_is_absent_without_a_bundle_or_an_index(tmp_path):
     assert index.read_index(bundle_at(tmp_path / "old", NOW)) is None
 
 
-def test_license_index_source_reads_a_legacy_bundle_after_copying_it(tmp_path):
-    cache = tmp_path / "cache"
-    licensed_bundle(cache / "quality" / "db", PACKAGES)
-    state = tmp_path / "state"
-    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(state), "HOME": str(tmp_path)}
+def legacy_environment(root: Path) -> dict:
+    return {"XDG_CACHE_HOME": str(root / "cache"), "XDG_STATE_HOME": str(root / "state"), "HOME": str(root)}
+
+
+def test_license_index_source_reads_a_legacy_bundle_before_and_after_its_copy(tmp_path, monkeypatch):
+    licensed_bundle(tmp_path / "cache" / "quality" / "db", PACKAGES)
+    environ = legacy_environment(tmp_path)
+    with monkeypatch.context() as patched:
+        patched.setattr(db, "tree_digest", lambda root: pytest.fail(f"hashed every database at {root}"))
+        assert index.source(None, environ)() == PACKAGES
+    assert not (tmp_path / "state").exists()
+    copied = dbhome.bundle_root(None, environ)
+    assert index.read_index(copied) == PACKAGES
+    index.write_index(tmp_path / "cache" / "quality" / "db", {})
     assert index.source(None, environ)() == PACKAGES
-    assert index.read_index(state / "quality" / "db") == PACKAGES
+
+
+def test_a_changed_license_index_is_refused_and_counts_as_none_in_a_legacy_bundle(tmp_path):
+    environ = legacy_environment(tmp_path)
+    index.write_index(licensed_bundle(tmp_path / "cache" / "quality" / "db", PACKAGES), {})
+    assert index.source(None, environ)() is None
+    index.write_index(licensed_bundle(tmp_path / "state" / "quality" / "db", PACKAGES), {})
+    with pytest.raises(QualityError, match="licence index .* does not match its digest"):
+        index.source(None, environ)()
 
 
 def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):

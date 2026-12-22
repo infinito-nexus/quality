@@ -68,6 +68,22 @@ def intact(root: Path) -> bool:
         return False
 
 
+def uncopied(root: Path, environ: dict) -> Path | None:
+    """
+    Args:
+        root: The default bundle directory, $XDG_STATE_HOME/quality/db.
+        environ: The caller's environment.
+
+    Returns:
+        legacy_location() while root does not exist, unverified and maybe
+        missing; None once root exists and where the legacy one is a link.
+    """
+    old = legacy_location(environ)
+    if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink():
+        return None
+    return old
+
+
 def migrate_legacy(root: Path, environ: dict) -> None:
     """
     Args:
@@ -78,8 +94,8 @@ def migrate_legacy(root: Path, environ: dict) -> None:
         QualityError: The state directory is a link, belongs to another user
             or is writable by others.
     """
-    old = legacy_location(environ)
-    if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink() or not intact(old):
+    old = uncopied(root, environ)
+    if old is None or not intact(old):
         return
     try:
         db.guard_cache(root.parent)
