@@ -130,7 +130,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`; core deleted its test in 88960418c3, since it only printed the open criteria and never failed. The rule reports a requirement whose state cannot be read: no box at all, or one Markdown does not know.
 - [x] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
 - [x] `lint/filesystem/test_filename_conventions.py` → `convention.upper-case-readme`.
-- [x] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting, and only `--all` judges the name, since a change does not name its branch.
+- [x] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting, and only a check of every file, as `--all` is, judges the name, since a change does not name its branch.
 - [x] `lint/repository/naming/test_test_file.py` → `convention.test-file-prefix`.
 - [x] `lint/repository/naming/test_test_files_location.py` → `convention.test-file-location`.
 - [x] `lint/repository/settings/test_claude_sorted.py` → `convention.claude-settings-order`.
