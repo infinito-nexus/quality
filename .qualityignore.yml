@@ -52,7 +52,7 @@
   paths: ["tests/unit"]
   reason: tests/unit mirrors the src/quality subpackages (deep/ for the deep tier, bots/ for quality.bots of requirement 014, export/ for quality.export of requirement 015) beside its flat module tests; moving those into subfolders changes every test id and is a refactor of its own
 - rule: clean.folder-items
-  paths: ["service/web/quality_web/locale"]
+  paths: ["locale"]
   reason: gettext reads every language from its own <code>/LC_MESSAGES directory under one locale root, so the 182 catalogs core extracts cannot be split across folders
 - rule: legal.foreign-origin
   paths: ["service/web/quality_web/templates/notices.html.j2"]

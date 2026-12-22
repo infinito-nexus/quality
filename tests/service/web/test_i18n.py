@@ -1,12 +1,16 @@
 import gettext
+import importlib.util
 import re
+import shutil
+from pathlib import Path
 
 from flask import url_for
 from quality_web import ERRORS, i18n
 
+from tests.service.support import ROOT
 from tests.service.webapp import build, headers
 
-TEMPLATES = i18n.LOCALE.parent / "templates"
+TEMPLATES = Path(i18n.__file__).parent / "templates"
 ARABIC = "فحص جودة الشيفرة"
 
 
@@ -43,6 +47,19 @@ def test_every_source_key_is_used_and_every_used_key_exists():
         used |= set(re.findall(r"""\bt\(["']([\w.]+)["']\s*[,)]""", template.read_text(encoding="utf-8")))
     used |= {"pending.queued", "pending.running"} | {f"error.{code}" for code in ERRORS}
     assert used == set(i18n.SOURCE)
+
+
+def test_the_catalogs_are_read_at_the_root_of_a_checkout_and_beside_the_code_in_the_image(tmp_path):
+    assert ROOT / "locale" == i18n.LOCALE
+    assert list(i18n.LOCALE.glob(f"*/LC_MESSAGES/{i18n.DOMAIN}.po"))
+    package = tmp_path / "app" / "quality_web"
+    (package / "locale").mkdir(parents=True)
+    for source, copy in ((i18n.__file__, "i18n.py"), (i18n.LOCALE / f"{i18n.DOMAIN}.yml", f"locale/{i18n.DOMAIN}.yml")):
+        shutil.copyfile(source, package / copy)
+    spec = importlib.util.spec_from_file_location("image_i18n", package / "i18n.py")
+    shipped = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shipped)
+    assert (package / "locale", i18n.SOURCE) == (shipped.LOCALE, shipped.SOURCE)
 
 
 def test_complete_requires_every_message_with_its_placeholders():

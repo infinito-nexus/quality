@@ -9,7 +9,7 @@ from markupsafe import Markup
 
 DOMAIN = "quality"
 DEFAULT = "en"
-LOCALE = Path(__file__).parent / "locale"
+LOCALE = next(folder / "locale" for folder in Path(__file__).resolve().parents if (folder / "locale").is_dir())
 SOURCE = json.loads((LOCALE / f"{DOMAIN}.yml").read_text(encoding="utf-8"))
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 RIGHT_TO_LEFT = frozenset({"R", "AL"})
