@@ -211,8 +211,11 @@ class Launcher:
         for tier in TIERS:
             with contextlib.suppress(FileNotFoundError):
                 for name in os.listdir(self.path("ledger", tier)):
-                    if os.path.lexists(self.path("reports", name)):
-                        os.rename(self.path("ledger", tier, name), self.path("claimed", job_file_name(tier, name[:32], name[:32])))
+                    link, entry = self.path("ledger", tier, name), job_file_name(tier, name[:32], name[:32])
+                    if os.path.lexists(self.path("reports", name)) and not touch_beneath(self.path("claimed"), entry):
+                        os.rename(link, self.path("claimed", entry))
+                    else:
+                        os.unlink(link)
         for kept in ("ledger", "unstored"):
             discard(self.state, kept)
 
