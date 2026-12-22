@@ -5,7 +5,7 @@ import re
 import yaml
 
 from quality.gate import code_hit
-from quality.generic.workflows import composed, entries, jobs_of, text_of
+from quality.generic.workflows import composed, entries, text_of
 from quality.ruledata import require
 
 NULL_TAG = "tag:yaml.org,2002:null"
@@ -13,7 +13,7 @@ ALPHANUMERIC = re.compile("[0-9A-Za-z](?!\ufe0f?\u20e3)")
 DISPATCH = "workflow_dispatch"
 SCHEDULE = "schedule"
 OTHER = "other"
-SCHEDULED_RUN = "github.event_name == 'schedule'"
+SCHEDULED_RUN = re.compile(r"github\.event(?:_name\s*[!=]=\s*'schedule'|\.schedule\b)")
 ROOT_FOLDER = "."
 WORDS = "[a-z0-9]+(?:-[a-z0-9]+)*"
 
@@ -69,6 +69,17 @@ def triggers(root) -> tuple:
     return {}, 1
 
 
+def distinct(nodes) -> list:
+    """
+    Args:
+        nodes: YAML nodes, of which aliases may repeat one.
+
+    Returns:
+        Each node once, in their order.
+    """
+    return list({id(node): node for node in nodes}.values())
+
+
 def shown_names(root) -> list:
     """
     Args:
@@ -80,14 +91,11 @@ def shown_names(root) -> list:
         workflow_dispatch. A node several aliases name counts once.
     """
     inputs = entries(entries(triggers(root)[0].get(DISPATCH)).get("inputs"))
-    found = [entries(root).get("name")] + [entries(spec).get("description") for spec in inputs.values()]
-    seen = set()
-    for job in jobs_of(root).values():
-        steps = job.get("steps")
-        found.append(job.get("name"))
-        if isinstance(steps, yaml.SequenceNode) and id(steps) not in seen:
-            seen.add(id(steps))
-            found += [entries(step).get("name") for step in steps.value]
+    jobs = [entries(job) for job in distinct(entries(entries(root).get("jobs")).values())]
+    lists = distinct(job["steps"] for job in jobs if isinstance(job.get("steps"), yaml.SequenceNode))
+    steps = distinct(step for listed in lists for step in listed.value)
+    found = [entries(root).get("name")] + [entries(spec).get("description") for spec in distinct(inputs.values())]
+    found += [node.get("name") for node in jobs] + [entries(step).get("name") for step in steps]
     return [node for node in found if named(node)]
 
 
@@ -115,7 +123,8 @@ def file_prefix(item, path: str, root) -> list:
     Returns:
         The line of its `on:` for a file name without the prefix, and for a
         scheduled workflow the line of a name that starts with the clock and
-        of a run-name that does not show the clock for scheduled runs only.
+        of a run-name that does not show the clock, or shows it for the runs
+        of another event too.
     """
     prefixes = setting(item, "prefixes")
     clock = setting(item, "clock")
@@ -126,9 +135,10 @@ def file_prefix(item, path: str, root) -> list:
         fields = entries(root)
         title = fields.get("name")
         run_name = fields.get("run-name")
+        shown = text_of(run_name)
         if text_of(title).startswith(clock):
             rows.append(row_of(title))
-        if clock not in text_of(run_name) or SCHEDULED_RUN not in text_of(run_name):
+        if clock not in shown or (len(events) > 1 and not SCHEDULED_RUN.search(shown)):
             rows.append(line if run_name is None else row_of(run_name))
     return rows
 
@@ -165,9 +175,8 @@ def branch_name(item, snapshot) -> list:
 
     Returns:
         One finding on the root folder when the checked-out branch fits
-        neither. None without a branch, as in CI, and none for a change: its
-        author names the branch before it, so only a check of every file
-        judges the name.
+        neither. None on a detached commit, as a pull request in CI is, and
+        none unless every file is checked: a change does not name its branch.
     """
     branch = snapshot.repo.branch() if len(item.files) == len(snapshot.files) else None
     forms = [rf"(?:{'|'.join(setting(item, 'prefixes'))})(?:/{WORDS})+", *setting(item, "others")]

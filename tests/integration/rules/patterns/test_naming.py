@@ -7,8 +7,8 @@ FIXTURES = ROOT / "tests" / "unit" / "fixtures" / "naming"
 LAYOUTS = [
     (
         "convention.docs-only-documents",
-        ("docs/build.py", "docs/api/render.sh", "docs/data.json"),
-        ("docs/guide.md", "docs/index.HTML", "docs/img/flow.svg", "docs/.nocheck", "docs/conf.py", "tools/build.py", "service/docs/build.py"),
+        ("docs/build.py", "docs/api/render.sh", "docs/app.js"),
+        ("docs/guide.md", "docs/index.HTML", "docs/img/flow.svg", "docs/.nocheck", "docs/conf.py", "docs/Makefile", "docs/README", "docs/openapi.yml", "docs/theme.css", "tools/build.py", "service/docs/build.py"),
     ),
     (
         "convention.test-file-prefix",
@@ -66,7 +66,7 @@ def test_only_a_workflow_a_person_starts_needs_a_name_that_fits_the_menu(target)
 
 
 def test_the_prefix_of_a_workflow_file_names_its_trigger(target):
-    names = {"scheduled.yml": ("cron-a.yml", "call-a.yml"), "reusable.yml": ("call-b.yml", "entry-b.yml"), "manual.yml": ("entry-c.yml", "build.yaml"), "clock.yml": ("cron-d.yml",)}
+    names = {"scheduled.yml": ("cron-a.yml", "call-a.yml"), "reusable.yml": ("call-b.yml", "entry-b.yml"), "manual.yml": ("entry-c.yml", "build.yaml"), "clock.yml": ("cron-d.yml",), "nightly.yml": ("cron-e.yml",)}
     for source, paths in names.items():
         for path in paths:
             target.write(f".github/workflows/{path}", fixture(source))
@@ -90,7 +90,7 @@ def test_a_list_of_the_claude_settings_out_of_order_is_a_finding(target):
     assert rows(target, "convention.claude-settings-order", "--staged") == [(".claude/settings.json", 7), (".claude/settings.json", 13)]
 
 
-@pytest.mark.parametrize("text", ["", "[]", '{"permissions": {"allow": "a", "deny": [["b"], "a"]}}', "{broken", "[" * 20000])
+@pytest.mark.parametrize("text", ["", "[]", '{"permissions": {"allow": "a", "deny": [["b"], "a"]}}', "{broken", "[" * 20000, '{"permissions": {"allow": ["\\UFFFFFFFF"]}}', "name: \"\\UFFFFFFFF\"\n", "%YAML 1." + "1" * 5000 + "\n---\na: b\n"])
 def test_settings_of_another_shape_are_no_finding(target, text):
     target.write(".claude/settings.json", text)
     target.write(".github/workflows/entry-a.yml", text)
@@ -109,6 +109,9 @@ def test_settings_of_another_shape_are_no_finding(target, text):
         ("alert-autofix-261", True),
         ("release/2.1.0", True),
         ("main", True),
+        ("2.x", True),
+        ("123-fix-the-login", True),
+        ("revert-12-feature/ldap", True),
         ("feat/ldap", False),
         ("feature/LDAP", False),
         ("feature/ldap_login", False),
@@ -133,4 +136,12 @@ def test_neither_a_change_nor_a_detached_commit_is_judged_by_a_branch_name(targe
     assert rows(target, "convention.branch-name", "--staged") == []
     target.commit()
     target.git("checkout", "-q", "--detach")
+    assert rows(target, "convention.branch-name", "--all") == []
+
+
+def test_a_tag_of_the_same_name_does_not_change_the_name_of_a_branch(target):
+    target.write("a.txt", "a\n")
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature/ldap")
+    target.git("tag", "feature/ldap")
     assert rows(target, "convention.branch-name", "--all") == []

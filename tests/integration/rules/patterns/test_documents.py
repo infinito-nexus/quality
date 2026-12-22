@@ -40,7 +40,7 @@ def test_a_release_missing_in_a_package_changelog_is_found_when_only_the_changel
     target.start_feature("staged")
     target.write("CHANGELOG.md", RELEASES)
     target.stage()
-    assert rows(target, CHANGELOG, "--staged") == [("packaging/debian/changelog", None)]
+    assert rows(target, CHANGELOG, "--staged") == [("packaging/debian/changelog", 1)]
     target.write("packaging/debian/changelog", ENTRY.replace("1.0.0", "1.1.0") + "\n" + ENTRY)
     target.stage()
     assert rows(target, CHANGELOG, "--staged") == []

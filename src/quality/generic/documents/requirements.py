@@ -5,8 +5,8 @@ from quality.generic.markdown import prose_lines
 
 SECTION = re.compile(r"##[ \t]+acceptance criteria\b", re.IGNORECASE)
 SECTION_END = re.compile(r"##?[ \t]")
-BOX = re.compile(r"[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+\S")
-BROKEN_BOX = re.compile("[ \t]*[-*+][ \t]*\\[[ \txX~\u2611\u2705\u2713\u2714\u2717\u2718-]{0,3}\\](?![(\\[:])")
+BOX = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+\S")
+BROKEN_BOX = re.compile("[ \t]*(?:[-*+]|\\d{1,9}[.)])[ \t]*\\[[ \txX~\u2611\u2705\u2713\u2714\u2717\u2718-]{0,3}\\](?![(\\[:])")
 
 
 def criteria_lines(text: str) -> list:

@@ -1,32 +1,56 @@
+import bisect
 import re
 
 from quality.gate import code_hit
+from quality.generic.markdown import LINE_BREAK
 from quality.ruledata import gitignore_spec, require
 
-RELEASE = re.compile(r"##[ \t]+\[?v?(\d+(?:\.\d+)+[^\]\s]*)(?:\]|\s|$)")
+RELEASE = re.compile(r"#{1,3}[ \t]+\[?v?(\d+(?:\.\d+)+[^\]\s]*)(?:\]|\s|$)")
 ARCHIVED = re.compile(r"v?(\d+(?:\.\d+)+)(?:-[^/]*)?\.md")
-DEBIAN_ENTRY = re.compile(r"[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) ")
+DEBIAN_ENTRY = re.compile(r"[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) (?!UNRELEASED\b)")
 RPM_ENTRY = re.compile(r"\* .*\d")
 RPM_VERSION = re.compile(r"(?:\d+:)?\d[^\s:]*")
 RPM_SECTION = "%changelog"
+RPM_FIELD = re.compile(r"Version:[ \t]*(\d[\w.~^+]{0,63})")
+RPM_MACRO = "%{version}"
 OLDER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)+) \(\d{4}-\d\d-\d\d\)")
+LEADING_ZEROS = re.compile(r"(?<!\d)0+(?=\d)")
+REPACKED = re.compile(r"[+~](?:dfsg|ds|repack|deb|ubuntu).*")
+NUMBERS = re.compile(r"\d{1,18}(?:\.\d{1,18})*")
+
+
+def plain(version: str) -> str:
+    return LEADING_ZEROS.sub("", version)
 
 
 def upstream(version: str) -> str:
     """
     Args:
-        version: Version of a package entry, such as `1:2.0~rc1-1`.
+        version: Version of a package entry, such as `1:2.0~rc1+dfsg-1`.
 
     Returns:
-        The version of the release it packages, without epoch and package
-        revision.
+        The version of the release it packages, without epoch, package
+        revision and the mark of a repacked source.
     """
     bare = version.rpartition(":")[2]
-    return (bare.rpartition("-")[0] or bare).replace("~", "-")
+    return plain(REPACKED.sub("", bare.rpartition("-")[0] or bare).replace("~", "-"))
+
+
+def rank(version: str) -> tuple:
+    """
+    Args:
+        version: Any version.
+
+    Returns:
+        A key that sorts releases by age, a pre-release such as `2.0-rc1`
+        before its release.
+    """
+    numbers = NUMBERS.match(version)
+    return (tuple(map(int, numbers[0].split("."))), numbers[0] == version) if numbers else ((), False)
 
 
 def released(text: str) -> set:
-    return {found[1] for found in map(RELEASE.match, text.splitlines()) if found}
+    return {plain(found[1]) for found in map(RELEASE.match, LINE_BREAK.split(text)) if found}
 
 
 def archived(paths: list, folder: str) -> set:
@@ -36,10 +60,10 @@ def archived(paths: list, folder: str) -> set:
         folder: The folder with one file per older release.
 
     Returns:
-        The versions those file names start with, without leading zeros.
+        The versions those file names start with.
     """
     names = [ARCHIVED.fullmatch(path[len(folder) + 1 :]) for path in paths if path.startswith(f"{folder}/")]
-    return {".".join(str(int(part)) for part in name[1].split(".")) for name in names if name}
+    return {plain(name[1]) for name in names if name}
 
 
 def entry_version(line: str, rpm: bool) -> str | None:
@@ -58,20 +82,39 @@ def packaged(text: str) -> tuple:
     Returns:
         Two maps of version to line: the releases with an entry of their own,
         and those a list of older releases such as `1.0.0 (2026-01-31)`
-        names. A spec file counts from its %changelog on.
+        names. A spec file counts from its %changelog on, and a Debian entry
+        once it is no longer UNRELEASED.
     """
-    lines = text.splitlines()
+    lines = LINE_BREAK.split(text)
     rpm = RPM_SECTION in lines
     start = lines.index(RPM_SECTION) if rpm else 0
+    field = next(filter(None, map(RPM_FIELD.match, lines[:start])), None)
     entries = {}
     older = {}
     for number, line in enumerate(lines[start:], start=start + 1):
-        version = entry_version(line, rpm)
+        version = entry_version(line.replace(RPM_MACRO, field[1]) if field else line, rpm)
         if version is not None:
             entries.setdefault(version, number)
         for listed in OLDER.findall(line):
-            older.setdefault(listed, number)
+            older.setdefault(plain(listed), number)
     return entries, older
+
+
+def forgotten(releases: set, places: dict) -> list:
+    """
+    Args:
+        releases: Every version the project released.
+        places: Version to line of a package changelog.
+
+    Returns:
+        Per release the package changelog lacks, the line of the next older
+        one, above which it belongs. A release older than every one of the
+        package was never packaged and counts as none.
+    """
+    known = sorted((rank(version), line) for version, line in places.items())
+    missing = sorted(rank(version) for version in releases - places.keys())
+    below = [bisect.bisect_left(known, (key,)) for key in missing]
+    return [known[index - 1][1] for index in below if index]
 
 
 def gaps(text: str, inline: set, older: set) -> list:
@@ -82,19 +125,18 @@ def gaps(text: str, inline: set, older: set) -> list:
         older: The versions its archive describes.
 
     Returns:
-        The line of each version no release has, and None per release the text
-        lacks. Where the text lists older releases, it keeps the entries of
-        CHANGELOG.md and lists the archive: an entry for an archived release
-        and a listed one CHANGELOG.md describes count too. A text without any
-        entry has no gap.
+        The line of each version no release has, and of the entry below each
+        release the text lacks. Where the text lists older releases, it keeps
+        the entries of CHANGELOG.md and lists the archive: an entry for an
+        archived release and a listed one CHANGELOG.md describes count too. A
+        text without any entry has no gap.
     """
     entries, listed = packaged(text)
     if not entries:
         return []
     window, archive = (inline, older) if listed else (inline | older, inline | older)
-    missing = [None] * len((inline | older) - entries.keys() - listed.keys())
     late = [listed[version] for version in listed if version not in archive and version not in entries]
-    return missing + [entries[version] for version in entries if version not in window] + late
+    return forgotten(inline | older, {**listed, **entries}) + [entries[version] for version in entries if version not in window] + late
 
 
 def package_changelogs(item, snapshot) -> list:

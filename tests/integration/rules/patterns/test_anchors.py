@@ -46,3 +46,12 @@ def test_a_nocheck_on_its_line_waives_a_lost_heading(target):
     target.write("README.md", f"# T\n\n[a](#gone) <!-- nocheck: {RULE} -- the site build adds this section -->\n[b](#gone)\n")
     target.stage()
     assert lost(target, "staged") == [("README.md", 4)]
+
+
+def test_a_heading_is_found_behind_a_byte_order_mark_and_an_unread_file_is_not_judged(target):
+    target.write("bom.md", "\ufeff# Title\n\n[a](#title)\n[b](#gone)\n")
+    (target.path / "wide.md").write_text("# Wide\n", encoding="utf-16")
+    (target.path / "link.md").symlink_to("wide.md")
+    target.write("README.md", "# T\n\n[a](wide.md#wide)\n[b](wide.md#gone)\n[c](link.md#wide)\n[d](link.md#gone)\n")
+    target.stage()
+    assert lost(target, "staged") == [("README.md", 4), ("bom.md", 4)]

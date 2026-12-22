@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 RUN = re.compile(r"`+")
+OPENER = re.compile(r"\\[\\`]|(?P<ticks>`+)")
 LITERAL = "\0"
 EDGE = "\1"
 MASKS = (LITERAL, EDGE)
@@ -26,7 +27,7 @@ TEMPLATE = re.compile(r"\{\{|\{%|<%")
 class Spans:
     """
     Args:
-        text: One line or paragraph.
+        text: One paragraph.
     """
 
     def __init__(self, text: str):
@@ -48,26 +49,24 @@ class Spans:
         return known[index] if index < len(known) else None
 
 
-def without_code(line: str) -> str:
+def code_ranges(text: str) -> list:
     """
     Args:
-        line: One line of prose.
+        text: One paragraph.
 
     Returns:
-        The line with every code span, its backticks included, blanked.
+        (start, end) of every code span, its backticks included. A backtick
+        behind a backslash opens none.
     """
-    spans = Spans(line)
-    kept = []
+    spans = Spans(text)
+    found = []
     position = 0
-    for found in RUN.finditer(line):
-        if found.start() < position:
-            continue
-        end = spans.closing(found.end(), len(found[0]))
-        if end is not None:
-            stop = end + len(found[0])
-            kept += [line[position : found.start()], " " * (stop - found.start())]
-            position = stop
-    return "".join(kept) + line[position:]
+    while mark := OPENER.search(text, position):
+        ticks = mark["ticks"]
+        end = spans.closing(mark.end(), len(ticks)) if ticks else None
+        position = mark.end() if end is None else end + len(ticks)
+        found += [] if end is None else [(mark.start(), position)]
+    return found
 
 
 class Reader:
@@ -162,7 +161,7 @@ def html_text(content: str) -> str:
     return MARKUP.sub(lambda found: html.unescape(found["entity"] or ""), content)
 
 
-def in_word(char: str) -> bool:
+def part_of_word(char: str) -> bool:
     """
     Args:
         char: A single character.
@@ -184,7 +183,7 @@ def flanks(before: str, after: str) -> tuple:
         Whether the run may open and whether it may close an emphasis, by the
         rules of CommonMark.
     """
-    return not (in_word(before) or after.isspace()), not (in_word(after) or before.isspace())
+    return not (part_of_word(before) or after.isspace()), not (part_of_word(after) or before.isspace())
 
 
 def unpaired(runs: list) -> list:

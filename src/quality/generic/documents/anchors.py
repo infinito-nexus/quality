@@ -5,6 +5,7 @@ from urllib.parse import unquote
 
 from quality.generic.documents.inline import TEMPLATE, Reader, html_text
 from quality.generic.markdown import (
+    CONTAINER,
     SKIPPED,
     link_targets,
     prose_lines,
@@ -13,10 +14,10 @@ from quality.generic.markdown import (
 )
 
 SUFFIX = ".md"
-CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
 HEADING = re.compile(r"#{1,6}(?:[ \t]+|$)")
 UNDERLINE = re.compile(r"(?:=+|-+)[ \t]*$")
 DEFINITION = re.compile(r"\[([^\[\]]+)\]:")
+GIVEN_ID = re.compile(r"\{:?[ \t]*#([\w.:-]+)[^{}]*\}[ \t]*$")
 HTML_HEADING = re.compile(r"<(/?)[hH][1-6](?:\s[^<>]*)?>")
 TAG = re.compile(r"<[A-Za-z][^<>]*>")
 NAMED = re.compile(r"(?<![\w-])(?:id|name)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", re.IGNORECASE)
@@ -159,17 +160,20 @@ def anchors(text: str) -> tuple:
 
     Returns:
         Every anchor a link may name in it, in lower case: those GitHub makes
-        from its headings and the `id` and `name` of its tags. Then whether a
+        from its headings, the `{#id}` behind a heading that sites such as
+        Docusaurus read, and the `id` and `name` of its tags. Then whether a
         template fills in a heading, whose anchor nobody knows from the text.
     """
     lines = [line for _, line in prose_lines(text)]
     prose = "\n".join(lines)
     reader = Reader(labels(lines))
+    marked = marked_headings(lines)
     elements = html_headings(prose)
     given = Numbered()
-    for shown in [*map(reader.read, marked_headings(lines)), *map(html_text, elements)]:
+    for shown in [*map(reader.read, marked), *map(html_text, elements)]:
         given.add(slug(shown))
-    return given.names | tag_names(prose), reader.templated or any(map(TEMPLATE.search, elements))
+    ids = {lowered(found[1]) for found in map(GIVEN_ID.search, marked) if found}
+    return given.names | ids | tag_names(prose), reader.templated or any(map(TEMPLATE.search, elements))
 
 
 class Pages:
@@ -187,12 +191,22 @@ class Pages:
             if suffix and rest:
                 self.templates.setdefault(name + SUFFIX, []).append(path)
 
-    def text(self, path: str) -> str:
-        return self.snapshot.data(path).decode("utf-8", "replace")
+    def text(self, path: str) -> str | None:
+        """
+        Args:
+            path: A Markdown file of the snapshot.
+
+        Returns:
+            Its text, or None for a link to another file and for content that
+            is no text.
+        """
+        data = None if path in self.snapshot.links else self.snapshot.text(path)
+        return None if data is None else data.decode("utf-8-sig", "replace")
 
     def anchors(self, path: str) -> tuple:
         if path not in self.known:
-            self.known[path] = anchors(self.text(path))
+            text = self.text(path)
+            self.known[path] = (set(), True) if text is None else anchors(text)
         return self.known[path]
 
     def holds(self, path: str, name: str) -> bool:
@@ -202,7 +216,7 @@ class Pages:
             name: An anchor in lower case.
 
         Returns:
-            Whether the file holds it, or may once it is rendered: a template
+            Whether the file holds it, or may: it cannot be read, a template
             fills in one of its headings, or a template of its name, such as
             README.md.j2 for every README.md, holds the anchor.
         """
@@ -289,6 +303,6 @@ def lost_anchors(item, snapshot, tree: tuple, index_pages: list) -> list:
     return [
         (path, number)
         for path in documents
-        for number, page, name in named_anchors(pages.text(path), path, tree, index_pages)
+        for number, page, name in named_anchors(pages.text(path) or "", path, tree, index_pages)
         if {path, page} & checked and page in snapshot.files and not pages.holds(page, name)
     ]

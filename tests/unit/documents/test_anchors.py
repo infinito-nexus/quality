@@ -9,7 +9,7 @@ from quality.generic.documents.anchors import anchors, fragment_of
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "anchors"
 LENGTH = 200_000
 BUDGET = 3.0
-OTHER_NAMES = {"custom", "myid", "myname", "mydiv", "upperid", "inner", "spanid", "para", "paraname", "anchorin"}
+OTHER_NAMES = {"custom", "custom-id", "myid", "myname", "mydiv", "upperid", "inner", "spanid", "para", "paraname", "anchorin"}
 SHOWN_AS_CODE_OR_COMMENT = {"in-a-comment", "indented-code"}
 EMPTY_HEADINGS = {"", "-1"}
 
@@ -26,6 +26,16 @@ def test_a_document_holds_every_anchor_github_made_from_it(name):
 def test_ids_and_names_of_tags_are_anchors_in_any_case():
     names, _ = anchors('<a id="One"></a>\n<A NAME=two>\n<p data-id="three" title="id">x</p>\n')
     assert names == {"one", "two"}
+
+
+def test_an_explicit_id_behind_a_heading_is_an_anchor_too():
+    names, _ = anchors("## Set up {#Setup .wide}\n\n## Run it {: #run }\n\n{#text} is no heading\n")
+    assert {"setup", "run"} < names
+    assert "text" not in names
+
+
+def test_a_code_block_that_opens_behind_a_list_or_quote_mark_ends():
+    assert anchors("- ```sh\n  # Code\n  ```\n\n# One\n\n> ~~~\n> # Code\n> ~~~\n\n1. ```\n   ```\n# Two\n")[0] == {"one", "two"}
 
 
 def test_a_heading_in_a_code_block_is_no_anchor():
@@ -89,8 +99,26 @@ def test_the_destination_of_a_link_is_read_without_its_title(line, targets):
 
 
 @pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        ("`a\n[x](b.md) c`\n[x](b.md)\n", [3]),
+        ("run `a\n\nor [x](b.md) and `c`\n", [3]),
+        ("- a ` b\n- [x](b.md) ` c\n", [2]),
+        ("Use \\` then [x](b.md) and \\` again\n", [1]),
+        ("`\\` [x](b.md) `c`\n", [1]),
+        ("<!-- [x](b.md)\n[x](b.md) -->\n[x](b.md) `<!--`\n[x](b.md)\n", [3, 4]),
+        ("a ` b\n```\ncode\n```\n[x](b.md) ` c\n", [5]),
+        ("a\u2028b\fc\r\n[x](b.md)\r\n", [2]),
+    ],
+    ids=["span-over-lines", "span-ends-with-paragraph", "span-ends-with-item", "escaped", "backslash-in-span", "comment", "fence-between", "line-breaks"],
+)
+def test_a_link_is_found_outside_code_and_comments_on_its_line(text, lines):
+    assert markdown.link_targets(text) == [(line, "b.md") for line in lines]
+
+
+@pytest.mark.parametrize(
     "piece",
-    ["[", "![", "]", "[a](", "](b", "](b(c)", "[a][", "`", "` `` ", "<h1", "<h1>", "<a id=", "<!--", "&amp", "_a ", "a_", "__", "\\", "> ", "- ", "x\n", "# x\n", "```\n", "[a]: b\n", '"', "#", " "],
+    ["[", "![", "]", "[a](", "](b", "](b(c)", "[a][", "`", "` `` ", "<h1", "<h1>", "<a id=", "<!--", "&amp", "_a ", "a_", "__", "\\", "> ", "- ", "x\n", "# x\n", "```\n", "[a]: b\n", '"', "#", " ", "{#", "{:", "\\`", "`x\n", "- ` ", "\n\n"],
 )
 @pytest.mark.parametrize("prefix", ["", "# "], ids=["prose", "heading"])
 def test_a_hostile_document_takes_linear_time(prefix, piece):

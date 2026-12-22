@@ -1,9 +1,15 @@
 import posixpath
 import re
 
-from quality.generic.documents.inline import without_code
+from quality.generic.documents.inline import code_ranges
+from quality.kinds import blank_spans
 
-FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
+LINE_BREAK = re.compile(r"\r?\n")
+BLOCK_BREAK = re.compile(r"\n(?=[ \t]*(?:\n|[>#|]|(?:[-*+]|\d{1,9}[.)])[ \t]))")
+CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
+FENCE = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+LINK_MIDDLE = "]("
 LINK = re.compile(r"!?\[[^\[\]]*\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 SKIPPED = ("http://", "https://", "//", "mailto:", "tel:", "ftp://", "ssh://")
@@ -21,16 +27,32 @@ def prose_lines(text: str) -> list:
     """
     found = []
     fence = None
-    for number, line in enumerate(text.splitlines(), start=1):
-        opening = FENCE.match(line)
+    for number, line in enumerate(LINE_BREAK.split(text), start=1):
         if fence is not None:
-            closing = opening and opening[1].startswith(fence) and line.strip() == opening[1]
-            fence = None if closing else fence
-        elif opening:
-            fence = opening[1]
+            mark = line.lstrip(" \t>").rstrip()
+            fence = None if mark.startswith(fence) and not mark.strip(fence[0]) else fence
+        elif opening := FENCE.match(line, CONTAINER.match(line).end()):
+            fence = opening[0]
         else:
             found.append((number, line))
     return found
+
+
+def linked_lines(text: str) -> list:
+    """
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        (line number, line) of every line, its code and its comments blanked.
+        A code span may run over the lines of its paragraph.
+    """
+    lines = [""] * (text.count("\n") + 1)
+    for number, line in prose_lines(text):
+        lines[number - 1] = line
+    prose = "\n".join(blank_spans(block, code_ranges(block)) for block in BLOCK_BREAK.split("\n".join(lines)))
+    shown = blank_spans(prose, [found.span() for found in COMMENT.finditer(prose)])
+    return list(enumerate(shown.split("\n"), start=1))
 
 
 def destination(raw: str) -> str:
@@ -55,10 +77,11 @@ def link_targets(text: str) -> list:
         text: A Markdown document.
 
     Returns:
-        (line, destination) of each inline link and image outside code blocks
-        and code spans.
+        (line, destination) of each inline link and image outside code blocks,
+        code spans and comments.
     """
-    return [(number, destination(found[1])) for number, line in prose_lines(text) for found in LINK.finditer(without_code(line))]
+    lines = linked_lines(text) if LINK_MIDDLE in text else []
+    return [(number, destination(found[1])) for number, line in lines if LINK_MIDDLE in line for found in LINK.finditer(line)]
 
 
 def resolved(folder: str, target: str) -> str:
