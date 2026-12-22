@@ -38,6 +38,24 @@
       builtin: workflow-file-prefix
       prefixes: {schedule: cron-, workflow_call: call-, other: entry-}
       clock: "\u23F0"
+- id: convention.package-changelog
+  severity: low
+  summary: Debian changelog or RPM %changelog misses a release of CHANGELOG.md or its archive, or names one they do not have
+  enforcer:
+    any:
+      builtin: package-changelog
+      size_guard: false
+      files: ["/CHANGELOG.md", "/docs/changelog/*.md", "**/debian/changelog", "*.spec"]
+      changelog: CHANGELOG.md
+      archive: docs/changelog
+      packages: ["**/debian/changelog", "*.spec"]
+- id: convention.requirement-state
+  severity: low
+  summary: Requirement does not show whether it is done; it needs a section "Acceptance Criteria" with a box [ ] or [x] per criterion
+  enforcer:
+    markdown:
+      builtin: requirement-state
+      files: ["/docs/requirements/**/[0-9][0-9][0-9]-*.md", "!000-template.md"]
 - id: convention.docs-only-documents
   severity: low
   summary: File under docs/ is no document, picture or diagram; keep the code that writes a page outside docs/

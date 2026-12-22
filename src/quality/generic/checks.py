@@ -3,7 +3,7 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
-from quality.generic.documents import anchors
+from quality.generic.documents import anchors, changelog, credits, requirements
 from quality.generic.naming import BUILTINS as NAMING_BUILTINS
 from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
 from quality.ruledata import require
@@ -139,6 +139,9 @@ BUILTINS = {
     **NAMING_BUILTINS,
     "name-pattern": name_pattern,
     "markdown-broken-link": broken_markdown_links,
+    "credit-mismatch": credits.credit_mismatches,
+    "package-changelog": changelog.package_changelogs,
+    "requirement-state": per_file(requirements.stateless),
     "markdown-unlinked-path": with_tree(markdown.unlinked_paths),
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
