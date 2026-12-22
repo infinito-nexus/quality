@@ -248,9 +248,8 @@ class Collector:
                 found += tagged(hits, tool)
                 snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
-        if tolerant and ownruff.TOOL in snapshot.uncovered:
-            failures.append(f"{ownruff.TOOL}: {snapshot.uncovered[ownruff.TOOL]}")
-        return once_per_gap([item for item in found if not isinstance(item, Skipped)]), [item for item in found if isinstance(item, Skipped)], failures
+        hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
+        return hits, [item for item in found if isinstance(item, Skipped)], failures + ownruff.failures_of(snapshot)
 
     def run_all(self, tools: list, snapshot) -> list:
         """

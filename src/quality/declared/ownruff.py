@@ -80,6 +80,17 @@ def uncover(bound: list, snapshot, reason: str) -> None:
     snapshot.uncovered[tool] = SEPARATOR.join(dict.fromkeys([*said, reason]))
 
 
+def failures_of(snapshot) -> list:
+    """
+    Args:
+        snapshot: Snapshot ruff ran on.
+
+    Returns:
+        What it left uncovered, as the failure of a tool on a base side.
+    """
+    return [f"{tool}: {reason}" for tool, reason in snapshot.uncovered.items() if tool == TOOL]
+
+
 def applies(bound: list, snapshot) -> bool:
     """
     Args:
