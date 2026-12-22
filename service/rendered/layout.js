@@ -13,6 +13,9 @@
   };
 
   const named = (element) => {
+    if (element === document.body) {
+      return "body";
+    }
     const steps = [];
     for (let at = element; at && at !== document.body; at = at.parentElement) {
       if (at.id) {
@@ -21,7 +24,7 @@
       const alike = at.parentElement ? [...at.parentElement.children].filter((other) => other.localName === at.localName) : [at];
       steps.unshift(alike.length > 1 ? `${at.localName}:nth-of-type(${alike.indexOf(at) + 1})` : at.localName);
     }
-    return steps.join(" > ") || "body";
+    return steps.join(" > ");
   };
 
   const rowsOf = (controls) => {

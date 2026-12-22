@@ -20,7 +20,7 @@ import mimetypes
 import os
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 HOST = "page.invalid"
 VIEWPORT = {"width": 1280, "height": 800}
@@ -31,6 +31,7 @@ LAYOUT_SEVERITY = "moderate"
 AXE_RUN = "() => axe.run(document, {resultTypes: ['violations']})"
 LAYOUT = Path(__file__).with_name("layout.js")
 LOOPBACK = "lo"
+UNKNOWN_TYPE = "application/octet-stream"
 
 
 def interfaces() -> set:
@@ -81,7 +82,8 @@ class Site:
             self.refused.add(route.request.url)
             route.abort()
             return
-        route.fulfill(body=path.read_bytes(), content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        kind, _encoding = mimetypes.guess_type(path.name)
+        route.fulfill(body=path.read_bytes(), content_type=UNKNOWN_TYPE if kind is None else kind)
 
 
 def judged_side(browser, folder: Path, out: Path, side: str) -> dict:
@@ -108,7 +110,7 @@ def judged_side(browser, folder: Path, out: Path, side: str) -> dict:
         target = out / page.removesuffix(".html")
         target.mkdir(parents=True, exist_ok=True)
         tab = context.new_page()
-        tab.goto(f"http://{HOST}/{page}", wait_until="load")
+        tab.goto(f"http://{HOST}/{quote(page)}", wait_until="load")
         tab.screenshot(path=target / f"{side}.png", full_page=True, animations="disabled")
         measured = tab.evaluate(layout)
         tab.evaluate(axe)
