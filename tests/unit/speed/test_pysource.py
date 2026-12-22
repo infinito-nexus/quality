@@ -19,7 +19,7 @@ LATIN = (FIXTURES / "latin.txt").read_bytes()
 
 @pytest.fixture
 def parses(monkeypatch):
-    pysource.parsed.cache_clear()
+    monkeypatch.setattr(pysource, "TREES", pysource.Trees())
     return called_with(monkeypatch, ast, "parse")
 
 
@@ -45,6 +45,15 @@ def test_text_and_bytes_that_read_differently_keep_their_own_tree(parses):
     assert pysource.tree_of(LATIN).body[0].value.value == "größer"
     assert pysource.tree_of(text.encode("utf-8")).body[0].value.value != pysource.tree_of(text).body[0].value.value
     assert len(parses) == 3
+
+
+def test_the_kept_trees_stay_within_their_length_and_never_push_each_other_out(parses, monkeypatch):
+    first, second, small = "a = 1  # first\n", "b = 2  # second\n", "c\n"
+    monkeypatch.setattr(pysource, "KEPT_LENGTH", len(first) + len(small))
+    for _rule in range(2):
+        for source in (first, second, small):
+            assert len(pysource.tree_of(source).body) == 1
+    assert parses == [first, second, small, second]
 
 
 def test_a_broken_file_raises_for_each_caller():
