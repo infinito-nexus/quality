@@ -5,6 +5,7 @@ import posixpath
 from quality import QualityError
 from quality.adapters.base import Command, all_files, known_path, relative
 from quality.gate import code_hit
+from quality.pysource import tree_of
 from quality.ruledata import require
 
 PYTHON_SUFFIXES = (".py", ".pyi", ".pyw", ".ipynb")
@@ -126,7 +127,7 @@ def imports_of(data: bytes) -> set | None:
     """
     try:
         source = data.decode("utf-8-sig")
-        tree = ast.parse(source)
+        tree = tree_of(source)
     except UNPARSED:
         return None
     names = set()

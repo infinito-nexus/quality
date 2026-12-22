@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass
 from functools import cached_property
 
+from quality.pysource import tree_of
+
 SOURCE_ROOTS = ("", "src/")
 TEST_MODULE = re.compile(r"(?:^|/)(?:tests?/|test_[^/]*\.py$|[^/]*_test\.py$|conftest\.py$)")
 TEST_FILE = re.compile(r"(?:^|/)(?:test_[^/]*|[^/]*_test)\.py$")
@@ -122,7 +124,7 @@ class Index:
             return None
         data = self.snapshot.text(path)
         try:
-            tree = ast.parse(data or b"")
+            tree = tree_of(data or b"")
         except (SyntaxError, ValueError, RecursionError):
             return None
         module = Module(path, package_of(path), {}, {}, {}, [])
