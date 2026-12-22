@@ -17,6 +17,7 @@ from quality.adapters.builtin import (
 )
 from quality.adapters.memory import sized
 from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
+from quality.baseside import comparing
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
 from quality.environment import (
@@ -327,7 +328,7 @@ def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan)
     Returns:
         The parent's soft findings without changed_only ones, plus its unused
         nochecks judged under the same ignore entries as the head side's.
-        Every rule runs, hard ones included.
+        Every rule of the session runs, hard ones included.
     """
     hits = session.collect(snapshot, paths, None, True)
     try:
@@ -372,7 +373,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     findings = [hit for hit in kept if ungated(hit)]
     soft = [hit for hit in kept if not ungated(hit)]
     if soft:
-        findings += new_hits(soft, plan_baseline(session, plan), added_lines(session, plan, soft))
+        findings += new_hits(soft, plan_baseline(comparing(session, soft), plan), added_lines(session, plan, soft))
     findings, undecided = split_unchecked(findings)
     unchecked = unchecked_of(plan.head, changed)
     scores = (architecture_of(findings), legal_of(findings, undecided))
