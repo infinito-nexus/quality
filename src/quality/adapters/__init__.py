@@ -250,13 +250,14 @@ class Collector:
             and its QualityError. The external tools run side by side while
             their memory estimates at the run's thread cap fit the budget
             measured now, after the snapshot export took its share of a tmpfs;
-            the builtin rules run after them in the calling thread.
+            the builtin rules run meanwhile in the calling thread.
         """
         resources = self.runtime.resources
         external = [(tool, bound) for tool, bound in tools if tool != BUILTIN]
         need = {tool: tool_need(tool, self.data.tool(tool), tool_threads(resources["threads"], len(all_files(bound)))) for tool, bound in external}
-        results = side_by_side(external, memory_budget(resources["memory_share"]), need.get, lambda tool, bound: self.attempt(tool, bound, snapshot))
-        return [results[tool] if tool in results else self.attempt(tool, bound, snapshot) for tool, bound in tools]
+        own = [(tool, bound) for tool, bound in tools if tool == BUILTIN]
+        results = side_by_side(external, own, memory_budget(resources["memory_share"]), need.get, lambda tool, bound: self.attempt(tool, bound, snapshot))
+        return [results[tool] for tool, _bound in tools]
 
     def attempt(self, tool: str, bound: list, snapshot) -> tuple:
         try:
