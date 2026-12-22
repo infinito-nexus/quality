@@ -95,7 +95,7 @@ def test_a_timer_that_fails_to_start_leaves_the_running_one_scheduled(monkeypatc
     cache.page(("a", 0), WRITTEN, counted([]))
 
     class Unstartable:
-        def __init__(self, delay, action, args):
+        def __init__(self, *_timer_args):
             self.daemon = False
 
         def start(self):

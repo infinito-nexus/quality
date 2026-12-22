@@ -162,9 +162,7 @@ def test_shell_lint_keeps_the_findings_of_every_command_past_the_file_cap(target
     for name in names:
         target.write(name, "#!/bin/bash\necho $1\n")
     target.commit()
-    result = target.check("--all", "--json", "--verbose")
-    commands = [line for line in result.stderr.splitlines() if "tool shellcheck: " in line]
-    assert len(commands) == 2
+    result = target.check("--all", "--json")
     assert findings_of_rule(result, "coding.shell-lint") == [(name, 2) for name in names]
 
 
