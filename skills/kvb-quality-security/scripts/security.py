@@ -17,6 +17,13 @@ Args:
         A shallow clone is refused, exit 2, until its history is whole.
         --line binds the row to that line's neighbourhood and is required
         when the line's text occurs more than once in the file.
+    accept --repo <root> --scan <report> --rule <rule_id> [--rule ...] --sha1 <40 hex> [--sha1 ...] --reason <one line>:
+        record every open hit of the report, the --json of a scan, that has
+        one of the rules and one of the line texts, a row per hit with its
+        own path, line and neighbours, each checked as one named by --path
+        and --line. A hit whose line changed, a rule or sha1 without an open
+        hit and a report of another repository exit 2, and nothing is
+        recorded.
 
 Environment:
     AGENTS_COUNCIL_ROOT, XDG_STATE_HOME, HOME: the council root and the
@@ -91,7 +98,7 @@ Inputs:
         reason, repo: the folder it was recorded in, repo_id: the root commit
         ids of its repository, origin: `<host>/<path>` of the origin remote
         without a credential, or the folder of a repository without one,
-        date),
+        date, with --scan also the finding's description),
         appended by accept to the ledger <council root>/security-accepted.jsonl
         that quality.agent.state names; a scan reads it and its kept copy
         below the host-only root, <state home>/agents-council. A row holds
@@ -116,8 +123,9 @@ Outputs:
         not covered and `+<rest> more` only when there are any. n = SAFE - 50
         * critical - 25 * high - 10 * medium - 2 * low, at least 0. Matched
         values are never printed. --json adds the counts per severity, every
-        location with its rule, sha1 and description, the accepted ones and
-        every file not covered.
+        location with its rule, sha1 and description, the accepted ones,
+        every file not covered and `repository`, the sha1 accept --scan knows
+        the repository by.
     `- <severity> <path>:<line> <rule>: <description>` below it for every
         finding that counts, not in --json, with NEW before the severity when
         no row of the ledger was accepted for its rule and line text or for
@@ -163,7 +171,7 @@ from typing import NamedTuple
 
 from launch import CEILING, DEADLINE, TIMEOUT, Budget, Incomplete, Stopped, medusa
 from ledger import accept, recorded, separated
-from memory import recalled
+from memory import annotated
 from shelf import shelf
 from staging import fail, git
 from sweep import scan
@@ -243,7 +251,7 @@ def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
     found = places()
-    own, others = recorded(root)
+    subject, own, others = recorded(root)
     tool = medusa(found.pins)
     if tool is None:
         return problem("medusa missing", args.json)
@@ -257,7 +265,7 @@ def main() -> int:
     except Uncovered as error:
         return problem(f"medusa never covers this diff, nothing cached: {error}", args.json)
     counted, passed = separated(every, {key for key, _row in own})
-    result = Result(scanned, recalled(counted, own, others), passed, missed)
+    result = Result(scanned, annotated(counted, own, others), passed, missed, subject)
     print(json.dumps(document(result)) if args.json else text(result))
     return exit_code(result.found)
 

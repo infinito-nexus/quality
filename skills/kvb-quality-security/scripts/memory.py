@@ -68,7 +68,7 @@ def summed(own: list[dict], others: list[dict]) -> dict:
     }
 
 
-def recalled(found: list[dict], own: list[Entry], others: list[Entry]) -> list[dict]:
+def annotated(found: list[dict], own: list[Entry], others: list[Entry]) -> list[dict]:
     """
     Args:
         found: The findings that count.

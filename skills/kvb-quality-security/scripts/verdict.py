@@ -46,12 +46,15 @@ class Result(NamedTuple):
         found: the findings that count.
         passed: the findings the accepted-findings ledger accepts.
         missed: the repository paths of the copied files medusa never takes up.
+        subject: what accept knows the scanned repository by, None for one
+            that cannot be identified.
     """
 
     scanned: int
     found: list
     passed: list
     missed: list
+    subject: str | None
 
 
 def plural(n: int, noun: str) -> str:
@@ -235,7 +238,7 @@ def document(result: Result) -> dict:
     counts, value = tally(result.found)
     return {
         "security": value, "files": result.scanned, **counts, "findings": result.found, "accepted": result.passed,
-        "not_covered": result.missed,
+        "not_covered": result.missed, "repository": result.subject,
     }
 
 

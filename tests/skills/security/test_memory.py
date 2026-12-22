@@ -154,3 +154,64 @@ class TestEarlier(MemoryCase):
         accepted = self.accept("--rule", "OWN", "--path", "app.py", "--sha1", found["sha1"], "--line", "1", "--reason", "a test key")
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         self.assertEqual(self.report("--json")["findings"], [])
+
+
+class TestAcceptScan(MemoryCase):
+    def setUp(self):
+        super().setUp()
+        self.replay(("key", hit("OWN", "Finds keys")), ("key", hit("OTHER", "Finds more")))
+        self.write("app.py", f"a\n{LINE}\nb\n")
+        self.write("new.py", f"{LINE}\nc\nkey = 2\n")
+        self.sha1 = hashlib.sha1(LINE.encode()).hexdigest()
+        self.saved = self.base / "report.json"
+        self.saved.write_text(json.dumps(self.report("--json")), encoding="utf-8")
+
+    def picked(self, rule: str, sha1: str, *flags: str) -> tuple[int, str, list[dict]]:
+        """
+        Returns:
+            How accept ends for the saved report, what it complains about and
+            the ledger's rows.
+        """
+        result = self.accept("--scan", str(self.saved), "--rule", rule, "--sha1", sha1, "--reason", "test keys", *flags)
+        ledger = self.base / "council" / "security-accepted.jsonl"
+        rows = ledger.read_text(encoding="utf-8").splitlines() if ledger.exists() else []
+        return result.returncode, result.stderr, [json.loads(row) for row in rows]
+
+    def test_one_call_records_a_row_of_its_own_for_every_open_hit_it_picks(self):
+        code, complaint, rows = self.picked("OWN", self.sha1)
+        self.assertEqual(code, 0, complaint)
+        around = {name: [hashlib.sha1(name.encode()).hexdigest()] for name in "abc"}
+        self.assertEqual(
+            [(row["rule"], row["path"], row["before"], row["after"][:1], row["description"]) for row in rows],
+            [("OWN", "app.py", around["a"], around["b"], "Finds keys"), ("OWN", "new.py", [], around["c"], "Finds keys")],
+        )
+        left = [(f["rule"], f["path"], f["line"]) for f in self.report("--json")["findings"]]
+        self.assertEqual(left, [("OTHER", "app.py", 2), ("OTHER", "new.py", 1), ("OWN", "new.py", 3), ("OTHER", "new.py", 3)])
+
+    def test_one_hit_that_changed_since_the_scan_keeps_every_other_from_being_recorded(self):
+        self.write("new.py", "c\nkey = 2\n")
+        code, complaint, rows = self.picked("OWN", self.sha1)
+        self.assertEqual((code, rows), (2, []))
+        self.assertIn("--sha1 is not the sha1 of line 1 of new.py", complaint)
+
+    def test_a_rule_or_a_line_text_without_an_open_hit_is_refused(self):
+        for rule, sha1, idle in (("ABSENT", self.sha1, "ABSENT"), ("OWN", "0" * 40, "0" * 40)):
+            with self.subTest(idle=idle):
+                code, complaint, rows = self.picked("OWN", self.sha1, "--rule", rule, "--sha1", sha1)
+                self.assertEqual((code, rows), (2, []))
+                self.assertIn(f"holds no open hit to accept for {idle}", complaint)
+
+    def test_a_report_of_another_repository_or_none_at_all_is_refused(self):
+        self.git("remote", "add", "origin", "https://example.org/one/other.git")
+        code, complaint, rows = self.picked("OWN", self.sha1)
+        self.assertEqual((code, rows), (2, []))
+        self.assertIn("was not taken in this repository", complaint)
+        self.saved.write_text('{"findings": [{"rule": "OWN"}]}', encoding="utf-8")
+        code, complaint, rows = self.picked("OWN", self.sha1)
+        self.assertEqual((code, rows), (2, []))
+        self.assertIn("is no JSON report of a scan", complaint)
+
+    def test_a_path_beside_a_report_is_refused(self):
+        code, complaint, rows = self.picked("OWN", self.sha1, "--path", "app.py")
+        self.assertEqual((code, rows), (2, []))
+        self.assertIn("leave out --path and --line", complaint)
