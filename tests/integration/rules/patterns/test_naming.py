@@ -110,6 +110,8 @@ def test_settings_of_another_shape_are_no_finding(target, text):
         ("release/2.1.0", True),
         ("main", True),
         ("2.x", True),
+        ("octocat-patch-1", True),
+        ("release-1.2", True),
         ("123-fix-the-login", True),
         ("revert-12-feature/ldap", True),
         ("feat/ldap", False),

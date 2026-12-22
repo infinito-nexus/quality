@@ -10,7 +10,7 @@ HEADING = re.compile(r"##+[ \t]")
 LINKED = re.compile(r"""\[([^\[\]]+)\]\((https?://[^()\[\]\s]+)(?:[ \t]+(?:"[^"]*"|'[^']*'))?\)""")
 BARE = re.compile(r"(?<!\])\*\*([^*\[\]]+)\*\*(?![(\]])")
 PERSON = re.compile(r"[A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)+")
-THING = re.compile(r"\b(?:Licen[cs]e|Source|Code|Project|Page|Website|Repository|Documentation|Team|Commons)\b")
+THING = re.compile(r"\b(?:Licen[cs]e|Source|Code|Project|Website|Repository|Documentation|Team|Commons)\b")
 
 
 def people(line: str) -> list:

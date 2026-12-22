@@ -5,7 +5,7 @@ from quality.gate import code_hit
 from quality.generic.markdown import LINE_BREAK
 from quality.ruledata import gitignore_spec, require
 
-RELEASE = re.compile(r"#{1,3}[ \t]+\[?v?(\d+(?:\.\d+)+[^\]\s]*)(?:\]|\s|$)")
+RELEASE = re.compile(r"(?:##?[ \t]+\[?|###[ \t]+\[)v?(\d+(?:\.\d+)+[^\]\s]*)(?:\]|\s|$)")
 ARCHIVED = re.compile(r"v?(\d+(?:\.\d+)+)(?:-[^/]*)?\.md")
 DEBIAN_ENTRY = re.compile(r"[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) ")
 UNRELEASED = re.compile(r"(?m)^[a-z0-9][a-z0-9+.-]* \(([^()\s]+)\) UNRELEASED\b")
@@ -16,7 +16,8 @@ RPM_FIELD = re.compile(r"Version:[ \t]*(\d[\w.~^+]{0,63})")
 RPM_MACRO = "%{version}"
 OLDER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)+) \(\d{4}-\d\d-\d\d\)")
 LEADING_ZEROS = re.compile(r"(?<!\d)0+(?=\d)")
-REPACKED = re.compile(r"[+~](?:dfsg|ds|repack|deb|ubuntu).*")
+REPACKED = re.compile(r"[+~.](?:dfsg|ds|repack|deb|ubuntu).*|~(?!alpha|beta|rc|pre|dev|[ab]\d)[a-z].*")
+PLANNED = "unreleased"
 NUMBERS = re.compile(r"\d{1,18}(?:\.\d{1,18})*")
 
 
@@ -51,7 +52,14 @@ def rank(version: str) -> tuple:
 
 
 def released(text: str) -> set:
-    return {plain(found[1]) for found in map(RELEASE.match, LINE_BREAK.split(text)) if found}
+    """
+    Args:
+        text: The changelog of a project.
+
+    Returns:
+        The version of each heading, but for one it calls unreleased.
+    """
+    return {plain(found[1]) for found in map(RELEASE.match, LINE_BREAK.split(text)) if found and PLANNED not in found.string.lower()}
 
 
 def archived(paths: list, folder: str) -> set:
@@ -100,21 +108,23 @@ def packaged(text: str) -> tuple:
     return entries, older
 
 
-def forgotten(releases: set, places: dict) -> list:
+def forgotten(releases: set, places: dict, complete: bool) -> list:
     """
     Args:
         releases: Every version the project released.
         places: Version to line of a package changelog.
+        complete: Whether the package changelog lists its older releases too.
 
     Returns:
         Per release the package changelog lacks, the line of the next older
-        one, above which it belongs. A release older than every one of the
-        package was never packaged and counts as none.
+        one, above which it belongs. One older than every release of the
+        package was never packaged, unless the list of older ones lacks it;
+        then its line is that of the oldest.
     """
     known = sorted((rank(version), line) for version, line in places.items())
     missing = sorted(rank(version) for version in releases - places.keys())
     below = [bisect.bisect_left(known, (key,)) for key in missing]
-    return [known[index - 1][1] for index in below if index]
+    return [known[max(index - 1, 0)][1] for index in below if index or complete]
 
 
 def gaps(text: str, inline: set, older: set) -> list:
@@ -138,7 +148,7 @@ def gaps(text: str, inline: set, older: set) -> list:
     window, archive = (inline, older) if listed else (inline | older, inline | older)
     drafts = {upstream(version) for version in UNRELEASED.findall(text)}
     late = [listed[version] for version in listed if version not in archive and version not in entries]
-    return forgotten(inline | older, {**listed, **entries}) + [entries[version] for version in entries if version not in window | drafts] + late
+    return forgotten(inline | older, {**listed, **entries}, bool(listed)) + [entries[version] for version in entries if version not in window | drafts] + late
 
 
 def package_changelogs(item, snapshot) -> list:

@@ -4,7 +4,10 @@ import re
 import unicodedata
 
 RUN = re.compile(r"`+")
-OPENER = re.compile(r"\\[\\`]|(?P<ticks>`+)")
+OPENER = re.compile(r"\\[\\`<]|(?P<ticks>`+)|(?P<whole><!---?>)|(?P<alone>^ {0,3})?(?P<comment><!--(?!-?>))", re.MULTILINE)
+COMMENT_CLOSE = "-->"
+COMMENT_END = re.compile(COMMENT_CLOSE)
+BLOCK_END = re.compile(r"^[ \t]*#{1,6}[ \t].*$|\n(?=[> \t]*(?:\n|[#|]|(?:[-*+]|\d{1,9}[.)])[ \t]))", re.MULTILINE)
 LITERAL = "\0"
 EDGE = "\1"
 MASKS = (LITERAL, EDGE)
@@ -24,10 +27,23 @@ MARKUP = re.compile(rf"{TAG}|{ENTITY}")
 TEMPLATE = re.compile(r"\{\{|\{%|<%")
 
 
+def following(offsets: list, position: int) -> int | None:
+    """
+    Args:
+        offsets: Offsets in ascending order.
+        position: An offset.
+
+    Returns:
+        The first of them that is not in front of the position, or None.
+    """
+    index = bisect.bisect_left(offsets, position)
+    return offsets[index] if index < len(offsets) else None
+
+
 class Spans:
     """
     Args:
-        text: One paragraph.
+        text: Markdown text.
     """
 
     def __init__(self, text: str):
@@ -44,29 +60,53 @@ class Spans:
         Returns:
             Offset of the next run of the same length, or None without one.
         """
-        known = self.starts.get(length, [])
-        index = bisect.bisect_left(known, start)
-        return known[index] if index < len(known) else None
+        return following(self.starts.get(length, []), start)
 
 
-def code_ranges(text: str) -> list:
+class Hidden:
     """
     Args:
-        text: One paragraph.
-
-    Returns:
-        (start, end) of every code span, its backticks included. A backtick
-        behind a backslash opens none.
+        text: A Markdown document without its fenced code blocks.
     """
-    spans = Spans(text)
-    found = []
-    position = 0
-    while mark := OPENER.search(text, position):
+
+    def __init__(self, text: str):
+        self.text = text
+        self.spans = Spans(text)
+        self.comment_ends = [found.start() for found in COMMENT_END.finditer(text)]
+        self.block_ends = [*(found.end() for found in BLOCK_END.finditer(text)), len(text)]
+
+    def end(self, mark: re.Match) -> int | None:
+        """
+        Args:
+            mark: A match of OPENER.
+
+        Returns:
+            The offset behind the code span or comment it opens, or None where
+            it opens none. A comment that starts a line runs on without an end
+            mark; any other one, and a span, ends in its paragraph.
+        """
         ticks = mark["ticks"]
-        end = spans.closing(mark.end(), len(ticks)) if ticks else None
-        position = mark.end() if end is None else end + len(ticks)
-        found += [] if end is None else [(mark.start(), position)]
-    return found
+        if not ticks and not mark["comment"]:
+            return mark.end() if mark["whole"] else None
+        width = len(ticks or COMMENT_CLOSE)
+        closing = self.spans.closing(mark.end(), width) if ticks else following(self.comment_ends, mark.end())
+        if mark["alone"] is not None:
+            return len(self.text) if closing is None else closing + width
+        inside = closing is not None and closing < following(self.block_ends, mark.end())
+        return closing + width if inside else None
+
+    def ranges(self) -> list:
+        """
+        Returns:
+            (start, end) of every code span and comment.
+        """
+        found = []
+        position = 0
+        while mark := OPENER.search(self.text, position):
+            end = self.end(mark)
+            position = mark.end() if end is None else end
+            found += [] if end is None else [(mark.start(), end)]
+        return found
 
 
 class Reader:

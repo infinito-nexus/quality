@@ -15,7 +15,7 @@
       builtin: branch-name
       size_guard: false
       prefixes: [agent, chore, claude, cloud, codex, copilot, documentation, feature, fix, hotfix, update]
-      others: [main, master, trunk, develop, dev, staging, production, next, stable, gh-pages, 'v?\d+(?:\.(?:\d+|x))*', 'release/[a-z0-9.-]+', 'alert-autofix-\d+', 'revert-\d+-.+', '\d+-[a-z0-9-]+', '(?:dependabot|renovate|changeset-release|gh-readonly-queue)/.+', 'release-please--.+', pre-commit-ci-update-config]
+      others: [main, master, trunk, develop, dev, staging, production, next, stable, canary, gh-pages, 'v?\d+(?:\.(?:\d+|x))*', '(?:release|stable)[/-][a-z0-9.-]+', 'alert-autofix-\d+', 'revert-\d+-.+', '[A-Za-z0-9-]+-patch-\d+', '\d+-[a-z0-9-]+', '(?:dependabot|renovate|changeset-release|gh-readonly-queue)/.+', 'release-please--.+', pre-commit-ci-update-config]
 - id: convention.workflow-step-name
   severity: low
   summary: Name of a workflow, job or step, or description of a dispatch input, starts with a letter or digit instead of an emoji, or is longer than one line of a log
@@ -40,7 +40,7 @@
       clock: "\u23F0"
 - id: convention.package-changelog
   severity: low
-  summary: Debian changelog or RPM %changelog misses a release of CHANGELOG.md or its archive above this entry, or this entry names one they do not have
+  summary: Debian changelog or RPM %changelog misses a release of CHANGELOG.md or its archive next to this entry, or this entry names one they do not have
   enforcer:
     any:
       builtin: package-changelog
@@ -58,14 +58,14 @@
       files: ["/docs/requirements/**/[0-9][0-9][0-9]-*.md", "!000-template.md"]
 - id: convention.docs-only-documents
   severity: low
-  summary: File under docs/ is no document, picture, diagram or data of a page; keep code outside docs/
+  summary: File under docs/ is no document, picture, diagram or data of a page; keep scripts outside docs/
   file_level: true
   enforcer:
     any:
       builtin: name-pattern
       size_guard: false
       files: ["/docs/**"]
-      pattern: '^(?!(?:\.nocheck|\.nojekyll|\.gitkeep|\.gitignore|CNAME|CODEOWNERS|README|LICENSE|COPYING|NOTICE|Makefile|make\.bat|conf\.py)$)(?!.*\.(?i:mdx?|markdown|rst|adoc|asciidoc|org|tex|bib|txt|html?|pdf|docx?|pptx?|xlsx?|od[tps]|svg|eps|png|jpe?g|gif|webp|avif|ico|mp4|webm|drawio|excalidraw|puml|plantuml|mmd|dot|css|json|ya?ml|xml|csv|woff2?)$)'
+      pattern: '^(?!(?:\.nocheck|\.nojekyll|\.gitkeep|\.gitignore|CNAME|CODEOWNERS|README|LICENSE|COPYING|NOTICE|Makefile|make\.bat|conf\.py)$)(?!.*\.(?i:mdx?|markdown|rst|adoc|asciidoc|org|tex|bib|txt|html?|pdf|docx?|pptx?|xlsx?|od[tps]|svg|eps|png|jpe?g|gif|webp|avif|ico|mp4|webm|drawio|excalidraw|puml|plantuml|mmd|dot|ipynb|css|json|ya?ml|toml|xml|csv|woff2?)$)'
 - id: convention.test-file-prefix
   severity: low
   summary: Python file under tests/ starts neither with test_ nor with an underscore, the mark of a helper module

@@ -1,14 +1,15 @@
 import posixpath
 import re
 
-from quality.generic.documents.inline import code_ranges
+from quality.generic.documents.inline import Hidden
 from quality.kinds import blank_spans
 
 LINE_BREAK = re.compile(r"\r?\n")
-BLOCK_BREAK = re.compile(r"\n(?=[ \t]*(?:\n|[>#|]|(?:[-*+]|\d{1,9}[.)])[ \t]))")
 CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
 FENCE = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
-COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+QUOTE = re.compile(r"[ \t]*>")
+BLANKS = " \t"
+QUOTE_MARKS = " \t>"
 LINK_MIDDLE = "]("
 LINK = re.compile(r"!?\[[^\[\]]*\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
@@ -23,16 +24,19 @@ def prose_lines(text: str) -> list:
 
     Returns:
         (line number, line) of every line outside a fenced code block, the
-        fence lines left out.
+        fence lines left out. A block in a quote ends with the quote.
     """
     found = []
     fence = None
+    margin = BLANKS
     for number, line in enumerate(LINE_BREAK.split(text), start=1):
+        if margin == QUOTE_MARKS and not QUOTE.match(line):
+            fence, margin = None, BLANKS
         if fence is not None:
-            mark = line.lstrip(" \t>").rstrip()
+            mark = line.lstrip(margin).rstrip()
             fence = None if mark.startswith(fence) and not mark.strip(fence[0]) else fence
         elif opening := FENCE.match(line, CONTAINER.match(line).end()):
-            fence = opening[0]
+            fence, margin = opening[0], QUOTE_MARKS if ">" in line[: opening.start()] else BLANKS
         else:
             found.append((number, line))
     return found
@@ -50,9 +54,8 @@ def linked_lines(text: str) -> list:
     lines = [""] * (text.count("\n") + 1)
     for number, line in prose_lines(text):
         lines[number - 1] = line
-    prose = "\n".join(blank_spans(block, code_ranges(block)) for block in BLOCK_BREAK.split("\n".join(lines)))
-    shown = blank_spans(prose, [found.span() for found in COMMENT.finditer(prose)])
-    return list(enumerate(shown.split("\n"), start=1))
+    prose = "\n".join(lines)
+    return list(enumerate(blank_spans(prose, Hidden(prose).ranges()).split("\n"), start=1))
 
 
 def destination(raw: str) -> str:

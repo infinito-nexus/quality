@@ -38,6 +38,11 @@ def test_a_code_block_that_opens_behind_a_list_or_quote_mark_ends():
     assert anchors("- ```sh\n  # Code\n  ```\n\n# One\n\n> ~~~\n> # Code\n> ~~~\n\n1. ```\n   ```\n# Two\n")[0] == {"one", "two"}
 
 
+def test_a_code_block_in_a_quote_ends_with_the_quote_and_no_other_one():
+    assert anchors("> ```sh\n> # Code\n\n# One\n")[0] == {"one"}
+    assert anchors("```md\n> ```sh\n> ```\n# Code\n```\n# Two\n")[0] == {"two"}
+
+
 def test_a_heading_in_a_code_block_is_no_anchor():
     text = "````md\n```\n# Inner\n```\n# Still code\n````\n# Outer\n~~~\n# Tilde\n``` x\n~~~\n"
     assert anchors(text)[0] == {"outer"}
@@ -109,8 +114,12 @@ def test_the_destination_of_a_link_is_read_without_its_title(line, targets):
         ("<!-- [x](b.md)\n[x](b.md) -->\n[x](b.md) `<!--`\n[x](b.md)\n", [3, 4]),
         ("a ` b\n```\ncode\n```\n[x](b.md) ` c\n", [5]),
         ("a\u2028b\fc\r\n[x](b.md)\r\n", [2]),
+        ("Write <!-- and \\<!-- there\n\n[x](b.md)\n", [3]),
+        ("<!-->\n[x](b.md)\n<!-- `a\n\n[x](b.md) -->\n[x](b.md) and `c`\n<!--\n\n[x](b.md)\n", [2, 6]),
+        ("## The ` key\nuse [x](b.md) and `d`\n", [2]),
+        ("> a `b\n> c` [x](b.md) `d`\n", [2]),
     ],
-    ids=["span-over-lines", "span-ends-with-paragraph", "span-ends-with-item", "escaped", "backslash-in-span", "comment", "fence-between", "line-breaks"],
+    ids=["span-over-lines", "span-ends-with-paragraph", "span-ends-with-item", "escaped", "backslash-in-span", "comment", "fence-between", "line-breaks", "lone-comment-marks", "comments-that-start-a-line", "heading-ends-block", "quoted-span"],
 )
 def test_a_link_is_found_outside_code_and_comments_on_its_line(text, lines):
     assert markdown.link_targets(text) == [(line, "b.md") for line in lines]
@@ -118,7 +127,7 @@ def test_a_link_is_found_outside_code_and_comments_on_its_line(text, lines):
 
 @pytest.mark.parametrize(
     "piece",
-    ["[", "![", "]", "[a](", "](b", "](b(c)", "[a][", "`", "` `` ", "<h1", "<h1>", "<a id=", "<!--", "&amp", "_a ", "a_", "__", "\\", "> ", "- ", "x\n", "# x\n", "```\n", "[a]: b\n", '"', "#", " ", "{#", "{:", "\\`", "`x\n", "- ` ", "\n\n", "a"],
+    ["[", "![", "]", "[a](", "](b", "](b(c)", "[a][", "`", "` `` ", "<h1", "<h1>", "<a id=", "<!--", "&amp", "_a ", "a_", "__", "\\", "> ", "- ", "x\n", "# x\n", "```\n", "[a]: b\n", '"', "#", " ", "{#", "{:", "\\`", "`x\n", "- ` ", "\n\n", "a", "<!-- ", "\n<!--", "-->", "> `", "> ```\n"],
 )
 @pytest.mark.parametrize("prefix", ["", "# ", "# {#"], ids=["prose", "heading", "explicit-id"])
 def test_a_hostile_document_takes_linear_time(prefix, piece):

@@ -171,7 +171,7 @@ enabled: false
 
 These conventions on names and documents come from core's tests ([requirement 017](docs/requirements/rules/017-generic-checks-from-core.md)):
 
-- `convention.docs-only-documents`: `docs/` holds documents, pictures, diagrams and the data of a page, but no code apart from the `conf.py` and `Makefile` of Sphinx. A site with scripts of its own in `docs/` turns the rule off.
+- `convention.docs-only-documents`: `docs/` holds documents, pictures, diagrams and the data of a page, but no scripts apart from the `conf.py` and `Makefile` of Sphinx. A site with scripts of its own in `docs/` turns the rule off.
 - `convention.test-file-prefix`: a Python file below `tests/` starts with `test_`, or with `_` for a helper. `conftest.py`, `tests/utils/` and `fixtures/` folders are free.
 - `convention.test-file-location`: a `test_*.py` lies below `tests/`.
 - `convention.branch-name`: the checked-out branch is named `<prefix>/<topic>`. Only a check of every file, as `--all` is, judges it, and never on a detached commit, as a pull request in CI is.
@@ -179,7 +179,7 @@ These conventions on names and documents come from core's tests ([requirement 01
 - `convention.workflow-dispatch-name`: the name of a workflow a person starts fits into the 25 characters of the menu.
 - `convention.workflow-file-prefix`: the file name says what starts the workflow: `cron-` for a schedule, `call-` for `workflow_call`, else `entry-`. The `run-name` of a scheduled workflow shows ⏰ for its scheduled runs only, and its `name` does not start with it.
 - `convention.claude-settings-order`: the lists of `.claude/settings.json` are in ascending order.
-- `convention.package-changelog`: a `debian/changelog` or RPM `%changelog` holds each release of `CHANGELOG.md` and of the file names in `docs/changelog/`, from its oldest entry on, and no other. A missing release is reported on the entry it belongs above, also when the change touches only `CHANGELOG.md`. An `UNRELEASED` entry may name a release to come.
+- `convention.package-changelog`: a `debian/changelog` or RPM `%changelog` holds each release of `CHANGELOG.md` and of the file names in `docs/changelog/`, from its oldest entry on, and no other. A missing release is reported on the next older entry, also when the change touches only `CHANGELOG.md`. An `UNRELEASED` entry may name a release to come.
 - `convention.requirement-state`: a `docs/requirements/**/NNN-*.md` has a section "Acceptance Criteria" with a box `[ ]` or `[x]` per criterion. An open box is a state and no finding; no box at all, or one such as `[]`, is one.
 
 `legal.credit-link-mismatch` reads the `## Credits` sections. It reports a person or project that is linked to another address than in more than half of its linked credits, or that stands there in bold without that link. A page below the same address is no other address, and a tie between two addresses is not reported.
