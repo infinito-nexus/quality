@@ -18,6 +18,7 @@ from quality import printable
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
 SAFE = 100
+AROUND = ("context", "before", "after")
 SHOWN = 5
 COUNTS = ("files_scanned", "lines_scanned")
 UNKNOWN = "?"
@@ -240,6 +241,18 @@ def document(result: Result) -> dict:
         "security": value, "files": result.scanned, **counts, "findings": result.found, "accepted": result.passed,
         "not_covered": result.missed, "repository": result.subject,
     }
+
+
+def opened(result: Result) -> dict:
+    """Returns:
+        document() with the number of accepted findings and of files not
+        covered in place of their lists and each finding without the hashes
+        around its line, which accept takes from the file itself.
+    """
+    full = document(result)
+    passed, missed = full.pop("accepted"), full.pop("not_covered")
+    hits = [{key: value for key, value in f.items() if key not in AROUND} for f in result.found]
+    return {**full, "accepted_count": len(passed), "not_covered_count": len(missed), "findings": hits}
 
 
 def place(f: dict) -> str:

@@ -244,3 +244,29 @@ class TestRules(MemoryCase):
 
     def test_an_empty_ledger_lists_no_rule(self):
         self.assertEqual(self.ranking(), [])
+
+
+class TestOpen(MemoryCase):
+    def test_only_counts_and_open_hits_are_printed_and_accept_takes_them(self):
+        self.replay(("key", hit("OWN", "Finds keys")))
+        self.write("app.py", f"{LINE}\nkey = 2\n")
+        self.write("notes.j2", "x\n")
+        sha1 = hashlib.sha1(LINE.encode()).hexdigest()
+        self.accept("--rule", "OWN", "--path", "app.py", "--sha1", sha1, "--line", "1", "--reason", "a test key")
+        found = self.report("--open")
+        [open_hit] = found.pop("findings")
+        self.assertEqual({key: open_hit[key] for key in ("rule", "path", "line")}, {"rule": "OWN", "path": "app.py", "line": 2})
+        self.assertEqual({name: count for name, count in found.items() if name != "repository"}, {
+            "security": 98, "files": 1, "critical": 0, "high": 0, "medium": 0, "low": 1, "info": 0, "accepted_count": 1, "not_covered_count": 1,
+        })
+        self.assertEqual([len(self.report("--json")[name]) for name in ("findings", "accepted", "not_covered")], [1, 1, 1])
+        saved = self.base / "open.json"
+        saved.write_text(json.dumps({**found, "findings": [open_hit]}), encoding="utf-8")
+        result = self.accept("--scan", str(saved), "--rule", "OWN", "--sha1", open_hit["sha1"], "--reason", "a counter")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.report("--open")["accepted_count"], 2)
+
+    def test_a_scan_without_a_score_says_why_as_json(self):
+        self.write("notes.j2", "x\n")
+        result = self.scan("--open", env=self.env)
+        self.assertEqual((json.loads(result.stdout)["security"], result.returncode), (None, 4))

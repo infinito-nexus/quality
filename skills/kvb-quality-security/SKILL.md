@@ -50,8 +50,9 @@ scans in the background, the log outside the repository.
   keep it accepted while those neighbours stay within ten lines, in order.
   A line finding needs `--line`; without it only a file-level finding is
   accepted, by the sha1 of the whole file. Several hits of one scan take
-  one call: save the `--json` report outside the repository and pass `--scan
-  <report> --rule <id> ... --sha1 <sha1> ...` without `--path` and `--line`;
+  one call: save the report of `--open`, which holds the counts and the open
+  hits alone, outside the repository and pass `--scan <report> --rule <id>
+  ... --sha1 <sha1> ...` without `--path` and `--line`;
   it accepts every open hit with one of the rules and one of the line texts,
   so name only what you reviewed. The row
   lands in the shared ledger `security-accepted.jsonl` under the council

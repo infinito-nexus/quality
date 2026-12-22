@@ -4,6 +4,7 @@ Args:
     --repo: git repository whose working tree holds the change.
     --base: git ref the change starts from.
     --json: print the figures as JSON instead of the line.
+    --open: print as JSON only the counts and the findings that count.
     --timeout: whole seconds, 1 to CEILING, each medusa scanner may spend on
         one file, handed to medusa as KNOB in place of any the caller set;
         default TIMEOUT.
@@ -18,12 +19,12 @@ Args:
         --line binds the row to that line's neighbourhood and is required
         when the line's text occurs more than once in the file.
     accept --repo <root> --scan <report> --rule <rule_id> [--rule ...] --sha1 <40 hex> [--sha1 ...] --reason <one line>:
-        record every open hit of the report, the --json of a scan, that has
-        one of the rules and one of the line texts, a row per hit with its
-        own path, line and neighbours, each checked as one named by --path
-        and --line. A hit whose line changed, a rule or sha1 without an open
-        hit and a report of another repository exit 2, and nothing is
-        recorded.
+        record every open hit of the report, the --json or --open of a scan,
+        that has one of the rules and one of the line texts, a row per hit
+        with its own path, line and neighbours, each checked as one named by
+        --path and --line. A hit whose line changed, a rule or sha1 without
+        an open hit and a report of another repository exit 2, and nothing
+        is recorded.
     rules:
         list the scanner's rules over the whole ledger, the most accepted
         first, to decide which to drop; it drops none.
@@ -128,7 +129,9 @@ Outputs:
         values are never printed. --json adds the counts per severity, every
         location with its rule, sha1 and description, the accepted ones,
         every file not covered and `repository`, the sha1 accept --scan knows
-        the repository by.
+        the repository by. --open leaves out the accepted ones, the files not
+        covered and the hashes around each finding and names the first two
+        by number, `accepted_count` and `not_covered_count`.
     `- <severity> <path>:<line> <rule>: <description>` below it for every
         finding that counts, not in --json, with NEW before the severity when
         no row of the ledger was accepted for its rule and line text or for
@@ -192,6 +195,7 @@ from verdict import (
     Unreadable,
     document,
     exit_code,
+    opened,
     plural,
     text,
 )
@@ -240,7 +244,9 @@ def options() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--base", required=True)
-    parser.add_argument("--json", action="store_true")
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument("--json", dest="form", action="store_const", const=document)
+    form.add_argument("--open", dest="form", action="store_const", const=opened)
     parser.add_argument("--timeout", type=seconds, default=TIMEOUT)  # nocheck: clean.default-value -- --timeout is optional by contract, TIMEOUT its documented value
     parser.add_argument("--deadline", type=seconds, default=DEADLINE)  # nocheck: clean.default-value -- --deadline is optional by contract, DEADLINE its documented value
     return parser.parse_args()
@@ -293,19 +299,19 @@ def main() -> int:
     subject, own, others = recorded(root)
     tool = medusa(found.pins)
     if tool is None:
-        return problem("medusa missing", args.json)
+        return problem("medusa missing", args.form is not None)
     print(f"security: medusa {tool[0]} from {tool[1]}", file=sys.stderr)
     try:
         scanned, every, missed = scan(tool[0], root, args.base, shelf(found.council), Budget(args.timeout, args.deadline))
     except Unreadable as error:
-        return problem(f"medusa report unreadable: {error}", args.json)
+        return problem(f"medusa report unreadable: {error}", args.form is not None)
     except Incomplete as error:
-        return problem(f"medusa run incomplete, nothing cached, {error}", args.json)
+        return problem(f"medusa run incomplete, nothing cached, {error}", args.form is not None)
     except Uncovered as error:
-        return problem(f"medusa never covers this diff, nothing cached: {error}", args.json)
+        return problem(f"medusa never covers this diff, nothing cached: {error}", args.form is not None)
     counted, passed = separated(every, {key for key, _row in own})
     result = Result(scanned, annotated(counted, own, others), passed, missed, subject)
-    print(json.dumps(document(result)) if args.json else text(result))
+    print(json.dumps(args.form(result)) if args.form else text(result))
     return exit_code(result.found)
 
 

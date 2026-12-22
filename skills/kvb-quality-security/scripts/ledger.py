@@ -195,7 +195,7 @@ def picked(parser: argparse.ArgumentParser, args: argparse.Namespace, here: Repo
     try:
         hits, repository = scanned(Path(args.scan))
     except (OSError, ValueError, KeyError, TypeError) as error:
-        parser.error(f"--scan {args.scan} is no JSON report of a scan ({type(error).__name__}): run the scan again with --json and save its output")
+        parser.error(f"--scan {args.scan} is no JSON report of a scan ({type(error).__name__}): run the scan again with --open and save its output")
     if repository != shared.subject(here):
         parser.error(f"--scan {args.scan} was not taken in this repository: run the scan again here")
     chosen = list({hit[:3]: hit for hit in hits if hit.rule in args.rule and hit.sha1 in args.sha1}.values())
