@@ -14,7 +14,8 @@ RULE_FILES = "*.y*ml"
 RULE_ID = re.compile(r"\bid['\"]?[ \t]*:[ \t]*['\"]?([^'\"\s#,}]+)")
 SAID = ("message", "description", "name")
 QUOTED = re.compile(r""""(?:.*"|.*)|`(?:.*`|.*)|(?<!\w)'(?:.*'(?!\w)|.*)""")
-NOISE = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2060-\u2064\ufeff\ufffd]")
+WHITE = " \t\r\n"
+REPLACED = "\ufffd"
 ESCAPE = re.compile(r"\\(?:u(?P<code>[0-9a-f]{4})|.)")
 LETTERS = re.compile(r"[^\W\d_]+(?:[-'][^\W\d_]+)*")
 JOINT = re.compile(r"[-']")
@@ -79,12 +80,14 @@ def unescaped(escape: re.Match) -> str:
 @functools.lru_cache(maxsize=4)
 def compared(source: str) -> tuple[str, frozenset[str]]:
     """Returns:
-        source in lower case, as it stands, without NOISE, which a scanner
-        may drop on reading, and with its escapes read, and every run of
-        letters and digits in that; worked out once for the hits of a file.
+        source in lower case, as it stands, without REPLACED and the
+        characters nobody sees, which a scanner may drop on reading, and
+        with its escapes read, and every run of letters and digits in that;
+        worked out once for the hits of a file.
     """
     text = source.casefold()
-    text = "\n".join([text, NOISE.sub("", text), ESCAPE.sub(unescaped, text).casefold()])
+    seen = "".join(char for char in text if char != REPLACED and (char in WHITE or char.isprintable()))
+    text = "\n".join([text, seen, ESCAPE.sub(unescaped, text).casefold()])
     return text, frozenset(RUN.findall(text))
 
 

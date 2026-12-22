@@ -133,7 +133,7 @@ def taken(report: Path, root: Path, end: str, seed: dict) -> None:
     """
     Raises:
         Usage when the seed's sha1 is not that of the line it names at the
-        range end: the report carries no base or commit, so its
+        range end: the report carries no repository, base or commit, so its
         line digests are what binds it to the audited tree, and a report of
         another repository, range or checkout never seeds this audit.
     """
