@@ -223,6 +223,19 @@ def test_claimed_jobs_show_as_running(harness):
     assert sorted(path.name for path in (harness.state / "reports").iterdir()) == [f"{ident(n)}.running" for n in (1, 2, 3)]
 
 
+def test_a_submission_is_gone_from_the_claimed_file_before_its_first_step(harness, monkeypatch):
+    sizes, storage = [], launcher.JobStorage
+
+    def watched(*details):
+        sizes.extend(path.stat().st_size for path in (harness.state / "claimed").iterdir())
+        return storage(*details)
+
+    monkeypatch.setattr(launcher, "JobStorage", watched)
+    harness.submit(1, text_job())
+    harness.run()
+    assert sizes == [0] and harness.report(1)["status"] == "done"
+
+
 def test_launcher_recovers(harness):
     harness.behaviour["containers"] = ["left-behind"]
     (harness.state / "claimed" / f"2-{ident(1)}.json").write_text(json.dumps(text_job()), encoding="utf-8")

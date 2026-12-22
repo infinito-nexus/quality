@@ -21,7 +21,7 @@ The role deploys the web app, an egress proxy, and an idle anchor of the scan im
 
 ## Rollback
 
-An older release takes over the store without a step on the host. The launcher keeps report data only in `reports/`, whose files every release deletes after `retention_hours`, and its job files in `claimed/`, which every release empties or sorts out when it starts.
+An older release takes over the store without a step on the host. The launcher keeps report data only in `reports/`, whose files every release deletes after `retention_hours`, and its job files in `claimed/`, which every release empties or sorts out when it starts. Until the reports of the newer release expire, v1.6.0 and v1.7.0 count them for every tier, so a busy store can look full to them for up to `retention_hours`. If the store has no free inode, these two cannot start on it: delete expired reports in `reports/` or restart the host.
 
 v1.6.0 and v1.7.0 also kept a second link to each report in `ledger/`, which no release before them deletes. The first run of a later release removes that directory. To go from one of these two straight back to v1.5.0 or older, stop the launcher's timer and delete `ledger/` in the state directory, or restart the host, which empties the state mount with every report in it.
 

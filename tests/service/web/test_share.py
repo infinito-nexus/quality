@@ -1,6 +1,6 @@
 import json
 
-from quality_web import i18n
+from quality_web import access, i18n
 
 from tests.service import webapp
 from tests.service.support import Harness, ident
@@ -41,6 +41,14 @@ def test_each_address_and_each_account_is_a_principal_of_its_own(tmp_path):
         for address in (ALICE, BOB):
             submit(app, address, **webapp.session_cookie(webapp.login(app, name=name)))
     assert len(principals(state)) == 6
+    for address in (ALICE, BOB):
+        submit(app, address, **webapp.session_cookie(webapp.login(app, name="dora", member=True)))
+    assert len(principals(state)) == 7
+
+
+def test_an_account_never_shares_with_an_address_of_the_same_text():
+    assert access.principal(b"secret", "address", ALICE) == access.principal(b"secret", "address", ALICE)
+    assert access.principal(b"secret", "address", ALICE) != access.principal(b"secret", "account", ALICE)
 
 
 def test_a_job_file_names_neither_the_address_nor_the_account(tmp_path):

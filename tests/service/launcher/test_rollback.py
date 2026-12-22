@@ -65,6 +65,26 @@ def test_a_store_of_an_earlier_release_without_a_free_inode_leaves_at_most_one_r
     assert sorted(tiers) == ["anonymous", "member", "member"]
 
 
+def test_a_report_with_both_its_job_file_and_its_ledger_link_is_charged_once(harness):
+    linked(harness, 1, "member")
+    harness.run()
+    once = launcher.reports.held(harness.state, harness.config["limits"]).total()
+    linked(harness, 2, "member")
+    (harness.state / "claimed" / f"0-{ident(2)}.json").write_text(json.dumps(TEXT_JOB), encoding="utf-8")
+    harness.run()
+    assert launcher.reports.held(harness.state, harness.config["limits"]).total() == 2 * once
+
+
+def test_a_job_an_earlier_release_left_running_on_a_full_store_shows_as_not_checked(harness, monkeypatch):
+    young = published(harness, 1, 1)
+    marker = harness.state / "reports" / f"{ident(2)}.running"
+    marker.touch()
+    bound_names(monkeypatch, launcher, harness.state, sum(1 for _path in harness.state.rglob("*")))
+    assert harness.run() == 1
+    assert young.exists() and not marker.exists()
+    assert (harness.state / "reports" / f"{ident(2)}.json").read_bytes() == b""
+
+
 def test_a_store_without_a_free_inode_expires_its_old_reports_and_then_takes_the_next_job(harness, monkeypatch):
     retention = harness.config["limits"]["retention_hours"]
     old = [published(harness, number, retention + 1) for number in range(1, 6)]

@@ -327,6 +327,7 @@ def callback():
         abort(503)
     if token is None:
         abort(403)
+    quality()["login"].logout(request.cookies.get(SESSION_COOKIE))
     response = redirect(url_for("pages.account"))
     response.delete_cookie(LOGIN_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     seconds = quality()["settings"]["limits"]["session_hours"] * 3600

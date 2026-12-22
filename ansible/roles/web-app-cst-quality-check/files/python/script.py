@@ -210,10 +210,11 @@ class Launcher:
 
     def adopt_ledger(self):
         discard(self.state, "unstored")
+        kept = {job_id_of(name) for name in os.listdir(self.path("claimed"))}
         for tier in TIERS:
             with contextlib.suppress(FileNotFoundError):
                 for name in os.listdir(self.path("ledger", tier)):
-                    if os.path.lexists(self.path("reports", name)):
+                    if name[:32] not in kept and os.path.lexists(self.path("reports", name)):
                         touch_beneath(self.path("claimed"), job_file_name(tier, name[:32], name[:32]))
                     os.unlink(self.path("ledger", tier, name))
         discard(self.state, "ledger")
@@ -225,7 +226,8 @@ class Launcher:
             if name.startswith(".") or (name.endswith(".running") and name[:32] in waiting):
                 os.unlink(os.path.join(published, name))
             elif name.endswith(".running") and name[:32] not in claimed:
-                make_entry(self.path("claimed"), job_file_name("anonymous", name[:32], name[:32]))
+                self.write_report(job_file_name("anonymous", name[:32], name[:32]), failed("interrupted"))
+                discard(published, name)
 
     def unfinished(self, name):
         return os.lstat(self.path("claimed", name)).st_size > 0 or os.path.lexists(self.marker(name))

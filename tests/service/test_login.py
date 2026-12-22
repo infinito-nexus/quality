@@ -332,6 +332,18 @@ def test_login_flow_is_single_use(provider):
     assert len(app.extensions["quality"]["login"].sessions) == 1
 
 
+def test_a_new_sign_in_ends_the_session_the_browser_had(provider):
+    app, _state, fake = provider
+    sessions = app.extensions["quality"]["login"].sessions
+    client = app.test_client()
+    sign_in(client, fake)
+    first = set(sessions)
+    sign_in(client, fake)
+    assert len(first) == len(sessions) == 1 and first.isdisjoint(sessions)
+    sign_in(app.test_client(), fake)
+    assert len(sessions) == 2
+
+
 def test_failed_callback_consumes_the_flow(provider):
     app, _state, fake = provider
     client = app.test_client(use_cookies=False)
