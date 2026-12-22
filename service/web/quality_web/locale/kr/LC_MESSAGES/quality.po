@@ -164,7 +164,7 @@ msgid "The submission was refused."
 msgstr ""
 
 msgctxt "quality:error.404"
-msgid "There is no such page or report. Old reports are deleted, and a new one is not kept while there is no room for it. You can submit it again later."
+msgid "There is no such page or report. Reports are deleted after a while, and sometimes there is no room for a new one. You can submit again later."
 msgstr ""
 
 msgctxt "quality:legal.english_only"

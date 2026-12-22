@@ -43,8 +43,8 @@ def test_a_run_stopped_before_any_change_ends_as_one_report_charged_to_its_own_t
         stopped = stop(harness, monkeypatch, number)
         harness.run()
         assert harness.report(1)["reason"] in (None, "interrupted"), number
-        assert set(launcher.reports.held(harness.state, harness.config["limits"], None)) == {("member", ident(1))}, number
+        assert set(launcher.reports.held(harness.state, harness.config["limits"])) == {("member", ident(1))}, number
         assert [path.name for path in (harness.state / "reports").iterdir()] == [f"{ident(1)}.json"], number
         assert not any(SUBMISSION in path.read_bytes() for path in harness.state.rglob("*") if path.is_file()), number
         number += 1
-    assert number > len(("adopt", "remove"))
+    assert number > 2

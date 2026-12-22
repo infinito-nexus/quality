@@ -44,7 +44,7 @@
   "legal.english_only": "This page exists in English and German only. The English text below applies as written.",
   "error.400": "The submission is not valid.",
   "error.403": "The submission was refused.",
-  "error.404": "There is no such page or report. Old reports are deleted, and a new one is not kept while there is no room for it. You can submit it again later.",
+  "error.404": "There is no such page or report. Reports are deleted after a while, and sometimes there is no room for a new one. You can submit again later.",
   "error.413": "The submission is larger than the upload limit.",
   "error.429": "Too many submissions right now. Please try again later.",
   "logout.limited": "You are logged out here. To log out of your account everywhere, please try again in an hour.",

@@ -34,13 +34,13 @@ def test_a_visitor_keeps_one_principal_over_a_restart(tmp_path):
 
 def test_each_address_and_each_account_is_a_principal_of_its_own(tmp_path):
     app, state = app_without_captcha(tmp_path)
-    for address in (ALICE, BOB, "2001:db8::1", "2001:db8::2"):
+    for address in (ALICE, BOB, "2001:db8::1", "2001:db8:0:ff::1", "2001:db8:1::1"):
         submit(app, address)
-    assert len(principals(state)) == 3
+    assert len(principals(state)) == 4
     for name in ("alice", "carol"):
         for address in (ALICE, BOB):
             submit(app, address, **webapp.session_cookie(webapp.login(app, name=name)))
-    assert len(principals(state)) == 5
+    assert len(principals(state)) == 6
 
 
 def test_a_job_file_names_neither_the_address_nor_the_account(tmp_path):

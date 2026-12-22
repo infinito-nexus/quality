@@ -89,7 +89,7 @@ class Spool:
             pass
         except ValueError:
             return "report", launcher.failed("not checked")
-        if any(name[2:34] == job_id for name in os.listdir(self.spool)):
+        if any(launcher.job_id_of(name) == job_id for name in os.listdir(self.spool)):
             return "queued", None
         if os.path.exists(os.path.join(self.reports, f"{job_id}.running")):
             return "running", None

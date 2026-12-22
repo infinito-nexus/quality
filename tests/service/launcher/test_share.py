@@ -62,11 +62,12 @@ def test_jobs_taken_at_the_same_time_share_one_room(harness):
 
 
 def test_ten_visitors_who_each_take_all_they_can_leave_room_for_the_next(harness):
-    writer = launcher.Launcher(harness.config)
+    limits = harness.config["limits"]
+    least = launcher.reports.charge(limits, 0)
     numbers = iter(range(100, 100 + TIER_REPORTS))
     for visitor in range(10):
         principal = ident(visitor)
-        while writer.has_room(launcher.job_file_name("anonymous", ident(1), principal), 0):
+        while launcher.reports.has_room(harness.state, limits, launcher.job_file_name("anonymous", ident(1), principal), least):
             keep(harness, (next(numbers),), principal)
     submit_as(harness, 11, BOB)
     harness.run()
@@ -104,8 +105,20 @@ def test_a_report_without_an_entry_counts_for_nobody_else(harness):
     for number in range(TIER_REPORTS // 2):
         (harness.state / "reports" / f"{ident(number)}.json").write_text("{}", encoding="utf-8")
     keep(harness, (60,), ALICE)
-    charges = launcher.reports.held(harness.state, harness.config["limits"], None)
+    charges = launcher.reports.held(harness.state, harness.config["limits"])
     cost = launcher.reports.charge(harness.config["limits"], 0)
     assert charges["anonymous", ALICE] == cost
     assert charges["anonymous", ident(0)] == cost
     assert {tier for tier, _principal in charges} == {"anonymous"}
+
+
+def test_a_report_may_fill_the_share_of_its_visitor_to_the_last_byte(harness):
+    limits = harness.config["limits"]
+    share = launcher.reports.allowance(limits, "anonymous", 0)
+    name = launcher.job_file_name("anonymous", ident(1), ALICE)
+    (harness.state / "claimed" / name).touch()
+    refusals = [launcher.reports.refusal(harness.state, limits, name, size) for size in (share, share + 1)]
+    keep(harness, (2,), ALICE)
+    rest = share - launcher.reports.charge(limits, 0)
+    refusals += [launcher.reports.refusal(harness.state, limits, name, size) for size in (rest, rest + 1)]
+    assert refusals == [None, "too large", None, "report storage full"]

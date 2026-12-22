@@ -45,15 +45,10 @@ class Login:
         self.metadata = None
         self.discovering = threading.Lock()
         self.discovery_failure = None
-        self.end_session_url = self.end_session() if self.available else None
 
     @property
     def available(self):
         return self.oidc is not None
-
-    def end_session(self):
-        query = urlencode({"client_id": self.oidc["client_id"], "post_logout_redirect_uri": self.oidc["logout_redirect"]})
-        return f"{self.oidc['end_session_endpoint']}?{query}"
 
     def fetch(self, url):
         response = requests.get(url, timeout=HTTP_TIMEOUT)
@@ -260,4 +255,5 @@ class Login:
         """
         with self.lock:
             self.sessions.pop(token or "", None)
-        return self.end_session_url
+        query = urlencode({"client_id": self.oidc["client_id"], "post_logout_redirect_uri": self.oidc["logout_redirect"]})
+        return f"{self.oidc['end_session_endpoint']}?{query}"

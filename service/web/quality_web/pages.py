@@ -17,7 +17,7 @@ from flask import (
 )
 
 from quality_web import i18n
-from quality_web.access import principal
+from quality_web.access import principal, site
 from quality_web.login import SessionsFull
 from quality_web.spool import SpoolFull
 
@@ -165,7 +165,7 @@ def submit_anonymous():
         checks.append(("host", urlsplit(job["url"]).hostname, limits["per_host_hour"]))
     if not quality()["limiter"].allow(checks):
         abort(429)
-    return enqueue("anonymous", job, "address", request.environ["quality.address"])
+    return enqueue("anonymous", job, "address", site(request.environ["quality.address"]))
 
 
 @pages.post("/account/submit")
@@ -291,7 +291,7 @@ def require_login():
         abort(404)
 
 
-def within_hourly(kind):
+def within_hourly_limit(kind):
     """
     Args:
         kind: "login" or "logout"; each has a limit and a count of its own.
@@ -306,7 +306,7 @@ def within_hourly(kind):
 @pages.get("/account/login")
 def login():
     require_login()
-    if not within_hourly("login"):
+    if not within_hourly_limit("login"):
         abort(429)
     flow_id, url = quality()["login"].start()
     response = redirect(url)
@@ -339,7 +339,7 @@ def logout():
     require_login()
     signed_in = current_user() is not None
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
-    if not signed_in and not within_hourly("logout"):
+    if not signed_in and not within_hourly_limit("logout"):
         response = make_response(render_template("message.html.j2", key="logout.limited"), 429)
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response

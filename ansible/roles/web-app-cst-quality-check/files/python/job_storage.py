@@ -99,11 +99,11 @@ def touch_beneath(root, name):
     return True
 
 
-def blank(directory, name):
+def make_entry(directory, name):
     """
     Args:
         directory: The launcher's directory of claimed jobs.
-        name: Claimed job whose submission goes while its name stays as the ledger entry of its report; anything but a regular file with a single link is replaced by an empty one, as far as there is room.
+        name: Job file that becomes the empty ledger entry of its report: a submission in it goes, and anything but a regular file with a single link is replaced by an empty one, as far as there is room.
     """
     try:
         handle = open_beneath(directory, (name,), os.O_WRONLY)

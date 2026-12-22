@@ -52,15 +52,15 @@ def test_concurrent_writers_keep_the_report_store_within_its_share(harness, monk
     harness.config["limits"]["state_bytes"] = share * launcher.reports.REPORT_SHARE * 100 // percent
     writer = launcher.Launcher(harness.config)
     meeting = threading.Barrier(2, timeout=1)
-    has_room = launcher.Launcher.has_room
+    has_room = launcher.reports.has_room
 
-    def crowded(self, *needed):
-        answer = has_room(self, *needed)
+    def crowded(*needed):
+        answer = has_room(*needed)
         with contextlib.suppress(threading.BrokenBarrierError):
             meeting.wait()
         return answer
 
-    monkeypatch.setattr(launcher.Launcher, "has_room", crowded)
+    monkeypatch.setattr(launcher.reports, "has_room", crowded)
     workers = [threading.Thread(target=store, args=(harness, writer, number, "member")) for number in (1, 2)]
     for worker in workers:
         worker.start()

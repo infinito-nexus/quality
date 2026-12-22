@@ -51,6 +51,10 @@ def job_file_name(tier, job_id, principal):
     return f"{TIERS.index(tier)}-{job_id}-{principal}.json"
 
 
+def job_id_of(name):
+    return name[2:34]
+
+
 def charged_to(name):
     """
     Args:
@@ -86,27 +90,25 @@ def stored_sizes(state):
     return Counter({match.group(1): entry.stat(follow_symlinks=False).st_size for match, entry in found if match and match.group(2) == "json"})
 
 
-def held(state, limits, left_out):
+def held(state, limits):
     """
     Args:
         state: The launcher's state directory.
         limits: The launcher's limits.
-        left_out: Job file name that is not counted, or None.
 
     Returns:
         Counter of the charge per (tier, principal): of every job file in claimed/, which is a running job or the ledger entry of a report, and of every report without one, which counts as an anonymous visitor of its own.
     """
     sizes = stored_sizes(state)
     jobs = [name for name in os.listdir(os.path.join(state, "claimed")) if JOB_FILE.match(name)]
-    jobs += [job_file_name("anonymous", report_id, report_id) for report_id in sizes.keys() - {name[2:34] for name in jobs}]
+    jobs += [job_file_name("anonymous", report_id, report_id) for report_id in sizes.keys() - {job_id_of(name) for name in jobs}]
     charges = Counter()
     for name in jobs:
-        if name != left_out:
-            charges[charged_to(name)] += charge(limits, sizes[name[2:34]])
+        charges[charged_to(name)] += charge(limits, sizes[job_id_of(name)])
     return charges
 
 
-def most(limits, tier, others):
+def allowance(limits, tier, others):
     """
     Args:
         limits: The launcher's limits.
@@ -120,22 +122,22 @@ def most(limits, tier, others):
     return (share - others) * limits["principal_percent"][tier] // 100
 
 
-def has_room(state, limits, name, size):
+def has_room(state, limits, name, more):
     """
     Args:
         state: The launcher's state directory.
         limits: The launcher's limits.
         name: Job file name.
-        size: Bytes of the job's report, 0 before it runs.
+        more: Bytes the job adds to the charge of its principal.
 
     Returns:
-        True when the job's principal may hold the report next to everything already charged to it.
+        True when the principal's charge stays within its allowance.
     """
     tier, principal = charged_to(name)
-    charges = held(state, limits, name)
+    charges = held(state, limits)
     mine = charges[tier, principal]
     others = sum(cost for (owner, _principal), cost in charges.items() if owner == tier) - mine
-    return mine + charge(limits, size) <= most(limits, tier, others)
+    return mine + more <= allowance(limits, tier, others)
 
 
 def refusal(state, limits, name, size):
@@ -143,14 +145,15 @@ def refusal(state, limits, name, size):
     Args:
         state: The launcher's state directory.
         limits: The launcher's limits.
-        name: Claimed job file name, for which claim() found room for the least charge.
+        name: Claimed job file name, which already counts the least charge.
         size: Bytes of the job's report.
 
     Returns:
         Reason not to store the report, or None.
     """
-    if size <= charge(limits, 0):
+    more = charge(limits, size) - charge(limits, 0)
+    if more == 0:
         return None
-    if size > most(limits, charged_to(name)[0], 0):
+    if size > allowance(limits, charged_to(name)[0], 0):
         return "too large"
-    return None if has_room(state, limits, name, size) else "report storage full"
+    return None if has_room(state, limits, name, more) else "report storage full"

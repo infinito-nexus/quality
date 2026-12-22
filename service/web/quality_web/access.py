@@ -6,6 +6,8 @@ import time
 from collections import Counter
 
 PRINCIPAL_KEY_LABEL = b"quality-check storage principal"
+SITE_PREFIX = 48
+
 
 def client_address(header):
     """
@@ -26,12 +28,24 @@ def client_address(header):
     return str(ipaddress.ip_network(f"{address}/64", strict=False))
 
 
+def site(address):
+    """
+    Args:
+        address: Client address as client_address returns it.
+
+    Returns:
+        The address, an IPv6 address as its /48: one line often holds hundreds of /64 networks, and each would else be a visitor of its own.
+    """
+    network = ipaddress.ip_network(address)
+    return str(network.supernet(new_prefix=SITE_PREFIX)) if network.version == 6 else address
+
+
 def principal(secret, kind, identity):
     """
     Args:
         secret: The web app's secret.
         kind: "address" or "account", so an account never shares with an address of the same text.
-        identity: The client address, or the user ID of the account.
+        identity: The client address as site() returns it, or the user ID of the account.
 
     Returns:
         32 hexadecimal digits that stand for the submitter in a job's file name; they stay the same over a restart and for longer than a report lives, and name nobody without the secret.

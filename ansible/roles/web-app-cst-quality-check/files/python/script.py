@@ -28,8 +28,8 @@ from job_storage import (
     CLEAN_ENV,
     LABEL,
     JobStorage,
-    blank,
     discard,
+    make_entry,
     touch_beneath,
     unmount,
 )
@@ -40,6 +40,7 @@ from reports import (
     TIERS,
     fits,
     job_file_name,
+    job_id_of,
 )
 
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -173,7 +174,7 @@ class Launcher:
         return os.path.join(self.state, *parts)
 
     def marker(self, name):
-        return self.path("reports", f"{name[2:34]}.running")
+        return self.path("reports", f"{job_id_of(name)}.running")
 
     def cli(self, *args, timeout):
         argv = [*self.config["container"], *args]
@@ -208,38 +209,39 @@ class Launcher:
             os._exit(143)
 
     def adopt_ledger(self):
+        discard(self.state, "unstored")
         for tier in TIERS:
             with contextlib.suppress(FileNotFoundError):
                 for name in os.listdir(self.path("ledger", tier)):
-                    link, entry = self.path("ledger", tier, name), job_file_name(tier, name[:32], name[:32])
-                    if os.path.lexists(self.path("reports", name)) and not touch_beneath(self.path("claimed"), entry):
-                        os.rename(link, self.path("claimed", entry))
-                    else:
-                        os.unlink(link)
-        for kept in ("ledger", "unstored"):
-            discard(self.state, kept)
+                    if os.path.lexists(self.path("reports", name)):
+                        touch_beneath(self.path("claimed"), job_file_name(tier, name[:32], name[:32]))
+                    os.unlink(self.path("ledger", tier, name))
+        discard(self.state, "ledger")
 
-    def sort_markers(self):
+    def sort_leftovers(self):
         published = self.path("reports")
-        claimed, waiting = ({name[2:34] for name in os.listdir(self.path(directory))} for directory in ("claimed", "spool"))
+        claimed, waiting = ({job_id_of(name) for name in os.listdir(self.path(directory))} for directory in ("claimed", "spool"))
         for name in os.listdir(published):
             if name.startswith(".") or (name.endswith(".running") and name[:32] in waiting):
                 os.unlink(os.path.join(published, name))
             elif name.endswith(".running") and name[:32] not in claimed:
-                blank(self.path("claimed"), job_file_name("anonymous", name[:32], name[:32]))
+                make_entry(self.path("claimed"), job_file_name("anonymous", name[:32], name[:32]))
+
+    def unfinished(self, name):
+        return os.lstat(self.path("claimed", name)).st_size > 0 or os.path.lexists(self.marker(name))
 
     def recover(self):
-        self.sort_markers()
+        self.sort_leftovers()
         claimed = self.path("claimed")
         for name in os.listdir(claimed):
             if not JOB_FILE.match(name):
                 discard(claimed, name)
-            elif os.lstat(os.path.join(claimed, name)).st_size or os.path.lexists(self.marker(name)):
+            elif self.unfinished(name):
                 self.write_report(name, failed("interrupted"))
                 self.settle(name)
 
     def settle(self, name):
-        blank(self.path("claimed"), name)
+        make_entry(self.path("claimed"), name)
         if not self.stopping:
             discard(*os.path.split(self.marker(name)))
 
@@ -249,7 +251,7 @@ class Launcher:
             if REPORT_FILE.match(entry.name) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
                 os.unlink(entry.path)
         for name in os.listdir(self.path("claimed")):
-            if not os.path.lexists(self.path("reports", f"{name[2:34]}.json")):
+            if not os.path.lexists(self.path("reports", f"{job_id_of(name)}.json")) and not self.unfinished(name):
                 discard(self.path("claimed"), name)
 
     def waiting(self):
@@ -260,7 +262,7 @@ class Launcher:
             if entry.name.startswith("."):
                 if modified < time.time() - STALE_TEMPORARY_SECONDS:
                     discard(spool, entry.name)
-            elif JOB_FILE.match(entry.name):
+            elif JOB_FILE.match(entry.name) and not os.path.lexists(self.path("claimed", entry.name)):
                 candidates.append((entry.name[0], modified, entry.name))
             else:
                 discard(spool, entry.name)
@@ -269,8 +271,8 @@ class Launcher:
     def claim(self):
         spool, claimed = self.path("spool"), []
         for name in self.waiting():
-            if not self.has_room(name, 0):
-                print(f"launcher: job {name[2:34]} dropped, its submitter's share is full until a report expires; to give everybody more, set a higher limits.principal_percent", file=sys.stderr)
+            if not reports.has_room(self.state, self.limits, name, reports.charge(self.limits, 0)):
+                print(f"launcher: job {job_id_of(name)} dropped, its submitter's share is full until a report expires; to give everybody more, set a higher limits.principal_percent", file=sys.stderr)
                 discard(spool, name)
                 continue
             marker = self.marker(name)
@@ -278,7 +280,7 @@ class Launcher:
                 with open(marker, "w", encoding="utf-8"):
                     os.chmod(marker, 0o644)
             except OSError as error:
-                print(f"launcher: job {name[2:34]} not claimed, no room for its marker ({error.strerror}); it stays queued", file=sys.stderr)
+                print(f"launcher: job {job_id_of(name)} not claimed, no room for its marker ({error.strerror}); it stays queued", file=sys.stderr)
                 self.unstored = True
                 break
             os.rename(os.path.join(spool, name), self.path("claimed", name))
@@ -304,7 +306,7 @@ class Launcher:
         if time.monotonic() > self.start_by:
             return self.defer(name)
         try:
-            if not os.path.lexists(self.path("reports", f"{name[2:34]}.json")):
+            if not os.path.lexists(self.path("reports", f"{job_id_of(name)}.json")):
                 self.write_report(name, self.outcome(name))
         except Exception:
             self.write_report(name, failed("not checked"))
@@ -324,9 +326,9 @@ class Launcher:
     def outcome(self, name):
         try:
             job = parse_job(self.read_claimed(name), self.limits["upload_bytes"])
-            blank(self.path("claimed"), name)
+            make_entry(self.path("claimed"), name)
             self.require_fresh_database()
-            with JobStorage(self, name[2:34], TIERS[int(name[0])]) as storage:
+            with JobStorage(self, job_id_of(name), TIERS[int(name[0])]) as storage:
                 commit = self.fetch(storage, job) if job["kind"] == "url" else self.prepare(storage, job)
                 return self.scan(storage, job, commit)
         except JobFailed as error:
@@ -438,7 +440,7 @@ class Launcher:
         size = len(json.dumps(document, sort_keys=True))
         with self.writer:
             refusal = reports.refusal(self.state, self.limits, name, size)
-            self.publish(name[2:34], failed(refusal) if refusal else document)
+            self.publish(job_id_of(name), failed(refusal) if refusal else document)
 
     def publish(self, job_id, document):
         final = self.path("reports", f"{job_id}.json")
@@ -459,9 +461,6 @@ class Launcher:
         finally:
             discard(*os.path.split(temporary))
 
-    def has_room(self, name, size):
-        return reports.has_room(self.state, self.limits, name, size)
-
     def update_database(self):
         age = self.database_age()
         if self.database["update_hours"] is None or (age is not None and age < self.database["update_hours"] * 3600):
@@ -478,7 +477,7 @@ def main(argv):
     with open(argv[1], encoding="utf-8") as handle:
         launcher = Launcher(json.load(handle))
     signal.signal(signal.SIGTERM, launcher.stop)
-    for startup in (launcher.reap, launcher.adopt_ledger, launcher.recover, launcher.require_runtime, launcher.expire):
+    for startup in (launcher.expire, launcher.reap, launcher.adopt_ledger, launcher.recover, launcher.require_runtime):
         startup()
     names = launcher.claim()
     with concurrent.futures.ThreadPoolExecutor(launcher.limits["concurrency"]) as pool:

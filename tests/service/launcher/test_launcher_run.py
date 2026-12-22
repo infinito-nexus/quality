@@ -157,6 +157,26 @@ def test_report_no_overwrite(harness):
     assert harness.runs() == []
 
 
+def test_a_job_file_named_like_a_kept_entry_stops_no_other_job(harness):
+    harness.submit(1, text_job())
+    harness.run()
+    (harness.state / "spool" / f"2-{ident(1)}.json").mkdir()
+    harness.submit(2, text_job())
+    assert harness.run() == 0
+    assert harness.report(1)["status"] == "done" and harness.report(2)["status"] == "done"
+    assert list((harness.state / "spool").iterdir()) == []
+
+
+def test_reports_expire_while_no_job_may_run(harness):
+    harness.config.update(runtime="runsc")
+    old = harness.state / "reports" / f"{ident(1)}.json"
+    old.write_text("{}", encoding="utf-8")
+    os.utime(old, (0, 0))
+    with pytest.raises(SystemExit):
+        harness.run()
+    assert not old.exists()
+
+
 def test_poison_job_isolated(harness):
     harness.config["limits"]["concurrency"] = 1
     harness.submit(1, "[" * 100000 + "]" * 100000, age=60)

@@ -44,14 +44,25 @@ def test_no_report_data_stays_behind_when_an_earlier_launcher_takes_over_a_store
 def test_ledger_links_of_an_earlier_release_keep_charging_their_tier(harness):
     linked(harness, 1, "member")
     harness.run()
-    assert set(launcher.reports.held(harness.state, harness.config["limits"], None)) == {("member", ident(1))}
+    assert set(launcher.reports.held(harness.state, harness.config["limits"])) == {("member", ident(1))}
 
 
 def test_a_ledger_link_whose_report_expired_goes_with_the_first_run(harness):
     linked(harness, 1, "registered")
     (harness.state / "reports" / f"{ident(1)}.json").unlink()
+    (harness.state / "unstored").touch()
     harness.run()
+    assert sorted(path.name for path in harness.state.iterdir()) == ["claimed", "reports", "spool"]
     assert report_data(harness) == []
+
+
+def test_a_store_of_an_earlier_release_without_a_free_inode_leaves_at_most_one_report_without_its_tier(harness, monkeypatch):
+    for number in (1, 2, 3):
+        linked(harness, number, "member")
+    bound_names(monkeypatch, launcher, harness.state, sum(1 for _path in harness.state.rglob("*")))
+    assert harness.run() == 0
+    tiers = [tier for tier, _principal in launcher.reports.held(harness.state, harness.config["limits"])]
+    assert sorted(tiers) == ["anonymous", "member", "member"]
 
 
 def test_a_store_without_a_free_inode_expires_its_old_reports_and_then_takes_the_next_job(harness, monkeypatch):
