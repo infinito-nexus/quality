@@ -343,6 +343,11 @@ def path_without(directory: Path, missing: str) -> str:
     return str(directory)
 
 
+def enforcing_tools(rule_id: str) -> tuple:
+    [enforcer] = [rule["enforcer"] for rule in catalogue() if rule["id"] == rule_id]
+    return tuple(settings["tool"] for settings in enforcer.values())
+
+
 def rules_with_enforcers(destination: Path, rule_id: str, keep: set) -> Path:
     """
     Args:
@@ -355,8 +360,7 @@ def rules_with_enforcers(destination: Path, rule_id: str, keep: set) -> Path:
         An enforcer another rule shares through a YAML alias goes there too.
     """
     rules_copy(destination, True)
-    [enforcer] = [rule["enforcer"] for rule in catalogue() if rule["id"] == rule_id]
-    keep_deep_tools(destination, tuple(settings["tool"] for settings in enforcer.values()))
+    keep_deep_tools(destination, enforcing_tools(rule_id))
     for path in sorted(destination.glob("*.yml")):
         if path.name not in RESERVED:
             rules = yaml.safe_load(path.read_text(encoding="utf-8")) or []

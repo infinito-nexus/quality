@@ -12,7 +12,7 @@ from tests.unit.deep.support import snapshot_of
 from tests.unit.speed.support import called_with
 
 FIXTURES = Path(__file__).parent / "fixtures"
-PLAIN = (FIXTURES / "plain.py").read_bytes()
+PLAIN = (FIXTURES / "plain.txt").read_bytes()
 LATIN = (FIXTURES / "latin.txt").read_bytes()
 
 
