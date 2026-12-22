@@ -1,13 +1,13 @@
 import ast
 from collections import Counter
 
+from quality.adapters.presenceflow import write_target
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import DATA, MUTATORS, ORIGINS, SELF, TEMP_ONLY, is_name
 from quality.adapters.pymodules import Module, assigned_names
 from quality.adapters.pyprogram import parameters
 from quality.adapters.textpresence import Tests, judged
 
-WRITERS = frozenset({"write_text", "write_bytes"})
 COLLECTIONS = (ast.List, ast.Tuple, ast.Set)
 BUILDERS = ("sorted", "set", "frozenset", "tuple", "list")
 EQUALITIES = (ast.Eq, ast.Is)
@@ -145,6 +145,7 @@ class Pinning(Analyzer):
     def __init__(self, program, setting: tuple, literals: dict):
         super().__init__(program, *setting)
         self.literals = literals
+        self.written = set()
         self.pinning = False
         self.every = 0
 
@@ -158,12 +159,31 @@ class Pinning(Analyzer):
         self.pinning |= self.pinned(args[0], args[1])
         return super().form_equal(args)
 
-    def statement_call(self, call) -> None:
-        func = call.func
-        if isinstance(func, ast.Attribute) and func.attr in WRITERS and isinstance(func.value, ast.Name):
-            self.env[func.value.id] = (self.taint(func.value) - ORIGINS) | TEMP_ONLY
-            self.memo.clear()
-        super().statement_call(call)
+    def taint(self, node) -> frozenset:
+        """
+        Args:
+            node: An expression, or None.
+
+        Returns:
+            Its taint, that of a temporary file for a path the test has
+            written by then.
+        """
+        found = super().taint(node)
+        target = write_target(node) if isinstance(node, ast.Call) else None
+        if target is not None:
+            self.overwrite(target)
+        return (found - ORIGINS) | TEMP_ONLY if self.written and node is not None and ast.unparse(node) in self.written else found
+
+    def overwrite(self, target: str) -> None:
+        """
+        Args:
+            target: Source text of a path expression the test writes.
+        """
+        if target.isidentifier():
+            self.env[target] = (super().taint(ast.Name(target, ast.Load())) - ORIGINS) | TEMP_ONLY
+        else:
+            self.written.add(target)
+        self.memo.clear()
 
     def stmt_For(self, node):
         every = DATA in self.taint(node.iter)

@@ -13,6 +13,7 @@ Fixed:
 
 - DB: the run that fetches a missing bundle no longer refuses it as future
 - Image: osv-scanner reads OCI layout directories and images with JAR files
+- Rules: *test.value-pinning* passes a file the test wrote through `open` or a path expression
 
 ## [1.7.0] - 2026-12-21
 

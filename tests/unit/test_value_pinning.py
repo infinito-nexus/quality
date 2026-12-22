@@ -78,6 +78,57 @@ CASES = {
             "    assert json.loads(path.read_text())['a'] == 3\n"
         ),
     ),
+    "the file a test opened for writing against the one it opened to read": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    with open(path) as handle:\n"
+            "        caps = json.load(handle)\n"
+            "    assert caps['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    with open(path, 'w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "    with open(path) as handle:\n"
+            "        caps = json.load(handle)\n"
+            "    assert caps['a'] == 3\n"
+        ),
+    ),
+    "the file a path opened for writing against one written too late": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    caps = json.loads(path.read_text())\n"
+            "    with path.open('w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "    assert caps['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    with path.open('w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "    assert json.loads(path.read_text())['a'] == 3\n"
+        ),
+    ),
+    "a written path expression against another path": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    (ROOT / 'build.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    (ROOT / 'build.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads((ROOT / 'build.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a literal on the left against a computed value": (
+        "def test_the_role_caps_three():\n    assert 3 == json.loads((ROOT / 'caps.json').read_text())['a']\n",
+        "def test_the_role_caps_three():\n    assert limit(3) == json.loads((ROOT / 'caps.json').read_text())['a']\n",
+    ),
     "two computed values state an invariant": (
         (
             "def test_every_variant_has_a_cap():\n"
