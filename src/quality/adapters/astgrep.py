@@ -22,13 +22,17 @@ from quality.ruledata import (
 from quality.suppress import (
     COMMENTS_FILE,
     DECLARATION_FILE,
+    DIRECTIVES,
     PATTERN_STEPS,
+    PRAGMAS_ALLOWED,
     STEPS,
     declaration,
+    declared_regexes,
     language_patterns,
     waived_row,
     with_declaration,
 )
+from quality.suppress import refuse as refuse_key
 
 CONFIG_NAME = "sgconfig.yml"
 SHARED_FILE = "shared.yml"
@@ -48,6 +52,9 @@ FLAGS = [
 SUPPRESSION = re.compile(rb"ast-grep-ignore")
 NEUTRAL = b"ast_grep_ignore"
 SHEBANG = re.compile(rb"\A#!(?!\[)[^\r\n]*")
+REGEXES = "regexes"
+REFUSED = "invalid regex matcher"
+REGEX_ERROR = re.compile(r"regex parse error:\n {4}(?P<regex>[^\n]*)\n {4}(?P<before> *)\^[^\n]*\nerror: (?P<reason>[^\n]*)")
 HOSTS = {"php": phpmode.unhosted}
 
 
@@ -79,8 +86,45 @@ def commands(bound: list, settings: dict, empty_file: Path) -> list:
         target = empty_file.with_name(f"ast-grep-{language}.yml")
         target.write_text("\n---\n".join(json.dumps(doc) for doc in documents), encoding="utf-8")
         argv = ["scan", "--config", CONFIG_NAME, "--rule", str(target), *FLAGS, *thread_args(settings, "--threads"), "--"]
-        found.append(Command(argv, all_files(items), items))
+        found.append(Command(argv, all_files(items), items, regexes=settings.get(REGEXES, ())))
     return found
+
+
+def refuse(result, _settings: dict, command: Command) -> None:
+    """
+    Args:
+        result: The finished run.
+        command: The command that ran.
+
+    Raises:
+        QualityError: ast-grep refused a regex the target declares, since
+            Rust's regex crate does not compile it; the message names the
+            key.
+    """
+    said = result.stderr.decode("utf-8", "replace")
+    if command.regexes and REFUSED in said:
+        error = REGEX_ERROR.search(said)
+        composed_regex, before, reason = error.group("regex", "before", "reason") if error else ("", "", "it names no place")
+        refuse_key(key_at(command.regexes, composed_regex, len(before)), f"holds a regex Rust's regex crate refuses: {reason}")
+
+
+def key_at(regexes: tuple, composed_regex: str, place: int) -> str:
+    """
+    Args:
+        regexes: Key and text of each declared regex.
+        composed_regex: The pattern that holds them.
+        place: Index in it.
+
+    Returns:
+        The key of the longest declared regex that spans the place, or both
+        keys of the file where none does.
+    """
+    spanning = []
+    for key, regex in regexes:
+        start = composed_regex.rfind(regex, 0, place + len(regex))
+        if 0 <= start <= place < start + len(regex):
+            spanning.append((len(regex), key))
+    return max(spanning)[1] if spanning else f"{DIRECTIVES} or {PRAGMAS_ALLOWED}"
 
 
 def declared(settings: dict, snapshot) -> dict:
@@ -91,7 +135,8 @@ def declared(settings: dict, snapshot) -> dict:
 
     Returns:
         The settings with the snapshot's .quality/comments.yml merged into
-        comments.yml, unchanged when the snapshot has none.
+        comments.yml and its regexes beside it, unchanged when the snapshot
+        has none.
     """
     if DECLARATION_FILE not in snapshot.files:
         return settings
@@ -99,7 +144,7 @@ def declared(settings: dict, snapshot) -> dict:
     languages = set(require(shared, "languages", SHARED_FILE))
     comments = require(settings, COMMENTS, "tools.yml ast-grep")
     found = declaration(snapshot.data(DECLARATION_FILE), languages, require(comments, PATTERN_STEPS, COMMENTS_FILE))
-    return {**settings, COMMENTS: with_declaration(comments, found)}
+    return {**settings, COMMENTS: with_declaration(comments, found), REGEXES: declared_regexes(found)}
 
 
 def prefix(rule_id: str) -> str:

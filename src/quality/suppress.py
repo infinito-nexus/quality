@@ -20,7 +20,6 @@ PATTERN_STEPS = "pattern_steps"
 STEPS = "steps"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
-PYTHON_END = re.compile(r"(?<!\\)(?:\\\\)*\\Z")
 LEADING_FLAGS = re.compile(r"\(\?(?P<flags>[aiLmsux]+)\)")
 
 
@@ -39,8 +38,6 @@ def compiled(pattern: object, key: str) -> str:
 
 
 def linear(pattern: str, key: str, cap: int) -> str:
-    if PYTHON_END.search(pattern):
-        refuse(key, "holds \\Z, which Rust's regex crate lacks: write $")
     try:
         program(pattern, cap)
     except Unsupported as error:
@@ -54,7 +51,7 @@ def regex_list(value: object, key: str) -> list:
     return [compiled(pattern, key) for pattern in value]
 
 
-def declared_group(group: object, position: int, languages: set | None, cap: int) -> dict:
+def declared_group(group: object, position: int, languages: set | None) -> dict:
     key = f"{DIRECTIVES}[{position}]"
     if not isinstance(group, dict):
         refuse(key, "must be a mapping")
@@ -65,9 +62,8 @@ def declared_group(group: object, position: int, languages: set | None, cap: int
     if not isinstance(named, list) or (languages is not None and not set(named) <= languages):
         refuse(f"{key} languages", f"must be a list of {sorted(languages or [])}")
     if "marker" in group:
-        linear(compiled(group["marker"], f"{key} marker"), f"{key} marker", cap)
-    listed = regex_list(group.get("spellings"), f"{key} spellings")
-    return {**group, "spellings": [linear(pattern, f"{key} spellings", cap) for pattern in listed]}
+        compiled(group["marker"], f"{key} marker")
+    return {**group, "spellings": regex_list(group.get("spellings"), f"{key} spellings")}
 
 
 def top_level(data: bytes) -> dict:
@@ -99,11 +95,10 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
 
     Raises:
         QualityError: The file is not YAML, has an unknown key, a group
-            without spellings or with an unknown language, or a regex that
-            does not compile or that linearre.program() refuses under the
-            cap, since ast-grep reads each with Rust's regex crate and
-            linearre.searches() matches the allowed pragmas on the comments
-            themselves.
+            without spellings or with an unknown language, a regex that
+            does not compile, or an allowed pragma regex that
+            linearre.program() refuses under the cap, since
+            linearre.searches() matches those on the comments themselves.
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}
@@ -114,9 +109,25 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
     declared = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
     allowed = [linear(pattern, PRAGMAS_ALLOWED, cap) for pattern in declared]
     return {
-        DIRECTIVES: [declared_group(group, position, languages, cap) for position, group in enumerate(groups)],
+        DIRECTIVES: [declared_group(group, position, languages) for position, group in enumerate(groups)],
         PRAGMAS_ALLOWED: allowed,
     }
+
+
+def declared_regexes(declared: dict) -> tuple:
+    """
+    Args:
+        declared: A repository's declaration, as `declaration` returns it.
+
+    Returns:
+        The key and text of each of its regexes, as a composed pattern
+        holds it.
+    """
+    found = [(PRAGMAS_ALLOWED, pattern) for pattern in declared[PRAGMAS_ALLOWED]]
+    for position, group in enumerate(declared[DIRECTIVES]):
+        found += [(f"{DIRECTIVES}[{position}] spellings", scoped(pattern)) for pattern in group["spellings"]]
+        found += [(f"{DIRECTIVES}[{position}] marker", group["marker"])] if "marker" in group else []
+    return tuple(found)
 
 
 def with_declaration(comments: dict, declared: dict) -> dict:

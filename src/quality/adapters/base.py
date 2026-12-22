@@ -56,6 +56,8 @@ class Command:
         log: The tool's stderr once it ran.
         rescan: True for the second run over the files an adapter's first
             run could not read.
+        regexes: Key and text of each regex the target declares for the
+            rules the command runs.
     """
 
     prefix: list
@@ -63,6 +65,7 @@ class Command:
     bound: list
     log: bytes = b""
     rescan: bool = False
+    regexes: tuple = ()
 
 
 def all_files(bound: list) -> list:
