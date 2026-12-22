@@ -96,12 +96,7 @@ def run_pins(item, snapshot) -> list:
         The unwaived pins of the files of the run whose tag is no local tag.
     """
     local = set(require(item.binding.settings, "local_tags", f"enforcer of {item.binding.rule.id}"))
-    changed = set(item.files)
-    return [
-        pin
-        for pin in discover(snapshot, snapshot.paths())
-        if pin.path in changed and not pin.waived and pin.version not in local
-    ]
+    return [pin for pin in discover(snapshot, item.files) if not pin.waived and pin.version not in local]
 
 
 def directory_regex(pattern: str) -> re.Pattern:
@@ -216,7 +211,7 @@ def waiver_placement(item, snapshot) -> list:
     declared = pinfile.read(snapshot)
     if declared is None or declared.waiver is None:
         return []
-    pins = discover(snapshot, snapshot.paths())
+    pins = discover(snapshot, item.files)
     hits = []
     for path in sorted(set(item.files)):
         data = snapshot.text(path)
@@ -231,7 +226,7 @@ def holds_pins(path: str, pins: list, declared) -> bool:
     """
     Args:
         path: A file of the run.
-        pins: Every pin of the snapshot.
+        pins: Every pin of the files of the run.
         declared: The parsed .quality/pins.yml.
 
     Returns:
