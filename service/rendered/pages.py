@@ -70,7 +70,7 @@ def write_pages(app, out: Path, older: bool) -> None:
     for name, (path, status) in PAGES.items():
         response = client.get(path, headers=CLIENT)
         if older and response.status_code == NOT_FOUND != status:
-            print(f"pages: {path} is new", file=sys.stderr)
+            print(f"pages: {path} is new")
             continue
         if response.status_code != status:
             raise SystemExit(f"pages: {path} answers {response.status_code} instead of {status}; run the service tests of that tree")

@@ -79,6 +79,14 @@ def is_new(item: dict, earlier: list) -> bool:
     return item["targets"] not in alike
 
 
+def all_findings(side: dict) -> list:
+    return [item for page, seen in side.items() for item in findings_of(page, seen)]
+
+
+def told(side: dict, key: str) -> dict:
+    return {page: seen[key] for page, seen in side.items() if seen.get(key)}
+
+
 def report_of(before: dict, after: dict, versions: dict) -> dict:
     """
     Args:
@@ -91,13 +99,12 @@ def report_of(before: dict, after: dict, versions: dict) -> dict:
         lowers it, `new` marks those the page did not have before. It is
         None while a page after the change was not judged.
     """
-    earlier = [item for page, seen in before.items() for item in findings_of(page, seen)]
-    found = [item for page, seen in after.items() for item in findings_of(page, seen)]
-    unjudged = {side: {page: seen["unjudged"] for page, seen in pages.items() if "unjudged" in seen} for side, pages in (("before", before), ("after", after))}
+    earlier, found = all_findings(before), all_findings(after)
+    unjudged = {"before": told(before, "unjudged"), "after": told(after, "unjudged")}
     return {
         "ux": None if unjudged["after"] else ux_of(found),
         "findings": [{**item, "new": is_new(item, earlier)} for item in found],
-        "refused": {page: seen["refused"] for page, seen in after.items() if seen.get("refused")},
+        "refused": told(after, "refused"),
         "unjudged": unjudged,
         "pages": sorted({*before, *after}),
         "versions": versions,
