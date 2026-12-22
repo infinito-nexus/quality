@@ -123,6 +123,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 ### Sub-wave 1d: docs, naming, conventions
 
 - [x] `lint/repository/documentation/test_markdown_links.py` → `clean.markdown-broken-link`.
+- [ ] No core test: `clean.markdown-broken-link` also reports a `#heading` no heading, `<a id>` or `<a name>` of the named Markdown file carries, in the same file and in other files; line anchors, other file kinds and headings a template fills in stay unchecked.
 - [x] `lint/repository/documentation/test_markdown_code_span_links.py` → `clean.markdown-unlinked-path`.
 - [ ] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`.
 - [ ] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`.
