@@ -198,8 +198,8 @@ def touches_added(hit: Hit, added: dict) -> bool:
         change adds; for one with a side of its own, such as the lines ruff
         names, whether a line of it is; for any other, whether its line is.
     """
-    if hit.group or hit.side:
-        sides = hit.group or (hit.side,)
+    sides = (*hit.group, hit.side) if hit.side else hit.group
+    if sides:
         return any(line in added.get(path, ()) for path, start, end in sides for line in range(start, end + 1))
     return hit.line in added.get(hit.path, ())
 
