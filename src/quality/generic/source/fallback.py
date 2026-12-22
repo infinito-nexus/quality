@@ -12,10 +12,22 @@ HANDLED = re.compile(
     r"|[=!]==?|\.filter\("
 )
 TESTS = (
-    re.compile(rf"\b(?:expect|assert|assert\.ok|invariant|if)[ \t]*\([ \t]*!?[ \t]*{NAME}"),
-    re.compile(rf"(?:!|&&|\|\|)[ \t]*{NAME}"),
-    re.compile(rf"{NAME}(?:\.length\b|[ \t]*(?:[=!]==?|&&|\|\||\?(?!\.)))"),
+    re.compile(rf"\b(?:expect|assert|assert\.ok|invariant|if)[ \t]*\(\s*!?\s*{NAME}"),
+    re.compile(rf"(?:!|&&|\|\|)\s*{NAME}"),
+    re.compile(rf"{NAME}(?:\.length\b|\s*(?:[=!]==?|&&|\|\||\?(?!\.)))"),
 )
+
+
+def falls_back(value: str) -> bool:
+    """
+    Args:
+        value: The expression a variable gets.
+
+    Returns:
+        Whether it turns a missing environment variable into an empty text
+        and handles that text no further.
+    """
+    return ENVIRONMENT in value and EMPTY_FALLBACK.search(value) is not None and HANDLED.search(value) is None
 
 
 def unhandled_empty(text: str) -> list:
@@ -31,7 +43,7 @@ def unhandled_empty(text: str) -> list:
     """
     if ENVIRONMENT not in text:
         return []
-    found = [binding for binding in BINDING.finditer(text) if ENVIRONMENT in binding[2] and EMPTY_FALLBACK.search(binding[2]) and not HANDLED.search(binding[2])]
+    found = [binding for binding in BINDING.finditer(text) if falls_back(binding[2])]
     tested = {probe[1] for pattern in TESTS for probe in pattern.finditer(text)} if found else set()
     rows, line, place = [], 1, 0
     for binding in found:

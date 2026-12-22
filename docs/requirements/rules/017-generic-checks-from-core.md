@@ -100,7 +100,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/repository/naming/test_all_test_files_have_tests.py` → `test.empty-test-file`.
 - [x] `lint/filesystem/shell/test_executable.py` → `coding.shell-not-executable`.
 - [ ] `lint/filesystem/shell/test_no_inline_multiline_php_in_sh.py` → `clean.embedded-code` (built by requirement 018).
-- [ ] `lint/repository/test_shell_download_retry.py` → `coding.download-no-retry`.
+- [x] `lint/repository/test_shell_download_retry.py` → `coding.download-no-retry`.
 - [x] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.
 - [x] `lint/ansible/tasks/test_dnf_commands_assume_yes.py` → `coding.dnf-no-assume-yes`.
 - [x] `lint/filesystem/env/test_env_file_schema.py` and `lint/ansible/jinja/test_env_file_template_dotenv_syntax.py` → `coding.env-file-syntax`.
@@ -112,13 +112,13 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/filesystem/makefile/test_referenced_targets_exist.py` → `coding.make-missing-target`.
 - [x] `lint/filesystem/makefile/test_alphabetical_targets.py` → `convention.make-target-order`.
 - [x] `lint/filesystem/makefile/test_single_line_comments.py` → `convention.make-comment-schema`; `test_target_re.py` moves with the shared Makefile parser as its unit test.
-- [ ] `lint/repository/test_css_split_var_fallbacks.py` → `coding.css-split-var-fallback`.
-- [ ] `lint/repository/test_css_vendor_pseudo_lists.py` → `coding.css-vendor-pseudo-list`.
+- [x] `lint/repository/test_css_split_var_fallbacks.py` → `coding.css-split-var-fallback`.
+- [x] `lint/repository/test_css_vendor_pseudo_lists.py` → `coding.css-vendor-pseudo-list`.
 - [ ] `integration/ansible/jinja/test_syntax.py` → `coding.syntax-error` (new `jinja` enforcer).
-- [ ] `lint/ansible/jinja/test_no_leaked_jinja_expression.py` → `coding.jinja-leaked-expression`.
-- [ ] `lint/ansible/roles/test_template_has_jinja_logic.py` → `clean.static-template` (low).
-- [ ] `lint/filesystem/playwright/test_unguarded_env_default.py` → `coding.env-empty-fallback`.
-- [ ] `lint/repository/test_playwright_ignored_timeout.py` → `coding.playwright-ignored-timeout`.
+- [x] `lint/ansible/jinja/test_no_leaked_jinja_expression.py` → `coding.jinja-leaked-expression`.
+- [x] `lint/ansible/roles/test_template_has_jinja_logic.py` → `clean.static-template` (low).
+- [x] `lint/filesystem/playwright/test_unguarded_env_default.py` → `coding.env-empty-fallback`.
+- [x] `lint/repository/test_playwright_ignored_timeout.py` → `coding.playwright-ignored-timeout`.
 
 ### Sub-wave 1d: docs, naming, conventions
 

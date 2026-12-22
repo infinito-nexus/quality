@@ -20,6 +20,15 @@ CASES = [
     ("coding.unused-local", "app.py", "def f():\n    _name = g()\n", "def f():\n    _name = g()\n    return _name\n", 2),
     ("coding.python-shebang", "tools/run", "#!/usr/bin/python3\nx = 1\n", "#!/usr/bin/env python3\nx = 1\n", 1),
     ("coding.python-shebang", "library/ping.py", "#!/usr/bin/env python3\nimport ansible\n", "#!/usr/bin/python\nimport ansible\n", 1),
+    ("coding.css-split-var-fallback", "app.css", "a {\n  color: var(--a, 0 0 ) red;\n}\n", "a {\n  color: var(--a, 0 0 red);\n  left: var(--b,);\n}\n", 2),
+    ("coding.css-split-var-fallback", "app.scss", "a { color: var(--a, ) red; }\n", "a { color: var(--a, rgba(var(--b), 0.3)); }\n", 1),
+    ("coding.css-vendor-pseudo-list", "app.css.j2", "a {}\n.b, ::-moz-selection { color: {{ c }}; }\n", "a {}\n.b { color: {{ c }}; }\n", 2),
+    ("coding.jinja-leaked-expression", "app.css.j2", "{{ a }}\n:where(' ~ scope ~ ') {}\n", "{{ a }}\n:where({{ '.' ~ scope ~ '-x' }}) {}\n", 2),
+    ("coding.env-empty-fallback", "app.js", "const base = process.env.BASE || '';\n", "const base = process.env.BASE || '';\nif (!base) throw new Error('BASE');\n", 1),
+    ("coding.env-empty-fallback", "app.ts", "const base: string = process.env.BASE ?? '';\n", "const base: string = need(process.env.BASE);\n", 1),
+    ("coding.playwright-ignored-timeout", "app.js", "const a = await page\n  .locator('b')\n  .isVisible({ timeout: 5 });\n", "await a.isChecked({ timeout: 5 });\nawait a.isVisible({ strict: true });\n", 3),
+    ("coding.playwright-ignored-timeout", "app.ts", "await a.isHidden({ timeout });\n", "await a.isHidden();\n", 1),
+    ("clean.static-template", "roles/app/templates/site.conf.j2", "listen 80;\n", "listen {{ port }};\n", None),
     ("coding.sh-pipefail", "app.py", "ARGV = ['sh', '-c', 'set -o pipefail; a | b']\n", "ARGV = ['bash', '-c', 'set -o pipefail; a | b']\n", 1),
     ("coding.sh-pipefail", "tasks/main.yml", "- command:\n    argv: [sh, -c, 'set -o pipefail; a | b']\n", "- command:\n    argv: [bash, -c, 'set -o pipefail; a | b']\n", 1),
     ("coding.dnf-no-assume-yes", "tasks/main.yml", "- name: a\n  command: dnf install a\n", "- name: a\n  command: dnf install -y a\n", 2),
@@ -86,3 +95,10 @@ def test_a_file_may_name_itself_where_it_has_to(target):
     (target.path / "docs/link.md").symlink_to("../docs/link.md")
     target.stage()
     assert findings_of_rule(target.check("--staged", "--json"), "clean.self-path-reference") == [(".github/workflows/ci.yml", 1)]
+
+
+def test_python_templates_and_own_delimiters_leak_nothing(target):
+    target.write("app.py.j2", "A = 'a' if B else 'c'\n")
+    target.write("app.conf.j2", "#jinja2: variable_start_string: '[%', variable_end_string: '%]'\n[% 'a' ~ b ~ 'c' %]\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.jinja-leaked-expression") == []
