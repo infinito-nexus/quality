@@ -9,7 +9,7 @@ Run it wherever fix confidence and break risk are reported: every
 Paste its block verbatim; it replaces prose numbers.
 
 ```bash
-kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/score.py --fix <0-100> --break <0-100> --efficiency <n|-|new> --speed <n|-> --security <n|~n> --critical <count> --legal <n|~n> --legal-blockers <count> --architecture <n> [--ux <n|~n>] [--branch <n> [--branch-match <branch>:<path>]] [--history <n> [--history-match "<sha> <why>"]] [--note <metric>=<text>]...
+kvb-quality-python ${CLAUDE_SKILL_DIR}/scripts/score.py --fix <0-100> --break <0-100> --efficiency <n|-|new> --speed <n|-> --security <n|~n> --critical <count> --legal <n|~n|-> --legal-blockers <count> --architecture <n|-> [--ux <n|~n>] [--branch <n> [--branch-match <branch>:<path>]] [--history <n> [--history-match "<sha> <why>"]] [--note <metric>=<text>]...
 ```
 
 | Emoji | Value | Source |
@@ -35,6 +35,9 @@ Tokens and velocity: after over base in percent, over 100 worse. `-` means not
 measured or not relevant (skills have no velocity) and counts as
 100; it shows as `–`. `new` (changed skill text without a base) counts as 100
 in the score, yet still asks. Never invent a value: measure it or pass `-`.
+For legal and architecture `-` is only for a caller without a `quality check
+--json`, such as the `kvb-check-score` alias, whose blockers are then 0; the
+passing gate line names only what was measured.
 
 The score is `score()` in `scripts/score.py`; read it there, never restate it.
 
