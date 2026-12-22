@@ -1,11 +1,13 @@
 import hashlib
 import json
+import os
 import tarfile
 
 import pytest
 
 from quality.image.layout import packed
 
+CAP = 4096
 ESCAPE = "sha256:" + "../" * 21 + "x"
 
 
@@ -30,7 +32,7 @@ def layout(tmp_path):
 
 
 def contents(layout, tmp_path) -> dict:
-    with tarfile.open(packed(layout, tmp_path / "layout.tar")) as archive:
+    with tarfile.open(packed(layout, tmp_path / "layout.tar", CAP)) as archive:
         return {member.name: archive.extractfile(member).read() for member in archive if member.isfile()}
 
 
@@ -63,3 +65,23 @@ def test_a_layout_that_names_no_image_is_packed_without_a_manifest(layout, tmp_p
     (layout / "index.json").write_text(index, encoding="utf-8")
     files = contents(layout, tmp_path)
     assert "manifest.json" not in files and files["index.json"] == index.encode()
+
+
+def test_an_index_that_is_a_pipe_is_packed_without_waiting_for_a_writer(layout, tmp_path):
+    (layout / "index.json").unlink()
+    os.mkfifo(layout / "index.json")
+    assert "manifest.json" not in contents(layout, tmp_path)
+
+
+def test_an_index_that_is_a_link_is_not_followed(layout, tmp_path):
+    (layout / "index.json").rename(tmp_path / "index.json")
+    (layout / "index.json").symlink_to(tmp_path / "index.json")
+    with tarfile.open(packed(layout, tmp_path / "layout.tar", CAP)) as archive:
+        assert "manifest.json" not in archive.getnames()
+
+
+@pytest.mark.parametrize(("room", "written"), [(0, True), (-1, False)])
+def test_an_index_over_the_cap_is_not_read(layout, tmp_path, room, written):
+    cap = max(path.stat().st_size for path in layout.rglob("*") if path.is_file()) + room
+    with tarfile.open(packed(layout, tmp_path / "layout.tar", cap)) as archive:
+        assert ("manifest.json" in archive.getnames()) == written

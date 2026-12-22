@@ -137,7 +137,7 @@ def sources(targets: list, context: Context, path_value: str) -> list:
     for index, target in enumerate(dict.fromkeys(targets)):
         path = Path(target)
         if explicit(target) and path.is_dir():
-            found.append(Source(target, path.resolve(), packed(path, context.scratch / f"layout-{index}.tar"), ""))
+            found.append(Source(target, path.resolve(), packed(path, context.scratch / f"layout-{index}.tar", context.data.limit("blob_max_bytes")), ""))
         elif explicit(target) and path.is_file():
             found.append(Source(target, path.resolve(), path.resolve(), ""))
         elif explicit(target) or os.path.lexists(target):
