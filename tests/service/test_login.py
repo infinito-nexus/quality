@@ -334,14 +334,14 @@ def test_login_flow_is_single_use(provider):
 
 def test_a_new_sign_in_ends_the_session_the_browser_had(provider):
     app, _state, fake = provider
-    sessions = app.extensions["quality"]["login"].sessions
-    client = app.test_client()
-    sign_in(client, fake)
-    first = set(sessions)
-    sign_in(client, fake)
-    assert len(first) == len(sessions) == 1 and first.isdisjoint(sessions)
-    sign_in(app.test_client(), fake)
-    assert len(sessions) == 2
+    client = app.test_client(use_cookies=False)
+    first, _header = cookie_value(sign_in(client, fake), "__Host-quality-session")
+    other, _header = cookie_value(sign_in(client, fake), "__Host-quality-session")
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    cookies = {"Cookie": f"__Host-quality-login={flow}; __Host-quality-session={first}"}
+    second, _header = cookie_value(client.get(f"/account/callback?state={login_state}&code=c", headers=headers(**cookies)), "__Host-quality-session")
+    assert set(app.extensions["quality"]["login"].sessions) == {other, second}
 
 
 def test_failed_callback_consumes_the_flow(provider):

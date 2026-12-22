@@ -282,7 +282,7 @@ class Launcher:
                 with open(marker, "w", encoding="utf-8"):
                     os.chmod(marker, 0o644)
             except OSError as error:
-                print(f"launcher: job {job_id_of(name)} not claimed, no room for its marker ({error.strerror}); it stays queued", file=sys.stderr)
+                print(f"launcher: job {job_id_of(name)} not claimed, no room for its marker ({error.strerror}); it stays queued until a report expires, or set a higher limits.state_inodes", file=sys.stderr)
                 self.unstored = True
                 break
             os.rename(os.path.join(spool, name), self.path("claimed", name))
