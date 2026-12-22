@@ -25,6 +25,7 @@
   waivable: false
   enforcer:
     python: {builtin: value-pinning}
+    rust: {tool: ast-grep, language: rust}
 - id: test.declares-inputs
   severity: high
   summary: "passledger lint fails a test or source: declare the test's inputs in covers:, or fix what passledger names"
