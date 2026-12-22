@@ -13,6 +13,7 @@ from quality.generic.source import (
     testfile,
     unused,
 )
+from quality.generic.source.jinja.statements import broken_template
 from quality.generic.source.make import calls as make_calls
 from quality.generic.source.make import reader as make_reader
 from quality.generic.source.make import tree as make_tree
@@ -154,6 +155,7 @@ BUILTINS = {
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
     "download-no-retry": per_file(shell.download_no_retry),
     "css-vendor-pseudo-list": per_file(markup.mixed_vendor_lists),
+    "jinja-syntax": per_file(broken_template),
     "jinja-leaked-expression": markup.leaked_expressions,
     "static-template": per_data(markup.without_tags),
     "env-empty-fallback": per_file(fallback.unhandled_empty),

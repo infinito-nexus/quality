@@ -24,6 +24,8 @@ CASES = [
     ("coding.css-split-var-fallback", "app.scss", "a { color: var(--a, ) red; }\n", "a { color: var(--a, rgba(var(--b), 0.3)); }\n", 1),
     ("coding.css-vendor-pseudo-list", "app.css.j2", "a {}\n.b, ::-moz-selection { color: {{ c }}; }\n", "a {}\n.b { color: {{ c }}; }\n", 2),
     ("coding.jinja-leaked-expression", "app.css.j2", "{{ a }}\n:where(' ~ scope ~ ') {}\n", "{{ a }}\n:where({{ '.' ~ scope ~ '-x' }}) {}\n", 2),
+    ("coding.syntax-error", "app.conf.j2", "a {{ b }}\n{% if b %}\n{{ c | }}\n{% endif %}\n", "a {{ b }}\n{% if b %}\n{{ c | d }}\n{% endif %}\n", 3),
+    ("coding.syntax-error", "web.env.jinja2", "A={{ a }\n", "A={{ a }}\n", 1),
     ("coding.env-empty-fallback", "app.js", "const base = process.env.BASE || '';\n", "const base = process.env.BASE || '';\nif (!base) throw new Error('BASE');\n", 1),
     ("coding.env-empty-fallback", "app.ts", "const base: string = process.env.BASE ?? '';\n", "const base: string = need(process.env.BASE);\n", 1),
     ("coding.playwright-ignored-timeout", "app.js", "const a = await page\n  .locator('b')\n  .isVisible({ timeout: 5 });\n", "await a.isChecked({ timeout: 5 });\nawait a.isVisible({ strict: true });\n", 3),

@@ -239,6 +239,7 @@ def test_coverage_lists_only_rules_that_run(target):
         "coding.env-unquoted-words",
         "coding.env-value-whitespace",
         "coding.jinja-leaked-expression",
+        "coding.syntax-error",
         "legal.external-request",
         "security.deprecated-http-header",
         "security.uncounted-line-break",

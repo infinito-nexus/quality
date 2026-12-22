@@ -114,7 +114,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/filesystem/makefile/test_single_line_comments.py` → `convention.make-comment-schema`; `test_target_re.py` moves with the shared Makefile parser as its unit test.
 - [x] `lint/repository/test_css_split_var_fallbacks.py` → `coding.css-split-var-fallback`.
 - [x] `lint/repository/test_css_vendor_pseudo_lists.py` → `coding.css-vendor-pseudo-list`.
-- [ ] `integration/ansible/jinja/test_syntax.py` → `coding.syntax-error` (new `jinja` enforcer).
+- [x] `integration/ansible/jinja/test_syntax.py` → `coding.syntax-error` (new `jinja` enforcer).
 - [x] `lint/ansible/jinja/test_no_leaked_jinja_expression.py` → `coding.jinja-leaked-expression`.
 - [x] `lint/ansible/roles/test_template_has_jinja_logic.py` → `clean.static-template` (low).
 - [x] `lint/filesystem/playwright/test_unguarded_env_default.py` → `coding.env-empty-fallback`.

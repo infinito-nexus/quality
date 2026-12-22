@@ -41,6 +41,7 @@
       always_reported: [invalid-syntax]
     json: {builtin: json-syntax, parses: true}
     yaml: {builtin: yaml-syntax, parses: true}
+    jinja: {builtin: jinja-syntax}
     shell: &decodes {builtin: utf-8, parses: true}
     javascript: *decodes
     typescript: *decodes
