@@ -324,6 +324,12 @@ def test_blank_and_comment_only_lines_are_no_logical_lines_and_hold_no_character
         """a(1); // don't /*""",
         """b = c.replace(/\\/*$/, '');""",
         """b = c.split(/[/*]/);""",
+        """return /[/*]/.test(b);""",
+        """return /`/.test(b);""",
+        """case /[/*]/.test(b):""",
+        """b = c => /\\/*$/.test(c);""",
+        """/[/*]/.test(b);""",
+        """/`/g,""",
         """a { background: url(img/*.png) }""",
     ],
 )
@@ -331,13 +337,13 @@ def test_a_comment_mark_inside_a_literal_hides_no_line_after_it(line):
     assert bodies(f"<script>\n{line}\n/* note */\nd();\n</script>", False, False) == [("script", 1, (2, len(line) + 4))]
 
 
-@pytest.mark.parametrize("line", ["a('src'); /* '", "/* don't", "b = c / 2; /* `", "a { b: c } /* url("])
+@pytest.mark.parametrize("line", ["a('src'); /* '", "/* don't", "b = c / 2; /* `", "b = (c) / 2; /* `", "a { b: c } /* url("])
 def test_a_quote_inside_a_comment_opens_no_literal(line):
     code = line.split("/*", maxsplit=1)[0].strip()
     assert bodies(f"<script>\n{line}\nnote */\nd();\n</script>", False, False) == [("script", 1, (1 + bool(code), len(code) + 4))]
 
 
-@pytest.mark.parametrize("piece", ["\\\"", "'\\", "=/[", "url(", "`\\", "= \t", "/*"])
+@pytest.mark.parametrize("piece", ["\\\"", "'\\", "=/[", "url(", "`\\", "= \t", "\n \t", "return ", "/*"])
 def test_a_body_of_open_literals_is_measured_in_linear_time(piece):
     text = f"<script>{piece * 200_000}"
     start = time.perf_counter()
