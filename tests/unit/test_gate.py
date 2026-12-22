@@ -19,7 +19,7 @@ from quality.ruledata import Rule
 
 
 def make_rule(rule_id: str, metric: dict | None) -> Rule:
-    return Rule(rule_id, "low", "summary", {}, False, metric, False, False, False, None, None, False, None, None, None, False)
+    return Rule(rule_id, "low", "summary", {}, False, metric, False, False, False, None, None, False, None, None, None, False, False)
 
 
 PLAIN = make_rule("coding.fixture", None)
@@ -138,6 +138,20 @@ def test_gate_fills_added_lines_before_the_rest_of_a_class():
     base = [Hit(PLAIN, "c.py", 3, "n", "s1", None, "", None, False, frozenset(), ())]
     copy, legacy, other = line_hit("c.py", 2, "s1"), line_hit("c.py", 5, "s1"), line_hit("a.py", 5, "s1")
     assert gate_of(base, [copy, legacy, other], {"c.py": {2}, "a.py": {5}}) == [copy, other]
+
+
+def test_gate_drops_a_changed_lines_finding_on_a_line_the_change_leaves():
+    rule = Rule("ux.fixture", "low", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, True)
+    untouched = Hit(rule, "a.css", 2, "m", "color: #fff;", None, "", None, False, frozenset(), ())
+    edited = Hit(rule, "a.css", 7, "m", "color: #000;", None, "", None, False, frozenset(), ())
+    assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {"a.css": {7}}) == [edited]
+    assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {}) == []
+
+
+def test_gate_keeps_a_changed_only_finding_on_a_line_the_change_leaves():
+    rule = Rule("coding.fixture-gap", "high", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, False)
+    gap = Hit(rule, "a.css", 1, "m", "svg .a { fill: url(#hatch); }", None, "", None, False, frozenset(), ())
+    assert new_hits([gap], merge_baselines([baseline_of([], {})]), {"a.css": {3}}) == [gap]
 
 
 CLONES = make_rule("clean.clones", None)

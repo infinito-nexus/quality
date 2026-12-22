@@ -20,12 +20,12 @@ BASE = {
 PASS = "🚦 Gate: ✅ 90/5, tokens and velocity <= 100, security, legal and architecture 100 %"
 CLEAN = [
     "Metrics:", "🎯 Fix: 95 %", "💥 Break: 2 %", "💸 Tokens: 100 %", "⏱️ Velocity: 100 %", "🛡️ Security: 100 %",
-    "⚖️ Legal: 100 %", "🏛️ Architecture: 100 %", "🌿 Branch: –", "📜 History: –", "🏆 Score: 93", "", PASS,
+    "⚖️ Legal: 100 %", "🏛️ Architecture: 100 %", "✨ UX: –", "🌿 Branch: –", "📜 History: –", "🏆 Score: 93", "", PASS,
 ]
 DECISION_1 = {"fix": "95", "break": "3", "efficiency": "-", "speed": "-", "architecture": "90"}
 DECISION_1_BLOCK = [
     "Metrics:", "🎯 Fix: 95 %", "💥 Break: 3 %", "💸 Tokens: –", "⏱️ Velocity: –", "🛡️ Security: 100 %",
-    "⚖️ Legal: 100 %", "🏛️ Architecture: 90 % ¹", "🌿 Branch: –", "📜 History: –", "🏆 Score: 83", "---", "¹ 1 new hit: clean.function-length",
+    "⚖️ Legal: 100 %", "🏛️ Architecture: 90 % ¹", "✨ UX: –", "🌿 Branch: –", "📜 History: –", "🏆 Score: 83", "---", "¹ 1 new hit: clean.function-length",
     "", "🚦 Gate: ⚠️ ask: architecture 90 % < 100",
 ]
 MARKS = set("⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -206,7 +206,7 @@ class TestBlock(ScoreCase):
             (
                 [
                     "Metrics:", "🎯 Fix: 92 % ¹", "💥 Break: 2 %", "💸 Tokens: 100 %", "⏱️ Velocity: 100 %", "🛡️ Security: 100 %",
-                    "⚖️ Legal: 100 %", "🏛️ Architecture: 90 % ²", "🌿 Branch: –", "📜 History: –", "🏆 Score: 81", "---", "¹ reproduced, not live",
+                    "⚖️ Legal: 100 %", "🏛️ Architecture: 90 % ²", "✨ UX: –", "🌿 Branch: –", "📜 History: –", "🏆 Score: 81", "---", "¹ reproduced, not live",
                     "² 1 new hit: clean.complexity", "", "🚦 Gate: ⚠️ ask: architecture 90 % < 100",
                 ],
                 3,
@@ -215,7 +215,7 @@ class TestBlock(ScoreCase):
 
     def test_a_critical_finding_keeps_the_block_and_stops_at_the_gate(self):
         lines, code = self._score(critical="1", security="50")
-        self.assertEqual((lines[:-1], lines[-1], code), ([*CLEAN[:5], "🛡️ Security: 50 %", *CLEAN[6:10], "🏆 Score: 47", ""], "🚦 Gate: ⛔ do not commit: 1 critical security finding", 4))
+        self.assertEqual((lines[:-1], lines[-1], code), ([*CLEAN[:5], "🛡️ Security: 50 %", *CLEAN[6:11], "🏆 Score: 47", ""], "🚦 Gate: ⛔ do not commit: 1 critical security finding", 4))
 
     def test_no_line_above_the_rule_is_wider_than_30_characters(self):
         for extra, values in (

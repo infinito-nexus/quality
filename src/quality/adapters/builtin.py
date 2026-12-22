@@ -6,7 +6,9 @@ from fnmatch import fnmatchcase
 import yaml
 
 from quality import QualityError
+from quality.adapters.presenceline import presence_assertion
 from quality.adapters.textpresence import text_presence
+from quality.adapters.uxrules import UX_BUILTINS
 from quality.adapters.valuepinning import value_pinning
 from quality.adapters.yamlkeys import duplicate_keys
 from quality.adapters.yamlshell import inline_shell_scripts
@@ -375,6 +377,7 @@ BUILTINS = {
     **VERSION_BUILTINS,
     **PORT_BUILTINS,
     **IDS_BUILTINS,
+    **UX_BUILTINS,
     **GENERIC_BUILTINS,
     "file-lines": file_lines,
     "inline-script": inline_scripts,
@@ -389,6 +392,7 @@ BUILTINS = {
     "yaml-syntax": syntax(yaml_error),
     "utf-8": syntax(utf8_error),
     "text-presence": text_presence,
+    "presence-assertion": presence_assertion,
     "value-pinning": value_pinning,
     "duplicate-key": duplicate_keys,
 }

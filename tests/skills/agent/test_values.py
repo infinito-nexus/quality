@@ -5,7 +5,7 @@ import pytest
 from quality.agent import score
 from tests.skills.score.support import SCORE, module
 
-SCRIPT = module(SCORE, "score_values_under_test")
+SCRIPT = module(SCORE.with_name("argtypes.py"), "score_values_under_test")
 
 
 def outcome(parse, text: str) -> float | str:

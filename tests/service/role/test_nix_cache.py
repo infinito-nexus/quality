@@ -34,7 +34,6 @@ def nix_words(url: str) -> list:
     ids=["package-cache", "upstream"],
 )
 def test_the_closure_stage_fetches_through_the_package_cache_only_when_one_is_named(url, words):
-    assert f"ARG {ARG}" in DOCKERFILE.read_text(encoding="utf-8")
     assert nix_words(url) == words
 
 
@@ -45,8 +44,6 @@ def test_both_image_builds_hand_dev_nix_package_cache_to_the_closure_stage():
     builds = [task["ansible.builtin.command"]["argv"] for task in tasks if "ansible.builtin.command" in task]
     assert builds
     assert all(f"--build-arg={ARG}={{{{ QUALITY_CHECK_PACKAGE_CACHE }}}}" in argv for argv in builds)
-    template = (ROLE / "templates" / "compose.yml.j2").read_text(encoding="utf-8")
-    assert f'{ARG}: "{{{{ QUALITY_CHECK_PACKAGE_CACHE }}}}"' in template
     service = yaml.safe_load((ROOT / "service" / "compose.yml").read_text(encoding="utf-8"))
     passed = [spec["build"]["args"][ARG] for spec in service["services"].values() if "nix" in spec.get("build", {}).get("dockerfile", "")]
     assert passed

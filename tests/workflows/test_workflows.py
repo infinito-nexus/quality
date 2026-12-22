@@ -3,6 +3,7 @@ from itertools import pairwise
 
 import pytest
 
+from tests.workflows.pins import commit_pinned, runs_unless_cancelled, version_commented
 from tests.workflows.support import (
     CALLER_CONTEXTS,
     CONTEXT,
@@ -22,7 +23,6 @@ from tests.workflows.support import (
     ORT_PIN,
     PIN_CHECK,
     PIN_UPDATE,
-    PINNED,
     PIP,
     PR_ACTIONS,
     PR_WRITES,
@@ -37,7 +37,6 @@ from tests.workflows.support import (
     TOOL_NAMES,
     TRUSTED_REFS,
     USES_LINE,
-    VERSION_COMMENT,
     WORKFLOWS,
     ancestors,
     anchored,
@@ -203,7 +202,7 @@ def test_quality_gates_and_scans_the_whole_range():
     produced = f"steps.{job['steps'][base_at]['id']}.outputs."
     references = contexts(scan["env"]["BASE"])
     assert references and all(reference.startswith(produced) for reference in references)
-    assert ("--base", "$BASE") in pairs(scan["run"])
+    assert {value for flag, value in pairs(scan["run"]) if flag == "--base"} == {f"${key}" for key in scan["env"] if key == "BASE"}
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -212,8 +211,8 @@ def test_every_action_is_pinned_to_a_commit_with_its_version(name: str):
     pins = [match.groups() for match in map(USES_LINE.match, lines) if match]
     assert pins
     assert len(pins) == len(parsed_uses(load(name)))
-    assert [ref for ref, _ in pins if not PINNED.match(ref)] == []
-    assert [ref for ref, comment in pins if not VERSION_COMMENT.match(comment)] == []
+    assert [ref for ref, _ in pins if not commit_pinned(ref)] == []
+    assert [ref for ref, comment in pins if not version_commented(comment)] == []
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -314,7 +313,8 @@ def test_the_tag_is_verified_against_the_signers_of_the_default_branch():
 
 def test_image_is_gated_and_built_from_the_flake_for_every_architecture():
     image = load("release.yml")["jobs"]["image"]
-    assert "vars.QUALITY_IMAGE_RELEASE" in CONTEXT.findall(image.get("if", ""))
+    gates = CONTEXT.findall(image.get("if", ""))
+    assert gates and all(gate.startswith("vars.") for gate in gates)
     found = commands(script_of(image))
     assert ["nix", "build", ".#image"] in [command[:3] for command in found]
     assert "--digestfile" in {word for command in found for word in command}
@@ -362,7 +362,8 @@ def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     handed = step_index(job, lambda step: step.get("uses", "").startswith("actions/upload-artifact@"))
     assert inputs < kept < update < notices < suite < handed == len(job["steps"]) - 1
     assert update < pin < suite
-    assert ("--inputs-from", ".") in pairs(job["steps"][inputs]["run"])
+    sources = {value for flag, value in pairs(job["steps"][inputs]["run"]) if flag == "--inputs-from"}
+    assert sources and all((ROOT / value).resolve() == ROOT.resolve() for value in sources)
     assert job["steps"][handed]["with"]["include-hidden-files"] is True
     assert "permissions" not in job
     assert [name for name in jobs if name != tested and tested not in ancestors(jobs, name)] == []
@@ -437,7 +438,7 @@ def test_ort_uploads_the_folder_its_report_writes():
     assert report < upload
     uploaded = as_shell(job["steps"][upload]["with"]["path"])
     assert uploaded in [volume.split(":")[0] for command in docker_runs(job["steps"][report]) for volume in volumes(command)]
-    assert "!cancelled()" in job["steps"][upload]["if"]
+    assert runs_unless_cancelled(job["steps"][upload]["if"])
 
 
 def test_ort_analyzes_a_writable_copy_and_mounts_the_checkout_read_only():

@@ -46,7 +46,7 @@ class LabelCase(TempCase):
         """
         scripts = self.tmp / "skills" / "kvb-quality-score" / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("score.py", "journal.py", "prtable.py", "backfill.py", "awareness.py", "lead.py"):
+        for name in ("score.py", "journal.py", "prtable.py", "backfill.py", "awareness.py", "lead.py", "argtypes.py"):
             shutil.copy(SCRIPTS / name, scripts / name)
         (scripts.parent / "labels.json").write_text(labels, encoding="utf-8")
         return scripts / "score.py"
