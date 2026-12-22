@@ -305,7 +305,7 @@ def line_comment(text: str, marker: str) -> str | None:
 def starts_comment(text: str, index: int, marker: str) -> bool:
     if not text.startswith(marker, index):
         return False
-    return marker != "#" or text[:index] in ("", BOM) or text[index - 1].isspace()
+    return marker != "#" or index == 0 or text[index - 1].isspace() or (index == 1 and text[0] == BOM)
 
 
 def marker_comments(lines: list, marker: str) -> dict:
@@ -405,8 +405,7 @@ def head_side(hits: list, names: dict, added) -> set:
 
 
 def suppressor(hit, snapshot) -> str | None:
-    comment = snapshot.comment(hit.path, hit.line)
-    name = nocheck_rule(comment) if comment is not None else None
+    name, _ = snapshot.nocheck(hit.path, hit.line)
     return name if name is not None and rule_matches(hit.rule.id, name) else None
 
 
@@ -426,13 +425,8 @@ def waived_row(snapshot, path: str, row: int, rule_id: str, taken: set) -> int:
         line; else the finding's line.
     """
     above = row - 1
-    if above < 1 or above in taken or names_rule(snapshot.comment(path, row), rule_id):
+    own, _ = snapshot.nocheck(path, row)
+    if above < 1 or above in taken or (own is not None and rule_matches(rule_id, own)):
         return row
-    comment = snapshot.comment(path, above)
-    alone = comment is not None and snapshot.lines(path)[above - 1].strip() == comment.strip()
-    return above if alone and names_rule(comment, rule_id) else row
-
-
-def names_rule(comment: str | None, rule_id: str) -> bool:
-    name = None if comment is None else nocheck_rule(comment)
-    return name is not None and rule_matches(rule_id, name)
+    name, alone = snapshot.nocheck(path, above)
+    return above if alone and name is not None and rule_matches(rule_id, name) else row

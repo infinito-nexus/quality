@@ -12,7 +12,7 @@ from quality.suppress import rule_matches
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
 GLOB_CHARACTERS = re.compile(r"[*?\[\\]")
-FOLDER_DIRECTIVE = re.compile(r"^\s*#\s*nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)(?:\s+--\s+(?P<reason>\S.*?))?\s*$")
+FOLDER_DIRECTIVE = re.compile(r"#\s*nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)(?:\s+--\s+(?P<reason>\S.*))?")
 
 
 @dataclass(frozen=True)
@@ -205,7 +205,7 @@ def folder_lines(content: bytes) -> list:
         (line number, match) per `# nocheck: <name>` line, any name.
     """
     lines = enumerate(content.decode("utf-8", "replace").splitlines(), start=1)
-    return [(number, match) for number, line in lines if (match := FOLDER_DIRECTIVE.match(line)) is not None]
+    return [(number, match) for number, line in lines if (match := FOLDER_DIRECTIVE.fullmatch(line.strip())) is not None]
 
 
 def entry_lines(content: bytes) -> list:

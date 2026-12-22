@@ -64,10 +64,11 @@ def instruction_end(lines: list, start: int) -> int:
         continuation passed over as Docker drops them.
     """
     end = start
-    last = start
-    while end + 1 < len(lines) and lines[last].rstrip().endswith(CONTINUATION):
+    continued = lines[start].rstrip().endswith(CONTINUATION)
+    while end + 1 < len(lines) and continued:
         end += 1
-        last = last if dropped_line(lines[end]) else end
+        if not dropped_line(lines[end]):
+            continued = lines[end].rstrip().endswith(CONTINUATION)
     return end
 
 

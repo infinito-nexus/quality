@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from quality import QualityError
 from quality.kinds import KindMap
 from quality.repo import IGNORE_FILE, NOCHECK_FILE, Repo
-from quality.suppress import marker_comments, python_comments
+from quality.suppress import marker_comments, nocheck_rule, python_comments
 
 REGULAR_MODES = ("100644", "100755", "100664")
 LINK_MODE = "120000"
@@ -94,6 +94,7 @@ class Snapshot:
     line_cache: dict = field(default_factory=dict)
     key_cache: dict = field(default_factory=dict)
     comment_cache: dict = field(default_factory=dict)
+    nocheck_cache: dict = field(default_factory=dict)
     blank_cache: dict = field(default_factory=dict)
     markup_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
@@ -245,6 +246,25 @@ class Snapshot:
 
     def comment(self, path: str, row: int) -> str | None:
         return self.comments(path).get(row)
+
+    def nocheck(self, path: str, row: int) -> tuple:
+        """
+        Args:
+            path: The file.
+            row: One of its lines, counted from 1.
+
+        Returns:
+            The rule or group a nocheck in the line's comment names, or None,
+            and whether that comment stands alone on the line. Read once per
+            line, however many findings ask for it.
+        """
+        key = (path, row)
+        if key not in self.nocheck_cache:
+            comment = self.comment(path, row)
+            name = None if comment is None else nocheck_rule(comment)
+            alone = name is not None and self.lines(path)[row - 1].strip() == comment.strip()
+            self.nocheck_cache[key] = (name, alone)
+        return self.nocheck_cache[key]
 
     def comments(self, path: str) -> dict:
         if path not in self.comment_cache:
