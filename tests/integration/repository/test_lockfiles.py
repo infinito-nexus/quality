@@ -196,7 +196,7 @@ def test_a_lockfile_broken_on_the_base_side_counts_every_head_finding_as_new(tar
 OVERSIZED = "security.oversized-code"
 
 
-@pytest.mark.deep("trivy", "osv-scanner")
+@pytest.mark.deep
 def test_oversized_lockfile_is_a_hard_finding_while_the_deep_tier_runs(target, tmp_path):
     rules = rules_copy(tmp_path / "rules", True)
     edit_yaml(rules / "limits.yml", lambda document: document.update(blob_max_bytes=128))

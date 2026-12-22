@@ -23,7 +23,7 @@ def feature_with_links(target, files: dict, links: dict) -> subprocess.Completed
         links: Symlinks it adds, each with its target.
 
     Returns:
-        `--base main --json` on that branch with the packaged rules.
+        `--base main --json` on that branch with the rules of the target.
     """
     target.write("seed.py", "x = 1\n")
     target.commit()
@@ -43,6 +43,6 @@ def feature_check(target, files: dict) -> subprocess.CompletedProcess:
         files: Files a feature branch adds after a seed commit on main.
 
     Returns:
-        `--base main --json` on that branch with the packaged rules.
+        `--base main --json` on that branch with the rules of the target.
     """
     return feature_with_links(target, files, {})

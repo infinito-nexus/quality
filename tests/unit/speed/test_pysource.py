@@ -5,6 +5,7 @@ import pytest
 
 from quality import pysource
 from quality.adapters.pymodules import Index
+from quality.adapters.ruff import imports_of
 from quality.adapters.uxrules import vague_messages
 from quality.embedded.program import python_bodies
 from quality.generic.python import parsed
@@ -29,6 +30,7 @@ def test_every_rule_reads_one_tree_per_content(tmp_path, parses):
     assert [index.module(path) is not None for path in ("cli.py", "copy.py", "other.py")] == [True, True, True]
     assert len(python_bodies(snapshot.text("cli.py"))) == 1
     assert vague_messages(text) == [7, 8]
+    assert imports_of(PLAIN) == {"subprocess", "sys"}
     assert parsed(text) is not None
     assert parses == [text, text + "\n"]
 

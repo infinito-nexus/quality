@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import threading
 
 import pytest
 
@@ -25,6 +26,18 @@ def test_opening_a_bundle_hashes_each_file_once(bundle, monkeypatch):
     hashed = called_with(monkeypatch, db, "file_digest")
     assert db.open_bundle(bundle, 7, NOW).root == bundle
     assert sorted(path.relative_to(bundle).as_posix() for path in hashed) == sorted(CONTENT)
+
+
+def test_the_files_are_hashed_side_by_side(bundle, monkeypatch):
+    every_file = threading.Barrier(len(CONTENT))
+    digest = db.file_digest
+
+    def meeting(path):
+        every_file.wait(timeout=30)
+        return digest(path)
+
+    monkeypatch.setattr(db, "file_digest", meeting)
+    assert db.open_bundle(bundle, 7, NOW).root == bundle
 
 
 @pytest.mark.parametrize("name", sorted(CONTENT))

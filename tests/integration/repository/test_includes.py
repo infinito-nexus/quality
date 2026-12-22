@@ -153,7 +153,7 @@ def test_every_include_shape_reads_as_pip_reads_it(target):
     assert wrong == {}
 
 
-@pytest.mark.deep("trivy", "osv-scanner")
+@pytest.mark.deep
 @pytest.mark.parametrize(
     ("files", "findings"),
     [

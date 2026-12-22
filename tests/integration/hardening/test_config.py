@@ -169,7 +169,7 @@ PLANTED_SEMGREP = (
 )
 
 
-@pytest.mark.deep("semgrep")
+@pytest.mark.deep
 def test_semgrep_reads_only_its_own_rules(target, tmp_path):
     target.write("app.js", "const run = new Function(location.hash); // nosemgrep\nrun();\n")
     target.write("ok.js", "const plain = 1;\n")
