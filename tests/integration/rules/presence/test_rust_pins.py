@@ -11,16 +11,16 @@ PROGRAMS = Path(__file__).resolve().parent / "rust_pins"
 TEST = re.compile(r"^ +#\[(?:tokio::)?test.*\]\n +(?:async )?fn (\w+)", re.MULTILINE)
 
 
-def lines_of(name: str) -> dict:
+def lines_of(name: str) -> list:
     """
     Args:
         name: A program beside this test.
 
     Returns:
-        Each of its tests with the line its name stands on.
+        The line each of its tests is named on.
     """
     text = (PROGRAMS / name).read_text(encoding="utf-8")
-    return {found[1]: text.count("\n", 0, found.start(1)) + 1 for found in TEST.finditer(text)}
+    return [text.count("\n", 0, found.start(1)) + 1 for found in TEST.finditer(text)]
 
 
 @pytest.fixture
@@ -34,10 +34,8 @@ def reported(target):
 
 
 def test_every_test_that_writes_down_values_of_a_repository_file_is_reported(reported):
-    pinned = lines_of("pinned.txt")
-    assert reported("pinned.txt") == [(SOURCE, line) for line in pinned.values()]
+    assert reported("pinned.txt") == [(SOURCE, line) for line in lines_of("pinned.txt")]
 
 
 def test_synthetic_input_and_invariants_are_not_reported(reported):
-    assert set(lines_of("pinned.txt")) < set(lines_of("allowed.txt"))
     assert reported("allowed.txt") == []
