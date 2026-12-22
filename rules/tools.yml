@@ -20,6 +20,7 @@ rg:
     - .gitignore
 shellcheck:
   timeout: 120
+  files_per_command: 25
   memory_mib: [50, 0]
   exit_codes: [0, 1]
   loads:

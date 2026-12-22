@@ -167,6 +167,21 @@ def chunked(files: list, budget: int) -> list:
     return chunked_groups([[path] for path in files], budget)
 
 
+def capped(chunks: list, size: int | None) -> list:
+    """
+    Args:
+        chunks: Lists of paths of chunked().
+        size: Most paths one command may hold, so each command's timeout
+            covers a bounded share of the files; None keeps the chunks.
+
+    Returns:
+        The chunks, each split into runs of at most size paths, in order.
+    """
+    if size is None:
+        return chunks
+    return [chunk[start : start + size] for chunk in chunks for start in range(0, len(chunk), size)]
+
+
 def chunked_groups(groups: list, budget: int) -> list:
     """
     Args:

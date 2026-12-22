@@ -139,3 +139,18 @@ def test_an_unknown_base_is_a_diff_error(repo):
 def test_a_hunk_header_git_never_prints_drops_its_file():
     text = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ broken @@\n+x\n"
     assert diff.parse(text) == {}
+
+
+def test_reading_the_work_tree_runs_no_filter_driver_of_the_repository(repo, tmp_path):
+    commit(repo, {"a.txt": "one\n"})
+    mark = tmp_path / "ran"
+    git(repo, "config", "filter.ev.il.clean", f"touch {mark}; cat")
+    git(repo, "config", "filter.ev.il.process", f"touch {mark}")
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "attributes").write_text("* filter=ev.il\n", encoding="utf-8")
+    write(repo, "a.txt", "two\n")
+    os.utime(repo / "a.txt", (1, 1))
+    assert diff.isolated_git(repo, "diff", "--no-renames", "-z", "--name-only", "HEAD", "--") == "a.txt\0"
+    assert not mark.exists()
+    git(repo, "diff", "--name-only", "HEAD", "--")
+    assert mark.exists()

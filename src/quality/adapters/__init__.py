@@ -26,6 +26,7 @@ from quality.adapters.base import (
     Bound,
     Skipped,
     all_files,
+    capped,
     chunked,
     gap_rule,
     tagged,
@@ -309,7 +310,7 @@ class Collector:
         hits = []
         commands = REGISTRY[tool].commands(bound, settings, self.config_file(tool, settings))
         for command in commands:
-            chunks = chunked(command.files, self.data.limit("argv_max_bytes"))
+            chunks = capped(chunked(command.files, self.data.limit("argv_max_bytes")), settings.get("files_per_command"))
             if len(chunks) > 1 and settings.get("single_command"):
                 raise QualityError(f"{tool} must see its files in one command, over argv_max_bytes")
             for files in chunks:

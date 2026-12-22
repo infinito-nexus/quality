@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from quality import QualityError, printable
-from quality.adapters.base import chunked, chunked_groups
+from quality.adapters.base import capped, chunked, chunked_groups
 from quality.cli import main
 from quality.report import (
     Legal,
@@ -107,6 +107,11 @@ def test_chunked_respects_the_budget_and_keeps_every_file():
     assert chunked(files, 1) == [["aa"], ["bb"], ["cc"], ["dd"]]
     assert chunked([], 6) == []
     assert chunked_groups([["aa"], ["bb", "cc"], ["dd"]], 6) == [["aa"], ["bb", "cc"], ["dd"]]
+
+
+def test_capped_splits_each_chunk_into_runs_of_the_file_cap():
+    assert capped([["a", "b", "c", "d", "e"], ["f"]], 2) == [["a", "b"], ["c", "d"], ["e"], ["f"]]
+    assert capped([["a", "b", "c"]], None) == [["a", "b", "c"]]
 
 
 def test_public_finding_holds_only_the_allowed_fields():

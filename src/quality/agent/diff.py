@@ -19,6 +19,7 @@ OPTIONS = (
     "--src-prefix=a/",
     "--dst-prefix=b/",
 )
+FILTER_KEYS = ("clean", "smudge", "process")
 
 
 class DiffError(RuntimeError):
@@ -59,15 +60,60 @@ def isolated_git(repo: Path, *args: str) -> str:
     Returns:
         git's output for the repository at repo alone, run with
         repo.hardened_env and nothing inherited: no GIT_DIR may point it at
-        another repository, and it neither fetches lazily nor follows
-        replace objects. Another user's work tree is trusted only when repo
-        is its exact root, as review trusts it.
+        another repository, it neither fetches lazily nor follows replace
+        objects, and every filter driver the repository's config names is
+        blanked, so reading the work tree runs no clean or process command
+        of the repository. Another user's work tree is trusted only when
+        repo is its exact root, as review trusts it.
 
     Raises:
         DiffError: git exits non-zero.
     """
     env = hardened_env(os.environ["PATH"], {}, trusted_worktree(str(repo)))
+    env = without_filters(repo, env)
     return output(subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False), args)
+
+
+def filter_drivers(repo: Path, env: dict) -> set[str]:
+    """
+    Args:
+        repo: Directory git runs in.
+        env: The hardened environment git runs with.
+
+    Returns:
+        The name of every filter driver the repository's config, its
+        includes followed, sets a key of.
+
+    Raises:
+        DiffError: git config fails other than by finding no key.
+    """
+    args = ("config", "--includes", "--null", "--name-only", "--get-regexp", r"^filter\.")
+    result = subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False)
+    if result.returncode == 1:
+        return set()
+    keys = output(result, args).split("\0")
+    return {key.removeprefix("filter.").rpartition(".")[0] for key in keys if key.startswith("filter.")}
+
+
+def without_filters(repo: Path, env: dict) -> dict:
+    """
+    Args:
+        repo: Directory git runs in.
+        env: The hardened environment git runs with.
+
+    Returns:
+        A copy of env whose config overrides blank the clean, smudge and
+        process command of every filter driver of the repository.
+    """
+    blanked = dict(env)
+    count = int(env["GIT_CONFIG_COUNT"])
+    for name in sorted(filter_drivers(repo, env)):
+        for key in FILTER_KEYS:
+            blanked[f"GIT_CONFIG_KEY_{count}"] = f"filter.{name}.{key}"
+            blanked[f"GIT_CONFIG_VALUE_{count}"] = ""
+            count += 1
+    blanked["GIT_CONFIG_COUNT"] = str(count)
+    return blanked
 
 
 def output(result: subprocess.CompletedProcess, args: tuple) -> str:
