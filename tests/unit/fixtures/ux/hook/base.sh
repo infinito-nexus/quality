@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 count=$(git diff --cached --name-only | wc -l)
 if [ "$count" -eq 0 ]; then

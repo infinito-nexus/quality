@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 target=${1:?name the branch to push}
 usage() {
   cat <<END

@@ -32,12 +32,16 @@ def interface_paths(session, head, changes: list) -> frozenset:
     """
     edited = [change for change in changes if edits_text(change)]
     pages = {change.path for change in edited if is_page(head, change.path)}
-    programs = [change for change in edited if change.path not in pages and may_speak(head, change.path)]
+    return frozenset(pages | speaking_paths(session, head, [change for change in edited if change.path not in pages]))
+
+
+def speaking_paths(session, head, edited: list) -> set:
+    programs = [change for change in edited if may_speak(head, change.path)]
     if not programs:
-        return frozenset(pages)
+        return set()
     before = session.snapshot([old_entry(change) for change in programs if has_old_text(change)], "interface")
     head.export([change.path for change in programs])
-    return frozenset(pages | {change.path for change in programs if speaks_anew(change, before, head)})
+    return {change.path for change in programs if speaks_anew(change, before, head)}
 
 
 def edits_text(change) -> bool:

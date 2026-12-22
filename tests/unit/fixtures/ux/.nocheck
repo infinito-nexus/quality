@@ -1,0 +1,1 @@
+# nocheck: coding.implicit-namespace -- each file is one side of a change a test writes into a scratch repository, never imported

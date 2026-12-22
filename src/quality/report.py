@@ -224,6 +224,21 @@ def text_line(hit) -> str:
     return f"{location}: {item['rule']} [{item['severity']}] {item['summary']}{value}{commit}{lens}{related}"
 
 
+def score_lines(outcome: Outcome) -> list:
+    """
+    Args:
+        outcome: Finished check.
+
+    Returns:
+        The architecture and UX lines of a diff mode, a dash for a change
+        outside the scope of the UX score; none for --all.
+    """
+    if outcome.interface is None:
+        return []
+    ux = ux_of(outcome.findings, outcome.interface)
+    return [f"architecture: {outcome.architecture}", f"ux: {'–' if ux is None else ux}"]
+
+
 def render_text(outcome: Outcome) -> str:
     lines = [text_line(hit) for hit in sorted_hits(outcome.findings)]
     lines += [f"unchecked: {item.path} {item.reason}" for item in sorted(set(outcome.unchecked))]
@@ -232,10 +247,6 @@ def render_text(outcome: Outcome) -> str:
     lines += outcome.notes
     if outcome.incomplete:
         lines.append(f"incomplete: pending rules {', '.join(outcome.incomplete)}")
-    if outcome.architecture is not None:
-        lines.append(f"architecture: {outcome.architecture}")
-    if outcome.interface is not None:
-        ux = ux_of(outcome.findings, outcome.interface)
-        lines.append(f"ux: {'–' if ux is None else ux}")
+    lines += score_lines(outcome)
     lines.append(f"quality: {len(outcome.findings)} finding(s)")
     return "\n".join(printable(line) for line in lines)

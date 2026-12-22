@@ -220,12 +220,13 @@ def text_finding(rule_id: str, lens: str | None, line: int) -> SimpleNamespace:
 
 
 def scored(findings: list, architecture: int | None) -> list:
-    return render_text(Outcome(findings, [], [], [], [], [], [], architecture, None, None, None)).splitlines()
+    interface = None if architecture is None else frozenset()
+    return render_text(Outcome(findings, [], [], [], [], [], [], architecture, None, None, interface)).splitlines()
 
 
 def test_text_report_prints_the_architecture_score_and_each_lens_only_in_diff_modes():
     hits = [text_finding("clean.complexity", "SRP", 3), text_finding("coding.unused-import", None, 1)]
     listed = ["a.py:1: coding.unused-import [medium] summary", "a.py:3: clean.complexity [medium] summary (lens SRP)"]
-    assert scored(hits, 90) == [*listed, "architecture: 90", "quality: 2 finding(s)"]
+    assert scored(hits, 90) == [*listed, "architecture: 90", "ux: –", "quality: 2 finding(s)"]
     assert scored(hits, None) == [*listed, "quality: 2 finding(s)"]
-    assert scored([], 100) == ["architecture: 100", "quality: 0 finding(s)"]
+    assert scored([], 100) == ["architecture: 100", "ux: –", "quality: 0 finding(s)"]
