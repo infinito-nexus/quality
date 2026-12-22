@@ -120,7 +120,7 @@
 - id: legal.credit-link-mismatch
   severity: medium
   summary: Person in a Credits section is linked to another address than in most Credits sections of the repository, or named in bold without the link they carry elsewhere
-  legal: 5
+  legal: 25
   enforcer:
     markdown:
       builtin: credit-mismatch

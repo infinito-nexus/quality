@@ -196,6 +196,8 @@ def test_coverage_names_gaps(target, tmp_path):
         "clean.markdown-unlinked-path",
         "clean.private-use-char",
         "coding.conflict-marker",
+        "convention.requirement-state",
+        "legal.credit-link-mismatch",
     ]
     without_rg = rules_without_tool(tmp_path / "rules", "rg")
     assert coverage(target.path, "--rules", str(without_rg))["gaps"] == [

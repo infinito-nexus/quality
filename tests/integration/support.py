@@ -176,7 +176,7 @@ class Target:
     def start_feature(self, mode: str) -> None:
         self.commit()
         if mode == "base":
-            self.git("checkout", "-q", "-b", "feature")
+            self.git("checkout", "-q", "-b", "feature/x")
 
 
 def report(result: subprocess.CompletedProcess) -> dict:
