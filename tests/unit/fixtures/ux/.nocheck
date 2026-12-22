@@ -1,1 +1,1 @@
-# nocheck: coding.implicit-namespace -- each file is one side of a change a test writes into a scratch repository, never imported
+# nocheck: coding.implicit-namespace -- tests write the change files into a scratch repository and read the speech files, none is imported

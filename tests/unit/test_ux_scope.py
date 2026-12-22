@@ -12,13 +12,13 @@ FIXTURES = Path(__file__).with_name("fixtures") / "ux"
 @pytest.mark.parametrize(
     ("name", "kind", "rows"),
     [
-        ("tool/base.py", "python", {6, 7, 13}),
-        ("tool/spoken.py", "python", {8, 11, 12, 14}),
-        ("hook/base.sh", "shell", {5}),
-        ("hook/spoken.sh", "shell", {2, 4, 5, 6, 12, 13, 14, 15}),
-        ("script/base.js", "javascript", {6}),
-        ("script/spoken.js", "javascript", {4, 5, 6, 7}),
-        ("script/page.js", "javascript", set()),
+        ("change/tool.py", "python", {6, 7, 13}),
+        ("speech/block.py", "python", {8, 11, 12, 14}),
+        ("change/hook.sh", "shell", {5}),
+        ("speech/push.sh", "shell", {2, 4, 5, 6, 12, 13, 14, 15}),
+        ("change/load.js", "javascript", {6}),
+        ("speech/read.js", "javascript", {4, 5, 6, 7}),
+        ("change/toggle.js", "javascript", set()),
     ],
 )
 def test_only_the_lines_that_speak_to_a_person_count(name: str, kind: str, rows: set):
@@ -30,7 +30,7 @@ def test_python_that_does_not_parse_speaks_to_nobody():
 
 
 def test_the_front_matter_of_a_skill_speaks_and_its_body_does_not():
-    assert skill_rows((FIXTURES / "skill" / "base.md").read_text(encoding="utf-8")) == {1, 2, 3, 4}
+    assert skill_rows((FIXTURES / "change" / "skill.md").read_text(encoding="utf-8")) == {1, 2, 3, 4}
     assert skill_rows("# No front matter\n\n---\n") == set()
 
 
