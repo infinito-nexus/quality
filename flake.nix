@@ -42,6 +42,8 @@
       else if type == "plus" then "${licenceName licence.license}+"
       else throw "licence type ${type} has no name rule";
     licences = pkg: map licenceName (lib.toList pkg.meta.license);
+    shipped = lib.mapAttrs' (_: pkg: lib.nameValuePair (pkg.pname or pkg.name) pkg) self.packages.x86_64-linux;
+    licencesOf = names: lib.genAttrs names (name: licences (shipped.${name} or (lib.getAttrFromPath (lib.splitString "." name) nixpkgs.legacyPackages.x86_64-linux)));
     pinOf = name: pkg: {
       package = pkg.pname;
       inherit (pkg) version;
@@ -190,7 +192,7 @@
     };
     bySystem = lib.genAttrs systems perSystem;
   in {
-    lib = { inherit proxyFor; };
+    lib = { inherit proxyFor licencesOf; };
     packages = lib.mapAttrs (_: outputs: outputs.packages) bySystem;
     devShells = lib.mapAttrs (_: outputs: { default = outputs.devShell; }) bySystem;
   };
