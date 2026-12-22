@@ -8,6 +8,8 @@ Args:
     --path: A file relative to the repository root; repeatable; limits every
         lens to those files.
     --db: The vulnerability database; the deep tier runs only with it.
+    --ux-judgement: A JSON file with what the calling agent found by ux.md;
+        its findings join the lens ux.
     --measure: Run the performance lens on the command given after `--`.
     --json: Required; the output is JSON only.
 

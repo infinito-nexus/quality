@@ -15,7 +15,7 @@ def test_the_document_holds_exactly_the_contract_keys():
     results = [quality([finding("a.py", 1)]), document.skipped("performance", "runs only with --measure"), *document.judgements()]
     built = document.assemble(results)
     assert list(built) == ["findings", "scores", "lenses", "ran", "skipped"]
-    assert list(built["scores"]) == ["security", "legal", "architecture", "break_risk", "confidence", "efficiency", "speed"]
+    assert list(built["scores"]) == ["security", "legal", "architecture", "ux", "break_risk", "confidence", "efficiency", "speed"]
     assert all(list(item) == list(document.FINDING_KEYS) for item in built["findings"])
     assert all(list(item) == ["lens", "reason"] for item in built["skipped"])
     assert json.loads(json.dumps(built)) == built
@@ -35,6 +35,7 @@ def test_scores_no_lens_filled_are_null():
         "security": 75,
         "legal": None,
         "architecture": None,
+        "ux": None,
         "break_risk": None,
         "confidence": None,
         "efficiency": None,

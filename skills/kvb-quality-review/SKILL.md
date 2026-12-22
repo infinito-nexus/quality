@@ -13,7 +13,8 @@ The measurable base of a review. Judgements stay with its callers.
 ```bash
 ${CLAUDE_SKILL_DIR}/scripts/review.py --repo <root> \
   (--base <ref> | --staged | --range <a>..<b> | --all) \
-  [--path <file>]... [--db <dir>] [--measure] --json [-- <command...>]
+  [--path <file>]... [--db <dir>] [--ux-judgement <file>] [--measure] --json \
+  [-- <command...>]
 ```
 
 - `--range <a>..<b>` reviews the commits from the merge base of `a` and
@@ -29,20 +30,23 @@ ${CLAUDE_SKILL_DIR}/scripts/review.py --repo <root> \
 | `quality-deep` | `quality check`, deep tier | only with `--db`, never with `--staged` |
 | `legal` | `quality check`, rules with a legal weight | with `quality` |
 | `architecture` | `quality check`, rules with an architecture weight | with `quality` |
+| `ux` | `quality check`, rules with a UX weight, and your judgement | when the change touches a page or a line that speaks to a person |
 | `security` | `kvb-quality-security` `security.py --json` | needs a base commit and the change in the working tree |
 | `performance` | `kvb-quality-performance` `measure.py --json` | only with `--measure` |
 
 `.qualityignore.yml` and folder `.nocheck` apply through `quality check`.
-The security, legal and architecture lenses honour the shared
+The security, legal, architecture and UX lenses honour the shared
 accepted-findings ledger. `security` scans the working tree against the
 base and keeps findings in the files the change adds or modifies; a scan
 `security.py` cannot score (its exit 4) is skipped with its problem.
 `break_risk` and `confidence` are judgements: they stay `null`, and
 `skipped` names `kvb-quality-break-risk` and `kvb-quality-confidence`.
+When `skipped` names `ux-judgement`, read `ux.md` next to this file, judge the
+change and call again with `--ux-judgement <file>`.
 A rule `quality check` reports `not_covered`, such as `test.declares-inputs`
 while `passledger` is not on PATH, is skipped under its rule id with the
 note's reason, so a clean check stays apart from one that never ran.
-`--all` has no base, so `legal` and `architecture` report findings but no
+`--all` has no base, so `legal`, `architecture` and `ux` report findings but no
 score, and `security` is skipped; so are `security` and `performance` for a
 `--range` whose end is not `HEAD`.
 
@@ -51,7 +55,7 @@ score, and `security` is skipped; so are `security` and `performance` for a
 ```json
 {"findings": [{"lens": "", "rule": "", "severity": "", "path": "", "line": 1,
   "message": "", "commit": null, "tier": "fast", "blob": ""}],
- "scores": {"security": 100, "legal": 100, "architecture": 100,
+ "scores": {"security": 100, "legal": 100, "architecture": 100, "ux": 100,
   "break_risk": null, "confidence": null, "efficiency": null, "speed": null},
  "lenses": {"quality": "quality 0.3.0 rules sha256:..."},
  "ran": ["quality"],
@@ -63,7 +67,8 @@ score, and `security` is skipped; so are `security` and `performance` for a
   working tree file it scanned.
 - `commit`: the commit of a history finding, else `null`.
 - `tier`: `fast` or `deep` for the lenses of `quality check`, else `null`.
-- `legal` reads `~<n>` while a licence stayed unchecked.
+- `legal` reads `~<n>` while a licence stayed unchecked, `ux` with findings of
+  your judgement. Pass `ux` to `score.py --ux`; leave the flag out for `null`.
 
 ## Exit codes
 

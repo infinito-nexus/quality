@@ -1,0 +1,125 @@
+import json
+from pathlib import Path
+
+from quality import QualityError
+from quality.agent.ledger import lf_lines
+
+from .target import Change, blob_text, target_blobs
+
+UX = "ux"
+KEYS = ("rule", "severity", "path", "line", "message")
+WEIGHTS = {"high": 25, "medium": 10, "low": 5}
+MESSAGE_LENGTH = 300
+PRINCIPLES = (
+    "nielsen.visible-status",
+    "nielsen.familiar-words",
+    "nielsen.user-control",
+    "nielsen.consistency",
+    "nielsen.error-prevention",
+    "nielsen.recognition",
+    "nielsen.shortcuts",
+    "nielsen.minimal-design",
+    "nielsen.error-recovery",
+    "nielsen.help",
+    "owner.symbol-not-word",
+    "owner.tooltip-explains",
+    "owner.one-control-height",
+    "owner.little-text",
+)
+
+
+def answer_of(source: str) -> list:
+    """
+    Args:
+        source: The file holding the answer of the judging agent.
+
+    Returns:
+        Its findings, unchecked.
+
+    Raises:
+        QualityError: The file is unreadable or holds no JSON list.
+    """
+    try:
+        answer = json.loads(Path(source).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as error:
+        raise QualityError(f"{source} holds no readable JSON ({type(error).__name__}); write a list of findings to it") from None
+    if not isinstance(answer, list):
+        raise QualityError(f"{source} must hold a JSON list of findings, [] for none")
+    return answer
+
+
+def fault_of(item, scope: frozenset) -> str | None:
+    """
+    Args:
+        item: One finding of the answer.
+        scope: The reviewed files inside the scope of the UX score.
+
+    Returns:
+        Why the finding is refused and what it must be instead, its line
+        left to line_fault(), or None.
+    """
+    if not isinstance(item, dict) or set(item) != set(KEYS):
+        return f"must be an object with exactly the keys {', '.join(KEYS)}"
+    if item["rule"] not in PRINCIPLES:
+        return f"rule must be one of {', '.join(PRINCIPLES)}"
+    if not isinstance(item["severity"], str) or item["severity"] not in WEIGHTS:
+        return f"severity must be one of {', '.join(WEIGHTS)}"
+    if not isinstance(item["path"], str) or item["path"] not in scope:
+        return "path must be a file this change touches inside the scope of the UX score"
+    return None if one_line(item["message"]) else f"message must be one printable line of at most {MESSAGE_LENGTH} characters"
+
+
+def one_line(message) -> bool:
+    return isinstance(message, str) and message.isprintable() and bool(message.strip()) and len(message) <= MESSAGE_LENGTH
+
+
+def line_fault(line, count: int) -> str | None:
+    if type(line) is not int or not 1 <= line <= count:
+        return f"line must be a line of the file, 1 to {count}"
+    return None
+
+
+def read(source: str | None, change: Change, scope: frozenset) -> list:
+    """
+    Args:
+        source: The file holding the answer of the judging agent, or None.
+        change: The reviewed change.
+        scope: The reviewed files inside the scope of the UX score.
+
+    Returns:
+        A review finding of the lens ux per finding of the answer.
+
+    Raises:
+        QualityError: The answer is unreadable, or a finding of it has a
+            missing or unknown key, or names a rule, a severity, a file or a
+            line that does not exist. Nothing of the answer is taken then.
+    """
+    if source is None:
+        return []
+    answer = answer_of(source)
+    refuse(fault_of(item, scope) for item in answer)
+    blobs = {path: oid for (path, _commit), oid in target_blobs(change, {item["path"] for item in answer}).items()}
+    counts = {path: len(lf_lines(blob_text(change.repo, oid))) for path, oid in blobs.items()}
+    refuse(line_fault(item["line"], counts.get(item["path"], 0)) for item in answer)  # nocheck: clean.default-value -- a deleted file has no line
+    return [{**item, "lens": UX, "commit": None, "tier": None, "blob": blobs[item["path"]]} for item in answer]
+
+
+def refuse(faults) -> None:
+    for number, fault in enumerate(faults, start=1):
+        if fault is not None:
+            raise QualityError(f"finding {number}: {fault}")
+
+
+def value_of(measured: int, judged: list) -> int | str:
+    """
+    Args:
+        measured: The value of the rule findings.
+        judged: The findings of the answer no ledger row accepts.
+
+    Returns:
+        The value less the weight of each judged finding, at least 0, as
+        `~<n>` when there is one.
+    """
+    if not judged:
+        return measured
+    return f"~{max(0, measured - sum(WEIGHTS[item['severity']] for item in judged))}"

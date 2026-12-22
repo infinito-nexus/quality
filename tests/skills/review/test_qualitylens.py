@@ -35,10 +35,19 @@ def change(tmp_path) -> object:
 
 @pytest.mark.parametrize(
     ("rule_id", "lens"),
-    [("coding.unused-import", "quality"), ("legal.external-request", "legal"), ("clean.function-length", "architecture")],
+    [
+        ("coding.unused-import", "quality"), ("legal.external-request", "legal"),
+        ("clean.function-length", "architecture"), ("ux.cli-message", "ux"),
+    ],
 )
 def test_a_rule_belongs_to_the_lens_of_its_weight(rule_id, lens):
-    assert qualitylens.lens_of(rule(rule_id)) == lens
+    assert qualitylens.lens_of(hit(rule_id, "a.py", None), None) == lens
+
+
+def test_a_ux_finding_outside_the_scope_belongs_to_quality():
+    found = hit("ux.cli-message", "tests/a.py", None)
+    assert qualitylens.lens_of(found, frozenset({"a.py"})) == "quality"
+    assert qualitylens.lens_of(found, frozenset({"tests/a.py"})) == "ux"
 
 
 def test_the_deep_tier_needs_a_database_and_a_base():
@@ -60,8 +69,8 @@ def test_without_the_deep_tier_a_diff_selects_the_fast_rules_only(tmp_path):
 
 def test_a_finding_carries_its_tier_blob_and_commit_but_never_the_tool_text():
     blobs = {("a.py", None): "1" * 40, ("a.py", "c" * 40): "2" * 40}
-    current = qualitylens.finding_of(hit("coding.unused-import", "a.py", None), blobs)
-    history = qualitylens.finding_of(hit("security.secret", "a.py", "c" * 40), blobs)
+    current = qualitylens.finding_of(hit("coding.unused-import", "a.py", None), blobs, None)
+    history = qualitylens.finding_of(hit("security.secret", "a.py", "c" * 40), blobs, None)
     assert (current["lens"], current["tier"], current["blob"], current["commit"]) == ("quality", "fast", "1" * 40, None)
     assert (history["blob"], history["commit"]) == ("2" * 40, "c" * 40)
     assert SECRET_TOOL_TEXT not in current["message"] + history["message"]
