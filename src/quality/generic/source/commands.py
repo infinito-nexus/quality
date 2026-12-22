@@ -148,6 +148,29 @@ def read(text: str) -> Reader | None:
         return None
 
 
+def commands_of(text: str) -> list:
+    """
+    Args:
+        text: Shell text.
+
+    Returns:
+        The commands of its Reader, none where read() gives up.
+    """
+    reader = read(text)
+    return [] if reader is None else reader.commands
+
+
+def called_values(words: list) -> list:
+    """
+    Args:
+        words: The words of one command.
+
+    Returns:
+        The values of the program it runs and of what follows, see called().
+    """
+    return [word.value for word in words[called(words) :]]
+
+
 def called(words: list) -> int:
     """
     Args:

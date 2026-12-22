@@ -162,6 +162,23 @@
     python:
       tool: ruff
       codes: [S110, S112]
+- id: coding.sh-pipefail
+  severity: medium
+  summary: sh runs a text that sets pipefail, which dash, the sh of Debian and Ubuntu, refuses; run it by bash
+  enforcer:
+    python:
+      builtin: sh-pipefail-python
+      files: ["*.py"]
+    yaml:
+      builtin: sh-pipefail-yaml
+      files: ["*.yml", "*.yaml"]
+- id: coding.dnf-no-assume-yes
+  severity: medium
+  summary: dnf or yum may ask a question here that nobody answers, so the task fails; add -y
+  enforcer:
+    yaml:
+      builtin: dnf-no-assume-yes
+      files: ["*.yml", "*.yaml"]
 - id: coding.shell-not-executable
   severity: medium
   summary: Script lacks the execute bit, so calling it by its path fails; run git update-index --chmod=+x on it

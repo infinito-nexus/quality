@@ -3,7 +3,7 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
-from quality.generic.source import envfile, scripts, testfile, unused
+from quality.generic.source import envfile, pipefail, scripts, tasks, testfile, unused
 from quality.generic.source.make import calls as make_calls
 from quality.generic.source.make import reader as make_reader
 from quality.generic.source.make import tree as make_tree
@@ -39,6 +39,22 @@ def per_path(rows_of):
             text = snapshot.data(path).decode("utf-8", "replace")
             hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows_of(text, path)]
         return hits
+
+    return check
+
+
+def per_data(rows_of):
+    """
+    Args:
+        rows_of: Function from the bytes of a file to the lines it holds a
+            finding on.
+
+    Returns:
+        The builtin that applies it to every file of the rule.
+    """
+
+    def check(item, snapshot) -> list:
+        return [code_hit(item.binding.rule, path, row, "", snapshot) for path in item.files for row in rows_of(snapshot.data(path))]
 
     return check
 
@@ -128,6 +144,9 @@ BUILTINS = {
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
     "download-no-retry": per_file(shell.download_no_retry),
+    "sh-pipefail-python": per_file(pipefail.python_rows),
+    "sh-pipefail-yaml": per_data(pipefail.task_rows),
+    "dnf-no-assume-yes": per_data(tasks.unanswered),
     "env-file-syntax": envfile.env_check(envfile.broken_lines),
     "env-key-order": envfile.env_check(envfile.unsorted_keys),
     "env-comment-lines": envfile.env_paths(envfile.comment_rows),

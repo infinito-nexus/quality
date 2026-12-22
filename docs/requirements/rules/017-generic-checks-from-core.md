@@ -101,8 +101,8 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `lint/filesystem/shell/test_executable.py` → `coding.shell-not-executable`.
 - [ ] `lint/filesystem/shell/test_no_inline_multiline_php_in_sh.py` → `clean.embedded-code` (built by requirement 018).
 - [ ] `lint/repository/test_shell_download_retry.py` → `coding.download-no-retry`.
-- [ ] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.
-- [ ] `lint/ansible/tasks/test_dnf_commands_assume_yes.py` → `coding.dnf-no-assume-yes`.
+- [x] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.
+- [x] `lint/ansible/tasks/test_dnf_commands_assume_yes.py` → `coding.dnf-no-assume-yes`.
 - [x] `lint/filesystem/env/test_env_file_schema.py` and `lint/ansible/jinja/test_env_file_template_dotenv_syntax.py` → `coding.env-file-syntax`.
 - [x] `lint/ansible/jinja/test_env_j2_no_value_whitespace.py` → `coding.env-value-whitespace`.
 - [x] `lint/filesystem/env/test_env_value_space_quoted.py` → `coding.env-unquoted-words`.
