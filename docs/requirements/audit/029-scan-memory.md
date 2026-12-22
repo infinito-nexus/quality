@@ -58,32 +58,32 @@ flowchart TD
 
 ### Memory
 
-- [ ] An open hit whose rule and line text were accepted in another file names that count, the last reason and its date under `same_line`, in `--json` and in the text.
-- [ ] An open hit whose rule was accepted in the same file on another line text names it under `same_file`.
-- [ ] A hit nobody judged has zero counts and reads `NEW` in the text.
-- [ ] Rows of another repository add to `elsewhere` only; neither their reason nor their date is printed.
-- [ ] A hit with earlier judgements still counts in the score until `accept` names its path and line.
+- [x] An open hit whose rule and line text were accepted in another file names that count, the last reason and its date under `same_line`, in `--json` and in the text. (`test_the_same_line_text_in_another_file_names_count_last_reason_and_date`)
+- [x] An open hit whose rule was accepted in the same file on another line text names it under `same_file`. (`test_the_same_rule_in_the_same_file_is_named_apart_from_the_same_line`)
+- [x] A hit nobody judged has zero counts and reads `NEW` in the text. (`test_a_hit_nobody_judged_reads_new`)
+- [x] Rows of another repository add to `elsewhere` only; neither their reason nor their date is printed. (`test_another_repository_adds_its_number_and_nothing_else`)
+- [x] A hit with earlier judgements still counts in the score until `accept` names its path and line. (`test_a_judged_hit_counts_until_its_own_path_and_line_are_accepted`)
 
 ### Several hits
 
-- [ ] `accept --scan` records one row per open hit of the named rules and line texts, each with its own path, line and neighbours.
-- [ ] A hit whose line changed since the scan is refused, and then no row is recorded.
-- [ ] A rule or a line text the report does not hold as open hit is refused.
-- [ ] A report of another repository is refused.
+- [x] `accept --scan` records one row per open hit of the named rules and line texts, each with its own path, line and neighbours. (`test_one_call_records_a_row_of_its_own_for_every_open_hit_it_picks`)
+- [x] A hit whose line changed since the scan is refused, and then no row is recorded. (`test_one_hit_that_changed_since_the_scan_keeps_every_other_from_being_recorded`)
+- [x] A rule or a line text the report does not hold as open hit is refused. (`test_a_rule_or_a_line_text_without_an_open_hit_is_refused`)
+- [x] A report of another repository is refused. (`test_a_report_of_another_repository_or_none_at_all_is_refused`)
 
 ### Rules
 
-- [ ] `rules` lists the most frequent rule first with its description, count, files and last date.
-- [ ] A description never holds a value of the matched line, and a message of MEDUSA's rule files is printed in full.
-- [ ] A `SC1091` hit leaves the scan, and another shellcheck code of the same file stays.
-- [ ] `--open` prints the open hits and the count of accepted ones, not their list.
+- [x] `rules` lists the most frequent rule first with its description, count, files and last date. (`test_the_most_accepted_rule_comes_first_with_what_it_looks_for`)
+- [x] A description never holds a value of the matched line, and a message of MEDUSA's rule files is printed in full. (`test_a_message_is_told_in_full_unless_it_may_quote_the_line`, `test_a_value_of_the_line_never_reaches_the_description`)
+- [x] A `SC1091` hit leaves the scan, and another shellcheck code of the same file stays. (`test_a_source_shellcheck_was_not_told_to_follow_never_counts_and_its_other_codes_do`)
+- [x] `--open` prints the open hits and the count of accepted ones, not their list. (`test_only_counts_and_open_hits_are_printed_and_accept_takes_them`)
 
 ### Repository key
 
-- [ ] A fork with the same root commits and another `origin` inherits no row, a clone of the accepted repository does.
-- [ ] A folder reused by another repository hands it no old row, and the old rows keep holding for the repository they were recorded in.
-- [ ] A row recorded before this change holds as before in its own repository.
-- [ ] A merge that imports a second history keeps the rows, and `accept` in a shallow checkout exits 2.
+- [x] A fork with the same root commits and another `origin` inherits no row, a clone of the accepted repository does. (`test_a_fork_with_the_same_roots_inherits_no_row_and_a_clone_does`)
+- [x] A folder reused by another repository hands it no old row, and the old rows keep holding for the repository they were recorded in. (`test_a_reused_folder_hands_the_newcomer_no_old_row`)
+- [x] A row recorded before this change holds as before in its own repository. (`test_an_old_row_whose_folder_is_gone_keeps_holding_by_its_roots`)
+- [x] A merge that imports a second history keeps the rows, and `accept` in a shallow checkout exits 2. (`test_a_merge_of_a_second_history_keeps_the_rows`, `test_a_shallow_checkout_is_refused_until_its_history_is_whole`)
 
 ### Tests
 
