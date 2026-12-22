@@ -152,21 +152,16 @@ def found_index(option: str | None, environ: dict) -> dict | None:
 
     Returns:
         read_index() of the bundle there or, while the default location does
-        not exist, of the legacy bundle, where a refused index counts as
-        none. Only the index is read and verified: copying the legacy bundle
-        and hashing its databases is left to a check that opens them.
+        not exist, of the legacy bundle. Only the index is read and verified:
+        copying the legacy bundle and hashing its databases is left to a
+        check that opens them.
 
     Raises:
-        QualityError: As location(), and as read_index() of the bundle there.
+        QualityError: As location() and read_index().
     """
     root = location(option, environ)
     old = None if option else uncopied(root, environ)
-    if old is None:
-        return read_index(root)
-    try:
-        return read_index(old)
-    except QualityError:
-        return None
+    return read_index(old or root)
 
 
 def entry(mapping, key: str):

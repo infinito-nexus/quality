@@ -366,13 +366,11 @@ def test_license_index_source_reads_a_legacy_bundle_before_and_after_its_copy(tm
     assert index.source(None, environ)() == PACKAGES
 
 
-def test_a_changed_license_index_is_refused_and_counts_as_none_in_a_legacy_bundle(tmp_path):
-    environ = legacy_environment(tmp_path)
-    index.write_index(licensed_bundle(tmp_path / "cache" / "quality" / "db", PACKAGES), {})
-    assert index.source(None, environ)() is None
-    index.write_index(licensed_bundle(tmp_path / "state" / "quality" / "db", PACKAGES), {})
+@pytest.mark.parametrize("home", ["cache", "state"])
+def test_a_changed_license_index_is_refused_at_the_legacy_and_the_default_place(tmp_path, home):
+    index.write_index(licensed_bundle(tmp_path / home / "quality" / "db", PACKAGES), {})
     with pytest.raises(QualityError, match="licence index .* does not match its digest"):
-        index.source(None, environ)()
+        index.source(None, legacy_environment(tmp_path))()
 
 
 def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):
