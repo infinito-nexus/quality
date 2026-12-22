@@ -8,6 +8,43 @@ Added:
 - Rules: *ux.\** flags raw px or colours, unlabelled icon buttons, word buttons, missing button states, off-token control heights and vague CLI errors
 - Score: `--ux` and the ✨ UX field, weighted like architecture
 
+## [1.7.0] - 2026-12-21
+
+Added:
+
+- Rules: *quality.generic* ports the first wave of core's generic checks
+- Rules: *clean.inline-shell-script* flags shell scripts written inside YAML
+- Export: *quality export* writes tool configs from the rule catalogue
+- Export: drift between a tool config and the catalogue is reported
+- Comments: a short file header and a one-line docstring summary are accepted
+- Waivers: a declared directive no longer counts as an unused nocheck
+
+Changed:
+
+- Legal: *legal.license-declared* is raised to high
+
+Fixed:
+
+- Rules: *test.text-presence* reports a named file's absence assertion
+- Rules: *test.text-presence* no longer reads match captures as presence
+- Rules: *clean.inline-shell-script* reads quoting, nesting and here-strings
+- Ledger: an accepted finding holds only for its own repository
+- Ledger: rows stay bound to the reviewed revision and to CR line ends
+- Security: accepted MEDUSA findings keep their exact line and line breaks
+- Security: the scan's git runs without an inherited repository location
+- Audit: the release range starts at the verified tag's commit
+- DB: a read-only legacy bundle is copied and a missing one is fetched
+- Web: login flows are single-use and the session table is capped
+- Web: the OIDC token exchange is bounded by the HTTP timeout
+- Lint: *actionlint* honours only the self-hosted runner labels of its config
+- Lint: CRLF files are read with LF line ends for the comment caps
+- Legal: code (c) and NOTICE-named holders no longer trip foreign-copyright
+- Package: the export package ships in the wheel
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, ledger, audit, export
+
 ## [1.6.0] - 2026-12-19
 
 Added:

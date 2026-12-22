@@ -28,8 +28,14 @@ jobs:
       - name: Move every versioned registry input of flake.nix to its newest stable release
         run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#prefetch-npm-deps --command python3 .github/update/inputs.py flake.nix
 
+      - name: Keep the locked revisions before the update
+        run: cp -- flake.lock "$RUNNER_TEMP/flake.lock.before"
+
       - name: Update every input of flake.lock
         run: nix flake update
+
+      - name: Move the revisions the notices page names to the new lock
+        run: python3 .github/update/notices.py "$RUNNER_TEMP/flake.lock.before" flake.lock service/web/quality_web/templates/notices.html.j2
 
       - name: Pin the newest ORT release by its digest
         run: python3 .github/ort/pin.py update .github/ort/image
@@ -45,6 +51,7 @@ jobs:
             flake.nix
             flake.lock
             .github/ort/image
+            service/web/quality_web/templates/notices.html.j2
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -68,17 +75,18 @@ jobs:
           name: flake-lock
           path: ${{ runner.temp }}/flake-lock
 
-      - name: Take over flake.nix, flake.lock and the ORT image pin only
+      - name: Take over flake.nix, flake.lock, the ORT image pin and the notices page only
         run: |
           cp -- "$RUNNER_TEMP/flake-lock/flake.nix" "$RUNNER_TEMP/flake-lock/flake.lock" .
           cp -- "$RUNNER_TEMP/flake-lock/.github/ort/image" .github/ort/image
+          cp -- "$RUNNER_TEMP/flake-lock/service/web/quality_web/templates/notices.html.j2" service/web/quality_web/templates/notices.html.j2
 
       - name: Open or refresh the update pull request
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           branch: update/flake-lock
-          add-paths: flake.lock,flake.nix,.github/ort/image
+          add-paths: flake.lock,flake.nix,.github/ort/image,service/web/quality_web/templates/notices.html.j2
           commit-message: "chore(deps): update the pinned tools"
           title: "chore(deps): update the pinned tools"
-          body: ".github/update/inputs.py moved the versioned registry inputs of flake.nix, nix flake update bumped flake.lock and .github/ort/pin.py pinned the newest ORT release by digest in .github/ort/image; make test-unit test-integration test-service passed on these pins in the read-only update job before this pull request was opened."
+          body: ".github/update/inputs.py moved the versioned registry inputs of flake.nix, nix flake update bumped flake.lock, .github/update/notices.py moved the revisions the notices page names to it and .github/ort/pin.py pinned the newest ORT release by digest in .github/ort/image; make test-unit test-integration test-service passed on these pins in the read-only update job before this pull request was opened."
           delete-branch: true
