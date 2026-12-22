@@ -3,6 +3,7 @@ from itertools import pairwise
 
 import pytest
 
+from tests.sharding import shard
 from tests.workflows.pins import commit_pinned, runs_unless_cancelled, version_commented
 from tests.workflows.support import (
     CALLER_CONTEXTS,
@@ -344,7 +345,14 @@ def test_the_release_notes_carry_the_digest_of_the_image_index():
 def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
-    assert all(starts(script_of(job), *words(SUITE)) and "permissions" not in job for job in workflow["jobs"].values())
+    [job] = workflow["jobs"].values()
+    assert "permissions" not in job
+    assert starts(script_of(job), *words('nix develop --command make "$SUITE" TEST_SHARD="$SHARD"'))
+    shards = {}
+    for part in job["strategy"]["matrix"]["include"]:
+        shards.setdefault(part["suite"], []).append(shard(part["shard"]))
+    assert set(shards) == set(words(SUITE)[4:])
+    assert all(sorted(found) == [(index, len(found)) for index in range(1, len(found) + 1)] for found in shards.values())
 
 
 def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():

@@ -16,6 +16,15 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {suite: test-unit, shard: 1/1}
+          - {suite: test-integration, shard: 1/3}
+          - {suite: test-integration, shard: 2/3}
+          - {suite: test-integration, shard: 3/3}
+          - {suite: test-service, shard: 1/1}
     steps:
       - name: Check out the change
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,5 +37,8 @@ jobs:
       - name: Put the hash-pinned passledger on PATH, which quality does not bundle
         run: bash .github/tests/passledger.sh
 
-      - name: Run the unit, workflow, integration and service tests with the flake's tools
-        run: nix develop --command make test-unit test-integration test-service
+      - name: Run this part of the tests with the flake's tools
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+        run: nix develop --command make "$SUITE" TEST_SHARD="$SHARD"

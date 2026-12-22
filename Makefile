@@ -13,6 +13,7 @@ VERIFY_DISABLE :=
 VERIFY_VARIANT := 0
 SERVICE_VENV := .venv/service
 TEST_WORKERS := 4
+TEST_SHARD := 1/1
 FLAKE_RESULT := build/flake/result
 
 .PHONY: install test-unit test-integration test-bench test-service test-egress test-distribution test-e2e test-live flake up down verify-test verify-compose verify-playwright
@@ -25,8 +26,9 @@ test-unit:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/unit tests/scanning tests/workflows tests/skills --ignore=tests/skills/integration
 
 # Param: TEST_WORKERS - pytest-xdist workers; with each tool's parallel work capped at TOOL_THREADS of tests/integration/support.py, the run stays near this many cores on a shared host
+# Param: TEST_SHARD - <index>/<count>, the part of the tests to run; tests.yml runs the parts side by side
 test-integration:
-	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/integration tests/skills/integration -n $(TEST_WORKERS) --dist worksteal
+	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/integration tests/skills/integration -n $(TEST_WORKERS) --dist worksteal --shard $(TEST_SHARD)
 
 # Param: QUALITY_CORE_DIR (required) - core checkout the benchmarks read, never change; it must hold the core commit of tests/bench/default-value-hits.json
 # Param: QUALITY_DB_DIR (required) - fresh bundle of `quality db update` for the deep tier
