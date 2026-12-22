@@ -155,3 +155,12 @@ def test_reading_the_work_tree_runs_no_filter_driver_of_the_repository(repo, tmp
     assert not mark.exists()
     subprocess.run(["git", "diff", "--name-only", "HEAD", "--"], cwd=repo, capture_output=True, check=False)
     assert mark.exists()
+
+
+def test_filter_overrides_past_the_environment_limit_fail_as_a_diff_error(repo):
+    commit(repo, {"a.txt": "one\n"})
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.writelines(f'[filter "driver{index:05d}"]\n\tclean = cat\n' for index in range(60000))
+    with pytest.raises(diff.DiffError, match="git diff") as failure:
+        diff.isolated_git(repo, "diff", "--name-only", "HEAD", "--")
+    assert isinstance(failure.value.__cause__, OSError)

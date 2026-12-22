@@ -67,11 +67,17 @@ def isolated_git(repo: Path, *args: str) -> str:
         repo is its exact root, as review trusts it.
 
     Raises:
-        DiffError: git exits non-zero.
+        DiffError: git exits non-zero, or cannot start, such as when the
+            filter overrides of a repository with very many drivers exceed
+            the process environment limit.
     """
     env = hardened_env(os.environ["PATH"], {}, trusted_worktree(str(repo)))
     env = without_filters(repo, env)
-    return output(subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False), args)
+    try:
+        result = subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False)
+    except OSError as error:
+        raise DiffError(f"git {args[0]}: {error}") from error
+    return output(result, args)
 
 
 def filter_drivers(repo: Path, env: dict) -> set[str]:
