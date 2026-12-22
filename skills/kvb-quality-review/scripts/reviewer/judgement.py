@@ -28,6 +28,19 @@ PRINCIPLES = (
 )
 
 
+def without_repeat(pairs: list) -> dict:
+    """
+    Args:
+        pairs: The (key, value) pairs of one JSON object.
+
+    Raises:
+        ValueError: A key stands in it twice, so its value is a guess.
+    """
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("repeated key")
+    return dict(pairs)
+
+
 def answer_of(source: str) -> list:
     """
     Args:
@@ -37,12 +50,13 @@ def answer_of(source: str) -> list:
         Its findings, unchecked.
 
     Raises:
-        QualityError: The file is unreadable or holds no JSON list.
+        QualityError: The file is unreadable, holds no JSON list or an
+            object with a repeated key.
     """
     try:
-        answer = json.loads(Path(source).read_text(encoding="utf-8"))
+        answer = json.loads(Path(source).read_text(encoding="utf-8"), object_pairs_hook=without_repeat)
     except (OSError, ValueError, RecursionError) as error:
-        raise QualityError(f"{source} holds no readable JSON ({type(error).__name__}); write a list of findings to it") from None
+        raise QualityError(f"{source} holds no readable JSON ({error}); write a list of findings to it") from None
     if not isinstance(answer, list):
         raise QualityError(f"{source} must hold a JSON list of findings, [] for none")
     return answer
@@ -74,6 +88,8 @@ def one_line(message) -> bool:
 
 
 def line_fault(line, count: int) -> str | None:
+    if not count:
+        return "the file has no line after the change; name the file a person sees instead"
     if type(line) is not int or not 1 <= line <= count:
         return f"line must be a line of the file, 1 to {count}"
     return None
@@ -91,8 +107,9 @@ def read(source: str | None, change: Change, scope: frozenset) -> list:
 
     Raises:
         QualityError: The answer is unreadable, or a finding of it has a
-            missing or unknown key, or names a rule, a severity, a file or a
-            line that does not exist. Nothing of the answer is taken then.
+            missing or unknown key, names a rule, a severity, a file or a
+            line that does not exist, or repeats an earlier one. Nothing of
+            the answer is taken then.
     """
     if source is None:
         return []
@@ -101,7 +118,24 @@ def read(source: str | None, change: Change, scope: frozenset) -> list:
     blobs = {path: oid for (path, _commit), oid in target_blobs(change, {item["path"] for item in answer}).items()}
     counts = {path: len(lf_lines(blob_text(change.repo, oid))) for path, oid in blobs.items()}
     refuse(line_fault(item["line"], counts.get(item["path"], 0)) for item in answer)  # nocheck: clean.default-value -- a deleted file has no line
+    refuse(repeats(answer))
     return [{**item, "lens": UX, "commit": None, "tier": None, "blob": blobs[item["path"]]} for item in answer]
+
+
+def repeats(answer: list):
+    """
+    Args:
+        answer: Findings with every key.
+
+    Yields:
+        Per finding why it is refused, when an earlier one names the same
+        rule on the same line, or None.
+    """
+    seen = set()
+    for item in answer:
+        place = (item["rule"], item["path"], item["line"])
+        yield "repeats an earlier finding; name each rule once per line" if place in seen else None
+        seen.add(place)
 
 
 def refuse(faults) -> None:
@@ -114,7 +148,7 @@ def value_of(measured: int, judged: list) -> int | str:
     """
     Args:
         measured: The value of the rule findings.
-        judged: The findings of the answer no ledger row accepts.
+        judged: The findings of the answer.
 
     Returns:
         The value less the weight of each judged finding, at least 0, as

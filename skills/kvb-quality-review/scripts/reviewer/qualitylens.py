@@ -280,15 +280,16 @@ def ux_results(request: Request, change: Change, outcome, pairs: list, version: 
     Returns:
         The result of the UX lens, skipped for a change outside the scope of
         the UX score. An answer to ux.md joins its findings and marks the
-        value; one that is refused is a tool error of this lens, and a
-        missing one is named.
+        value, past the ledger: a judged rule is a category, so an accepted
+        row would hide another fault of the same line. An answer that is
+        refused is a tool error of this lens, and a missing one is named.
     """
     found = [item for _hit, item in pairs if item["lens"] == UX]
     if outcome.interface is None:
         return [Result(UX, version, found, {UX: None}, None, None)]
     scope = frozenset(filter(request.covers, outcome.interface))
     try:
-        judged = judged_findings(request, change, scope)
+        judged = judgement.read(request.judgement, change, scope)
     except QualityError as error:
         return [replace(failed(UX, f"--ux-judgement: {error}"), findings=found)]
     if not scope:
@@ -296,11 +297,6 @@ def ux_results(request: Request, change: Change, outcome, pairs: list, version: 
     measured = ux_of([hit for hit, _item in pairs], scope)
     unjudged = [skipped(UX_JUDGEMENT, NOT_JUDGED)] if request.judgement is None else []
     return [Result(UX, version, found + judged, {UX: judgement.value_of(measured, judged)}, None, None), *unjudged]
-
-
-def judged_findings(request: Request, change: Change, scope: frozenset) -> list:
-    answer = judgement.read(request.judgement, change, scope)
-    return [item for _hit, item in accepted_out(change, [(None, item) for item in answer])]
 
 
 def uncovered_rules(notes: list) -> list:

@@ -103,6 +103,10 @@ def values_of(tree: ast.Module, names: set) -> list:
     return docstring + [node.value for node in assigned if any(isinstance(at, ast.Name) and at.id in names for at in node.targets)]
 
 
+def is_text(node) -> bool:
+    return isinstance(node, ast.JoinedStr) or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+
+
 def python_rows(text: str) -> set:
     """
     Args:
@@ -121,7 +125,7 @@ def python_rows(text: str) -> set:
         part
         for item in [*said, *values_of(tree, {root_name(item) for item in said})]
         for part in ast.walk(item)
-        if isinstance(part, ast.JoinedStr) or (isinstance(part, ast.Constant) and isinstance(part.value, str))
+        if is_text(part)
     ]
     return {row for part in literals for row in range(part.lineno, part.end_lineno + 1)}
 

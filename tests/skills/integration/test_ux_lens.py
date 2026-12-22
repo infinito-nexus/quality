@@ -80,11 +80,12 @@ def test_an_empty_answer_leaves_the_value_as_measured(target, tmp_path):
     assert not {"ux", "ux-judgement"} & skipped(document)
 
 
-def test_an_accepted_judgement_no_longer_counts(target, tmp_path):
-    changed(target, ("Files", "All files"))
+def test_an_accepted_row_hides_a_rule_finding_and_never_a_judged_one(target, tmp_path):
+    changed(target, (NAMED, ""))
+    accept(tmp_path, target, "ux.icon-only-control", PAGE, JUDGED["line"])
     accept(tmp_path, target, JUDGED["rule"], PAGE, JUDGED["line"])
-    document = parsed(answered(target, tmp_path, [JUDGED]))
-    assert (document["scores"]["ux"], rows(document, "ux")) == (100, [])
+    document = parsed(answered(target, tmp_path, [{**JUDGED, "severity": "high"}]))
+    assert (document["scores"]["ux"], rows(document, "ux")) == ("~75", [(JUDGED["rule"], PAGE)])
 
 
 @pytest.mark.parametrize(
@@ -100,6 +101,7 @@ def test_an_accepted_judgement_no_longer_counts(target, tmp_path):
         ([{**JUDGED, "path": "tests/page.html"}], "path must be a file this change touches"),
         ([{**JUDGED, "path": "../page.html"}], "path must be a file this change touches"),
         ([JUDGED, {**JUDGED, "line": 5}], "finding 2: line must be a line of the file, 1 to 4"),
+        ([JUDGED, {**JUDGED, "message": "The same in other words"}], "finding 2: repeats an earlier finding"),
         ([{**JUDGED, "line": 0}], "line must be a line of the file"),
         ([{**JUDGED, "line": True}], "line must be a line of the file"),
         ([{**JUDGED, "line": None}], "line must be a line of the file"),
@@ -121,7 +123,8 @@ def test_a_wrong_answer_is_refused_whole(target, tmp_path, answer: object, cause
 def test_an_answer_that_is_no_json_or_missing_is_refused(target, tmp_path):
     changed(target, ("Files", "All files"))
     source = tmp_path / "answer.json"
-    for content in (None, "nothing to report"):
+    twice = json.dumps([JUDGED]).replace('"line": 3', '"line": 2, "line": 3')
+    for content in (None, "nothing to report", twice):
         if content is not None:
             source.write_text(content, encoding="utf-8")
         result = review(target, tmp_path, "--staged", "--json", "--ux-judgement", str(source))
@@ -134,7 +137,7 @@ def test_a_deleted_page_has_no_line_to_judge(target, tmp_path):
     (target.path / PAGE).unlink()
     target.stage()
     result = answered(target, tmp_path, [{**JUDGED, "line": 1}])
-    assert (result.returncode, "line must be a line of the file" in result.stderr) == (2, True)
+    assert (result.returncode, "the file has no line after the change" in result.stderr) == (2, True)
 
 
 def test_a_judgement_needs_a_change(target, tmp_path):

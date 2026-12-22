@@ -36,7 +36,7 @@ ${CLAUDE_SKILL_DIR}/scripts/review.py --repo <root> \
 
 `.qualityignore.yml` and folder `.nocheck` apply through `quality check`.
 The security, legal, architecture and UX lenses honour the shared
-accepted-findings ledger. `security` scans the working tree against the
+accepted-findings ledger; a finding of your judgement always counts. `security` scans the working tree against the
 base and keeps findings in the files the change adds or modifies; a scan
 `security.py` cannot score (its exit 4) is skipped with its problem.
 `break_risk` and `confidence` are judgements: they stay `null`, and
