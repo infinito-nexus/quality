@@ -295,4 +295,4 @@ def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple
     kept, nocheck, withheld = split_nocheck(kept, snapshot, added)
     generated = unused_nochecks(data, snapshot, paths, nocheck + withheld) + refused_waivers(data, snapshot, paths)
     unused, waived = split_ignored(generated, *entries)
-    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck
+    return kept, unused, list(dict.fromkeys([*ignored, *waived])), nocheck

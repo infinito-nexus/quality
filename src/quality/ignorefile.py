@@ -8,7 +8,7 @@ from quality import QualityError
 from quality.linearglob import glob_spec
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.ruledata import RuleData
-from quality.suppress import rule_matches
+from quality.suppress import nocheck_names, rule_matches
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
 GLOB_CHARACTERS = re.compile(r"[*?\[\\]")
@@ -38,16 +38,6 @@ class IgnoreEntry:
 
     def literal_paths(self) -> set:
         return {item.removeprefix("/") for item in self.paths}
-
-    def names(self, rule_id: str, path: str) -> bool:
-        return rule_matches(rule_id, self.rule) and path in self.literal_paths()
-
-    def waives(self, hit) -> bool:
-        if hit.rule.unwaivable:
-            return False
-        if hit.rule.file_gap():
-            return self.names(hit.rule.id, hit.path)
-        return self.covers(hit.rule.id, hit.path)
 
     def public(self) -> dict:
         return {"rule": self.rule, "paths": list(self.paths), "reason": self.reason}
@@ -273,33 +263,62 @@ def split_ignored(hits: list, soft_entries: list, hard_entries: list) -> tuple:
     Returns:
         The remaining findings and the entries that applied.
     """
+    soft, hard = Waivers(soft_entries), Waivers(hard_entries)
     kept = []
-    applied = []
+    applied = {}
     decided = {}
     for hit in hits:
         key = (hit.rule.id, hit.path)
         if key not in decided:
-            decided[key] = waiver_of(hit, soft_entries, hard_entries)
+            decided[key] = (hard if hit.rule.waived_from_base() else soft).waiving(hit)
         entry = decided[key]
         if entry is None:
             kept.append(hit)
-        elif entry not in applied:
-            applied.append(entry)
-    return kept, applied
+        else:
+            applied[entry] = None
+    return kept, list(applied)
 
 
-def waiver_of(hit, soft_entries: list, hard_entries: list) -> IgnoreEntry | None:
+class Waivers:
     """
     Args:
-        hit: A finding.
-        soft_entries: Entries consulted for the other rules.
-        hard_entries: Entries consulted for hard and changed_only rules.
-
-    Returns:
-        The first entry that waives the finding, or None.
+        entries: Entries in the order they are consulted, looked up by the
+            rule they name and by their folder or literal path, so an entry
+            costs only the findings it can waive.
     """
-    entries = hard_entries if hit.rule.waived_from_base() else soft_entries
-    return next((item for item in entries if item.waives(hit)), None)
+
+    def __init__(self, entries: list):
+        self.entries = entries
+        self.folders = {}
+        self.literals = {}
+        self.globs = {}
+        for position, entry in enumerate(entries):
+            for path in entry.literal_paths():
+                self.literals.setdefault((entry.rule, path), position)
+            if entry.spec is None or isinstance(entry.spec, FolderSpec):
+                self.folders.setdefault((entry.rule, "" if entry.spec is None else entry.spec.prefix), position)
+            else:
+                self.globs.setdefault(entry.rule, []).append(position)
+
+    def waiving(self, hit) -> IgnoreEntry | None:
+        """
+        Args:
+            hit: A finding.
+
+        Returns:
+            The first entry that waives it, or None.
+        """
+        if hit.rule.unwaivable:
+            return None
+        names = nocheck_names([hit.rule.id])
+        if hit.rule.file_gap():
+            found = [self.literals.get((name, hit.path)) for name in names]
+        else:
+            folders = ["", *(hit.path[: cut.end()] for cut in re.finditer("/", hit.path))]
+            found = [self.folders.get((name, folder)) for name in names for folder in folders]
+            found += [next((place for place in self.globs.get(name, []) if self.entries[place].covers(hit.rule.id, hit.path)), None) for name in names]
+        places = [place for place in found if place is not None]
+        return self.entries[min(places)] if places else None
 
 
 def refuse_stale(stale: list) -> None:
