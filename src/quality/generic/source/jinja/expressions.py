@@ -28,11 +28,10 @@ class Expressions:
         stream: Iterator of the tokens of a template.
 
     Attributes:
-        current: The token the parser stands on.
-
-    Each `parse_*` method reads one form from the current token on and stands
-    behind it afterwards. It returns what the form is: TARGET for a name or a
-    tuple of names, which a tag may assign to, CALL for a call, else OTHER.
+        current: The token the parser stands on. Each `parse_*` method reads
+            one form from there and stands behind it afterwards; it returns
+            TARGET for a name or a tuple of names, which a tag may assign to,
+            CALL for a call, else OTHER.
     """
 
     def __init__(self, stream):
