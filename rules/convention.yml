@@ -18,3 +18,21 @@
   summary: "Comment block above a Makefile target is not one line that says what it does, then only Usage:, Example:, Note: or Param <name>: lines, directly below the target's own .PHONY line"
   enforcer:
     make: {builtin: make-comment-schema, parses: true}
+- id: convention.env-key-order
+  severity: low
+  summary: Env file entry stands behind one its key sorts before; keep the keys in alphabetical order
+  enforcer:
+    env:
+      builtin: env-key-order
+      size_guard: false
+      files: &env-files ["*.env", "*.env.j2"]
+- id: convention.env-comment-lines
+  severity: low
+  summary: Env file entry has more than one comment line directly above it, or none in a documented file, or a comment line is indented or too long; say why in one line, and put the rest at the top of the file
+  enforcer:
+    env:
+      builtin: env-comment-lines
+      size_guard: false
+      files: *env-files
+      documented: ["/env/*.env", "/.env"]
+      width: 140

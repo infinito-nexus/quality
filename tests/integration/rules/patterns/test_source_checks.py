@@ -8,6 +8,12 @@ CASES = [
     ("coding.make-phony", "rules.mk", ".PHONY: a gone\na:\n\techo\n", ".PHONY: a\na:\n\techo\n", 1),
     ("convention.make-target-order", "Makefile", "a:\nc:\nb:\n", "a:\nb:\nc:\n", 3),
     ("convention.make-comment-schema", "Makefile", "# Does a.\n# And more.\na:\n", "# Does a.\n# Note: more.\na:\n", 2),
+    ("coding.env-file-syntax", "web.env", "A=1\nB: 2\n", "A=1\nB=2\n", 2),
+    ("coding.env-file-syntax", ".env.production", "A=1 # one\n", "# one\nA=1\n", 1),
+    ("coding.env-file-syntax", "roles/a/templates/env.j2", "A={{ a }}\nB: {{ b }}\n", "A={{ a }}\nB={{ b }}\n", 2),
+    ("convention.env-key-order", "web.env", "B=1\nA=2\n", "A=2\nB=1\n", 2),
+    ("convention.env-comment-lines", "web.env", "# one\n# two\nA=1\n", "# one\nA=1\n", 3),
+    ("convention.env-comment-lines", "env/web.env", "A=1\n", "# one\nA=1\n", 1),
 ]
 
 
@@ -37,3 +43,9 @@ def test_make_goals_of_scripts_and_workflows_are_looked_up_in_the_makefile(targe
     assert findings_of_rule(result, "coding.make-missing-target") == [(".github/workflows/ci.yml", 7), ("run.sh", 3)]
     assert findings_of_rule(result, "coding.make-phony") == []
 
+
+def test_a_file_of_another_format_is_no_env_file(target):
+    target.write(".env.json", '{"a": 1}\n')
+    target.write("env.md", "# Env\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.env-file-syntax") == []

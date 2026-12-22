@@ -229,6 +229,14 @@
       reporters:
         - call-orchestrator.yml:done
         - call-orchestrator.yml:report-main-failures
+- id: coding.env-file-syntax
+  severity: medium
+  summary: "Env file line is no KEY=value, has blanks around the = or a # outside quotes in the value, which env parsers refuse or read differently; write KEY=value and put the comment above it"
+  enforcer:
+    env:
+      builtin: env-file-syntax
+      size_guard: false
+      files: ["*.env", ".env.*", "*env.j2", "*.env.*.j2"]
 - id: coding.env-value-whitespace
   severity: low
   summary: Env template pads KEY=value with whitespace around the = or at the line end, which an env file takes literally into the value
