@@ -487,10 +487,12 @@ def discover(snapshot, paths: list) -> list:
     declared = pinfile.read(snapshot)
     waiver = None if declared is None else declared.waiver
     sources = () if declared is None else declared.sources
+    snapshot.export([path for path in paths if snapshot.kind_map.needs_first_line(path)])
+    wanted = {path: finds for path in paths if (finds := finders(snapshot, path, sources))}
+    snapshot.export(wanted)
     found = []
-    for path in paths:
-        wanted = finders(snapshot, path, sources)
-        scanned = scanned_file(snapshot, path, waiver) if wanted else None
+    for path, finds in wanted.items():
+        scanned = scanned_file(snapshot, path, waiver)
         if scanned is not None:
-            found += [pin for find in wanted for pin in find(scanned)]
+            found += [pin for find in finds for pin in find(scanned)]
     return sorted(dict.fromkeys(found), key=lambda pin: (pin.path, pin.line))

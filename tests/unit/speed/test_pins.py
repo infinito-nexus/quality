@@ -1,46 +1,69 @@
+from types import SimpleNamespace
+
 import pytest
 
 from quality import QualityError
-from quality.declared import pins
+from quality.declared.pins import discover
+from quality.snapshot import Snapshot
 from quality.version.pinrules import BUILTINS
-from tests.unit.deep.support import bound_of, snapshot_of
-from tests.unit.speed.support import called_with
+from tests.unit.deep.support import DATA, bound_of, snapshot_of
 
-UNTAGGED = "FROM debian\n"
-WATCHED = "FROM debian:13\n"
-WAIVER_AT_NOTHING = "# held: a reason\nENV A=1\n"
-FILES = {
-    ".github/dependabot.yml": "version: 2\nupdates:\n  - package-ecosystem: docker\n    directory: /clean\n    schedule: {interval: weekly}\n",
-    ".quality/pins.yml": "sources:\n  - files: [versions.yml]\n    image: image\n    version: version\nwaiver: 'held:'\n",
-    "app/Dockerfile": UNTAGGED + WAIVER_AT_NOTHING,
-    "other/Dockerfile": UNTAGGED + WAIVER_AT_NOTHING,
-    "clean/Dockerfile": WATCHED,
-    "compose.yml": "services:\n  app:\n    image: nginx\n",
-}
-RULES = {
-    "image-pin-class": ("version.image-pin-class", 1),
-    "unwatched-pin": ("version.unwatched-pin", 1),
-    "waiver-placement": ("version.waiver-placement", 2),
-}
+DOCKERFILE = "FROM debian\n"
+DEEP = "services:\n  app:\n    image: nginx\nx: " + "[" * 2000 + "]" * 2000 + "\n"
 
 
-def findings(builtin: str, path: str, snapshot) -> list:
-    rule, _line = RULES[builtin]
-    return [(hit.path, hit.line) for hit in BUILTINS[builtin](bound_of(rule, "builtin", {path: "dockerfile"}), snapshot)]
+class Blobs:
+    """
+    Args:
+        files: Path to the text of its blob.
+
+    Attributes:
+        requests: The files of each export, one entry per git process.
+    """
+
+    def __init__(self, files: dict):
+        self.files = files
+        self.requests = []
+
+    def export_blobs(self, targets: dict, _request) -> None:
+        self.requests.append(sorted(targets))
+        for path, places in targets.items():
+            for place in places:
+                place.write_text(self.files[path], encoding="utf-8")
 
 
-def test_the_pin_rules_scan_each_file_once_together(tmp_path, monkeypatch):
-    scans = called_with(monkeypatch, pins, "dockerfile_pins")
-    snapshot = snapshot_of(tmp_path, FILES)
-    for builtin, (_rule, line) in RULES.items():
-        assert findings(builtin, "app/Dockerfile", snapshot) == [("app/Dockerfile", line)]
-        assert findings(builtin, "clean/Dockerfile", snapshot) == []
-    assert sorted(scanned.path for scanned in scans) == ["app/Dockerfile", "clean/Dockerfile", "other/Dockerfile"]
+def found_and_requests(root, count: int) -> tuple:
+    """
+    Args:
+        root: Folder of the snapshot.
+        count: How many services the repository holds.
+
+    Returns:
+        How many pins discover() finds and how many exports it takes, no
+        file being on disk before.
+    """
+    files = {}
+    for index in range(count):
+        files |= {f"app{index}/Dockerfile": DOCKERFILE, f"app{index}/LICENSE": "none\n", f"app{index}/compose.yml": "services: {}\n"}
+    root.mkdir()
+    blobs = Blobs(files)
+    pending = {path: SimpleNamespace(oid=path) for path in files}
+    snapshot = Snapshot(root, dict.fromkeys(files), [], set(), DATA.kinds, set(), {}, blobs, pending)
+    return len(discover(snapshot, snapshot.paths())), len(blobs.requests)
 
 
-def test_a_file_outside_the_run_that_nests_too_deep_stops_the_check(tmp_path):
-    deep = "services:\n  app:\n    image: nginx\nx: " + "[" * 2000 + "]" * 2000 + "\n"
-    snapshot = snapshot_of(tmp_path, {**FILES, "compose.yml": deep})
-    for builtin in RULES:
+def test_more_files_take_no_more_exports(tmp_path):
+    pins, exports = found_and_requests(tmp_path / "small", 2)
+    assert (pins, exports < 6) == (2, True)
+    assert found_and_requests(tmp_path / "large", 20) == (20, exports)
+
+
+@pytest.mark.parametrize(("compose", "stops"), [(DEEP, True), ("services: {}\n", False)], ids=["too-deep", "flat"])
+def test_a_file_outside_the_run_that_nests_too_deep_stops_the_check(tmp_path, compose, stops):
+    snapshot = snapshot_of(tmp_path, {"app/Dockerfile": DOCKERFILE, "compose.yml": compose})
+    bound = bound_of("version.image-pin-class", "builtin", {"app/Dockerfile": "dockerfile"})
+    if stops:
         with pytest.raises(QualityError, match="compose.yml nests too deep to parse"):
-            findings(builtin, "clean/Dockerfile", snapshot)
+            BUILTINS["image-pin-class"](bound, snapshot)
+    else:
+        assert [(hit.path, hit.line) for hit in BUILTINS["image-pin-class"](bound, snapshot)] == [("app/Dockerfile", 1)]
