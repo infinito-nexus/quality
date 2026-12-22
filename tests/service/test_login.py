@@ -247,15 +247,31 @@ def test_failed_discovery_is_not_refetched_while_the_negative_cache_holds(tmp_pa
     assert len(fetches) == 1
 
 
-def test_logout_without_cached_metadata_never_fetches_and_is_limited_per_address(tmp_path, monkeypatch):
+def test_logout_right_after_a_restart_reaches_the_end_session_endpoint_without_a_fetch(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
+    fetches = []
+    monkeypatch.setattr(app.extensions["quality"]["login"], "fetch", fetches.append)
+    lost_session = session_cookie("token-from-before-the-restart")
+    for sent in (headers(**lost_session), headers()):
+        response = app.test_client(use_cookies=False).get("/account/logout", headers=sent)
+        endpoint, _question, query = response.headers["Location"].partition("?")
+        assert (response.status_code, endpoint) == (302, OIDC["end_session_endpoint"])
+        assert parse_qs(query) == {"client_id": [OIDC["client_id"]], "post_logout_redirect_uri": [OIDC["logout_redirect"]]}
+    assert fetches == []
+
+
+def test_a_configuration_without_the_end_session_endpoint_stops_the_start(tmp_path):
+    incomplete = {key: value for key, value in OIDC.items() if key != "end_session_endpoint"}
+    with pytest.raises(SystemExit, match="oidc.end_session_endpoint"):
+        build(tmp_path, oidc=incomplete)
+
+
+def test_logout_is_limited_per_address(tmp_path):
     rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
     app, _state = build(tmp_path, rate_limits=rates)
-    fetches = []
-    monkeypatch.setattr(app.extensions["quality"]["login"], "fetch", lambda url: fetches.append(url))
     client = app.test_client(use_cookies=False)
     statuses = [client.get("/account/logout", headers=headers()).status_code for _ in range(3)]
     assert statuses == [302, 302, 429]
-    assert fetches == []
 
 
 def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_cookie(tmp_path, monkeypatch):

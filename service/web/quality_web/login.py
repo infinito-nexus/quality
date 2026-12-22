@@ -45,10 +45,15 @@ class Login:
         self.metadata = None
         self.discovering = threading.Lock()
         self.discovery_failure = None
+        self.end_session_url = self.end_session() if self.available else None
 
     @property
     def available(self):
         return self.oidc is not None
+
+    def end_session(self):
+        query = urlencode({"client_id": self.oidc["client_id"], "post_logout_redirect_uri": self.oidc["logout_redirect"]})
+        return f"{self.oidc['end_session_endpoint']}?{query}"
 
     def fetch(self, url):
         response = requests.get(url, timeout=HTTP_TIMEOUT)
@@ -251,10 +256,8 @@ class Login:
             token: Value of the session cookie, or None.
 
         Returns:
-            The IdP's end-session URL when its metadata is already cached, else the post-logout redirect; never fetches.
+            The IdP's end-session URL, known from the configuration, so a logout fetches nothing, right after a restart either.
         """
         with self.lock:
             self.sessions.pop(token or "", None)
-        query = urlencode({"client_id": self.oidc["client_id"], "post_logout_redirect_uri": self.oidc["logout_redirect"]})
-        endpoint = (self.metadata or {}).get("end_session_endpoint")
-        return f"{endpoint}?{query}" if endpoint else self.oidc["logout_redirect"]
+        return self.end_session_url

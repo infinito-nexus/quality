@@ -39,6 +39,7 @@ QUALITY_CHECK_OIDC:
   issuer: "{{ OIDC.CLIENT.ISSUER_URL }}"
   client_id: "{{ lookup('config', application_id, 'services.sso.oidc.clients.web') }}"
   redirect_uri: "{{ QUALITY_CHECK_URL }}/account/callback"
+  end_session_endpoint: "{{ OIDC.CLIENT.ISSUER_URL }}/protocol/openid-connect/logout"
   logout_redirect: "{{ QUALITY_CHECK_URL }}/"
   group_claim: "{{ RBAC.GROUP.CLAIM }}"
   member_group: "/{{ lookup('rbac_group_path', application_id=application_id, role='member') }}"

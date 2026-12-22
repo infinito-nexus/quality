@@ -15,6 +15,7 @@ OIDC = {
     "issuer": "https://login.example/realms/main",
     "client_id": "quality-check",
     "redirect_uri": f"{ORIGIN}/account/callback",
+    "end_session_endpoint": "https://login.example/realms/main/protocol/openid-connect/logout",
     "logout_redirect": f"{ORIGIN}/",
     "group_claim": "groups",
     "member_group": "/roles/web-app-cst-quality-check/member",
