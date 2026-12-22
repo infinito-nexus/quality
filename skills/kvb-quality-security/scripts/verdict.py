@@ -21,6 +21,7 @@ FAULT = re.compile(rf"{TIMED.pattern}|could not be read and were skipped")
 SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
+UNFOLLOWED = "SC1091"
 YAML_SUFFIXES = (".yml", ".yaml")
 YAML_SPACE = " \t"
 YAML11_BREAK = re.compile(r"[\r\x85\u2028\u2029]")
@@ -94,7 +95,7 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
     before, after = neighbours(tree, scratch, line)
     return {
         "severity": severity,
-        "rule": entry.get("rule_id") if isinstance(entry.get("rule_id"), str) else None,
+        "rule": ruled(entry),
         "path": names.get(scratch, scratch),  # nocheck: clean.default-value -- a finding outside the copied files, as one without a file, keeps the path medusa named
         "line": line,
         "sha1": sha1,
@@ -102,6 +103,11 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
         "before": list(before),
         "after": list(after),
     }
+
+
+def ruled(entry: object) -> str | None:
+    rule = entry.get("rule_id") if isinstance(entry, dict) else None
+    return rule if isinstance(rule, str) else None
 
 
 @functools.cache
@@ -146,8 +152,7 @@ def block_valued(entry: object, tree: Path) -> bool:
         block: medusa's empty-password pattern ends at the line end, so it
         also hits such a key.
     """
-    rule = entry.get("rule_id") if isinstance(entry, dict) else None
-    key = BLOCK_VALUED.get(rule) if isinstance(rule, str) else None
+    key = BLOCK_VALUED.get(ruled(entry))
     line = entry.get("line") if key else None
     return isinstance(line, int) and opens_block(yaml_lines(str(entry.get("file") or ""), tree), line, key)
 
@@ -159,11 +164,12 @@ def order(entry: dict) -> tuple[int, str, int]:
 def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dict], dict]:
     """Returns:
         the findings of medusa's report at their repository paths, by
-        severity, path and line, without the block_valued ones, and its
-        `scan_summary`.
+        severity, path and line, without the block_valued ones and those of
+        UNFOLLOWED, which shellcheck prints for every sourced file unless it
+        runs with -x, as medusa never does, and its `scan_summary`.
     """
     name, entries, summary = report(reports)
-    found = [finding(entry, tree, names) for entry in entries if not block_valued(entry, tree)]
+    found = [finding(entry, tree, names) for entry in entries if ruled(entry) != UNFOLLOWED and not block_valued(entry, tree)]
     if None in found:
         raise Unreadable(f"{name}: a finding without a known severity")
     return sorted(found, key=order), summary

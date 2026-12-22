@@ -37,7 +37,9 @@ Inputs:
         read from `<dir>/medusa-scan-*.json`: a `findings` list whose entries
         carry `severity` (critical, high, medium, low or info), `rule_id`,
         `file` and `line`; a finding of a verdict.BLOCK_VALUED rule on a YAML
-        key whose value is the more indented block below it never counts.
+        key whose value is the more indented block below it never counts, and
+        neither does one of verdict.UNFOLLOWED, the shellcheck code for a
+        sourced file it was not told to follow.
         medusa skips the SKIPPED suffixes (.mjs, .cjs, any
         case), so such a file is copied under its name with ALIAS (.js)
         appended, again while a path or folder of the change holds that name,
