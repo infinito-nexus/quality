@@ -103,9 +103,8 @@ def css_rules(text: str) -> list:
 
     Returns:
         A (selector, body, offset of the body) triple for each rule block
-        outside an at-rule header in source order, comments blanked so
-        offsets and lines hold; a nested block's text is blanked out of its
-        outer body, which keeps its own declarations.
+        outside an at-rule header in source order, comments and nested
+        blocks blanked out of each body with offsets kept.
     """
     blank = blanked(text, CSS_COMMENT)
     stack, rules, mark = [], [], 0
@@ -285,8 +284,8 @@ def message_line(node) -> int:
         node: An error call that vague() accepts.
 
     Returns:
-        The line of its message literal, the last argument of a `print`
-        since the next step ends the text, else the first argument.
+        The line of its message literal: the last argument of a `print`,
+        else the first argument.
     """
     func = node.func
     name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")

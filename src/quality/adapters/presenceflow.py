@@ -59,7 +59,7 @@ def patched_lines(function) -> set:
 
     Returns:
         The line of each statement inside a `with` block that patches a
-        read, the only scope where the read is replaced.
+        read.
     """
     scoped = [node for node in ast.walk(function) if isinstance(node, (ast.With, ast.AsyncWith)) and any(patches_read(item.context_expr) for item in node.items)]
     return {inner.lineno for node in scoped for statement in node.body for inner in ast.walk(statement) if isinstance(inner, ast.stmt)}
@@ -135,8 +135,7 @@ def aliases(function, paths: set) -> set:
 
     Returns:
         The paths and every name bound to one by a plain `a = b` assignment,
-        in either direction, so a write through one name matches a read
-        through the other.
+        in either direction.
     """
     links = [
         (node.targets[0].id, node.value.id)
