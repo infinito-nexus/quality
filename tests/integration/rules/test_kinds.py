@@ -157,6 +157,15 @@ def test_a_new_script_that_sources_an_unchanged_one_counts_only_its_own_findings
     assert findings_of_rule(result, "coding.shell-lint") == [("scripts/setup/run.sh", 4)]
 
 
+def test_shell_lint_keeps_the_findings_of_every_command_past_the_file_cap(target):
+    names = [f"s{index:02d}.sh" for index in range(30)]
+    for name in names:
+        target.write(name, "#!/bin/bash\necho $1\n")
+    target.commit()
+    result = target.check("--all", "--json")
+    assert findings_of_rule(result, "coding.shell-lint") == [(name, 2) for name in names]
+
+
 def test_jinja_inner_type(target):
     target.write(
         "deploy.sh.j2",

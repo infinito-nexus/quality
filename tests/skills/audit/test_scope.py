@@ -286,6 +286,28 @@ def committed(scope, repo: Path, message: str) -> None:
     scope.git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
 
 
+def test_a_replace_ref_never_changes_the_planned_files(scope, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print(1)\n", encoding="utf-8")
+    scope.git(repo, "init", "-q", "-b", "main")
+    committed(scope, repo, "base")
+    base = scope.git(repo, "rev-parse", "HEAD").strip()
+    (repo / "app.py").write_text("print(2)\n", encoding="utf-8")
+    committed(scope, repo, "real")
+    real = scope.git(repo, "rev-parse", "HEAD").strip()
+    scope.git(repo, "reset", "-q", "--hard", base)
+    (repo / "README.md").write_text("doc\n", encoding="utf-8")
+    committed(scope, repo, "decoy")
+    scope.git(repo, "replace", real, scope.git(repo, "rev-parse", "HEAD").strip())
+    first, last = scope.pinned(repo, base, real)
+    assert (first, last) == (scope.git(repo, "rev-parse", f"{base}^{{tree}}").strip(), real)
+    assert scope.changed(repo, first, last) == ["app.py"]
+    environment = {name: value for name, value in os.environ.items() if name != "GIT_NO_REPLACE_OBJECTS"}
+    honoured = subprocess.run(["git", "diff", "--name-only", base, real], cwd=repo, env=environment, capture_output=True, text=True, check=True)
+    assert honoured.stdout.split() == ["README.md"]
+
+
 def test_a_first_release_starts_at_the_empty_tree(scope, docs, tmp_path):
     repo = tmp_path / "repo"
     (repo / "ci").mkdir(parents=True)

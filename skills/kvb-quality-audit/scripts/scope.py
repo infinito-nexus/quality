@@ -12,12 +12,24 @@ PRIVATE = 0o700
 WRITTEN = 0o600
 
 
+GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 class Usage(Exception):
     pass
 
 
+def git_env() -> dict:
+    """
+    Returns:
+        The caller's environment with GIT_ENV over it, so no replace ref of
+        the clone and no system config steers what the audit reads.
+    """
+    return {**os.environ, **GIT_ENV}
+
+
 def git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False, env=git_env())
     if result.returncode != 0:
         raise Usage(f"git {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout
@@ -28,7 +40,7 @@ def blob(root: Path, commit: str, path: str) -> bytes:
     Returns:
         The bytes of path at commit, undecoded.
     """
-    result = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, check=False)
+    result = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, check=False, env=git_env())
     if result.returncode != 0:
         raise Usage(f"git show {commit}:{path} exited {result.returncode}")
     return result.stdout
@@ -143,7 +155,7 @@ def output_dir(root: Path, out: str) -> Path:
     unlinked(Path(out).absolute())
     folder = Path(out).resolve()
     if folder.is_relative_to(root):
-        ignored = subprocess.run(["git", "check-ignore", "-q", "--", str(folder)], cwd=root, check=False)
+        ignored = subprocess.run(["git", "check-ignore", "-q", "--", str(folder)], cwd=root, check=False, env=git_env())
         if ignored.returncode != 0:
             raise Usage(f"--out {folder} lies in the tracked tree: use a git-ignored directory or one under your home")
     folder.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
@@ -205,10 +217,10 @@ def signed(root: Path, tag: str, oid: str) -> bool:
         oid: The tag object id, resolved once, so verification, header and
             the peeled commit all read the same object.
     """
-    verified = subprocess.run(["git", "verify-tag", oid], cwd=root, capture_output=True, check=False)
+    verified = subprocess.run(["git", "verify-tag", oid], cwd=root, capture_output=True, check=False, env=git_env())
     if verified.returncode != 0:
         return False
-    header = subprocess.run(["git", "cat-file", "tag", oid], cwd=root, capture_output=True, check=False)
+    header = subprocess.run(["git", "cat-file", "tag", oid], cwd=root, capture_output=True, check=False, env=git_env())
     return header.returncode == 0 and b"\ntag " + tag.encode() + b"\n" in b"\n" + header.stdout.partition(b"\n\n")[0] + b"\n"
 
 
@@ -249,6 +261,21 @@ def resolved_range(root: Path, option: str | None) -> tuple[str, str]:
     git(root, "rev-parse", "--verify", "--quiet", f"{start}^{{tree}}")
     git(root, "rev-parse", "--verify", "--quiet", f"{end}^{{commit}}")
     return start, end
+
+
+def pinned(root: Path, start: str, end: str) -> tuple[str, str]:
+    """
+    Args:
+        root: The work tree.
+        start: The range start of resolved_range().
+        end: The range end of resolved_range().
+
+    Returns:
+        The tree id of start and the commit id of end, resolved once, so a
+        ref that moves while the plan is derived cannot change its files.
+    """
+    tree = git(root, "rev-parse", "--verify", "--quiet", f"{start}^{{tree}}").strip()
+    return tree, git(root, "rev-parse", "--verify", "--quiet", f"{end}^{{commit}}").strip()
 
 
 def names(output: str) -> list[str]:

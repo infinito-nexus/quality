@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from scope import Usage, changed, git
+from scope import Usage, changed, git, git_env
 
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
@@ -190,7 +190,7 @@ def listed(path: Path, folders: set) -> bool:
 
 
 def grepped(root: Path, ref: str, *options: str) -> str:
-    result = subprocess.run(["git", "grep", "-I", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--"], cwd=root, capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "grep", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--"], cwd=root, capture_output=True, text=True, check=False, env=git_env())
     if result.returncode not in {0, NO_MATCH}:
         raise Usage(f"git grep in {ref} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout

@@ -56,6 +56,7 @@ from scope import (
     deleted,
     git,
     output_dir,
+    pinned,
     put,
     resolved_range,
     shell_word,
@@ -160,8 +161,9 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
     folder = output_dir(root, args.out)
     report = Path(args.medusa).resolve()
     start, end = resolved_range(root, args.range)
+    first, last = pinned(root, start, end)
     plan = {
-        "tree": git(root, "rev-parse", f"{end}^{{tree}}").strip(),
+        "tree": git(root, "rev-parse", f"{last}^{{tree}}").strip(),
         "range": f"{start}..{end}",
         "upstream": lock["commit"],
         "profile": args.profile,
@@ -173,11 +175,11 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         for place, name in ((folder, "--out"), (root, "the work tree of --repo")):
             if report.is_relative_to(place):
                 raise Usage(f"--medusa {report} lies in {name}, which the audit agents write")
-        plan["files"] = changed(root, start, end)
+        plan["files"] = changed(root, first, last)
         if not plan["files"]:
             raise Usage(f"{start}..{end} changes no file")
-        plan["deleted"] = deleted(root, start, end)
-        plan["seeds"] = seeds(report, root, end, plan["files"])
+        plan["deleted"] = deleted(root, first, last)
+        plan["seeds"] = seeds(report, root, last, plan["files"])
     return root, folder, plan
 
 

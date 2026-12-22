@@ -15,6 +15,8 @@ class RenderCache:
         self.pages = OrderedDict()
         self.retention_seconds = retention_seconds
         self.sweep_at = None
+        self.timer = None
+        self.generation = 0
 
     def expire(self):
         now = time.time()
@@ -27,13 +29,24 @@ class RenderCache:
         deadline = min(deadline for deadline, _page in self.pages.values())
         if self.sweep_at is not None and self.sweep_at <= deadline:
             return
-        self.sweep_at = deadline
-        timer = threading.Timer(max(0.0, deadline - time.time()), self.sweep)
+        timer = threading.Timer(max(0.0, deadline - time.time()), self.sweep, (self.generation + 1,))
         timer.daemon = True
         timer.start()
+        if self.timer is not None:
+            self.timer.cancel()
+        self.timer, self.sweep_at, self.generation = timer, deadline, self.generation + 1
 
-    def sweep(self):
+    def sweep(self, generation):
+        """
+        Args:
+            generation: The schedule() count that started this timer; a
+                timer cancelled while it already fired finds a newer count
+                and leaves the newer timer alone.
+        """
         with self.lock:
+            if generation != self.generation:
+                return
+            self.timer = None
             self.sweep_at = None
             self.expire()
             self.schedule()

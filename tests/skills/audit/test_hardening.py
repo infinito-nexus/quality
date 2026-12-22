@@ -130,8 +130,10 @@ def test_a_document_a_build_file_pulls_in_is_never_docs(target, referrer, text, 
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
-def test_a_document_the_code_reads_at_run_time_is_never_docs(target):
-    target.commit({"app.py": "print(open('docs/banner.txt').read())\n", "docs/banner.txt": "hello\n"})
+@pytest.mark.parametrize("attributes", [None, "app.py binary\n", "app.py -diff\n"], ids=["plain", "binary", "no-diff"])
+def test_a_document_the_code_reads_at_run_time_is_never_docs(target, attributes):
+    files = {"app.py": "print(open('docs/banner.txt').read())\n", "docs/banner.txt": "hello\n"}
+    target.commit(files if attributes is None else {**files, ".gitattributes": attributes})
     target.commit({"docs/banner.txt": "changed\n"})
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
@@ -214,7 +216,7 @@ def test_a_medusa_report_of_another_tree_is_refused(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = target.prepare(findings=[HIGH | {"line": 1}])
     assert result.returncode == 2
-    assert "was not taken at HEAD" in result.stderr
+    assert f"was not taken at {target.git('rev-parse', 'HEAD').strip()}" in result.stderr
 
 
 def test_a_seed_on_a_line_that_is_no_valid_utf8_is_kept(target):
