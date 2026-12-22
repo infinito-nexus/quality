@@ -46,7 +46,7 @@ flowchart TD
 
 ### Check
 
-- [x] A parent commit starts only the tools of the rules that have a finding to compare, and every tool when an unused nocheck is among them (`tests/integration/test_old_side.py`, `tests/unit/speed/test_baseside.py`).
+- [x] A parent commit starts only the tools of the rules that have a finding to compare, and every tool when an unused nocheck is among them (`tests/integration/test_modes.py`, `tests/unit/speed/test_baseside.py`).
 - [x] Several rules on one Python file parse it once; a file with another encoding keeps the tree of its bytes (`tests/unit/speed/test_pysource.py`).
 - [x] A pin rule scans only the files of the run (`tests/unit/speed/test_pins.py`).
 - [x] Opening a bundle hashes each file once and refuses a change of any of them (`tests/unit/speed/test_digest.py`).
