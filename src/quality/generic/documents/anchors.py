@@ -3,7 +3,7 @@ import re
 import unicodedata
 from urllib.parse import unquote
 
-from quality.generic.documents.inline import Reader
+from quality.generic.documents.inline import TEMPLATE, Reader, html_text
 from quality.generic.markdown import SKIPPED, link_targets, prose_lines, resolved, standing
 
 SUFFIX = ".md"
@@ -96,7 +96,7 @@ def html_headings(prose: str) -> list:
     start = None
     for tag in HTML_HEADING.finditer(prose):
         if tag[1] and start is not None:
-            found.append(prose[start : tag.start()].replace("_", "\\_"))
+            found.append(prose[start : tag.start()])
         start = None if tag[1] else tag.end()
     return found
 
@@ -124,27 +124,64 @@ class Numbered:
         self.names.add(unique)
 
 
-def anchors(text: str) -> frozenset | None:
+def anchors(text: str) -> tuple:
     """
     Args:
         text: A Markdown document.
 
     Returns:
         Every anchor a link may name in it, in lower case: those GitHub makes
-        from its headings and the `id` and `name` of its tags. None where a
-        template fills in a heading, so nobody knows its anchor.
+        from its headings and the `id` and `name` of its tags. Then whether a
+        template fills in a heading, whose anchor nobody knows from the text.
     """
     lines = [line for _, line in prose_lines(text)]
     prose = "\n".join(lines)
-    labels = frozenset(found[1].strip().lower() for found in map(DEFINITION.match, map(str.lstrip, lines)) if found)
+    reader = Reader(frozenset(found[1].strip().lower() for found in map(DEFINITION.match, map(str.lstrip, lines)) if found))
+    elements = html_headings(prose)
     given = Numbered()
-    for heading in marked_headings(lines) + html_headings(prose):
-        reader = Reader(labels)
-        given.add(slug(reader.read(heading)))
-        if reader.templated:
-            return None
+    for shown in [reader.read(heading) for heading in marked_headings(lines)] + list(map(html_text, elements)):
+        given.add(slug(shown))
     named = {value for tag in TAG.finditer(prose) for groups in NAMED.findall(tag[0]) for value in groups if value}
-    return frozenset(given.names | {lowered(value) for value in named})
+    return given.names | set(map(lowered, named)), reader.templated or any(map(TEMPLATE.search, elements))
+
+
+class Pages:
+    """
+    Args:
+        snapshot: Snapshot of the whole tree or index.
+    """
+
+    def __init__(self, snapshot):
+        self.snapshot = snapshot
+        self.known = {}
+        self.templates = {}
+        for path in snapshot.paths():
+            name, suffix, rest = posixpath.basename(path).partition(f"{SUFFIX}.")
+            if suffix and rest:
+                self.templates.setdefault(name + SUFFIX, []).append(path)
+
+    def text(self, path: str) -> str:
+        return self.snapshot.data(path).decode("utf-8", "replace")
+
+    def anchors(self, path: str) -> tuple:
+        if path not in self.known:
+            self.known[path] = anchors(self.text(path))
+        return self.known[path]
+
+    def holds(self, path: str, name: str) -> bool:
+        """
+        Args:
+            path: A Markdown file of the snapshot.
+            name: An anchor in lower case.
+
+        Returns:
+            Whether the file holds it, or may once it is rendered: a template
+            fills in one of its headings, or a template of its name, such as
+            README.md.j2 for every README.md, holds the anchor.
+        """
+        names, templated = self.anchors(path)
+        filled = self.templates.get(posixpath.basename(path), [])  # nocheck: clean.default-value -- a file name without a template is filled by none
+        return templated or name in names or any(name in self.anchors(template)[0] for template in filled)
 
 
 def fragment_of(target: str) -> str | None:
@@ -219,16 +256,12 @@ def lost_anchors(item, snapshot, tree: tuple, index_pages: list) -> list:
         of the item's files, whose heading the change may have reworded.
     """
     checked = set(item.files)
-    known = {}
-    rows = []
+    pages = Pages(snapshot)
     documents = [path for path in snapshot.paths() if path.endswith(SUFFIX)]
     snapshot.export(documents)
-    for path in documents:
-        for number, page, name in named_anchors(snapshot.data(path).decode("utf-8", "replace"), path, tree, index_pages):
-            if page not in snapshot.files or not {path, page} & checked:
-                continue
-            if page not in known:
-                known[page] = anchors(snapshot.data(page).decode("utf-8", "replace"))
-            if known[page] is not None and name not in known[page]:
-                rows.append((path, number))
-    return rows
+    return [
+        (path, number)
+        for path in documents
+        for number, page, name in named_anchors(pages.text(path), path, tree, index_pages)
+        if {path, page} & checked and page in snapshot.files and not pages.holds(page, name)
+    ]

@@ -3,6 +3,7 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
+from quality.generic.documents import anchors
 from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
 from quality.ruledata import require
 
@@ -94,6 +95,22 @@ def with_tree(judge):
     return check
 
 
+def broken_markdown_links(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule whose `index_pages` setting names the files that
+            stand in for a folder.
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        One finding per link whose file or folder does not stand, and per
+        link to an anchor the named Markdown file does not hold.
+    """
+    pages = require(item.binding.settings, "index_pages", f"enforcer of {item.binding.rule.id}")
+    lost = anchors.lost_anchors(item, snapshot, tree_lookup(snapshot), pages)
+    return with_tree(markdown.broken_links)(item, snapshot) + [code_hit(item.binding.rule, path, row, "", snapshot) for path, row in lost]
+
+
 def outside_trees(rows_of):
     """
     Args:
@@ -119,7 +136,7 @@ def outside_trees(rows_of):
 BUILTINS = {
     **WORKFLOW_BUILTINS,
     "name-pattern": name_pattern,
-    "markdown-broken-link": with_tree(markdown.broken_links),
+    "markdown-broken-link": broken_markdown_links,
     "markdown-unlinked-path": with_tree(markdown.unlinked_paths),
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),

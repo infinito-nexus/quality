@@ -9,15 +9,17 @@ EDGE = "\1"
 MASKS = (LITERAL, EDGE)
 UNDERSCORE = "_"
 DESTINATION = r"\([ \t]*(?:<[^<>]*>|[^\s()<]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?[ \t]*\)"
+TAG = r"(?P<tag></?[A-Za-z][A-Za-z0-9-]*(?:[\s/][^<>]*)?>|<!--[^<>]*-->)"
+ENTITY = r"(?P<entity>&(?:\#\d{1,7}|\#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
 TOKEN = re.compile(
     r"\\(?P<escaped>[!-/:-@\[-`{-~])"
     r"|(?P<ticks>`+)"
-    r"|(?P<tag></?[A-Za-z][A-Za-z0-9-]*(?:[\s/][^<>]*)?>|<!--[^<>]*-->)"
-    r"|(?P<entity>&(?:\#\d{1,7}|\#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
+    rf"|{TAG}|{ENTITY}"
     r"|(?P<opening>!?\[)"
     rf"|\](?P<target>{DESTINATION}|\[(?P<label>[^\[\]]*)\])?"
 )
 DELIMITERS = re.compile("_+")
+MARKUP = re.compile(rf"{TAG}|{ENTITY}")
 TEMPLATE = re.compile(r"\{\{|\{%|<%")
 
 
@@ -72,13 +74,13 @@ class Reader:
     """
     Args:
         labels: Lower-case labels of the document's reference definitions.
+
+    Attributes:
+        templated: Whether a template fills in a part of a text read so far.
     """
 
     def __init__(self, labels: frozenset):
         self.labels = labels
-        self.parts = []
-        self.opened = []
-        self.bracket = 0
         self.templated = False
 
     def read(self, text: str) -> str:
@@ -91,6 +93,9 @@ class Reader:
             their text, images and tags left out, entities decoded and the
             underscores of an emphasis dropped.
         """
+        self.parts = []
+        self.opened = []
+        self.bracket = 0
         spans = Spans(text)
         position = 0
         while found := TOKEN.search(text, position):
@@ -114,7 +119,9 @@ class Reader:
         end = spans.closing(found.end(), len(found["ticks"]))
         if end is None:
             return found.end()
-        self.literal(f"{EDGE}{text[found.end() : end]}{EDGE}")
+        shown = text[found.end() : end]
+        padded = shown[:1] == shown[-1:] == " " and not shown.isspace()
+        self.literal(f"{EDGE}{shown[1:-1] if padded else shown}{EDGE}")
         return end + len(found["ticks"])
 
     def token(self, found: re.Match) -> None:
@@ -142,6 +149,17 @@ class Reader:
             self.plain(target)
         self.parts.append(EDGE)
         self.bracket = len(self.parts)
+
+
+def html_text(content: str) -> str:
+    """
+    Args:
+        content: Content of an HTML element, in which Markdown means nothing.
+
+    Returns:
+        The text a browser shows for it.
+    """
+    return MARKUP.sub(lambda found: html.unescape(found["entity"] or ""), content)
 
 
 def flanks(before: str, after: str) -> tuple:
