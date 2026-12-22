@@ -80,6 +80,21 @@ def distinct(nodes) -> list:
     return list({id(node): node for node in nodes}.values())
 
 
+def run_names(root) -> list:
+    """
+    Args:
+        root: Root node of a workflow.
+
+    Returns:
+        The `name` node of each of its jobs, then of each step, None without
+        one.
+    """
+    jobs = [entries(job) for job in distinct(entries(entries(root).get("jobs")).values())]
+    lists = distinct(job["steps"] for job in jobs if isinstance(job.get("steps"), yaml.SequenceNode))
+    steps = distinct(step for listed in lists for step in listed.value)
+    return [node.get("name") for node in [*jobs, *map(entries, steps)]]
+
+
 def shown_names(root) -> list:
     """
     Args:
@@ -90,12 +105,8 @@ def shown_names(root) -> list:
         the names of its jobs and steps and the descriptions of the inputs of
         workflow_dispatch. A node several aliases name counts once.
     """
-    inputs = entries(entries(triggers(root)[0].get(DISPATCH)).get("inputs"))
-    jobs = [entries(job) for job in distinct(entries(entries(root).get("jobs")).values())]
-    lists = distinct(job["steps"] for job in jobs if isinstance(job.get("steps"), yaml.SequenceNode))
-    steps = distinct(step for listed in lists for step in listed.value)
-    found = [entries(root).get("name")] + [entries(spec).get("description") for spec in distinct(inputs.values())]
-    found += [node.get("name") for node in jobs] + [entries(step).get("name") for step in steps]
+    inputs = distinct(entries(entries(triggers(root)[0].get(DISPATCH)).get("inputs")).values())
+    found = [entries(root).get("name"), *(entries(spec).get("description") for spec in inputs), *run_names(root)]
     return [node for node in found if named(node)]
 
 
