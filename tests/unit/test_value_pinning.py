@@ -144,6 +144,52 @@ CASES = {
             "    assert json.loads((root / 'caps.json').read_text())['a'] == 3\n"
         ),
     ),
+    "a written path whose attribute was bound again against the same attribute": (
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        self.root = ROOT / 'build'\n"
+            "        (self.root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "        self.root = ROOT / 'config'\n"
+            "        self.assertEqual(json.loads((self.root / 'caps.json').read_text())['a'], 3)\n"
+        ),
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        self.root = ROOT / 'build'\n"
+            "        (self.root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "        self.other = ROOT / 'config'\n"
+            "        self.assertEqual(json.loads((self.root / 'caps.json').read_text())['a'], 3)\n"
+        ),
+    ),
+    "a written path relative to the working directory against another one": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    Path('docs/build.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads(Path('docs/caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    Path('docs/caps.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads(Path('docs/caps.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a file read back while it is open for writing against another file": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    with open(ROOT / 'build.json', 'w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "        handle.flush()\n"
+            "        assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    with open(ROOT / 'caps.json', 'w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "        handle.flush()\n"
+            "        assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
+        ),
+    ),
     "a file name with the letter of a write mode against that mode": (
         (
             "def test_the_caps_of_the_store():\n"

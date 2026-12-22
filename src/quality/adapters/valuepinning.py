@@ -145,6 +145,17 @@ def written_over(taint) -> frozenset:
     return (taint - ORIGINS) | TEMP_ONLY
 
 
+def holder(node) -> str | None:
+    """
+    Returns:
+        The name or `self.attribute` the node is, which a later binding
+        changes; None for any other node.
+    """
+    if isinstance(node, ast.Attribute) and is_name(node.value, SELF):
+        return f"{node.value.id}.{node.attr}"
+    return node.id if isinstance(node, ast.Name) else None
+
+
 def extent(node) -> tuple:
     """
     Returns:
@@ -190,31 +201,36 @@ class Pinning(Analyzer):
             written by then.
         """
         found = super().taint(node)
-        same_size = self.written.get(extent(node), ()) if found & ORIGINS else ()
+        same_size = self.written.get(extent(node), ()) if self.written and node is not None else ()
         return written_over(found) if same_size and ast.unparse(node) in same_size else found
 
     def finished(self, statement) -> None:
         for part in ast.iter_child_nodes(statement):
-            for target in write_targets(part) if isinstance(part, (ast.expr, ast.withitem)) else ():
-                self.overwrite(target)
+            if isinstance(part, ast.expr):
+                self.overwrite(part)
 
-    def overwrite(self, target) -> None:
+    def context(self, item) -> None:
+        super().context(item)
+        self.overwrite(item)
+
+    def overwrite(self, tree) -> None:
         """
         Args:
-            target: Path expression the test has written.
+            tree: An expression or `with` item the test has run, whose
+                writes count from now on.
         """
-        if isinstance(target, ast.Name):
-            self.env[target.id] = written_over(self.taint(target))
-            return
-        entry = extent(target), ast.unparse(target)
-        self.written.setdefault(entry[0], set()).add(entry[1])
-        for node in ast.walk(target):
-            if isinstance(node, ast.Name):
-                self.users.setdefault(node.id, set()).add(entry)
+        for target in write_targets(tree):
+            if isinstance(target, ast.Name):
+                self.env[target.id] = written_over(self.taint(target))
+                continue
+            size, path = extent(target), ast.unparse(target)
+            self.written.setdefault(size, set()).add(path)
+            for name in {holder(node) for node in ast.walk(target)} - {None}:
+                self.users.setdefault(name, set()).add((size, path))
 
     def bind(self, target, taint) -> None:
         super().bind(target, taint)
-        for size, path in self.users.pop(target.id, ()) if isinstance(target, ast.Name) else ():
+        for size, path in self.users.pop(holder(target), ()):
             self.written[size].discard(path)
 
     def stmt_For(self, node):
