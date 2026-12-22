@@ -2,6 +2,7 @@ import posixpath
 import re
 import tomllib
 from fnmatch import fnmatchcase
+from tempfile import gettempprefix
 
 from quality import QualityError
 from quality.adapters.ruff import folders_above
@@ -185,7 +186,7 @@ def refusal(config: str, snapshot) -> str | None:
         chain = chain_of(config, snapshot)
     except Refused as error:
         return str(error)
-    place = f"{snapshot.root.parent}/tmp/{TREE}/"
+    place = f"{snapshot.root.parent / gettempprefix() / TREE}/"
     patterns = {pattern for table in chain.values() for pattern in patterns_of(table)}
     if any(fnmatchcase(place, pattern) and not fnmatchcase("/", pattern) for pattern in patterns):
         return f"{config}: a pattern matches the temporary folder"

@@ -9,21 +9,21 @@ RULE = "convention.own-ruff"
 FIXTURES = Path(__file__).parent / "own_ruff"
 OUTSIDE = 'extend = "canary-of-the-outside-file"\n'
 SIMPLIFY = "settings/simplify.toml"
-CLEAN = "programs/one_with.py"
-NESTED = "programs/nested_with.py"
+CLEAN = "programs/single.txt"
+NESTED = "programs/nested/plain.txt"
 FOUND = [("pkg/a.py", 5, "SIM117")]
 HOSTILE = {
-    "extend-absolute": "extend leaves the repository",
-    "extend-parent": "extend leaves the repository",
-    "extend-link": "extend names no regular file of the repository",
-    "extend-home": "extend holds ~ or $",
-    "extend-variable": "extend holds ~ or $",
-    "extend-itself": "extend leads back to a file it started from",
-    "src-outside": "src leaves the repository",
-    "temporary-folder": "a pattern matches the temporary folder",
+    "extend/absolute": "extend leaves the repository",
+    "extend/parent": "extend leaves the repository",
+    "extend/link": "extend names no regular file of the repository",
+    "extend/home": "extend holds ~ or $",
+    "extend/variable": "extend holds ~ or $",
+    "extend/itself": "extend leads back to a file it started from",
+    "src": "src leaves the repository",
+    "pattern": "a pattern matches the temporary folder",
     "required-version": "required-version does not admit the bundled ruff",
-    "unknown-setting": "the bundled ruff knows no setting run-before",
-    "unknown-rule": "the bundled ruff knows no rule EVIL666",
+    "setting": "the bundled ruff knows no setting run-before",
+    "rule": "the bundled ruff knows no rule EVIL666",
 }
 
 
@@ -67,7 +67,7 @@ def test_a_repository_without_settings_gets_nothing(target, mode):
 
 
 def test_only_the_changed_lines_count_until_all_files_are_asked(target, mode):
-    changed(target, mode, {"ruff.toml": SIMPLIFY, "pkg/a.py": NESTED}, {"pkg/a.py": "programs/nested_with_grown.py"})
+    changed(target, mode, {"ruff.toml": SIMPLIFY, "pkg/a.py": NESTED}, {"pkg/a.py": "programs/nested/grown.txt"})
     assert own(target.judge(mode, "--rule", RULE, "--json")) == []
     assert own(target.check("--all", "--rule", RULE, "--json")) == FOUND
 
@@ -83,7 +83,7 @@ def test_a_nested_settings_file_governs_its_own_folder(target):
     assert own(target.judge("staged", "--rule", RULE, "--json")) == FOUND
 
 
-@pytest.mark.parametrize("program", ["programs/nested_with_noqa.py", "programs/nested_with_waived.txt"])
+@pytest.mark.parametrize("program", ["programs/nested/noqa.txt", "programs/nested/waived.txt"])
 def test_a_noqa_and_a_nocheck_clear_the_finding(target, program):
     changed(target, "staged", {"ruff.toml": SIMPLIFY}, {"pkg/a.py": program})
     result = target.judge("staged", "--rule", RULE, "--json")
@@ -92,7 +92,7 @@ def test_a_noqa_and_a_nocheck_clear_the_finding(target, program):
 
 @pytest.mark.parametrize(
     ("program", "rule"),
-    [("programs/unused_import.txt", "coding.unused-import"), ("programs/branches.txt", "clean.complexity")],
+    [("programs/unused.txt", "coding.unused-import"), ("programs/branches.txt", "clean.complexity")],
 )
 def test_what_a_catalogue_rule_reports_is_not_said_twice(target, program, rule):
     changed(target, "staged", {"ruff.toml": "settings/known.toml"}, {"a.py": program})
@@ -119,7 +119,7 @@ def test_settings_that_would_write_change_no_file_and_hide_nothing(target):
 
 
 def test_a_refused_folder_leaves_the_rest_covered(target):
-    changed(target, "staged", {"ruff.toml": SIMPLIFY, "lib/ruff.toml": "hostile/unknown-rule.toml"}, {"lib/a.py": NESTED, "pkg/a.py": NESTED})
+    changed(target, "staged", {"ruff.toml": SIMPLIFY, "lib/ruff.toml": "hostile/rule.toml"}, {"lib/a.py": NESTED, "pkg/a.py": NESTED})
     result = target.judge("staged", "--rule", RULE, "--json")
     assert own(result) == FOUND
     assert report(result)["notes"] == [f"not_covered: {RULE}: lib/ruff.toml: the bundled ruff knows no rule EVIL666"]
