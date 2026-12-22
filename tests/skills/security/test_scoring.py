@@ -124,7 +124,7 @@ class TestScoring(support.SecurityCase):
         (self.repo / "link.py").symlink_to(self.repo / "old.py")
         result = self.scan(env=self.env)
         self.assertEqual(
-            result.stdout,
+            support.headline(result),
             "🛡️ security 63 % critical 0 (medusa: 4 findings in 2 files: high app.py:2, medium new.py:3, low new.py:1, "
             "info new.py:4)\n",
         )
@@ -150,6 +150,7 @@ class TestScoring(support.SecurityCase):
                 "context": hashlib.sha1(f"print(1)\ntoken = '{support.PLACEHOLDER}'  # MARK-HIGH".encode()).hexdigest(),
                 "before": [hashlib.sha1(b"print(1)").hexdigest()],
                 "after": [],
+                "description": None,
             },
         )
         self.assertEqual(found["accepted"], [])
@@ -173,7 +174,7 @@ class TestScoring(support.SecurityCase):
         self.write("app.py", "".join(f"v{n}  # MARK-LOW\n" for n in range(7)))
         result = self.scan(env=self.env)
         self.assertEqual(
-            result.stdout,
+            support.headline(result),
             "🛡️ security 86 % critical 0 (medusa: 7 findings in 1 file: low app.py:1, low app.py:2, low app.py:3, "
             "low app.py:4, low app.py:5, +2 more)\n",
         )

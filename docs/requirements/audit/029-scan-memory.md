@@ -87,6 +87,6 @@ flowchart TD
 
 ### Tests
 
-- Unit: `tests/skills/agent/test_repository.py`, whose rows hold where; `tests/skills/security/test_words.py`, what a description keeps.
-- Integration: `tests/skills/security/test_memory.py`, the scan, `accept --scan`, `rules` and `--open` against a fake scanner that replays messages.
+- Unit: `tests/skills/agent/test_repository.py`, whose rows hold where.
+- Integration: `tests/skills/security/test_memory.py`, what a description keeps, the scan, `accept --scan`, `rules` and `--open` against a fake scanner that replays messages.
 - E2E: n/a: the skill has no service or user interface.

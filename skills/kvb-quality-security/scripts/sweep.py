@@ -65,7 +65,7 @@ def ran(job: Job, deadline: int, folder: Path) -> list[dict]:
         job.work, job.env, deadline,
     )
     try:
-        found, summary = findings(reports, tree, job.names)
+        found, summary = findings(reports, tree, job.names, folder)
     except Unreadable as error:
         raise Unreadable(f"{error} (medusa exit {code})") from None
     said = [line.replace(f"{tree}/", "").strip(DECORATION) for line in out.splitlines()]

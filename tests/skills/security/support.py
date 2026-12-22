@@ -133,6 +133,14 @@ def launch() -> ModuleType:
     return module
 
 
+def headline(result: subprocess.CompletedProcess) -> str:
+    """
+    Returns:
+        The first line a scan printed, above those of its open findings.
+    """
+    return result.stdout.partition("\n")[0] + "\n"
+
+
 class SecurityCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

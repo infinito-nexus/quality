@@ -116,8 +116,14 @@ Outputs:
         not covered and `+<rest> more` only when there are any. n = SAFE - 50
         * critical - 25 * high - 10 * medium - 2 * low, at least 0. Matched
         values are never printed. --json adds the counts per severity, every
-        location with its rule and sha1, the accepted ones and every file not
-        covered.
+        location with its rule, sha1 and description, the accepted ones and
+        every file not covered.
+    `- <severity> <path>:<line> <rule>: <description>` below it for every
+        finding that counts, not in --json. The description is medusa's
+        message when a rule file in <its package>/rules defines the rule with
+        that text, else the text such a file gives the rule. A message no
+        rule file holds may quote the matched line, so words.plain() leaves
+        only its words that the line does not contain.
     Cache: the findings of a complete scan, keyed by the sha256 of every
         script of this skill, the resolved medusa binary with its mtime and
         size, PATH, the files not covered, every MEDUSA_* variable handed to
@@ -151,7 +157,7 @@ from ledger import accept, accepted, separated
 from shelf import shelf
 from staging import fail, git
 from sweep import scan
-from verdict import Result, Uncovered, Unreadable, document, exit_code, summary_line
+from verdict import Result, Uncovered, Unreadable, document, exit_code, text
 
 import quality
 from quality.agent import diff, state
@@ -241,7 +247,7 @@ def main() -> int:
     except Uncovered as error:
         return problem(f"medusa never covers this diff, nothing cached: {error}", args.json)
     result = Result(scanned, *separated(every, reviewed), missed)
-    print(json.dumps(document(result)) if args.json else summary_line(result))
+    print(json.dumps(document(result)) if args.json else text(result))
     return exit_code(result.found)
 
 

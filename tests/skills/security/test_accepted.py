@@ -63,7 +63,7 @@ class TestAccepted(support.SecurityCase):
         self.write("app.py", "print(1)\nx = compute(2)  # MARK-CRITICAL\n")
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 50 % critical 1 (medusa: 1 finding in 1 file: critical app.py:2)\n", 1),
         )
 
@@ -76,7 +76,7 @@ class TestAccepted(support.SecurityCase):
         listing.parent.mkdir(parents=True)
         listing.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1, "repo": str(self.repo.resolve())}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), both)
+        self.assertEqual((support.headline(result), result.returncode), both)
         listing.unlink()
         refused = self.accept("--rule", "FAKE-HIGH", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
         self.assertEqual(refused.returncode, 2)
@@ -89,12 +89,12 @@ class TestAccepted(support.SecurityCase):
         self.assertEqual(named.returncode, 0, named.stderr)
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 75 % critical 0 (medusa: 1 finding, 1 accepted in 1 file: high app.py:2)\n", 3),
         )
         self.write("app.py", f"print(1)\n{twin}\ny = 3\n{twin}\n")
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), both)
+        self.assertEqual((support.headline(result), result.returncode), both)
 
     def test_kept_rows_count_and_broken_rows_stop(self):
         text = "FROM debian  # MARK-FILE\n"

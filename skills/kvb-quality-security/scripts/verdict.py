@@ -8,8 +8,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 from launch import TIMED
-from ledger import fingerprint, neighbours, text_at
+from ledger import fingerprint, flagged, neighbours, text_at
 from staging import located
+from words import described, texts
+
+from quality import printable
 
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
@@ -105,6 +108,16 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
     }
 
 
+def worded(entry: dict, tree: Path, known: dict[str, list[str]]) -> str | None:
+    """Returns:
+        described() of one entry of medusa's findings, known the texts() of
+        medusa's rule files.
+    """
+    line = entry.get("line") if isinstance(entry.get("line"), int) else None
+    source = flagged(tree, located(str(entry.get("file") or UNKNOWN), tree), line)
+    return described(entry.get("issue"), known.get(ruled(entry), []), source)
+
+
 def ruled(entry: object) -> str | None:
     rule = entry.get("rule_id") if isinstance(entry, dict) else None
     return rule if isinstance(rule, str) else None
@@ -161,18 +174,22 @@ def order(entry: dict) -> tuple[int, str, int]:
     return RANK.index(entry["severity"]), entry["path"], entry["line"] if entry["line"] is not None else 0
 
 
-def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dict], dict]:
+def findings(reports: Path, tree: Path, names: dict[str, str], folder: Path) -> tuple[list[dict], dict]:
     """Returns:
         the findings of medusa's report at their repository paths, by
-        severity, path and line, without the block_valued ones and those of
+        severity, path and line, each worded() by the rule files in medusa's
+        package folder, without the block_valued ones and those of
         UNFOLLOWED, which shellcheck prints for every sourced file unless it
         runs with -x, as medusa never does, and its `scan_summary`.
     """
     name, entries, summary = report(reports)
-    found = [finding(entry, tree, names) for entry in entries if ruled(entry) != UNFOLLOWED and not block_valued(entry, tree)]
+    counted = [entry for entry in entries if ruled(entry) != UNFOLLOWED and not block_valued(entry, tree)]
+    found = [finding(entry, tree, names) for entry in counted]
     if None in found:
         raise Unreadable(f"{name}: a finding without a known severity")
-    return sorted(found, key=order), summary
+    known = texts(folder, {f["rule"] for f in found} - {None})
+    worded_found = [{**f, "description": worded(entry, tree, known)} for f, entry in zip(found, counted, strict=True)]
+    return sorted(worded_found, key=order), summary
 
 
 def uncovered(said: list[str], summary: dict, sizes: dict[str, tuple[int, int, int]]) -> str | None:
@@ -221,9 +238,13 @@ def document(result: Result) -> dict:
     }
 
 
+def place(f: dict) -> str:
+    return f"{f['severity']} {f['path']}:{f['line'] if f['line'] is not None else UNKNOWN}"
+
+
 def summary_line(result: Result) -> str:
     counts, value = tally(result.found)
-    places = [f"{f['severity']} {f['path']}:{f['line'] if f['line'] is not None else UNKNOWN}" for f in result.found]
+    places = [place(f) for f in result.found]
     detail = f": {shown(places)}" if places else ""
     waived = f", {len(result.passed)} accepted" if result.passed else ""
     rest = f"; not covered: {shown(result.missed)}" if result.missed else ""
@@ -231,6 +252,19 @@ def summary_line(result: Result) -> str:
         f"🛡️ security {value} % critical {counts['critical']} (medusa: {plural(len(result.found), 'finding')}{waived} "
         f"in {plural(result.scanned, 'file')}{detail}{rest})"
     )
+
+
+def hit_line(f: dict) -> str:
+    said = f": {f['description']}" if f["description"] else ""
+    return printable(f"- {place(f)} {f['rule'] or UNKNOWN}{said}")
+
+
+def text(result: Result) -> str:
+    """Returns:
+        summary_line() and below it one line per finding that counts, with
+        its rule and what that rule looks for.
+    """
+    return "\n".join([summary_line(result), *map(hit_line, result.found)])
 
 
 def exit_code(found: list[dict]) -> int:

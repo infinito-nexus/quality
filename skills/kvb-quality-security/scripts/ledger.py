@@ -45,6 +45,22 @@ def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, st
     return shared.fingerprint(text, line)
 
 
+def flagged(tree: Path, path: str, line: int | None) -> str:
+    """Returns:
+        the text fingerprint() hashes: the LF line of the file at tree/path,
+        or the whole file without a line; empty for an unreadable file or a
+        line outside it.
+    """
+    try:
+        text = text_at(tree / path)
+    except OSError:
+        return ""
+    if line is None:
+        return text
+    lines = shared.split_lf(text)
+    return lines[line - 1] if 1 <= line <= len(lines) else ""
+
+
 def neighbours(tree: Path, path: str, line: int | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Returns:
         shared.neighbours() of the LF lines of the file at tree/path, two
