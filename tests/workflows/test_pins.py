@@ -1,7 +1,7 @@
 from tests.workflows.pins import commit_pinned, runs_unless_cancelled, version_commented
 
 
-def test_a_pin_needs_hexadecimal_digits_and_a_digit_in_every_version_component():
+def test_a_pin_needs_owner_name_and_a_full_hex_sha_and_a_digit_in_every_version_component():
     assert commit_pinned("actions/checkout@" + "a1" * 20)
     assert not commit_pinned("actions/checkout@" + "z" * 40)
     assert not commit_pinned("actions/checkout@" + "a" * 39)

@@ -158,16 +158,28 @@ def negative(statement) -> bool:
         statement: One statement.
 
     Returns:
-        True where it asserts an absence: `assert not x`, `assert x is None`,
-        `assertFalse`, `assertIsNone` or `assertNotRegex`.
+        True where it asserts an absence: `assert not x` other than
+        `assert not x is None`, `assert x is None`, `assertFalse`,
+        `assertIsNone` or `assertNotRegex`.
     """
     if isinstance(statement, ast.Assert):
         test = statement.test
         if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-            return True
-        return isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.Is) and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value is None
+            return not is_none(test.operand)
+        return is_none(test)
     call = method_call(statement)
     return call is not None and call.func.attr in NEGATIVE_ASSERTS
+
+
+def is_none(node) -> bool:
+    """
+    Args:
+        node: An expression.
+
+    Returns:
+        True where it is a comparison `x is None`.
+    """
+    return isinstance(node, ast.Compare) and isinstance(node.ops[0], ast.Is) and isinstance(node.comparators[0], ast.Constant) and node.comparators[0].value is None
 
 
 def negative_lines(function) -> set:

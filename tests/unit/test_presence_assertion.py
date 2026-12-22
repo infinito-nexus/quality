@@ -215,6 +215,12 @@ CASES = {
         "    assert not re.search('held', Path('page.js').read_text())\n",
         [],
     ),
+    "a doubly negated regex search": (
+        "def test_page():\n"
+        "    subprocess.run(['build'], check=True)\n"
+        "    assert not re.search('held', Path('page.js').read_text()) is None\n",
+        ["assert not re.search('held', Path('page.js').read_text()) is None"],
+    ),
     "a positive regex search": (
         "def test_page():\n"
         "    subprocess.run(['build'], check=True)\n"
