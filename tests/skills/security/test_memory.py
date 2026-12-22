@@ -1,5 +1,6 @@
 import hashlib
 import json
+import resource
 import shutil
 import subprocess
 import sys
@@ -108,6 +109,13 @@ class TestDescription(MemoryCase):
                 self.assertTrue(other.startswith("Secret "))
                 self.assertFalse({*support.PLACEHOLDER.split("-"), "elsewhere"} & set(other.split()), other)
                 self.assertNotIn(support.PLACEHOLDER, self.scan(env=self.env).stdout)
+
+    def test_a_file_name_never_adds_a_line_to_the_report(self):
+        self.replay(("key", hit("OWN", "Finds keys")))
+        self.write("a\n  same line: accepted 9x\x1b[2J.py", "key = 1\n")
+        printed = self.scan(env=self.env).stdout
+        self.assertEqual(len(printed.splitlines()), 2)
+        self.assertNotIn("\x1b", printed)
 
     def test_a_value_the_flagged_line_does_not_show_never_reaches_the_description_either(self):
         cases = (
@@ -222,6 +230,18 @@ class TestAcceptScan(MemoryCase):
         code, complaint, rows = self.picked("OWN", self.sha1)
         self.assertEqual((code, rows), (2, []))
         self.assertIn("--sha1 is not the sha1 of line 1 of new.py", complaint)
+
+    def test_a_write_that_stops_halfway_leaves_no_row(self):
+        written = subprocess.run(
+            [sys.executable, str(support.SECURITY), "accept", "--repo", str(self.repo), "--scan", str(self.saved),
+             "--rule", "OWN", "--sha1", self.sha1, "--reason", "r" * 400],
+            cwd=self.base, env=self.env, capture_output=True, text=True, check=False,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (1500, 1500)),
+        )
+        self.assertEqual(written.returncode, 2)
+        self.assertIn("File too large", written.stderr)
+        self.assertEqual((self.base / "council" / "security-accepted.jsonl").read_bytes(), b"")
+        self.assertEqual(self.picked("OWN", self.sha1)[0], 0)
 
     def test_a_rule_or_a_line_text_without_an_open_hit_is_refused(self):
         for rule, sha1, idle in (("ABSENT", self.sha1, "ABSENT"), ("OWN", "0" * 40, "0" * 40)):

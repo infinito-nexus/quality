@@ -269,7 +269,7 @@ def repository(repo: str, base: str) -> Path:
 
 
 def problem(reason: str, as_json: bool) -> int:
-    print(json.dumps({"security": None, "problem": reason}) if as_json else f"🛡️ security – ({reason}: {HAND})")
+    print(json.dumps({"security": None, "problem": reason}) if as_json else quality.printable(f"🛡️ security – ({reason}: {HAND})"))
     return UNSCORED
 
 

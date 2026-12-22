@@ -88,6 +88,7 @@ def compared(source: str) -> tuple[str, frozenset[str]]:
     return text, frozenset(RUN.findall(text))
 
 
+@functools.lru_cache(maxsize=4096)
 def spoken(token: str, source: str, shortest: int) -> bool:
     """
     Args:

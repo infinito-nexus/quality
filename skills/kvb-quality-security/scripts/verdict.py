@@ -281,7 +281,7 @@ def text(result: Result) -> str:
         summary_line() and below it, per finding that counts, one line with
         its rule and what that rule looks for and memory.lines().
     """
-    return "\n".join([summary_line(result), *(printable(line) for f in result.found for line in hit_lines(f))])
+    return "\n".join(map(printable, [summary_line(result), *(line for f in result.found for line in hit_lines(f))]))
 
 
 def exit_code(found: list[dict]) -> int:

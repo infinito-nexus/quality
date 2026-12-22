@@ -188,6 +188,10 @@ def written(row: dict) -> float | None:
         return None
 
 
+def newer(here: Repository, row: dict) -> bool:
+    return here.began > (written(row) or here.began)
+
+
 def forked(there: Repository | None, here: Repository) -> bool:
     """
     Args:
@@ -257,6 +261,6 @@ def followed(row: dict, here: Repository, named: str | None, there: Repository |
     """
     roots = row.get("repo_id")
     known = roots or named or (there.roots if there else None)
-    if known is None or forked(there, here) or roots is None and here.began > (written(row) or here.began):
+    if known is None or forked(there, here) or roots is None and newer(here, row):
         return False
     return known == here.roots or at(there, here) and within(known, here)

@@ -284,7 +284,7 @@ def accept(argv: list[str], listing: Path) -> int:
     except OSError as error:
         fail(f"accepted-findings ledger {listing}: {error}")
     if args.scan is None:
-        print(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[0][:12]}) in {listing}")
+        print(printable(f"accepted {', '.join(args.rule)} {args.path} ({args.sha1[0][:12]}) in {listing}"))
     else:
         places = [printable(f"{hit.rule} {hit.path}:{'file' if hit.line is None else hit.line}") for hit in hits]
         print(f"accepted {len(hits)} in {listing}", *places, sep="\n- ")

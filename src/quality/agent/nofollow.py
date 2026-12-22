@@ -171,9 +171,20 @@ def append(root: Path, path: Path, text: str, mode: int) -> None:
         path: The file, below root, appended to.
         text: What to append, UTF-8 encoded.
         mode: Permission bits of a created file.
+
+    Raises:
+        OSError: path cannot be opened, or text not be written whole, as on
+            a full disk; what was written of it is taken back.
     """
-    with open(open_below(root, path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, mode), "a", encoding="utf-8") as handle:
-        handle.write(text)
+    rest = text.encode()
+    with open(open_below(root, path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, mode), "ab", buffering=0) as handle:
+        before = os.fstat(handle.fileno()).st_size
+        try:
+            while rest:
+                rest = rest[handle.write(rest) :]
+        except OSError:
+            handle.truncate(before)
+            raise
 
 
 def replace(root: Path, path: Path, text: str, mode: int) -> None:
