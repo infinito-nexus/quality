@@ -169,13 +169,14 @@ def test_all_reports_legacy(target):
 
 
 def test_merge_both_parents(target):
-    target.write("x.py", "x = 1\n")
+    target.write("shared.py", "a = 1\nb = 2\nc = 3\nd = 4\n")
     target.commit()
     target.git("checkout", "-q", "-b", "feature")
     target.write("b.py", "import sys\n")
+    target.write("shared.py", "a = 1\nb = 2\nc = 3\nd = 5\n")
     target.commit()
     target.git("checkout", "-q", "main")
-    target.write("a.py", "import os\n")
+    target.write("shared.py", "import os\na = 1\nb = 2\nc = 3\nd = 4\n")
     target.commit()
     target.git("merge", "-q", "--no-commit", "--no-ff", "feature")
     result = target.check("--staged", "--json")

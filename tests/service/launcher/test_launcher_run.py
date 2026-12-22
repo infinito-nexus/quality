@@ -122,7 +122,8 @@ def test_image_not_from_job(harness):
 
 def test_spool_hostile_file(harness, tmp_path):
     target = tmp_path / "target"
-    target.write_text("canary-target", encoding="utf-8")
+    planted = json.dumps(text_job("canary-target"))
+    target.write_text(planted, encoding="utf-8")
     spool = harness.state / "spool"
     (spool / f"2-{ident(1)}.json").symlink_to(target)
     os.mkfifo(spool / f"2-{ident(2)}.json")
@@ -131,7 +132,7 @@ def test_spool_hostile_file(harness, tmp_path):
     harness.submit(5, text_job())
     harness.run()
     assert [harness.report(number)["status"] for number in range(1, 6)] == ["failed"] * 4 + ["done"]
-    assert target.read_text(encoding="utf-8") == "canary-target"
+    assert target.read_text(encoding="utf-8") == planted
     assert not any("canary" in (call["stdin"] or "") for call in harness.calls_made())
     assert list(spool.iterdir()) == [] and list((harness.state / "claimed").iterdir()) == []
 

@@ -275,19 +275,31 @@ def test_default_cache_is_created_private(tmp_path):
     assert cache.stat().st_mode & 0o777 == db.CACHE_MODE
 
 
-@pytest.mark.parametrize("unsafe", ["link", "shared"])
-def test_default_cache_refuses_a_link_or_shared_directory(tmp_path, unsafe):
+def test_default_cache_refuses_a_link(tmp_path):
     target = tmp_path / "elsewhere"
     target.mkdir()
     cache = tmp_path / "quality"
-    if unsafe == "link":
-        cache.symlink_to(target)
-    else:
-        cache.mkdir()
-        cache.chmod(0o777)
+    cache.symlink_to(target)
     with pytest.raises(QualityError, match="link, belongs to another user or is writable by others"):
         db.guard_cache(cache)
     assert list(target.iterdir()) == []
+
+
+@pytest.mark.parametrize("mode", [0o720, 0o702], ids=["group", "others"])
+def test_default_cache_refuses_a_directory_others_may_write(tmp_path, mode):
+    tmp_path.chmod(0o755)
+    db.guard_cache(tmp_path)
+    tmp_path.chmod(mode)
+    with pytest.raises(QualityError, match="writable by others"):
+        db.guard_cache(tmp_path)
+
+
+def test_default_cache_refuses_the_directory_of_another_user(tmp_path, monkeypatch):
+    db.guard_cache(tmp_path)
+    stranger = os.getuid() + 1
+    monkeypatch.setattr(os, "getuid", lambda: stranger)
+    with pytest.raises(QualityError, match="belongs to another user"):
+        db.guard_cache(tmp_path)
 
 
 def test_update_without_db_guards_the_default_cache(tmp_path, monkeypatch):
