@@ -74,6 +74,7 @@ class Rule:
     legal: int | None
     unwaivable: bool
     changed_lines: bool
+    ux: int | None
 
     def excludes(self, path: str) -> bool:
         return self.exclude is not None and self.exclude.match_file(path)
@@ -220,9 +221,7 @@ class RuleData:
             a file by that kind, and the pending rules that would.
         """
         active = [binding for bindings in self.bindings().values() for binding in bindings]
-        pending = [
-            binding for rule in self.pending_rules(tiers) for binding in rule_bindings(rule, self.kinds)
-        ]
+        pending = [binding for rule in self.pending_rules(tiers) for binding in rule_bindings(rule, self.kinds)]
         return self.ids_per_kind(active, files), self.ids_per_kind(pending, files)
 
     def every_binding(self) -> list:
@@ -266,10 +265,7 @@ def rule_bindings(rule: Rule, kind_map: KindMap) -> list:
         tool = settings["tool"] if "tool" in settings else BUILTIN
         key = (tool, json.dumps(settings, sort_keys=True))
         grouped.setdefault(key, (settings, set()))[1].update(kinds)
-    return [
-        Binding(rule, tool, settings, frozenset(kinds))
-        for (tool, _), (settings, kinds) in grouped.items()
-    ]
+    return [Binding(rule, tool, settings, frozenset(kinds)) for (tool, _), (settings, kinds) in grouped.items()]
 
 
 def filled(value, placeholders: dict):
@@ -314,9 +310,11 @@ def build_rule(raw: dict, where: str, placeholders: dict) -> Rule:
         legal=raw.get("legal"),
         unwaivable=refuses_waivers(raw, entry),
         changed_lines=bool(raw.get("changed_lines")),
+        ux=raw.get("ux"),
     )
     check_architecture(rule, entry)
     check_weight(rule.legal, "legal", entry)
+    check_weight(rule.ux, "ux", entry)
     if rule.changed_only and rule.hard:
         raise QualityError(f"rule data: {entry} sets changed_only with hard")
     if rule.history and not rule.hard:
@@ -473,9 +471,9 @@ def load(directory: Path) -> RuleData:
         The validated rule data.
 
     Raises:
-        QualityError: A key is missing, a rule id repeats, a lens, an
-            architecture or a legal weight is malformed, or an enforcer
-            names a tool outside the allow-list.
+        QualityError: A key is missing, a rule id repeats, a lens or a score
+            weight is malformed, or an enforcer names a tool outside the
+            allow-list.
     """
     entries = [
         (path.name, raw)

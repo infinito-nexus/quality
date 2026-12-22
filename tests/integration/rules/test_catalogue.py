@@ -86,6 +86,7 @@ def test_every_counted_rule_names_a_lens():
         ({"legal": 0}, "sets legal other than a positive integer"),
         ({"legal": False}, "sets legal other than a positive integer"),
         ({"legal": "25"}, "sets legal other than a positive integer"),
+        ({"ux": 0}, "sets ux other than a positive integer"),
     ],
 )
 def test_malformed_architecture_raises(extra: dict, message: str):
@@ -110,6 +111,12 @@ def test_only_legal_rules_carry_a_legal_weight():
     rules = catalogue()
     weighed = {rule["id"] for rule in rules if "legal" in rule}
     assert weighed and weighed == {rule["id"] for rule in rules if rule["id"].startswith("legal.")}
+
+
+def test_exactly_the_ux_rules_carry_a_ux_weight():
+    rules = catalogue()
+    weighed = {rule["id"] for rule in rules if "ux" in rule}
+    assert weighed and weighed == {rule["id"] for rule in rules if rule["id"].startswith("ux.")}
 
 
 def test_legal_weights_follow_the_severity_and_blockers_weigh_most():

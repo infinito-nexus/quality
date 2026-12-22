@@ -59,6 +59,7 @@ from quality.snapshot import (
     materialize,
     refuse_control_names,
 )
+from quality.ux.scope import interface_paths
 from quality.waivers import base_side_entries, finding_notes, hard_waivers, suppressed
 
 FAST = "fast"
@@ -302,9 +303,7 @@ def update_database(option: str | None, rules: str | None, repositories: list | 
 
 def parent_baseline(session: Session, plan: Plan, parent: str, index: int):
     snapshot = session.snapshot(session.repo.tree_entries(parent), f"base-{index}")
-    renames_back = {
-        change.path: change.old_path for change in plan.diff(parent) if change.status == "renamed"
-    }
+    renames_back = {change.path: change.old_path for change in plan.diff(parent) if change.status == "renamed"}
     wanted = {
         renames_back.get(change.path, change.path)  # nocheck: clean.default-value -- a path that was not renamed keeps its name
         for change in plan.changes
@@ -355,8 +354,9 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
 
     Returns:
         Hard and unread-file findings absolute, all other findings through the
-        differential gate, and the architecture and legal scores of those
-        findings; unchecked legal findings become notes.
+        differential gate, the architecture and legal scores of those
+        findings, and the files the UX score covers; unchecked legal
+        findings become notes.
     """
     changed = {change.path for change in plan.changes}
     notes = notes + control_notes(plan.head, plan.changes)
@@ -376,7 +376,8 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     findings, undecided = split_unchecked(findings)
     unchecked = unchecked_of(plan.head, changed)
     scores = (architecture_of(findings), legal_of(findings, undecided))
-    return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores, None)
+    interface = interface_paths(session, plan.head, plan.changes)
+    return Outcome(findings, ignored, nocheck, unchecked, notes + unchecked_notes(undecided), [], sorted(plan.head.unparsed), *scores, None, interface)
 
 
 def added_lines(session: Session, plan: Plan, hits: list) -> dict:
@@ -428,7 +429,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]
-    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, tuple(sorted(head.tools)))
+    return Outcome(findings, ignored, nocheck, unchecked_of(head, None), notes, pending, sorted(head.unparsed), None, None, tree, None, tuple(sorted(head.tools)))
 
 
 def check_staged(session: Session, _options: Options) -> Outcome:
@@ -437,7 +438,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     changes = repo.staged_changes(first_parent)
     notes = session.pending_notes(FAST_TIER)
     if not changes:
-        return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None)
+        return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None, frozenset())
     head = session.snapshot(repo.index_entries(), "head")
     merge_head = repo.merge_head()
     parents = [first_parent, merge_head] if merge_head else [first_parent]

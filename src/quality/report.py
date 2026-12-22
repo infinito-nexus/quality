@@ -68,6 +68,8 @@ class Outcome:
     Args:
         tree: Id of the tree --all scanned when the index matches HEAD,
             None when it does not and in the other modes.
+        interface: The changed files inside the scope of the UX score, see
+            ux.scope.interface_paths(); None for --all.
         ran: Tools that ran on at least one file without failing, filled by
             --all only.
     """
@@ -82,6 +84,7 @@ class Outcome:
     architecture: int | None
     legal: Legal | None
     tree: str | None
+    interface: frozenset | None
     ran: tuple = ()
 
 
@@ -101,6 +104,21 @@ def architecture_of(findings: list) -> int:
         if hit.rule.architecture
     }
     return max(0, FULL_SCORE - sum(weights.values()))
+
+
+def ux_of(findings: list, interface: frozenset | None) -> int | None:
+    """
+    Args:
+        findings: Findings a diff mode reports, so only hits new against its base.
+        interface: The changed files inside the scope of the UX score, or None.
+
+    Returns:
+        100 less the UX weight of every finding in those files whose rule
+        carries one, at least 0; None for a change outside the scope.
+    """
+    if not interface:
+        return None
+    return max(0, FULL_SCORE - sum(hit.rule.ux for hit in findings if hit.rule.ux and hit.path in interface))
 
 
 def legal_of(findings: list, unchecked: list) -> Legal:
@@ -185,6 +203,7 @@ def render_json(outcome: Outcome) -> str:
         "incomplete": outcome.incomplete,
         "parse_incomplete": outcome.unparsed,
         "architecture": outcome.architecture,
+        "ux": ux_of(outcome.findings, outcome.interface),
         **legal_fields(outcome.legal),
     }
     return json.dumps(document, indent=2, sort_keys=True)
@@ -215,5 +234,8 @@ def render_text(outcome: Outcome) -> str:
         lines.append(f"incomplete: pending rules {', '.join(outcome.incomplete)}")
     if outcome.architecture is not None:
         lines.append(f"architecture: {outcome.architecture}")
+    if outcome.interface is not None:
+        ux = ux_of(outcome.findings, outcome.interface)
+        lines.append(f"ux: {'–' if ux is None else ux}")
     lines.append(f"quality: {len(outcome.findings)} finding(s)")
     return "\n".join(printable(line) for line in lines)

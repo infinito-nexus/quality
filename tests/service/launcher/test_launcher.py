@@ -80,6 +80,8 @@ def test_report_schema_accepts_runner_output():
     assert launcher.fits(report(ignored=ignored, nocheck=nocheck), launcher.REPORT)
     assert launcher.fits(report(findings=[{**FINDING, "lens": "SRP"}], architecture=75), launcher.REPORT)
     assert launcher.fits(report(legal=50, legal_blockers=1, legal_unchecked=2), launcher.REPORT)
+    assert launcher.fits(report(ux=90), launcher.REPORT)
+    assert launcher.fits(report(ux=None), launcher.REPORT)
     assert launcher.fits(report(findings=[{**FINDING, "related": [RELATED]}, dict(FINDING)]), launcher.REPORT)
 
 
@@ -103,6 +105,8 @@ RELATED = {"path": "b.py", "start": 10, "end": 14}
         report(architecture="100"),
         report(architecture=True),
         {key: value for key, value in report().items() if key != "architecture"},
+        report(ux="90"),
+        report(ux=True),
         report(legal="100"),
         report(legal=True),
         report(legal_blockers=True),

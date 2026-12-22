@@ -45,7 +45,7 @@ def hit(rule_id: str, path: str, line: int | None, tool: str) -> Hit:
 
 
 def outcome(findings: list, ran: tuple) -> Outcome:
-    return Outcome(findings, [], [], [], [], [], [], None, None, None, ran)
+    return Outcome(findings, [], [], [], [], [], [], None, None, None, None, ran)
 
 
 def snapshot_of(root: Path, files: dict) -> Snapshot:
