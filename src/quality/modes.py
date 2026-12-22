@@ -3,7 +3,6 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db, dbhome
@@ -234,10 +233,9 @@ def needs_database(data: RuleData, tiers: tuple) -> bool:
 def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle | None:
     if not needs_database(data, tiers):
         return None
-    now = datetime.now(timezone.utc)
     heal = (lambda: update_database(options.db, options.rules)) if options.update_missing else None
-    bundle = dbhome.open_healed(dbhome.bundle_root(options.db, os.environ), data.limit("db_max_age_days"), now, heal)
-    db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), now)
+    bundle = dbhome.open_healed(dbhome.bundle_root(options.db, os.environ), data.limit("db_max_age_days"), dbhome.utc_now, heal)
+    db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), dbhome.utc_now())
     return bundle
 
 

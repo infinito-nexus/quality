@@ -174,7 +174,7 @@ def test_engines_run_offline_on_the_archive_only(fakes):
 
 
 def test_a_missing_bundle_exits_2_naming_db_update(fakes):
-    result = fakes.run(REGISTRY_REF, db_dir=fakes.root / "none")
+    result = fakes.run(REGISTRY_REF, "--no-db-update", db_dir=fakes.root / "none")
     assert result.returncode == 2
     assert "quality db update" in result.stderr
     assert fakes.calls("docker") == []

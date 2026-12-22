@@ -102,6 +102,10 @@ def test_option_never_migrates(tmp_path):
     assert old.exists()
 
 
+def at_now():
+    return NOW
+
+
 def test_missing_bundle_runs_the_update_once_then_opens_it(tmp_path):
     root = tmp_path / "db"
     calls = []
@@ -110,8 +114,22 @@ def test_missing_bundle_runs_the_update_once_then_opens_it(tmp_path):
         calls.append(1)
         bundle_at(root, NOW)
 
-    assert dbhome.open_healed(root, 7, NOW, heal).root == root
+    assert dbhome.open_healed(root, 7, at_now, heal).root == root
     assert calls == [1]
+
+
+def test_a_bundle_dated_while_the_update_ran_opens(tmp_path):
+    root = tmp_path / "db"
+    clock = iter([NOW, NOW + timedelta(minutes=5)])
+    bundle = dbhome.open_healed(root, 7, lambda: next(clock), lambda: bundle_at(root, NOW + timedelta(minutes=4)))
+    assert bundle.date == NOW + timedelta(minutes=4)
+
+
+def test_a_bundle_dated_after_the_update_is_refused(tmp_path):
+    root = tmp_path / "db"
+    clock = iter([NOW, NOW + timedelta(minutes=5)])
+    with pytest.raises(QualityError, match="in the future"):
+        dbhome.open_healed(root, 7, lambda: next(clock), lambda: bundle_at(root, NOW + timedelta(minutes=6)))
 
 
 def test_failed_update_keeps_the_loud_error_with_the_hint(tmp_path):
@@ -119,7 +137,7 @@ def test_failed_update_keeps_the_loud_error_with_the_hint(tmp_path):
         raise QualityError("could not fetch https://x: URLError")
 
     with pytest.raises(QualityError, match="no vulnerability database at .*run `quality db update`.*could not fetch"):
-        dbhome.open_healed(tmp_path / "absent", 7, NOW, heal)
+        dbhome.open_healed(tmp_path / "absent", 7, at_now, heal)
 
 
 @pytest.mark.parametrize("failure", [QualityError("in use by a running check"), OSError(errno.ENOTEMPTY, "Directory not empty")])
@@ -130,22 +148,22 @@ def test_failed_update_opens_the_bundle_a_parallel_check_fetched(tmp_path, failu
         bundle_at(root, NOW)
         raise failure
 
-    assert dbhome.open_healed(root, 7, NOW, heal).root == root
+    assert dbhome.open_healed(root, 7, at_now, heal).root == root
 
 
 def test_without_an_update_function_a_missing_bundle_is_refused(tmp_path):
     with pytest.raises(QualityError, match="run `quality db update`"):
-        dbhome.open_healed(tmp_path / "absent", 7, NOW, None)
+        dbhome.open_healed(tmp_path / "absent", 7, at_now, None)
 
 
 def test_stale_bundle_is_not_healed(tmp_path):
     root = bundle_at(tmp_path / "db", NOW - timedelta(days=30))
     with pytest.raises(QualityError, match="older than"):
-        dbhome.open_healed(root, 7, NOW, lambda: pytest.fail("healed a stale bundle"))
+        dbhome.open_healed(root, 7, at_now, lambda: pytest.fail("healed a stale bundle"))
 
 
 def test_corrupt_bundle_is_not_healed(tmp_path):
     root = bundle_at(tmp_path / "db", NOW)
     (root / db.TRIVY_DIR / "db" / "trivy.db").write_bytes(b"tampered")
     with pytest.raises(QualityError, match="does not match its digest"):
-        dbhome.open_healed(root, 7, NOW, lambda: pytest.fail("healed a corrupt bundle"))
+        dbhome.open_healed(root, 7, at_now, lambda: pytest.fail("healed a corrupt bundle"))

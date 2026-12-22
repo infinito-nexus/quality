@@ -5,7 +5,6 @@ import shutil
 import tarfile
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db, dbhome, printable, ruledata
@@ -312,7 +311,7 @@ def scan(targets: list, rules_option: str | None, db_option: str | None, update_
     data = ruledata.load(ruledata.locate(rules_option))
     heal = (lambda: update_database(db_option, rules_option)) if update_missing else None
     root = dbhome.bundle_root(db_option, os.environ)
-    bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), datetime.now(timezone.utc), heal)
+    bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), dbhome.utc_now, heal)
     path_value = validated_path(os.environ)
     programs = {name: executable(name, path_value) for name in (TRIVY, OSV)}
     scratch = Path(tempfile.mkdtemp(prefix="quality-image-")).resolve()

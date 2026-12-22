@@ -7,6 +7,11 @@ Added:
 - Rules: *test.presence-assertion* flags each assertion that only finds text in a repository file
 - Rules: *ux.\** flags raw px or colours, unlabelled icon buttons, word buttons, missing button states, off-token control heights and vague CLI errors
 - Score: `--ux` and the ✨ UX field, weighted like architecture
+- Score: `--legal -` and `--architecture -` for a caller that measures neither
+
+Fixed:
+
+- DB: the run that fetches a missing bundle no longer refuses it as future
 
 ## [1.7.0] - 2026-12-21
 
