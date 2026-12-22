@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -11,6 +12,8 @@ from quality.agent import diff
 HOPS = 8
 FILE_URL = "file://"
 GIT_FOLDER = ".git"
+HELPER = re.compile(r"[\w+.-]+::")
+SCP = re.compile(r"(?P<host>[^:/\[]*(?:\[[^\]]*\])?):(?P<path>.*)")
 
 
 class Repository(NamedTuple):
@@ -29,8 +32,8 @@ class Repository(NamedTuple):
 def place(url: str) -> str:
     """
     Args:
-        url: A remote's URL, `<scheme>://[<user>@]<host>[:<port>]/<path>` or
-            `[<user>@]<host>:<path>`.
+        url: A remote's URL, `<scheme>://[<user>@]<host>[:<port>]/<path>`,
+            `[<user>@]<host>:<path>` or `<helper>::` before the first form.
 
     Returns:
         `<host>/<path>` with the host in lower case and without a trailing
@@ -38,12 +41,17 @@ def place(url: str) -> str:
         credential of the URL is kept.
 
     Raises:
-        ValueError: The URL is malformed.
+        ValueError: The URL has none of these forms or no host.
     """
+    url = HELPER.sub("", url, count=1) if HELPER.match(url) and "://" in url else url
     if "://" not in url:
-        host, _colon, path = url.partition(":")
-        url = f"ssh://{host}/{path}"
+        short = SCP.fullmatch(url)
+        if short is None or HELPER.match(url):
+            raise ValueError("a remote without a host")
+        url = f"ssh://{short['host']}/{short['path']}"
     parts = urlsplit(url)
+    if not parts.hostname:
+        raise ValueError("a remote without a host")
     return f"{parts.hostname}/{parts.path.strip('/').removesuffix(GIT_FOLDER)}"
 
 
@@ -187,13 +195,21 @@ def forked(there: Repository | None, here: Repository) -> bool:
         here: The scanned repository.
 
     Returns:
-        Whether both share their root commits while their remotes name two
+        Whether both share a root commit while their remotes name two
         places; False when one of them has no remote, whose origin is an
         absolute path.
     """
-    if there is None or there.roots != here.roots or there.origin == here.origin:
+    if there is None or there.origin == here.origin or not shared_roots(there.roots, here.roots):
         return False
     return not there.origin.startswith("/") and not here.origin.startswith("/")
+
+
+def shared_roots(first: str, second: str) -> set[str]:
+    return set(first.split(",")) & set(second.split(","))
+
+
+def within(roots: str, here: Repository) -> bool:
+    return shared_roots(roots, here.roots) == set(roots.split(","))
 
 
 def holds(row: dict, here: Repository, named: dict[str, str], live: Callable[[str | None], Repository | None]) -> bool:
@@ -206,32 +222,42 @@ def holds(row: dict, here: Repository, named: dict[str, str], live: Callable[[st
 
     Returns:
         Whether the row was recorded for here. A row with an origin names it
-        together with root commits that are still among here's. An older one
-        names its root commits, or through its folder those later rows name,
-        and holds unless the folder's repository is forked() from here. One
-        with a folder nothing names follows the repository there, unless that
-        began after the row was written.
+        together with root commits that are still among here's; one recorded
+        before its repository had a remote names a folder, and follows the
+        repository there to its remote. One without an origin holds() by
+        followed().
     """
-    roots, origin, folder = row.get("repo_id"), row.get("origin"), row.get("repo")
-    if origin is not None:
-        return roots is not None and origin == here.origin and set(roots.split(",")) <= set(here.roots.split(","))
-    known = named.get(folder) if roots is None else roots
-    if known is not None and known != here.roots:
+    roots, origin = row.get("repo_id"), row.get("origin")
+    if origin is None:
+        return followed(row, here, named.get(row.get("repo")), live(row.get("repo")))
+    if roots is None or not within(roots, here):
         return False
-    there = live(folder)
-    if known is None and not founded(there, here, written(row)):
-        return False
-    return not forked(there, here)
+    if origin == here.origin:
+        return True
+    there = live(origin) if origin.startswith("/") else None
+    return there is not None and there.origin == here.origin
 
 
-def founded(there: Repository | None, here: Repository, date: float | None) -> bool:
+def followed(row: dict, here: Repository, named: str | None, there: Repository | None) -> bool:
     """
     Args:
-        there: The repository now at the folder of a row without repo_id.
+        row: A row without an origin.
         here: The scanned repository.
-        date: When the row was written, None when unknown.
+        named: The root commits later rows name for the row's folder.
+        there: The repository now at that folder.
 
     Returns:
-        Whether there is here and did not begin after date.
+        Whether the row belongs to here: by the root commits it names, else
+        by named, else by those of there, and never when here is forked()
+        from there or, for a row without root commits, began after it was
+        written. In here's own checkout they may be among here's, elsewhere
+        they must be all of them, since a merge also brings in the root
+        commits of a repository of its own.
     """
-    return there is not None and there.roots == here.roots and (date is None or there.began <= date)
+    roots = row.get("repo_id")
+    if roots is None and here.began > (written(row) or here.began):
+        return False
+    known = roots or named or (there.roots if there else None)
+    if known is None or forked(there, here):
+        return False
+    return known == here.roots or there is not None and there.origin == here.origin and within(known, here)

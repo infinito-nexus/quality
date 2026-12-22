@@ -234,9 +234,10 @@ def recorded() -> list[Entry]:
     """
     Returns:
         The rows of the shared ledger under the council root and of its kept
-        copy under the host-only root, a row both hold once.
+        copy under the host-only root, a row both hold once; those of the
+        kept copy first, since they outlive the council root.
     """
-    every = listing(state.root()) + listing(state.durable())
+    every = listing(state.durable()) + listing(state.root())
     return list({json.dumps(row, sort_keys=True): (key, row) for key, row in every}.values())
 
 

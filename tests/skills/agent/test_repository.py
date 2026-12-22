@@ -118,6 +118,45 @@ def test_a_folder_nothing_names_holds_unless_its_repository_began_after_the_row(
     assert held([row("old.py", {"repo": repo, "date": date})], repo) == expected
 
 
+def test_a_newcomer_that_accepts_a_hit_of_its_own_still_gets_no_older_row(tmp_path):
+    newcomer = committed(tmp_path / "reused", "one")
+    old = row("old.py", {"repo": newcomer, "date": EARLIER})
+    assert held([old, row("own.py", recorded(newcomer))], newcomer) == ["own.py"]
+
+
+def test_a_repository_keeps_its_rows_when_it_gets_its_first_remote(tmp_path):
+    alone = committed(tmp_path / "alone", "one")
+    rows = [row("a.py", recorded(alone))]
+    git(alone, "remote", "add", "origin", HOME)
+    assert held(rows, alone) == held(rows, cloned(alone, tmp_path / "clone", HOME)) == ["a.py"]
+    assert held(rows, cloned(alone, tmp_path / "fork", FORK)) == []
+
+
+def test_an_old_row_stays_with_its_owner_after_a_merge_and_leaves_a_fork_out(home, tmp_path):
+    fork = cloned(home, tmp_path / "fork", FORK)
+    roots = identity(home, "HEAD").roots
+    rows = [row("folder.py", {"repo": home}), row("roots.py", {"repo": home, "repo_id": roots})]
+    git(home, "fetch", "-q", committed(tmp_path / "other", "two"), "HEAD")
+    git(home, "merge", "-q", "--allow-unrelated-histories", "-X", "ours", "-m", "both", "FETCH_HEAD")
+    assert held(rows, home) == ["folder.py", "roots.py"]
+    assert held(rows, fork) == []
+
+
+def test_the_kept_ledger_names_a_folder_before_the_one_a_newcomer_started(home, tmp_path, monkeypatch):
+    council, state = tmp_path / "council", tmp_path / "state"
+    kept = state / "agents-council"
+    monkeypatch.setenv("AGENTS_COUNCIL_ROOT", str(council))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    folder = committed(tmp_path / "reused", "two")
+    old, first = row("old.py", {"repo": folder, "date": LATER}), row("first.py", {**recorded(home), "repo": folder})
+    for place_of, rows in ((kept, [old, first]), (council, [first, row("own.py", recorded(folder))])):
+        place_of.mkdir(parents=True)
+        (place_of / "security-accepted.jsonl").write_text("".join(json.dumps(item) + "\n" for item in rows), encoding="utf-8")
+    entries = ledger.recorded()
+    assert [item["path"] for _key, item in entries] == ["old.py", "first.py", "own.py"]
+    assert [item["path"] for _key, item in ledger.divided(entries, identity(folder, "HEAD"))[0]] == ["own.py"]
+
+
 def test_a_merge_of_a_second_history_keeps_the_rows(home, tmp_path):
     other = committed(tmp_path / "other", "two")
     rows = [row("a.py", recorded(home)), row("b.py", recorded(other))]
@@ -139,6 +178,23 @@ def test_a_merge_of_a_second_history_keeps_the_rows(home, tmp_path):
 )
 def test_every_way_to_reach_one_repository_names_one_place(url):
     assert place(url) == "example.org/team/app"
+
+
+@pytest.mark.parametrize(
+    ("url", "named"),
+    [
+        ("git@[2001:db8::1]:team/app.git", "2001:db8::1/team/app"),
+        ("gcrypt::https://user:value@example.org/team/app.git", "example.org/team/app"),
+    ],
+)
+def test_a_bracketed_host_and_a_remote_helper_name_their_place_without_a_credential(url, named):
+    assert place(url) == named
+
+
+@pytest.mark.parametrize("url", ["ext::tool -u user:value host", "https:///team/app.git"])
+def test_a_remote_without_a_host_names_no_place(url):
+    with pytest.raises(ValueError, match="without a host"):
+        place(url)
 
 
 def test_a_malformed_remote_leaves_the_repository_unidentified(home):
