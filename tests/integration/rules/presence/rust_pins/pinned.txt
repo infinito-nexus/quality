@@ -80,4 +80,9 @@ mod tests {
         assert_eq!(first_cap(&synthetic, "web-app-a"), 7);
         assert_eq!(caps["web-app-a"][0], 3);
     }
+    #[test]
+    fn path_joined_from_its_parts() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("roles").join("user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
 }

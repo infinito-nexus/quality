@@ -14,6 +14,7 @@ from quality.declared.ruffsettings import (
     RUFF,
     TREE,
     chain_of,
+    met_on_the_way,
     refusal,
     settings_of,
 )
@@ -142,16 +143,18 @@ def operands(command: Command, snapshot, work: Path) -> list:
         work: Empty working directory of the run, removed afterwards.
 
     Returns:
-        The folder of the settings file in a tree of the snapshot's folders.
-        It holds the chunk's files, the settings files ruff opens for them,
-        each pyproject.toml above, read for `requires-python` alone, and an
-        empty stand-in for every other Python file, since ruff looks up
-        only whether a module exists. The working directory holds no
+        The folder of the outermost settings file met_on_the_way() names, in
+        a tree of the snapshot's folders. It holds the chunk's files, the
+        settings files ruff opens for them, each pyproject.toml above, read
+        for `requires-python` alone, and an empty stand-in for every other
+        Python file and link, since ruff looks up only whether a module
+        exists. The working directory holds no
         settings, so those the run takes as a whole are ruff's defaults.
     """
     config = settings_of(command.files[0], snapshot, {})
     projects = {posixpath.join(folder, PYPROJECT) for folder in folders_above(config)} - snapshot.irregular
-    real = {*command.files, *chain_of(config, snapshot), *projects}
+    met = met_on_the_way(config, snapshot)
+    real = {*command.files, *projects, *(path for outer in met for path in chain_of(outer, snapshot))}
     tree = work / TREE
     for folder in {posixpath.dirname(path) for path in snapshot.files}:
         (tree / folder).mkdir(parents=True, exist_ok=True)
@@ -160,7 +163,9 @@ def operands(command: Command, snapshot, work: Path) -> list:
             place(snapshot, path, tree / path)
         elif path.endswith(PYTHON_SUFFIXES):
             (tree / path).touch()
-    return [posixpath.join(TREE, posixpath.dirname(config))]
+        elif path in snapshot.links:
+            (tree / path).mkdir()
+    return [posixpath.join(TREE, posixpath.dirname(met[0]))]
 
 
 def overdue(command: Command, snapshot) -> list:
@@ -207,7 +212,8 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         ruff names as its side.
     """
     if not stdout:
-        config = settings_of(command.files[0], snapshot, {})
+        met = met_on_the_way(settings_of(command.files[0], snapshot, {}), snapshot)
+        config = next((path for path in met if f"/{TREE}/{path}`".encode() in command.log), met[-1])
         uncover(command.bound, snapshot, f"{config}: {cause(command.log)}")
         return []
     rule = command.bound[0].binding.rule

@@ -7,7 +7,7 @@ from tests.integration.support import findings_of_rule
 RULE = "test.value-pinning"
 SOURCE = "src/caps.rs"
 PROGRAMS = Path(__file__).resolve().parent / "rust_pins"
-PINNED = (10, 20, 27, 32, 39, 46, 53, 63, 70, 77)
+PINNED = (10, 20, 27, 32, 39, 46, 53, 63, 70, 77, 84)
 
 
 @pytest.fixture

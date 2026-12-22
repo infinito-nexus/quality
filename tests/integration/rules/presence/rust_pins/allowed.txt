@@ -98,6 +98,39 @@ mod tests {
         assert_eq!(include_str!("recorded.txt").trim(), "unprivileged");
     }
 
+    #[test]
+    fn path_joined_from_its_parts() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
+
+    #[test]
+    fn path_that_grows_afterwards() {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("tests/fixtures/user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
+
+    #[test]
+    fn code_under_test_changes_the_text_in_place() {
+        let mut text = include_str!("../roles/enabled.txt").to_string();
+        super::minify(&mut text);
+        assert_eq!(text, "web-app-a");
+    }
+
+    #[test]
+    fn code_under_test_writes_the_file() {
+        super::generate("roles.lock");
+        assert_eq!(fs::read_to_string("roles.lock").unwrap(), "web-app-a");
+        fs::remove_file("roles.lock").unwrap();
+    }
+
+    #[test]
+    fn code_under_test_refuses_the_file() {
+        let refused = super::parse_caps(include_str!("../roles/enabled.txt")).unwrap_err();
+        assert_eq!(refused, "no JSON");
+    }
+
     fn no_test_at_all() {
         assert_eq!(include_str!("../roles/user.txt").trim(), "unprivileged");
     }

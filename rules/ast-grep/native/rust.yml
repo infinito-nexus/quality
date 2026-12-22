@@ -217,7 +217,7 @@ utils:
   path:
     regex: '^\(?\s*(?:&\s*)?(?:(?:\w+::)*Path(?:Buf)?::(?:new|from)\(\s*)?(?:"[^/~"]|(?:concat!\(\s*)?env!\(\s*"CARGO_MANIFEST_DIR"\s*\))'
     not:
-      regex: '(?i)["/](?:tests?|fixtures?|test[_-]?data|snapshots?|golden|samples?|examples?|target|te?mp)/'
+      regex: '(?i)["/](?:tests?|fixtures?|test[_-]?data|snapshots?|golden|samples?|examples?|target|te?mp)["/]'
   read:
     any:
       - regex: '^include_(?:str|bytes)$'
@@ -240,6 +240,9 @@ utils:
                   has:
                     stopBy: end
                     kind: let_declaration
+                    not:
+                      has:
+                        kind: mutable_specifier
                     all:
                       - has:
                           pattern: $PATH
@@ -250,7 +253,7 @@ utils:
           inside:
             stopBy: end
             kind: function_item
-            regex: '\bfs::(?:write|copy|rename)\(|\bFile::create|(?i)temp_?dir'
+            regex: '\bfs::(?:write|copy|rename|remove_\w+)\(|\bFile::create|(?i)temp_?dir'
   aside:
     inside:
       stopBy: end
@@ -375,7 +378,7 @@ utils:
       - regex: '^(?:include_str|include_bytes|vec|json|format|concat|env|panic|(?:debug_)?assert_eq)$'
         precedes:
           regex: '^!$'
-      - regex: '^(?:lines|r?split\w*|strip_(?:prefix|suffix)|trim\w*|chars|bytes|r?find|find_map|filter|filter_map|map|map_err|map_while|map_or|flat_map|flatten|and_then|ok|collect|len|count|get|pointer|keys|values|iter|into_iter|next|nth|last|first|skip|skip_while|take|take_while|rev|zip|enumerate|sum|max|min|any|all|position|cloned|copied|clone|sorted|unique|as_(?:str|bytes|array|object|bool|[iuf]64|ref|deref|slice|mapping|sequence|vec|hash|table|integer|float)|to_(?:string|owned|vec|str|string_lossy|(?:ascii_)?(?:lower|upper)case)|into(?:_owned|_string|_bytes|_keys|_values)?|unwrap\w*|expect|is_\w+|contains\w*|starts_with|ends_with|concat|join|parse|replace|file_name|file_stem|path|display)$'
+      - regex: '^(?:lines|r?split\w*|strip_(?:prefix|suffix)|trim\w*|chars|bytes|r?find|find_map|filter|filter_map|map|map_err|map_while|map_or|flat_map|flatten|and_then|ok|collect|len|count|get|pointer|keys|values|iter|into_iter|next|nth|last|first|skip|skip_while|take|take_while|rev|zip|enumerate|sum|max|min|any|all|position|cloned|copied|clone|sorted|unique|as_(?:str|bytes|array|object|bool|[iuf]64|ref|deref|slice|mapping|sequence|vec|hash|table|integer|float)|to_(?:string|owned|vec|str|string_lossy|(?:ascii_)?(?:lower|upper)case)|into(?:_owned|_string|_bytes|_keys|_values)?|unwrap(?:_or\w*)?|expect|is_\w+|contains\w*|starts_with|ends_with|concat|join|parse|replace|file_name|file_stem|path|display)$'
         follows:
           regex: '^\.$'
       - follows:
@@ -484,3 +487,12 @@ rule:
             - has:
                 stopBy: end
                 matches: foreign
+    - not:
+        has:
+          stopBy: end
+          kind: reference_expression
+          all:
+            - has:
+                kind: mutable_specifier
+            - has:
+                matches: data

@@ -15,6 +15,9 @@ EXTEND = "extend"
 FOLDER_KEYS = ("src", "namespace-packages")
 PATTERN_KEYS = ("exclude", "extend-exclude", "per-file-ignores", "extend-per-file-ignores")
 EXPANDED = re.compile(r"[~$]")
+CHOICES = re.compile(r"\{([^{}]*)\}")
+MOST_CHOICES = 10
+ESCAPED = re.compile(r"\\(.)")
 ABOVE = "ruff settings above the temporary folder would count as well"
 
 
@@ -168,6 +171,38 @@ def patterns_of(table: dict) -> set:
     return {str(pattern) for patterns in named for pattern in patterns if "/" not in str(pattern)}
 
 
+def spellings(pattern: str) -> list:
+    """
+    Args:
+        pattern: A pattern as ruff reads it.
+
+    Returns:
+        The patterns fnmatch reads the same way: one per choice of each
+        `{a,b}`, without escapes and with `!` for a negated class.
+    """
+    found = CHOICES.search(pattern)
+    if found is None:
+        return [ESCAPED.sub(r"\1", pattern).replace("[^", "[!")]
+    ends = pattern[: found.start()], pattern[found.end() :]
+    return [spelling for choice in found[1].split(",") for spelling in spellings(choice.join(ends))]
+
+
+def hides_all(pattern: str, snapshot) -> bool:
+    """
+    Args:
+        pattern: A pattern that names no folder.
+        snapshot: Snapshot whose files ruff would match it against.
+
+    Returns:
+        Whether it matches every file for the name of the temporary folder
+        alone, or lists too many choices to tell.
+    """
+    if "{" in pattern and pattern.count(",") > MOST_CHOICES:
+        return True
+    place = f"{snapshot.root.parent / gettempprefix() / TREE}/"
+    return any(fnmatchcase(place, spelling) and not fnmatchcase("/", spelling) for spelling in spellings(pattern))
+
+
 def refusal(config: str, snapshot) -> str | None:
     """
     Args:
@@ -186,8 +221,26 @@ def refusal(config: str, snapshot) -> str | None:
         chain = chain_of(config, snapshot)
     except Refused as error:
         return str(error)
-    place = f"{snapshot.root.parent / gettempprefix() / TREE}/"
-    patterns = {pattern for table in chain.values() for pattern in patterns_of(table)}
-    if any(fnmatchcase(place, pattern) and not fnmatchcase("/", pattern) for pattern in patterns):
+    if any(hides_all(pattern, snapshot) for table in chain.values() for pattern in patterns_of(table)):
         return f"{config}: a pattern matches the temporary folder"
     return None
+
+
+def met_on_the_way(config: str, snapshot) -> list:
+    """
+    Args:
+        config: A settings file ruff may run with.
+        snapshot: Snapshot holding it.
+
+    Returns:
+        The settings files ruff meets on its way down to that one, itself
+        last, since a folder their `exclude` names is never entered. A
+        refused one and those above it are left out.
+    """
+    met = [config]
+    while folder := posixpath.dirname(met[0]):
+        outer = settings_of(folder, snapshot, {})
+        if outer is None or refusal(outer, snapshot) is not None:
+            break
+        met.insert(0, outer)
+    return met
