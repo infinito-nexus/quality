@@ -209,10 +209,11 @@ def on_changed_lines(hit: Hit, added: dict) -> bool:
         added: Per head-side path the line numbers the change adds.
 
     Returns:
-        False for a line finding of a changed_only rule on a line the change
-        does not add; True for every other finding.
+        False for a line finding of a changed_lines rule on a line the change
+        does not add; True for every other finding, so a changed_only rule
+        such as coding.parse-incomplete still judges a changed file in full.
     """
-    if not hit.rule.changed_only or hit.line is None:
+    if not hit.rule.changed_lines or hit.line is None:
         return True
     return touches_added(hit, added)
 

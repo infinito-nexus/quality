@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
-import re
 import stat
 import subprocess
 import sys
@@ -47,6 +47,12 @@ FIXTURE_REMOTE = "git@github.com:example/fixture.git"
 
 def values(changed: dict[str, str]) -> list[str]:
     return flags({**BASE, **changed})
+
+
+def imported_modules(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    plain = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    return plain | {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
 
 
 class JournalCase(TempCase):
@@ -173,8 +179,7 @@ class TestScoreJournal(JournalCase):
             if path.suffix in TEXT and path.is_file() and JOURNAL_NAME in path.read_text(encoding="utf-8", errors="replace")
         }
         self.assertLessEqual(found, READERS)
-        pattern = re.compile(r"^from journal import|^import journal", re.MULTILINE)
-        importers = {str(path.relative_to(ROOT)) for path in (ROOT / "skills").rglob("*.py") if pattern.search(path.read_text(encoding="utf-8"))}
+        importers = {str(path.relative_to(ROOT)) for path in (ROOT / "skills").rglob("*.py") if "journal" in imported_modules(path)}
         self.assertLessEqual(importers, IMPORTERS)
         self.council.mkdir()
         (self.council / JOURNAL_NAME).write_text('{"time": 1, "values": {"score": 0}}\n{broken\n', encoding="utf-8")

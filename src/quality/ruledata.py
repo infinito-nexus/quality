@@ -73,6 +73,7 @@ class Rule:
     architecture: int | None
     legal: int | None
     unwaivable: bool
+    changed_lines: bool
 
     def excludes(self, path: str) -> bool:
         return self.exclude is not None and self.exclude.match_file(path)
@@ -295,7 +296,6 @@ def build_rule(raw: dict, where: str, placeholders: dict) -> Rule:
     metric = raw.get("metric")
     if metric is not None:
         require(metric, "limit", entry)
-    exclude = raw.get("exclude")
     rule = Rule(
         id=rule_id,
         severity=require(raw, "severity", entry),
@@ -307,12 +307,13 @@ def build_rule(raw: dict, where: str, placeholders: dict) -> Rule:
         history=bool(raw.get("history")),
         pending=bool(raw.get("pending")),
         tier=raw.get("tier"),
-        exclude=gitignore_spec(exclude) if exclude else None,
+        exclude=gitignore_spec(raw["exclude"]) if raw.get("exclude") else None,
         changed_only=bool(raw.get("changed_only")),
         lens=raw.get("lens"),
         architecture=raw.get("architecture"),
         legal=raw.get("legal"),
         unwaivable=refuses_waivers(raw, entry),
+        changed_lines=bool(raw.get("changed_lines")),
     )
     check_architecture(rule, entry)
     check_weight(rule.legal, "legal", entry)

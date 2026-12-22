@@ -2,12 +2,14 @@
   severity: low
   summary: "Raw px size or colour literal outside the design tokens; use a var(--...) token"
   changed_only: true
+  changed_lines: true
   enforcer:
     css: {builtin: ux-raw-value}
 - id: ux.icon-only-control
   severity: medium
   summary: "Icon-only button without aria-label or title; name it so a screen reader and a tooltip can"
   changed_only: true
+  changed_lines: true
   enforcer:
     html: &icon-only {builtin: ux-icon-only}
     markup-template: *icon-only
@@ -17,6 +19,7 @@
   severity: low
   summary: "Button shows a word a symbol serves; use the icon and put the word in the tooltip"
   changed_only: true
+  changed_lines: true
   enforcer:
     html: &symbol-word {builtin: ux-symbol-word}
     markup-template: *symbol-word
@@ -26,17 +29,20 @@
   severity: medium
   summary: "Button rule without a :hover and a :focus-visible rule"
   changed_only: true
+  changed_lines: true
   enforcer:
     css: {builtin: ux-button-states}
 - id: ux.control-height
   severity: low
   summary: "Control height off the shared --control-h; use var(--control-h)"
   changed_only: true
+  changed_lines: true
   enforcer:
     css: {builtin: ux-control-height}
 - id: ux.cli-message
   severity: low
   summary: "Error message names no next step; state the real cause and what to do about it"
   changed_only: true
+  changed_lines: true
   enforcer:
     python: {builtin: ux-cli-message}
