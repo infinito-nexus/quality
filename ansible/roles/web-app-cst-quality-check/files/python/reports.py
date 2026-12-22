@@ -4,10 +4,11 @@ import os
 import re
 
 UNSTORED = "unstored"
+JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
 REPORT_FILE = re.compile(r"^([0-9a-f]{32})\.(json|running)$")
 TIERS = ("member", "registered", "anonymous")
 REPORT_SHARE = 2
-REPORT_LINKS = 2
+REPORT_INODES = 2
 TEXT, LINE, NOTHING, OPTIONAL = (str,), (int, type(None)), type(None), frozenset({"related"})
 FINDING = {"rule": TEXT, "path": TEXT, "line": LINE, "summary": TEXT, "commit": (str, NOTHING), "severity": {"critical", "high", "medium", "low"}, "value": (int, float, NOTHING), "lens": (str, NOTHING), "related": [{"path": TEXT, "start": (int,), "end": (int,)}]}
 IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
@@ -39,10 +40,6 @@ def fits(value, kind):
 def fits_map(value, kind):
     shaped = isinstance(value, dict) and set(kind) - OPTIONAL <= set(value) <= set(kind)
     return shaped and all(fits(value[key], kind[key]) for key in value)
-
-
-def ledger(state, tier):
-    return os.scandir(os.path.join(state, "ledger", tier))
 
 
 def unstored_inode(state):
@@ -91,22 +88,18 @@ def held(state, tier):
         tier: Tier whose reports are counted.
 
     Returns:
-        Size and link count of each stored report charged to the tier: its own and every report no tier has claimed; links to the shared empty file are not charged.
+        Size of each stored report charged to the tier: those whose job file in claimed/, their ledger entry, names the tier and every report without an entry; links to the shared empty file are not charged.
     """
-    shared = unstored_inode(state)
-    held, claimed = [], set()
-    for name in TIERS:
-        for entry in ledger(state, name):
-            info = entry.stat(follow_symlinks=False)
-            claimed.add(entry.name)
-            if name == tier and info.st_nlink > 1:
-                held.append((info.st_size, info.st_nlink))
+    shared, digit = unstored_inode(state), str(TIERS.index(tier))
+    tiers = {name[2:34]: name[0] for name in os.listdir(os.path.join(state, "claimed")) if JOB_FILE.match(name)}
+    sizes = []
     for entry in os.scandir(os.path.join(state, "reports")):
-        if entry.name.endswith(".json") and REPORT_FILE.match(entry.name) and entry.name not in claimed:
+        match = REPORT_FILE.match(entry.name)
+        if match and match.group(2) == "json" and (match.group(1) not in tiers or tiers[match.group(1)] == digit):
             info = entry.stat(follow_symlinks=False)
             if info.st_ino != shared:
-                held.append((info.st_size, info.st_nlink))
-    return held
+                sizes.append(info.st_size)
+    return sizes
 
 
 def has_inode(state, limits, tier):
@@ -117,10 +110,10 @@ def has_inode(state, limits, tier):
         tier: Tier of the job.
 
     Returns:
-        True when one more report, its public name and its ledger link, stays within the tier's part of state_inodes.
+        True when one more report and its ledger entry stay within the tier's part of state_inodes.
     """
     share = limits["state_inodes"] // REPORT_SHARE * limits["report_percent"][tier]
-    return (sum(links for _size, links in held(state, tier)) + REPORT_LINKS) * 100 <= share
+    return (len(held(state, tier)) + 1) * REPORT_INODES * 100 <= share
 
 
 def has_room(state, limits, size, tier):
@@ -134,5 +127,5 @@ def has_room(state, limits, size, tier):
     Returns:
         True when the tier's stored reports plus this one stay within the tier's part of the store's share of state_bytes and state_inodes.
     """
-    fits_bytes = (sum(stored for stored, _links in held(state, tier)) + size) * 100 <= limits["state_bytes"] // REPORT_SHARE * limits["report_percent"][tier]
+    fits_bytes = (sum(held(state, tier)) + size) * 100 <= limits["state_bytes"] // REPORT_SHARE * limits["report_percent"][tier]
     return fits_bytes and has_inode(state, limits, tier)

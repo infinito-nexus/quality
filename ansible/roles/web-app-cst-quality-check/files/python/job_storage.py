@@ -2,6 +2,7 @@
 import contextlib
 import errno
 import os
+import shutil
 import stat
 import subprocess
 
@@ -15,6 +16,14 @@ def unmount(path):
         subprocess.run(["umount", path], env=CLEAN_ENV, check=False)
     if os.path.isdir(path) and not os.path.islink(path):
         os.rmdir(path)
+
+
+def discard(directory, name):
+    target = os.path.join(directory, name)
+    if os.path.isdir(target) and not os.path.islink(target):
+        shutil.rmtree(target)
+    elif os.path.lexists(target):
+        os.unlink(target)
 
 
 def open_beneath(root, names, flags):
@@ -88,6 +97,24 @@ def touch_beneath(root, name):
     finally:
         os.close(handle)
     return True
+
+
+def blank(directory, name):
+    """
+    Args:
+        directory: The launcher's directory of claimed jobs.
+        name: Claimed job whose submission goes while its name stays as the ledger entry of its report; anything but a regular file with a single link is replaced by an empty one, as far as there is room.
+    """
+    try:
+        handle = open_beneath(directory, (name,), os.O_WRONLY)
+    except OSError:
+        discard(directory, name)
+        touch_beneath(directory, name)
+        return
+    try:
+        os.ftruncate(handle, 0)
+    finally:
+        os.close(handle)
 
 
 def regular_mtime(path):

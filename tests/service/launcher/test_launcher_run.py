@@ -2,6 +2,7 @@ import base64
 import errno
 import json
 import os
+import stat
 import sys
 import time
 
@@ -133,7 +134,9 @@ def test_spool_hostile_file(harness, tmp_path):
     assert [harness.report(number)["status"] for number in range(1, 6)] == ["failed"] * 4 + ["done"]
     assert target.read_text(encoding="utf-8") == "canary-target"
     assert not any("canary" in (call["stdin"] or "") for call in harness.calls_made())
-    assert list(spool.iterdir()) == [] and list((harness.state / "claimed").iterdir()) == []
+    assert list(spool.iterdir()) == []
+    kept = [path.lstat() for path in (harness.state / "claimed").iterdir()]
+    assert [(stat.S_ISREG(info.st_mode), info.st_size, info.st_nlink) for info in kept] == [(True, 0, 1)] * 5
 
 
 @pytest.mark.parametrize("name", [f"2-{'A' * 32}.json", f"-2-{'a' * 32}.json", f"2-..{'a' * 30}.json", f"3-{'a' * 32}.json"])
