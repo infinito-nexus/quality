@@ -12,7 +12,7 @@ As the operator, I want `security.py` to read the ledger of accepted findings ba
 
 ## Decisions
 
-The operator's order of 2026-12-22 fixes decision 1 (do not re-litigate). How the others are met is proposed here and confirmed with the merge.
+The operator's order of 2026-12-22 fixes decision 1 (do not re-litigate), and the operator confirmed the same day that old rows keep holding as decision 8 says. How the others are met is proposed here and confirmed with the merge.
 
 1. **The memory only informs**: a hit still leaves the score through `accept` for exactly its path and line, never by itself. Scores, exit codes and what an acceptance covers stay as they are. Rejected: accepting a repeat automatically.
 2. **Two kinds of earlier judgement per open hit**, each row counted once: `same_line`, the same rule and the same line text in any file, then `same_file`, the same rule in the same file on another line text. Each has the count, the last reason and its date from this repository, and `elsewhere`, the count alone from every other one, because a report may be pasted into a public place. A hit without either is marked `NEW` in the text report.
