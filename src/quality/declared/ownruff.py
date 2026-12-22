@@ -2,12 +2,13 @@ import json
 import os
 import posixpath
 import re
+import resource
 import shutil
+import time
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
 
-from quality.adapters.base import Command, all_files, known_path, relative
+from quality.adapters.base import Command, all_files, known_path
 from quality.adapters.ruff import PYTHON_SUFFIXES, folders_above
 from quality.declared.ruffsettings import (
     PYPROJECT,
@@ -19,6 +20,7 @@ from quality.declared.ruffsettings import (
     settings_of,
 )
 from quality.gate import code_hit
+from quality.process import run_bounded
 from quality.ruledata import require
 
 TOOL = "own-ruff"
@@ -31,7 +33,9 @@ CAUSES = (
     (re.compile(rb"Rule `([\w-]{1,64})` was removed"), "the bundled ruff knows no rule {}"),
 )
 REFUSED = "the bundled ruff refuses these settings"
-OVERDUE = "the bundled ruff ran past its time limit"
+OVERDUE = "the bundled ruff did not finish within its limits"
+LATE = "the time for all settings files ran out before the last one"
+LIMITS = {resource.RLIMIT_AS: 2 << 30, resource.RLIMIT_FSIZE: 128 << 20}
 ARGUMENTS = (
     "check",
     "--no-cache",
@@ -40,7 +44,7 @@ ARGUMENTS = (
     "--no-respect-gitignore",
     "--no-force-exclude",
     "--output-format",
-    "json",
+    "gitlab",
     "--",
 )
 
@@ -101,23 +105,33 @@ def declared(settings: dict, snapshot) -> dict:
         snapshot: Snapshot ruff runs on.
 
     Returns:
-        The entry plus `groups`, which maps files to the groups ruff runs on.
+        The entry plus that snapshot, which holds the settings files.
     """
-    return {**settings, "groups": partial(accepted, snapshot)}
+    return {**settings, "snapshot": snapshot}
 
 
-def commands(bound: list, settings: dict, _config_file) -> list:
+def commands(bound: list, settings: dict, _config_file):
     """
     Args:
         bound: The rule with its files.
         settings: The tool's entry with the values declared() adds.
         _config_file: Unused; ruff finds the settings in its tree.
 
-    Returns:
-        One command per settings file, over the files it governs.
+    Yields:
+        One command per settings file, over the files it governs, as long as
+        the timeout of the tool has not passed for all of them together.
     """
-    groups = require(settings, "groups", TOOL)(all_files(bound))
-    return [Command(list(ARGUMENTS), group.files, bound) for group in groups]
+    snapshot = require(settings, "snapshot", TOOL)
+    end = time.monotonic() + require(settings, "timeout", TOOL)
+    for group in accepted(snapshot, all_files(bound)):
+        if time.monotonic() > end:
+            uncover(bound, snapshot, LATE)
+            return
+        yield Command(list(ARGUMENTS), group.files, bound)
+
+
+def bounded(argv: list, cwd: str, env: dict, timeout: float):
+    return run_bounded(argv, cwd, env, timeout, LIMITS)
 
 
 def place(snapshot, path: str, target: Path) -> None:
@@ -148,8 +162,8 @@ def operands(command: Command, snapshot, work: Path) -> list:
         settings files ruff opens for them, each pyproject.toml above, read
         for `requires-python` alone, and an empty stand-in for every other
         Python file and link, since ruff looks up only whether a module
-        exists. The working directory holds no
-        settings, so those the run takes as a whole are ruff's defaults.
+        exists. The working directory holds no settings, so those the run
+        takes as a whole are ruff's defaults.
     """
     config = settings_of(command.files[0], snapshot, {})
     projects = {posixpath.join(folder, PYPROJECT) for folder in folders_above(config)} - snapshot.irregular
@@ -171,8 +185,9 @@ def operands(command: Command, snapshot, work: Path) -> list:
 def overdue(command: Command, snapshot) -> list:
     """
     Args:
-        command: The command ruff did not finish within the tool's timeout,
-            which its settings can cause and smaller chunks would not cure.
+        command: The command ruff did not finish within the tool's timeout
+            and LIMITS or could not start, which its settings can cause and
+            smaller chunks would not cure.
         snapshot: Snapshot holding its files; its `uncovered` gains the reason.
 
     Returns:
@@ -201,7 +216,7 @@ def cause(log: bytes) -> str:
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     """
     Args:
-        stdout: ruff's JSON, or nothing when it refused the settings.
+        stdout: ruff's report, or nothing when it refused the settings.
         command: The command that ran, its log included.
         snapshot: Snapshot holding the files; its `uncovered` gains the
             reason of a refusal.
@@ -220,11 +235,11 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
     wanted = set(command.files)
     hits = []
     for item in json.loads(stdout):
-        path = known_path(relative(item["filename"], snapshot.root.parent).split("/", 2)[2], snapshot)
+        path = known_path(item["location"]["path"].split("/", 1)[1], snapshot)
         if path in wanted:
-            code, row = item["code"], item["location"]["row"]
-            hit = code_hit(rule, path, row, f"{code} {item['message']}", snapshot)
-            last = item["end_location"]["row"]
+            code, lines = item["check_name"], item["location"]["positions"]
+            row, last = lines["begin"]["line"], lines["end"]["line"]
+            hit = code_hit(rule, path, row, item["description"], snapshot)
             hits.append(replace(hit, value=code, source=f"{hit.source} {code}", side=(path, row, last)))
     return hits
 

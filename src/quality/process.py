@@ -1,6 +1,8 @@
 import os
+import resource
 import signal
 import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass
 
@@ -42,36 +44,42 @@ def stop_all() -> None:
         kill_group(proc)
 
 
-def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = None) -> Completed:
+def started(argv: list, cwd: str, env: dict, stdin: int, stdout) -> subprocess.Popen:
     """
     Args:
         argv: Program and arguments, never passed through a shell.
         cwd: Working directory.
         env: Complete environment.
+        stdin: Where the process reads from, as Popen takes it.
+        stdout: Where it writes to, as Popen takes it.
+
+    Returns:
+        The running process, leader of a group of its own.
+
+    Raises:
+        QualityError: The process could not start.
+    """
+    try:
+        return subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, start_new_session=True)
+    except OSError as error:
+        raise QualityError(f"{os.path.basename(argv[0])} could not start: {error.strerror}") from None
+
+
+def finished(proc: subprocess.Popen, name: str, timeout: float, stdin: bytes | None) -> Completed:
+    """
+    Args:
+        proc: A process of started().
+        name: Its name in an error.
         timeout: Seconds before the whole process group is killed.
         stdin: Bytes fed to the process, or None for an empty stdin.
 
     Returns:
-        The exit code and both captured streams.
+        The exit code and the captured streams.
 
     Raises:
         ToolTimeout: The process ran past its timeout and was killed.
-        QualityError: The process could not start or died from a signal.
+        QualityError: The process died from a signal.
     """
-    name = os.path.basename(argv[0])
-    stdin_mode = subprocess.DEVNULL if stdin is None else subprocess.PIPE
-    try:
-        proc = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=env,
-            stdin=stdin_mode,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
-    except OSError as error:
-        raise QualityError(f"{name} could not start: {error.strerror}") from None
     RUNNING.add(proc)
     try:
         if STOPPING.is_set():
@@ -88,3 +96,47 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
     if proc.returncode < 0:
         raise QualityError(f"{name} was killed by signal {-proc.returncode}")
     return Completed(proc.returncode, stdout, stderr)
+
+
+def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = None) -> Completed:
+    """
+    Args:
+        argv: Program and arguments, never passed through a shell.
+        cwd: Working directory.
+        env: Complete environment.
+        timeout: Seconds before the whole process group is killed.
+        stdin: Bytes fed to the process, or None for an empty stdin.
+
+    Returns:
+        The exit code and both captured streams.
+
+    Raises:
+        ToolTimeout: The process ran past its timeout and was killed.
+        QualityError: The process could not start or died from a signal.
+    """
+    proc = started(argv, cwd, env, subprocess.DEVNULL if stdin is None else subprocess.PIPE, subprocess.PIPE)
+    return finished(proc, os.path.basename(argv[0]), timeout, stdin)
+
+
+def run_bounded(argv: list, cwd: str, env: dict, timeout: float, limits: dict) -> Completed:
+    """
+    Args:
+        argv, cwd, env, timeout: As run() takes them.
+        limits: Resource of the `resource` module to the most the process may
+            take of it. RLIMIT_FSIZE bounds its output, which goes to a file.
+
+    Returns:
+        The exit code and both captured streams.
+
+    Raises:
+        ToolTimeout: The process ran past its timeout and was killed.
+        QualityError: The process could not start or died from a signal,
+            which ends one that takes more than its limits.
+    """
+    with tempfile.TemporaryFile(dir=cwd) as output:
+        proc = started(argv, cwd, env, subprocess.DEVNULL, output)
+        for kind, most in limits.items():
+            resource.prlimit(proc.pid, kind, (most, most))
+        done = finished(proc, os.path.basename(argv[0]), timeout, None)
+        output.seek(0)
+        return Completed(done.code, output.read(), done.stderr)

@@ -2,6 +2,7 @@ import posixpath
 import re
 import tomllib
 from fnmatch import fnmatchcase
+from functools import partial
 from tempfile import gettempprefix
 
 from quality import QualityError
@@ -13,11 +14,13 @@ NAMES = (".ruff.toml", "ruff.toml", PYPROJECT)
 TREE = "tree"
 EXTEND = "extend"
 FOLDER_KEYS = ("src", "namespace-packages")
-PATTERN_KEYS = ("exclude", "extend-exclude", "per-file-ignores", "extend-per-file-ignores")
+PATTERN_KEYS = ("include", "extend-include", "exclude", "extend-exclude", "per-file-ignores", "extend-per-file-ignores")
 EXPANDED = re.compile(r"[~$]")
 CHOICES = re.compile(r"\{([^{}]*)\}")
-MOST_CHOICES = 10
-ESCAPED = re.compile(r"\\(.)")
+MOST_SPELLINGS = 16
+MOST_BYTES = 128 * 1024
+UPWARDS = re.compile(r"(?:^|/)\.[^/]*[*?\[]")
+OUTSIDE = re.compile(r"/|(?:.*/)?\.\.(?:/|$)")
 ABOVE = "ruff settings above the temporary folder would count as well"
 
 
@@ -25,7 +28,7 @@ class Refused(QualityError):
     pass
 
 
-def table_of(path: str, snapshot) -> dict | None:
+def read_table(path: str, snapshot) -> dict | None:
     """
     Args:
         path: A settings file of the snapshot.
@@ -36,14 +39,14 @@ def table_of(path: str, snapshot) -> dict | None:
         pyproject.toml and None for one without it.
 
     Raises:
-        Refused: The path is no regular file under the size limit, or its
+        Refused: The path is no regular file under the size limits, or its
             content is no TOML.
     """
-    if path in snapshot.irregular or path in snapshot.unchecked:
+    if path in snapshot.irregular or path in snapshot.unchecked or len(snapshot.data(path)) > MOST_BYTES:
         raise Refused(f"{path}: a link or over the size limit")
     try:
         document = tomllib.loads(snapshot.data(path).decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError):
+    except (ValueError, RecursionError):
         raise Refused(f"{path}: no valid TOML") from None
     if posixpath.basename(path) != PYPROJECT:
         return document
@@ -51,6 +54,34 @@ def table_of(path: str, snapshot) -> dict | None:
     if not isinstance(tools, dict) or RUFF not in tools:
         return None
     return tools[RUFF] if isinstance(tools[RUFF], dict) else {}
+
+
+def kept(snapshot, key: tuple, judge):
+    """
+    Args:
+        snapshot: Snapshot whose `settings_cache` holds what was judged.
+        key: What `judge` is about.
+        judge: Tells it, called once per key.
+
+    Returns:
+        What it returned.
+
+    Raises:
+        Refused: It raised that, now or before.
+    """
+    if key not in snapshot.settings_cache:
+        try:
+            snapshot.settings_cache[key] = judge(), None
+        except Refused as error:
+            snapshot.settings_cache[key] = None, str(error)
+    value, reason = snapshot.settings_cache[key]
+    if reason is not None:
+        raise Refused(reason)
+    return value
+
+
+def table_of(path: str, snapshot) -> dict | None:
+    return kept(snapshot, ("table", path), partial(read_table, path, snapshot))
 
 
 def governs(path: str, snapshot) -> bool:
@@ -61,7 +92,7 @@ def governs(path: str, snapshot) -> bool:
 
 
 def held(path: str, snapshot) -> bool:
-    return path in snapshot.files or path in snapshot.irregular or path in snapshot.unchecked
+    return path in snapshot.files or path in snapshot.unchecked
 
 
 def settings_of(path: str, snapshot, known: dict) -> str | None:
@@ -102,6 +133,8 @@ def inside(target: str, path: str, key: str) -> str:
     """
     if EXPANDED.search(target):
         raise Refused(f"{path}: {key} holds ~ or $")
+    if UPWARDS.search(target):
+        raise Refused(f"{path}: {key} holds a pattern that matches ..")
     joined = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
     if joined.startswith("/") or joined.split("/")[0] == posixpath.pardir:
         raise Refused(f"{path}: {key} leaves the repository")
@@ -124,7 +157,8 @@ def extended(table: dict, path: str, snapshot) -> str | None:
     """
     for key in FOLDER_KEYS:
         for item in table[key] if isinstance(table.get(key), list) else ():
-            inside(str(item), path, key)
+            if isinstance(item, str):
+                inside(item, path, key)
     if not isinstance(table.get(EXTEND), str):
         return None
     target = inside(table[EXTEND], path, EXTEND)
@@ -162,45 +196,64 @@ def patterns_of(table: dict) -> set:
         table: The settings of one file.
 
     Returns:
-        The patterns of its excluded files and per-file ignores that name no
-        folder, which ruff matches against the whole absolute path too.
+        The patterns that select its files and its per-file ignores.
     """
     lint = table.get("lint")
     parts = (table, lint) if isinstance(lint, dict) else (table,)
     named = [part[key] for part in parts for key in PATTERN_KEYS if isinstance(part.get(key), (list, dict))]
-    return {str(pattern) for patterns in named for pattern in patterns if "/" not in str(pattern)}
+    return {pattern for patterns in named for pattern in patterns if isinstance(pattern, str)}
 
 
-def spellings(pattern: str) -> list:
+def spellings(path: str, pattern: str) -> list:
     """
     Args:
-        pattern: A pattern as ruff reads it.
+        path: A settings file.
+        pattern: A pattern of it.
 
     Returns:
         The patterns fnmatch reads the same way: one per choice of each
-        `{a,b}`, without escapes and with `!` for a negated class.
+        `{a,b}`, with `!` for a negated class.
+
+    Raises:
+        Refused: They are too many to tell, or it escapes a character.
     """
-    found = CHOICES.search(pattern)
-    if found is None:
-        return [ESCAPED.sub(r"\1", pattern).replace("[^", "[!")]
-    ends = pattern[: found.start()], pattern[found.end() :]
-    return [spelling for choice in found[1].split(",") for spelling in spellings(choice.join(ends))]
+    found = []
+    left = [pattern.replace("[^", "[!")]
+    while left:
+        if "\\" in pattern or max(pattern.count("{"), pattern.count(","), len(found) + len(left)) > MOST_SPELLINGS:
+            raise Refused(f"{path}: a pattern holds an escape or too many choices")
+        spelling = left.pop()
+        group = CHOICES.search(spelling)
+        if group is None:
+            found.append(spelling)
+        else:
+            left += [f"{spelling[: group.start()]}{choice}{spelling[group.end() :]}" for choice in group[1].split(",")]
+    return found
 
 
-def hides_all(pattern: str, snapshot) -> bool:
+def check_patterns(path: str, snapshot) -> None:
     """
     Args:
-        pattern: A pattern that names no folder.
-        snapshot: Snapshot whose files ruff would match it against.
+        path: A settings file.
+        snapshot: Snapshot whose files ruff would match its patterns against.
 
-    Returns:
-        Whether it matches every file for the name of the temporary folder
-        alone, or lists too many choices to tell.
+    Raises:
+        Refused: One means something else in the temporary folder than in the
+            repository. One without a folder is matched against the whole
+            absolute path too, so `*tmp*` would drop every file.
     """
-    if "{" in pattern and pattern.count(",") > MOST_CHOICES:
-        return True
     place = f"{snapshot.root.parent / gettempprefix() / TREE}/"
-    return any(fnmatchcase(place, spelling) and not fnmatchcase("/", spelling) for spelling in spellings(pattern))
+    for pattern in sorted(patterns_of(table_of(path, snapshot) or {})):
+        for spelling in spellings(path, pattern.removeprefix("!")):
+            if OUTSIDE.match(spelling):
+                raise Refused(f"{path}: a pattern leaves the repository")
+            if "/" not in pattern and fnmatchcase(place, spelling) and not fnmatchcase("/", spelling):
+                raise Refused(f"{path}: a pattern matches the temporary folder")
+
+
+def check(config: str, snapshot) -> None:
+    for path in chain_of(config, snapshot):
+        kept(snapshot, ("patterns", path), partial(check_patterns, path, snapshot))
 
 
 def refusal(config: str, snapshot) -> str | None:
@@ -212,17 +265,14 @@ def refusal(config: str, snapshot) -> str | None:
     Returns:
         Why ruff may not run with it, or None. Settings in a folder above
         the snapshot refuse all of them, since ruff climbs that far for the
-        target version, and so does a pattern such as `*tmp*` that would
-        drop every file for the name of the temporary folder alone.
+        target version.
     """
     if any((folder / name).exists() for folder in snapshot.root.parents for name in NAMES):
         return ABOVE
     try:
-        chain = chain_of(config, snapshot)
+        kept(snapshot, ("settings", config), partial(check, config, snapshot))
     except Refused as error:
         return str(error)
-    if any(hides_all(pattern, snapshot) for table in chain.values() for pattern in patterns_of(table)):
-        return f"{config}: a pattern matches the temporary folder"
     return None
 
 

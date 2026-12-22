@@ -48,7 +48,20 @@ def test_the_closest_settings_file_governs_and_the_names_win_in_ruffs_order(tmp_
         ({"ruff.toml": 'extend = "a\\u0000b"\n'}, "ruff.toml: extend names no regular file of the repository"),
         ({"ruff.toml": 'namespace-packages = ["~root"]\n'}, "ruff.toml: namespace-packages holds ~ or $"),
         ({"ruff.toml": 'exclude = ["*tmp*"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
-        ({"ruff.toml": 'exclude = ["*", "*.py", "/tmp/*"]\n'}, None),
+        ({"ruff.toml": 'exclude = ["*", "*.py", "*.{py,pyi}", "docs/*", "!lib/{a,b}/*"]\n'}, None),
+        ({"ruff.toml": 'exclude = ["*{log,{tmp,zz}}*"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
+        ({"ruff.toml": 'exclude = ["*[^x]mp*"]\n'}, "ruff.toml: a pattern matches the temporary folder"),
+        ({"ruff.toml": 'exclude = ["*\\\\tmp*"]\n'}, "ruff.toml: a pattern holds an escape or too many choices"),
+        ({"ruff.toml": f'exclude = ["{"{a,b}" * 5}"]\n'}, "ruff.toml: a pattern holds an escape or too many choices"),
+        ({"ruff.toml": 'include = ["/home/x/**/*.py"]\n'}, "ruff.toml: a pattern leaves the repository"),
+        ({"ruff.toml": '[lint.per-file-ignores]\n"!/home/x/**" = ["ALL"]\n'}, "ruff.toml: a pattern leaves the repository"),
+        ({"ruff.toml": 'extend = "base.toml"\n', "base.toml": 'exclude = ["{x,..}/y"]\n'}, "base.toml: a pattern leaves the repository"),
+        ({"ruff.toml": 'src = ["packages/*/src", "[.]venv"]\n'}, None),
+        ({"ruff.toml": 'src = [".?/etc"]\n'}, "ruff.toml: src holds a pattern that matches .."),
+        ({"ruff.toml": 'namespace-packages = ["lib/.[.]/.."]\n'}, "ruff.toml: namespace-packages holds a pattern that matches .."),
+        ({"ruff.toml": f"line-length = {'1' * 5000}\n"}, "ruff.toml: no valid TOML"),
+        ({"ruff.toml": f"src = [0x{'f' * 5000}]\nexclude = [0x{'f' * 5000}]\n"}, None),
+        ({"ruff.toml": f"# {'x' * (128 * 1024)}\n"}, "ruff.toml: a link or over the size limit"),
         ({"ruff.toml": "[lint\n"}, "ruff.toml: no valid TOML"),
         ({"ruff.toml": f"x = {'[' * 100000}"}, "ruff.toml: no valid TOML"),
     ],
@@ -64,6 +77,20 @@ def test_a_settings_file_that_is_a_link_or_too_large_is_refused(tmp_path):
     for snapshot in (linked, large):
         assert settings_of("a.py", snapshot, {}) == "ruff.toml"
         assert refusal("ruff.toml", snapshot) == "ruff.toml: a link or over the size limit"
+
+
+def test_a_submodule_named_like_a_settings_file_governs_nothing(tmp_path):
+    snapshot = replace(snapshot_of(tmp_path, {"lib/a.py": "", "ruff.toml": ""}), irregular={"lib/ruff.toml"})
+    assert settings_of("lib/a.py", snapshot, {}) == "ruff.toml"
+
+
+@pytest.mark.parametrize(("timeout", "files", "uncovered"), [(60, [["lib/b.py"], ["a.py"]], {}), (-1, [], {ownruff.TOOL: ownruff.LATE})])
+def test_all_settings_files_share_the_time_of_one_tool(tmp_path, timeout, files, uncovered):
+    snapshot = snapshot_of(tmp_path / "scratch" / "head", {"a.py": "", "ruff.toml": SELECT, "lib/b.py": "", "lib/ruff.toml": SELECT})
+    bound = [bound_of(RULE, ownruff.TOOL, {"a.py": "python", "lib/b.py": "python"})]
+    settings = ownruff.declared({"timeout": timeout}, snapshot)
+    assert [command.files for command in ownruff.commands(bound, settings, None)] == files
+    assert snapshot.uncovered == uncovered
 
 
 def test_settings_above_the_temporary_folder_leave_every_file_uncovered(tmp_path):
@@ -83,7 +110,7 @@ def test_settings_that_keep_ruff_busy_leave_their_files_uncovered(tmp_path):
     snapshot = snapshot_of(tmp_path, {"a.py": "", "ruff.toml": SELECT})
     bound = [bound_of(RULE, ownruff.TOOL, {"a.py": "python"})]
     assert ownruff.overdue(Command([], ["a.py"], bound), snapshot) == []
-    assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: the bundled ruff ran past its time limit"}
+    assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: the bundled ruff did not finish within its limits"}
 
 
 def diagnosed(root, code: str) -> list:
@@ -96,8 +123,8 @@ def diagnosed(root, code: str) -> list:
         The findings of that run.
     """
     snapshot = snapshot_of(root / "head", {"a.py": "x = 1\n", "ruff.toml": SELECT})
-    place = {"row": 1, "column": 1}
-    item = {"filename": str(root / "work" / "tree" / "a.py"), "code": code, "message": "m", "location": place, "end_location": place}
+    place = {"path": "tree/a.py", "positions": {"begin": {"line": 1}, "end": {"line": 1}}}
+    item = {"check_name": code, "description": f"{code}: m", "location": place}
     command = Command([], ["a.py"], [bound_of(RULE, ownruff.TOOL, {"a.py": "python"})])
     return ownruff.parse(json.dumps([item]).encode(), command, snapshot)
 

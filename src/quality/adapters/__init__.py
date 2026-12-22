@@ -362,7 +362,7 @@ class Collector:
             The chunk's findings. A chunk past the tool's timeout runs again
             as two halves with the same timeout, down to single files, so a
             loaded host costs time but never findings; an adapter with
-            `overdue` answers for the chunk instead.
+            `overdue` answers for a chunk that failed in any way instead.
 
         Raises:
             QualityError: A single file, or a tool that must see its files
@@ -371,9 +371,11 @@ class Collector:
         """
         try:
             return self.staged(tool, binary, command, snapshot)
-        except ToolTimeout as error:
+        except (QualityError, OSError) as error:
             if hasattr(REGISTRY[tool], "overdue"):
                 return REGISTRY[tool].overdue(command, snapshot)
+            if not isinstance(error, ToolTimeout):
+                raise
             files = command.files
             if len(files) == 1:
                 raise QualityError(f"{error} on {printable(files[0])}") from None
@@ -422,14 +424,14 @@ class Collector:
         """
         settings = self.data.tool(tool)
         threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
-        result = run(
+        adapter = REGISTRY[tool]
+        result = getattr(adapter, "bounded", run)(
             invocation.argv,
             str(invocation.cwd),
             {**self.runtime.env, **thread_environment(threads)},
             require(settings, "timeout", f"tools.yml {tool}"),
         )
         self.runtime.log(f"tool {tool}: exit {result.code}, files: {' '.join(command.files)}")
-        adapter = REGISTRY[tool]
         gaps = adapter.unparsed(result, command, settings, snapshot) if hasattr(adapter, "unparsed") else []
         if gaps:
             return self.around(tool, command, gaps, snapshot)

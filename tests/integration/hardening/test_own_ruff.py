@@ -20,6 +20,7 @@ HOSTILE = {
     "extend/variable": "extend holds ~ or $",
     "extend/itself": "extend leads back to a file it started from",
     "src": "src leaves the repository",
+    "upwards": "src holds a pattern that matches ..",
     "pattern": "a pattern matches the temporary folder",
     "required-version": "required-version does not admit the bundled ruff",
     "setting": "the bundled ruff knows no setting run-before",
@@ -101,6 +102,18 @@ def test_a_nested_settings_file_governs_its_own_folder(target):
     assert own(target.judge("staged", "--rule", RULE, "--json")) == FOUND
 
 
+def test_settings_in_a_folder_the_outer_ones_exclude_govern_nothing(target):
+    changed(target, "staged", {"ruff.toml": "settings/exclude.toml", "pkg/ruff.toml": SIMPLIFY, "lib/ruff.toml": SIMPLIFY}, {"pkg/a.py": NESTED, "lib/a.py": NESTED})
+    assert own(target.judge("staged", "--rule", RULE, "--json")) == [("lib/a.py", 5, "SIM117")]
+
+
+@pytest.mark.parametrize(("linked", "found"), [("own", []), ("other", [("a.py", 1, "I001")])])
+def test_a_package_behind_a_link_counts_as_the_repositorys_own(target, linked, found):
+    (target.path / linked).symlink_to("lib")
+    changed(target, "staged", {"ruff.toml": "settings/imports.toml", "lib/b.py": CLEAN}, {"a.py": "programs/imports.txt"})
+    assert own(target.judge("staged", "--rule", RULE, "--json")) == found
+
+
 @pytest.mark.parametrize("program", ["programs/nested/noqa.txt", "programs/nested/waived.txt"])
 def test_a_noqa_and_a_nocheck_clear_the_finding(target, program):
     changed(target, "staged", {"ruff.toml": SIMPLIFY}, {"pkg/a.py": program})
@@ -126,6 +139,13 @@ def test_hostile_settings_are_not_covered_with_the_reason(target, settings):
     result = target.judge("staged", "--rule", RULE, "--json")
     assert (result.returncode, report(result)["notes"]) == (0, [f"not_covered: {RULE}: ruff.toml: {HOSTILE[settings]}"])
     assert re.search(r"canary|root:", result.stdout + result.stderr) is None
+
+
+def test_settings_that_fill_the_memory_end_ruff_and_no_other_rule(target):
+    changed(target, "staged", {"ruff.toml": "hostile/memory.toml"}, {"a.py": "programs/unsorted.txt", "b.py": "programs/unused.txt"})
+    result = report(target.judge("staged", "--rule", RULE, "--rule", "coding.unused-import", "--json"))
+    assert [item["rule"] for item in result["findings"]] == ["coding.unused-import"]
+    assert result["notes"] == [f"not_covered: {RULE}: ruff.toml: the bundled ruff did not finish within its limits"]
 
 
 def test_settings_that_would_write_change_no_file_and_hide_nothing(target):

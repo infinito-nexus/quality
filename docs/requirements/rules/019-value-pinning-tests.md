@@ -52,7 +52,7 @@ flowchart TD
 
 - [x] A `#[test]` that compares data of an included or read repository file with a literal, on either side, or with a constant or local name holding one, is reported on its name's line.
 - [x] The same test on a string written into it, a temporary file, an absolute path, a file beside the source or one in a `tests` or `fixtures` folder is not reported.
-- [x] Not reported either: two computed values, an empty literal, a literal every entry of the file is held to in a loop, and a value that code under test made of the data.
+- [x] Not reported either: two computed values, an empty literal, a literal every entry of the file is held to in a loop, a value that code under test made of the data and a file it wrote. A function whose name starts with `parse` or `load` keeps the data, as a parser does in Python.
 - [x] On `infinito-nexus/security` at `74ce6756` the rule reports `the_role_pins_the_images_of_the_pulled_release` alone. The other `#[test]` functions that read a repository file there state invariants or check code. `kevinveenbirkenbach/skills` at `9db7fd60` holds no Rust.
 
 ### Core

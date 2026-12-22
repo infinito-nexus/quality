@@ -8,13 +8,13 @@ As a maintainer of a Python repository with its own ruff settings, I want `quali
 
 ## Decisions (operator order of 2026-12-22, relayed by Main 2.0; do not re-litigate)
 
-1. **New rule `convention.own-ruff`**, severity medium, for Python files. A repository holds settings when a `.ruff.toml`, a `ruff.toml` or a `pyproject.toml` with a `[tool.ruff]` table lies in a file's folder or above it; the closest folder wins and the names win in this order, as in ruff itself. Without settings the rule says nothing. `.quality/conventions.yml` switches it off like every `convention.*` rule.
+1. **New rule `convention.own-ruff`**, severity medium, for Python files; notebooks and ruff's check of `pyproject.toml` itself (RUF200) stay out. A repository holds settings when a `.ruff.toml`, a `ruff.toml` or a `pyproject.toml` with a `[tool.ruff]` table lies in a file's folder or above it; the closest folder wins and the names win in this order, as in ruff itself. Without settings the rule says nothing. `.quality/conventions.yml` switches it off like every `convention.*` rule.
 2. **The bundled ruff, the repository's settings**: the ruff quality ships runs once more, with the closest settings file and nothing beside it: rule selection, `per-file-ignores`, `exclude`, `include`, `noqa` comments and nested settings files count as the repository wrote them. Rejected: a baseline of quality's own for repositories without settings, and any automatic fix.
 3. **Only changed lines**: under `--staged` and `--base` a finding counts when the change adds a line of the range ruff names, such as the inner of two nested `with` lines, and the differential gate drops what the base side reports under the base's own settings. `--all` lists every finding.
 4. **ruff's code is the value**: the finding stands on the line ruff names and prints `(value SIM117)`; ruff's message stays unprinted, like every tool message. A `noqa` or a `nocheck: convention.own-ruff -- <reason>` waives it.
 5. **No finding twice**: where a catalogue rule reports the same problem on the same line, the repository's finding is left out, also when a waiver clears the catalogue finding. The ruff codes a catalogue rule binds are read from the catalogue; `same_as` of the rule names the codes a catalogue rule finds through another tool, such as C901 through `clean.complexity`.
-6. **The settings are untrusted**, so ruff gets a tree of its own that holds the governed files, the one settings file, the files it extends and empty stand-ins for the other Python files. Refused before ruff starts, each with its reason: an `extend`, `src` or `namespace-packages` that leaves the repository, is absolute or holds `~` or `$`, an `extend` that names a link, no file or itself, a settings file that is a link, too large or no TOML, and a pattern such as `*tmp*` that would drop every file for the name of the temporary folder. ruff runs without cache, without fixes and without ignore files; executable files keep the bit git records; the settings file is never the one of the working directory, so `fix`, `output-format` and `force-exclude` in it change nothing.
-7. **A refusal is `not_covered`, never a pass**: refused settings, a `required-version` the bundled ruff does not meet, a setting or rule it does not know, every other configuration error of ruff, a run past the tool's time limit and settings that lie above the temporary folder leave their files uncovered, and the report says `not_covered: convention.own-ruff: <settings file>: <reason>`. The reason never quotes a file.
+6. **The settings are untrusted**, so ruff gets a tree of its own that holds the governed files, their settings file, those of the folders above, which may exclude it, the files these extend and empty stand-ins for the other Python files and for links. Refused before ruff starts, each with its reason: an `extend`, `src` or `namespace-packages` that leaves the repository, is absolute, holds `~` or `$` or a pattern that matches `..`, an `extend` that names a link, no file or itself, a settings file that is a link, larger than 128 KiB or no TOML, and a pattern that means something else in the temporary folder: an absolute one, one over `..`, one with an escape or more than 16 choices, or one such as `*tmp*`, which would drop every file for the folder's name. ruff runs without cache, without fixes and without ignore files, with at most 2 GiB of memory and 128 MiB of output, and the settings files of one check share one time limit; executable files keep the bit git records; the settings file is never the one of the working directory, so `fix`, `output-format` and `force-exclude` in it change nothing.
+7. **A refusal is `not_covered`, never a pass**: refused settings, a `required-version` the bundled ruff does not meet, a setting or rule it does not know, every other configuration error of ruff, a run that does not finish within these limits and settings that lie above the temporary folder leave their files uncovered, and the report says `not_covered: convention.own-ruff: <settings file>: <reason>`. The reason never quotes a file. As for every rule, `not_covered` leaves the exit code to the findings.
 8. **ruff only**: eslint, pylint and prettier run code from the repository's settings, so no such linter ever runs with the settings of a checked repository.
 
 ## Approach
@@ -44,12 +44,13 @@ flowchart TD
 
 - [x] With `select = ["SIM"]` in `ruff.toml`, `.ruff.toml` or `[tool.ruff.lint]` of `pyproject.toml`, a staged second `with` inside a first yields one `convention.own-ruff` finding with the value `SIM117`.
 - [x] The same change in a repository without ruff settings yields none, and an old nested `with` the change does not touch yields none.
-- [x] `per-file-ignores`, `exclude`, `include`, a `noqa` comment and a nested settings file act as in the repository's own ruff run.
+- [x] `per-file-ignores`, `exclude`, `include`, a `noqa` comment and a nested settings file act as in the repository's own ruff run, also a nested one in a folder the outer one excludes.
 - [x] An unused import under `select = ["F401"]` yields `coding.unused-import` alone, and a too complex function under `select = ["C901"]` yields `clean.complexity` alone.
 
 ### Untrusted settings
 
 - [x] An `extend` to an absolute path, over `..`, through a link, with `~` or with `$` opens no file outside the repository and is `not_covered` with its reason.
+- [x] Settings that make ruff take more memory than its limit end that run alone: the reason is named and the other rules report.
 - [x] `fix`, `fix-only`, `cache-dir` and `output-format` in the settings write no file and change no output.
 - [x] A `required-version` the bundled ruff does not meet, an unknown setting, an unknown rule and a file that is no TOML are each `not_covered` with their reason, and the check goes on.
 
@@ -59,6 +60,6 @@ flowchart TD
 
 ### Tests
 
-- Unit: the closest settings file, the refusal of each unsafe setting, the reasons read from ruff's error, the findings left out.
+- Unit: the closest settings file, the limits of a run, the refusal of each unsafe setting, the reasons read from ruff's error, the findings left out.
 - Integration: `tests/integration/hardening/test_own_ruff.py`, one hit and one clean case per point, the hostile settings files as fixtures, the executable bit.
 - E2E: n/a: no service or user interface changes.

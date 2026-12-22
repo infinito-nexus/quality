@@ -1,0 +1,6 @@
+[lint]
+select = ["I"]
+
+[lint.isort]
+lines-between-types = 1000000000000
+lines-after-imports = 1000000000000
