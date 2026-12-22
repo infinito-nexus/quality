@@ -4,7 +4,13 @@ import unicodedata
 from urllib.parse import unquote
 
 from quality.generic.documents.inline import TEMPLATE, Reader, html_text
-from quality.generic.markdown import SKIPPED, link_targets, prose_lines, resolved, standing
+from quality.generic.markdown import (
+    SKIPPED,
+    link_targets,
+    prose_lines,
+    resolved,
+    standing,
+)
 
 SUFFIX = ".md"
 CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
@@ -73,14 +79,14 @@ def marked_headings(lines: list) -> list:
     for raw in lines:
         line = raw[CONTAINER.match(raw).end() :]
         text = atx_text(line)
-        if text is not None:
-            found.append(text)
-        elif paragraph and UNDERLINE.match(line):
-            found.append("".join(paragraph))
         if text is None and line and not UNDERLINE.match(line):
             paragraph.append(line)
-        else:
-            paragraph = []
+            continue
+        if text is not None:
+            found.append(text)
+        elif line and paragraph:
+            found.append("".join(paragraph))
+        paragraph = []
     return found
 
 
@@ -124,6 +130,28 @@ class Numbered:
         self.names.add(unique)
 
 
+def labels(lines: list) -> frozenset:
+    """
+    Args:
+        lines: The lines of a document outside its code blocks.
+
+    Returns:
+        The labels of its reference definitions, in lower case.
+    """
+    return frozenset(found[1].strip().lower() for found in map(DEFINITION.match, map(str.lstrip, lines)) if found)
+
+
+def tag_names(prose: str) -> set:
+    """
+    Args:
+        prose: A document without its code blocks.
+
+    Returns:
+        The `id` and `name` of each of its tags, in lower case.
+    """
+    return {lowered(value) for tag in TAG.finditer(prose) for groups in NAMED.findall(tag[0]) for value in groups if value}
+
+
 def anchors(text: str) -> tuple:
     """
     Args:
@@ -136,13 +164,12 @@ def anchors(text: str) -> tuple:
     """
     lines = [line for _, line in prose_lines(text)]
     prose = "\n".join(lines)
-    reader = Reader(frozenset(found[1].strip().lower() for found in map(DEFINITION.match, map(str.lstrip, lines)) if found))
+    reader = Reader(labels(lines))
     elements = html_headings(prose)
     given = Numbered()
-    for shown in [reader.read(heading) for heading in marked_headings(lines)] + list(map(html_text, elements)):
+    for shown in [*map(reader.read, marked_headings(lines)), *map(html_text, elements)]:
         given.add(slug(shown))
-    named = {value for tag in TAG.finditer(prose) for groups in NAMED.findall(tag[0]) for value in groups if value}
-    return given.names | set(map(lowered, named)), reader.templated or any(map(TEMPLATE.search, elements))
+    return given.names | tag_names(prose), reader.templated or any(map(TEMPLATE.search, elements))
 
 
 class Pages:
@@ -180,7 +207,7 @@ class Pages:
             README.md.j2 for every README.md, holds the anchor.
         """
         names, templated = self.anchors(path)
-        filled = self.templates.get(posixpath.basename(path), [])  # nocheck: clean.default-value -- a file name without a template is filled by none
+        filled = self.templates.get(posixpath.basename(path), [])
         return templated or name in names or any(name in self.anchors(template)[0] for template in filled)
 
 

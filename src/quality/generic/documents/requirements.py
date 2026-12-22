@@ -1,3 +1,4 @@
+import itertools
 import re
 
 from quality.generic.markdown import prose_lines
@@ -6,6 +7,19 @@ SECTION = re.compile(r"##[ \t]+acceptance criteria\b", re.IGNORECASE)
 SECTION_END = re.compile(r"##?[ \t]")
 BOX = re.compile(r"[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+\S")
 BROKEN_BOX = re.compile("[ \t]*[-*+][ \t]*\\[[ \txX~\u2611\u2705\u2713\u2714\u2717\u2718-]{0,3}\\](?![(\\[:])")
+
+
+def criteria_lines(text: str) -> list:
+    """
+    Args:
+        text: A requirement document.
+
+    Returns:
+        (line number, line) of its section "Acceptance Criteria".
+    """
+    lines = prose_lines(text)
+    start = next((index for index, (_, line) in enumerate(lines, start=1) if SECTION.match(line)), len(lines))
+    return list(itertools.takewhile(lambda row: not SECTION_END.match(row[1]), lines[start:]))
 
 
 def stateless(text: str) -> list:
@@ -19,14 +33,7 @@ def stateless(text: str) -> list:
         as the one line stands for a document without any box in a section
         "Acceptance Criteria".
     """
-    broken = []
-    inside = boxed = False
-    for number, line in prose_lines(text):
-        if inside and SECTION_END.match(line):
-            break
-        inside = inside or SECTION.match(line) is not None
-        if inside and BOX.match(line):
-            boxed = True
-        elif inside and BROKEN_BOX.match(line):
-            broken.append(number)
+    lines = criteria_lines(text)
+    boxed = any(BOX.match(line) for _, line in lines)
+    broken = [number for number, line in lines if BROKEN_BOX.match(line) and not BOX.match(line)]
     return broken or ([] if boxed else [None])

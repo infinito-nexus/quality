@@ -12,6 +12,21 @@ BARE = re.compile(r"(?<!\])\*\*([^*\[\]]+)\*\*(?!\()")
 PERSON = re.compile(r"[A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)+")
 
 
+def people(line: str) -> list:
+    """
+    Args:
+        line: One line of a section "Credits".
+
+    Returns:
+        (name, address) of each person it names, the address None for a name
+        in bold that no link of the line carries.
+    """
+    linked = [(name.strip(" *_"), address) for name, address in LINKED.findall(line)]
+    known = {name for name, _ in linked}
+    bare = [(name, None) for name in map(str.strip, BARE.findall(line)) if name not in known]
+    return [(name, address) for name, address in linked + bare if PERSON.fullmatch(name)]
+
+
 def credits_of(text: str) -> list:
     """
     Args:
@@ -29,10 +44,7 @@ def credits_of(text: str) -> list:
         if HEADING.match(line):
             inside = SECTION.match(line) is not None
         elif inside:
-            linked = [(name.strip(" *_"), address) for name, address in LINKED.findall(line)]
-            known = {name for name, _ in linked}
-            bare = [(name.strip(), None) for name in BARE.findall(line) if name.strip() not in known]
-            found += [(number, name, address) for name, address in linked + bare if PERSON.fullmatch(name)]
+            found += [(number, name, address) for name, address in people(line)]
     return found
 
 

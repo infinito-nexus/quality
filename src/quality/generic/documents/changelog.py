@@ -91,13 +91,10 @@ def gaps(text: str, inline: set, older: set) -> list:
     entries, listed = packaged(text)
     if not entries:
         return []
-    known = inline | older
-    rows = [line for found in (entries, listed) for version, line in found.items() if version not in known]
-    rows += [None for version in known if version not in entries and version not in listed]
-    if listed:
-        rows += [line for version, line in entries.items() if version in older - inline]
-        rows += [line for version, line in listed.items() if version in inline and version not in entries]
-    return rows
+    window, archive = (inline, older) if listed else (inline | older, inline | older)
+    missing = [None] * len((inline | older) - entries.keys() - listed.keys())
+    late = [listed[version] for version in listed if version not in archive and version not in entries]
+    return missing + [entries[version] for version in entries if version not in window] + late
 
 
 def package_changelogs(item, snapshot) -> list:

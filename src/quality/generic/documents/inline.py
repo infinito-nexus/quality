@@ -43,7 +43,7 @@ class Spans:
         Returns:
             Offset of the next run of the same length, or None without one.
         """
-        known = self.starts.get(length, [])  # nocheck: clean.default-value -- no run of that length closes nothing
+        known = self.starts.get(length, [])
         index = bisect.bisect_left(known, start)
         return known[index] if index < len(known) else None
 
@@ -141,12 +141,12 @@ class Reader:
             self.plain(target or "")
             return
         start, image = self.opened.pop()
-        reference = label or ("".join(self.parts[start:-1]) if self.bracket == start else "")
-        linked = (target is not None and label is None) or reference.strip().lower() in self.labels
-        if image and linked:
+        inline = target is not None and label is None
+        shown = "".join(self.parts[start:-1]) if self.bracket == start else ""
+        if not inline and (label or shown).strip().lower() not in self.labels:
+            self.plain(target or "")
+        elif image:
             del self.parts[start:]
-        elif not linked and target:
-            self.plain(target)
         self.parts.append(EDGE)
         self.bracket = len(self.parts)
 
@@ -179,6 +179,29 @@ def flanks(before: str, after: str) -> tuple:
     return left and (not right or marks[0]), right and (not left or marks[1])
 
 
+def unpaired(runs: list) -> list:
+    """
+    Args:
+        runs: Per run of underscores its length and what flanks() says of it.
+
+    Returns:
+        Per run how many of its underscores neither open nor close an
+        emphasis.
+    """
+    left = [length for length, _, _ in runs]
+    openers = []
+    for index, (_, opens, closes) in enumerate(runs):
+        while closes and left[index] and openers:
+            used = min(left[index], left[openers[-1]])
+            left[index] -= used
+            left[openers[-1]] -= used
+            if not left[openers[-1]]:
+                openers.pop()
+        if opens and left[index]:
+            openers.append(index)
+    return left
+
+
 def emphasis_free(text: str) -> str:
     """
     Args:
@@ -189,21 +212,5 @@ def emphasis_free(text: str) -> str:
     """
     padded = f" {text} "
     runs = list(DELIMITERS.finditer(padded))
-    left = [len(found[0]) for found in runs]
-    openers = []
-    for index, found in enumerate(runs):
-        opens, closes = flanks(padded[found.start() - 1], padded[found.end()])
-        while closes and left[index] and openers:
-            used = min(left[index], left[openers[-1]])
-            left[index] -= used
-            left[openers[-1]] -= used
-            if not left[openers[-1]]:
-                openers.pop()
-        if opens and left[index]:
-            openers.append(index)
-    kept = []
-    position = 1
-    for index, found in enumerate(runs):
-        kept += [padded[position : found.start()], UNDERSCORE * left[index]]
-        position = found.end()
-    return "".join(kept) + padded[position:-1]
+    left = iter(unpaired([(len(found[0]), *flanks(padded[found.start() - 1], padded[found.end()])) for found in runs]))
+    return DELIMITERS.sub(lambda _: UNDERSCORE * next(left), padded)[1:-1]
