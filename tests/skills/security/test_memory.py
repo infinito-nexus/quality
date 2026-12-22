@@ -134,6 +134,13 @@ class TestDescription(MemoryCase):
                 self.assertIn(found["description"], ("Read error: …", "Read error at …", "Read error …"))
                 (self.repo / path).unlink()
 
+    def test_a_message_without_end_is_described_by_its_beginning(self):
+        self.replay(("key", hit("OTHER", "Finds keys " + "and more " * 5_000)))
+        self.write("app.py", "key = 1\n")
+        [found] = self.report("--json")["findings"]
+        self.assertTrue(found["description"].startswith("Finds keys and more"))
+        self.assertLess(len(found["description"]), 5_000)
+
     def test_many_hits_of_one_file_are_described_in_linear_time(self):
         self.replay(("key", {**hit("OTHER", "Read error: " + " 'a" * 3_000), "line": None}))
         self.write("app.py", "key = 1  # some words of a long line\n" * 1_000)

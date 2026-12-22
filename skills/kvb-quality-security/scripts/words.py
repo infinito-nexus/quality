@@ -22,6 +22,7 @@ JOINT = re.compile(r"[-']")
 RUN = re.compile(r"[^\W_]+")
 PUNCTUATION = ".,;:!?()-\u2013\u2014"
 FRAGMENT = 4
+LONGEST = 500
 GAP = "…"
 CUT = ("...", GAP)
 
@@ -119,14 +120,14 @@ def plain(message: str, source: str) -> str | None:
         source: What it may have quoted, the text of flagged().
 
     Returns:
-        The message with GAP in place of everything from its first quote to
-        its last, or to its end without a closing one, and of every run of
-        words that are not spoken(); at its end and before an ellipsis a
-        word may be cut, so there any part of a word of source counts. None
-        when no word is left.
+        The first LONGEST characters of the message with GAP in place of
+        everything from its first quote to its last, or to its end without a
+        closing one, and of every run of words that are not spoken(); at its
+        end and before an ellipsis a word may be cut, so there any part of a
+        word of source counts. None when no word is left.
     """
     kept: list[str] = []
-    tokens = QUOTED.sub(GAP, " ".join(message.split())).split()
+    tokens = QUOTED.sub(GAP, " ".join(message.split())[:LONGEST]).split()
     for index, token in enumerate(tokens, 1):
         cut = index == len(tokens) or token.endswith(CUT)
         if spoken(token, source, 1 if cut else FRAGMENT):
