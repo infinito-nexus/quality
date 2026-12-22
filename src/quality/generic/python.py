@@ -12,7 +12,7 @@ def parsed(text: str) -> ast.Module | None:
     """
     try:
         return ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
 
 

@@ -310,13 +310,13 @@ def recipe_scripts(text: str) -> list:
         each recipe line with those it continues in, or under .ONESHELL each
         recipe.
     """
-    scripts, continued = [], False
+    scripts, continued, whole = [], False, ONE_SHELL in text
     for index, line in enumerate(recipe_shell(text).split("\n")):
         if continued:
             scripts[-1][1].append(line)
         elif line.strip():
             scripts.append((index, [line]))
-        continued = line.endswith(CONTINUATION) or (ONE_SHELL in text and bool(line.strip()))
+        continued = line.endswith(CONTINUATION) or (whole and bool(line.strip()))
     return [(first, "\n".join(lines)) for first, lines in scripts]
 
 

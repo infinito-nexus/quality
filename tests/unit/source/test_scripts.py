@@ -82,3 +82,8 @@ def test_a_file_with_tests_is_not_empty(text):
 )
 def test_a_file_without_tests_is_empty(text):
     assert empty_test_file(text) == [1]
+
+
+@pytest.mark.parametrize("piece", ["-", "not ", "lambda: ", "("])
+def test_python_too_deep_to_parse_is_no_finding(piece):
+    assert empty_test_file(piece * 50_000 + "a") == []
