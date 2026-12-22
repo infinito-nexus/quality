@@ -1,9 +1,12 @@
 import json
 from contextlib import nullcontext
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
+from quality import QualityError
+from quality.adapters import Collector
 from quality.adapters.base import Command
 from quality.adapters.unbundled import executable, uncovered_notes
 from quality.declared import ownruff
@@ -120,6 +123,16 @@ def test_settings_that_keep_ruff_busy_leave_their_files_uncovered(tmp_path):
     bound = [bound_of(RULE, ownruff.TOOL, {"a.py": "python"})]
     assert ownruff.overdue(Command([], ["a.py"], bound), snapshot, Unfinished("ruff was killed by signal 6")) == []
     assert snapshot.uncovered == {ownruff.TOOL: "ruff.toml: the bundled ruff did not finish: ruff was killed by signal 6"}
+
+
+def test_a_ruff_that_does_not_start_stops_the_check(tmp_path):
+    held = {"a.py": "", "ruff.toml": SELECT}
+    snapshot = replace(snapshot_of(tmp_path / "head", held), files={name: Entry("100644", "", name) for name in held})
+    collector = Collector(DATA, SimpleNamespace(resources={"threads": 1}, env={}))
+    command = Command([], ["a.py"], [bound_of(RULE, ownruff.TOOL, {"a.py": "python"})])
+    with pytest.raises(QualityError, match="could not start"):
+        collector.run_chunk(ownruff.TOOL, str(tmp_path / "missing"), command, snapshot)
+    assert snapshot.uncovered == {}
 
 
 @pytest.mark.parametrize(("work", "outcome"), [("w", nullcontext()), ("w" * 200, pytest.raises(Unfinished))])
