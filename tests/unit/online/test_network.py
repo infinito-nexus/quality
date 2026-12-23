@@ -106,6 +106,19 @@ def test_next_address_is_tried_when_the_first_refuses(serve):
     assert (reply.status, dialled) == (200, [OUTSIDE, "1.1.1.1"])
 
 
+def test_name_with_many_addresses_gets_a_few_attempts(serve):
+    dialled = []
+
+    def dial(address: str, _port: int, _seconds: float):
+        dialled.append(address)
+        raise ConnectionRefusedError
+
+    many = [f"93.184.{index // 250}.{index % 250 + 1}" for index in range(1000)]
+    with pytest.raises(Unanswered):
+        asked(replace(network_to(serve({}), {"site.test": many}), dial=dial), head("http://site.test/"), 5)
+    assert 1 < len(dialled) < 10
+
+
 def test_unknown_name_differs_from_a_lookup_that_failed(serve):
     site = serve({})
     network = network_to(site, {"gone.test": NO_ENTRY, "later.test": socket.gaierror(socket.EAI_AGAIN, "try again")})
@@ -154,8 +167,8 @@ def test_endless_body_of_an_answer_is_left_unread(serve):
     assert asked(network_to(site, {}), Call("GET", "http://site.test/flood", {}, 0), 20).status == 200
 
 
-@pytest.mark.parametrize("body_bytes", [0, 100])
-def test_answer_over_the_size_limit_is_cut(serve, body_bytes: int):
+@pytest.mark.parametrize("body_bytes", [0, 10 * LIMIT])
+def test_headers_over_the_size_limit_are_cut(serve, body_bytes: int):
     def flood(handler) -> None:
         handler.send_response(200)
         for index in range(90):

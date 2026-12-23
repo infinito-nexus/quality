@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode, urljoin, urlsplit
 
 from quality.declared.pins import COMPOSE, discover
-from quality.online.client import GET, OK, Client, served
+from quality.online.client import GET, OK, Client, origin_of, served
 from quality.online.links import Place
 from quality.online.network import Call, Reply, Unanswered
 from quality.ruledata import require
@@ -13,6 +13,7 @@ from quality.version.pinrules import IMAGE_ORIGINS, built_images
 HUB = "registry-1.docker.io"
 HUB_NAMES = frozenset({"docker.io", "index.docker.io", HUB})
 OFFICIAL = "library/"
+REGISTRY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?")
 REPOSITORY = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}")
 REFERENCE = re.compile(rf"[A-Za-z0-9_][A-Za-z0-9._-]{{0,127}}|{DIGEST.pattern}")
@@ -20,9 +21,11 @@ MANIFESTS = ", ".join(
     f"application/vnd.{name}+json"
     for name in ("oci.image.index.v1", "oci.image.manifest.v1", "docker.distribution.manifest.list.v2", "docker.distribution.manifest.v2")
 )
-PARAMETER = re.compile(r'(\w+)="([^"]*)"')
+PARAMETER = re.compile(r'(?<!\w)(\w+)="([^"]*)"')
 BEARER = "bearer "
 TOKEN_KEYS = ("token", "access_token")
+LONGEST_CHALLENGE = 4096
+LONGEST_TOKEN = 16384
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
@@ -40,6 +43,10 @@ class Image:
     host: str
     repository: str
     reference: str
+
+    def well_formed(self) -> bool:
+        shapes = ((REGISTRY, self.host), (REPOSITORY, self.repository), (REFERENCE, self.reference))
+        return all(pattern.fullmatch(text) for pattern, text in shapes)
 
 
 def image_of(pin) -> Image | None:
@@ -79,10 +86,15 @@ def pinned_images(item, snapshot) -> list:
     found = []
     for pin in discover(snapshot, item.files):
         image = image_of(pin) if pin.origin in IMAGE_ORIGINS and pin.version not in local_tags else None
-        local = pin.origin == COMPOSE and pin.name in built.setdefault(pin.path, built_images(snapshot.data(pin.path)))
-        if image is not None and not local:
+        if pin.origin == COMPOSE and pin.path not in built:
+            built[pin.path] = built_images(snapshot.data(pin.path))
+        if image is not None and not (pin.origin == COMPOSE and pin.name in built[pin.path]):
             found.append((pin, image))
     return found
+
+
+def place_of(pin, image: Image) -> Place:
+    return Place(pin.path, pin.line, image.host if image.well_formed() else "", image)
 
 
 def image_places(item, snapshot) -> list:
@@ -91,7 +103,7 @@ def image_places(item, snapshot) -> list:
         One Place per image pin. The marker of .quality/pins.yml keeps a
         version as it is, which says nothing about an image that is gone.
     """
-    return [Place(pin.path, pin.line, image.host, image) for pin, image in pinned_images(item, snapshot)]
+    return [place_of(pin, image) for pin, image in pinned_images(item, snapshot)]
 
 
 def digest_places(item, snapshot) -> list:
@@ -101,7 +113,7 @@ def digest_places(item, snapshot) -> list:
         beside it.
     """
     return [
-        Place(pin.path, pin.line, image.host, image)
+        place_of(pin, image)
         for pin, image in pinned_images(item, snapshot)
         if not pin.waived and DIGEST.fullmatch(image.reference) and pin.version in (None, image.reference)
     ]
@@ -127,18 +139,19 @@ class Registry:
 
         Returns:
             The registry's answer. Where it asks for a token, the one its
-            token service hands to anybody is sent, never one of the user.
+            token service hands to anybody is sent, never one of the user,
+            and never for the challenge of a host it redirects to.
 
         Raises:
             Unanswered: The image reference is malformed, or see
                 Client.follow().
         """
-        if not all(pattern.fullmatch(text) for pattern, text in ((REPOSITORY, image.repository), (REFERENCE, image.reference))):
+        if not image.well_formed():
             raise Unanswered("a malformed image reference")
         url = f"https://{image.host}/v2/{image.repository}/{path}"
         key = (image.host, image.repository)
         reply = self.client.follow(Call(method, url, self.headers(key), body_bytes))
-        if reply.status == UNAUTHORIZED and key not in self.tokens:
+        if reply.status == UNAUTHORIZED and key not in self.tokens and origin_of(reply.url) == origin_of(url):
             token = self.token(reply.headers.get("WWW-Authenticate"), image.repository)
             if token is not None:
                 self.tokens[key] = token
@@ -198,7 +211,7 @@ def token_address(challenge: str | None, repository: str) -> str | None:
         The https URL that hands out a token for pulling that image and for
         nothing else the challenge may name, or None for another challenge.
     """
-    if challenge is None or not challenge.lower().startswith(BEARER):
+    if challenge is None or len(challenge) > LONGEST_CHALLENGE or not challenge.lower().startswith(BEARER):
         return None
     named = dict(PARAMETER.findall(challenge))
     realm = named.get("realm")
@@ -214,10 +227,11 @@ def token_in(document) -> str | None:
         document: The answer of a token service.
 
     Returns:
-        The token in it, or None where it holds none a header can carry.
+        The token in it, or None where it holds none a header can carry or
+        one longer than any registry gives.
     """
     found = [document[name] for name in TOKEN_KEYS if name in document] if isinstance(document, dict) else []
-    return next((token for token in found if isinstance(token, str) and token.isascii() and token.isprintable()), None)
+    return next((token for token in found if isinstance(token, str) and len(token) <= LONGEST_TOKEN and token.isascii() and token.isprintable()), None)
 
 
 def tags_in(reply: Reply) -> list:
@@ -266,7 +280,10 @@ def next_path(link: str | None, image: Image) -> str | None:
     if match is None:
         return None
     base = f"https://{image.host}/v2/{image.repository}/"
-    url = urljoin(f"{base}tags/list", match.group(1))
+    try:
+        url = urljoin(f"{base}tags/list", match.group(1))
+    except ValueError:
+        raise Unanswered(UNREADABLE) from None
     if not url.startswith(f"{base}tags/list?"):
         raise Unanswered(UNREADABLE)
     parts = urlsplit(url)

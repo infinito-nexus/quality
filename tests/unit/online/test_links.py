@@ -61,7 +61,7 @@ def test_literal_url_is_read_without_what_surrounds_it(tmp_path, text: str, url:
         "https://<host>/a",
         f"https://{HOST}/\N{HORIZONTAL ELLIPSIS}",
         "https://1.2.3/a",
-        "https://a..dev/b",
+        "https://.../b",
         f"ftp://{HOST}/a",
     ],
 )
@@ -74,6 +74,15 @@ def test_host_outside_ascii_is_asked_under_its_dns_name(tmp_path, serve):
     (place,) = places(tmp_path, {"a.md": "https://m\N{LATIN SMALL LETTER U WITH DIAERESIS}ller.dev/a\n"})
     assert place.host == "xn--mller-kva.dev"
     assert link_judge(Client(network_to(site, {}), BOUNDS), None)(place.target) is True
+
+
+@pytest.mark.parametrize("url", ["https://a..dev/b", f"https://{HOST}/{'a' * 3000}", "https://stra\N{LATIN SMALL LETTER SHARP S}e.dev/a"])
+def test_link_nobody_can_ask_for_is_named_and_never_asked(tmp_path, serve, url: str):
+    site = serve({})
+    (place,) = places(tmp_path, {"a.md": f"{url}\n"})
+    with pytest.raises(Unanswered):
+        link_judge(Client(network_to(site, {}), BOUNDS), None)(place.target)
+    assert site.asked == []
 
 
 def test_each_line_of_a_url_is_a_place(tmp_path):

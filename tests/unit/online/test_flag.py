@@ -141,6 +141,16 @@ def test_host_that_gives_no_verdict_is_not_covered_with_the_count(target, online
     assert [note for note in report["notes"] if HOST in note] == [f"not_covered: {LINK}: {HOST}: HTTP 429: 2 links"]
 
 
+def test_target_nobody_can_ask_for_is_not_covered_with_the_count(target, online, serve, capsys):
+    online(serve(SERVED), {})
+    target.write("a.md", f"https://a..dev/b https://c..dev/d\nhttps://{HOST}/{'a' * 3000}\n")
+    target.write("compose.yml", 'services:\n  app:\n    image: "evil.dev?\\ud800/a:1"\n')
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), not_covered(report)) == (0, [], [LINK, LINK, MISSING])
+    assert [note.rpartition(": ")[2] for note in report["notes"] if LINK in note] == ["2 links not asked", "1 links"]
+
+
 def test_repository_without_a_target_sends_nothing(target, online, serve, capsys):
     site = online(serve(SERVED), {})
     target.write("a.md", "no link\n")

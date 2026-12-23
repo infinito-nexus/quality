@@ -148,15 +148,14 @@ class Client:
         Raises:
             Unanswered: See send(); or it was redirected too often.
         """
-        first = target_of(call.url).authority()
+        first = origin_of(call.url)
         for _hop in range(self.bounds.redirects + 1):
             reply = self.send(call)
             place = reply.headers.get("Location")
             if reply.status not in MOVED or place is None:
                 return reply
             url = moved_to(call.url, place)
-            same = target_of(url).authority() == first and url.startswith("https:")
-            call = replace(call, url=url, headers=call.headers if same else {})
+            call = replace(call, url=url, headers=call.headers if origin_of(url) == first else {})
         raise Unanswered(f"more than {self.bounds.redirects} redirects")
 
     def connects(self, canaries: list) -> bool:
@@ -175,6 +174,11 @@ class Client:
                 continue
             return True
         return False
+
+
+def origin_of(url: str) -> tuple:
+    target = target_of(url)
+    return target.scheme, target.host, target.port
 
 
 def moved_to(url: str, place: str) -> str:

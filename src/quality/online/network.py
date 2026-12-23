@@ -20,6 +20,8 @@ AGENT = "quality-check"
 PORTS = {"http": 80, "https": 443}
 HOST = re.compile(r"[a-z0-9_](?:[a-z0-9._-]*[a-z0-9])?")
 LONGEST_HOST = 253
+RESPELLED = "\N{LATIN SMALL LETTER SHARP S}\N{GREEK SMALL LETTER FINAL SIGMA}\N{ZERO WIDTH NON-JOINER}\N{ZERO WIDTH JOINER}"
+ADDRESSES = 4
 SAFE = "/%:@!$&'()*+,;=~?[]"
 UNPROXIED = "no_proxy"
 MALFORMED = "a malformed address"
@@ -80,6 +82,15 @@ class Call:
 
 @dataclass(frozen=True)
 class Reply:
+    """
+    Args:
+        url: The URL that gave the answer, after any redirect.
+        status: Its status.
+        headers: Its headers.
+        body: Its body, empty where the call reads none.
+    """
+
+    url: str
     status: int
     headers: http.client.HTTPMessage
     body: bytes
@@ -153,9 +164,12 @@ def host_of(parts: SplitResult) -> str:
         Its host as the DNS spells it: lower case, ASCII, no dot at the end.
 
     Raises:
-        Unanswered: The DNS can hold no such name.
+        Unanswered: The DNS can hold no such name, or the two versions of
+            IDNA spell it differently, so it may name two hosts.
     """
     host = (parts.hostname or "").rstrip(".")
+    if any(char in host for char in RESPELLED):
+        raise Unanswered("a host name with two spellings in the DNS")
     try:
         name = host.encode("idna").decode("ascii") if len(host) <= LONGEST_HOST else ""
     except UnicodeError:
@@ -179,7 +193,7 @@ def target_of(url: str) -> Target:
     """
     try:
         parts = urlsplit(url)
-        port = parts.port
+        port, path = parts.port, request_path(parts)
     except ValueError:
         raise Unanswered(MALFORMED) from None
     if parts.scheme not in PORTS:
@@ -189,7 +203,7 @@ def target_of(url: str) -> Target:
     ports = {None: PORTS[parts.scheme], **{number: number for number in PORTS.values()}}
     if port not in ports:
         raise Unanswered("a port other than 80 and 443")
-    return Target(parts.scheme, host_of(parts), ports[port], request_path(parts))
+    return Target(parts.scheme, host_of(parts), ports[port], path)
 
 
 def request_path(parts: SplitResult) -> str:
@@ -243,7 +257,7 @@ class Bounded(io.RawIOBase):
         sock: A connected socket.
         deadline: time.monotonic() value every read ends by, so an answer
             that drips in byte by byte is cut as well.
-        limit: The most bytes to read, status and headers included.
+        limit: The most bytes to read.
     """
 
     def __init__(self, sock, deadline: float, limit: int):
@@ -271,20 +285,23 @@ class Wire:
     Args:
         sock: A connected socket.
         deadline: See Bounded.
-        limit: See Bounded.
+        limit: See Bounded; it holds until allow() raises it.
     """
 
     def __init__(self, sock, deadline: float, limit: int):
         self.sock = sock
         self.deadline = deadline
-        self.limit = limit
+        self.reader = Bounded(sock, deadline, limit)
+
+    def allow(self, count: int) -> None:
+        self.reader.left += count
 
     def sendall(self, data: bytes) -> None:
         self.sock.settimeout(seconds_left(self.deadline))
         self.sock.sendall(data)
 
     def makefile(self, _mode: str) -> io.BufferedReader:
-        return io.BufferedReader(Bounded(self.sock, self.deadline, self.limit))
+        return io.BufferedReader(self.reader)
 
     def close(self) -> None:
         """Leaves the socket to exchange(), since http.client closes it before the answer is read."""
@@ -329,7 +346,7 @@ def connected(network: Network, target: Target, deadline: float):
         checked before a byte is sent.
     """
     found = checked_addresses(network, target, deadline)
-    sock = dialled(network, found, target.port, deadline)
+    sock = dialled(network, found[:ADDRESSES], target.port, deadline)
     try:
         if not network.public(sock.getpeername()[0]):
             raise Unanswered("an address that is not public")
@@ -370,7 +387,7 @@ def exchange(network: Network, call: Call, head_bytes: int, deadline: float) -> 
     target = target_of(call.url)
     try:
         with contextlib.closing(connected(network, target, deadline)) as sock:
-            return answer(Wire(sock, deadline, head_bytes + call.body_bytes), target, call)
+            return answer(Wire(sock, deadline, head_bytes), target, call)
     except TimeoutError:
         raise Unanswered("no answer in time") from None
     except ssl.SSLError:
@@ -385,4 +402,5 @@ def answer(wire: Wire, target: Target, call: Call) -> Reply:
     headers = {"Host": target.authority(), "User-Agent": AGENT, "Accept": "*/*", "Connection": "close"}
     connection.request(call.method, target.path, headers={**headers, **call.headers})
     with contextlib.closing(connection.getresponse()) as response:
-        return Reply(response.status, response.headers, response.read() if call.body_bytes else b"")
+        wire.allow(call.body_bytes)
+        return Reply(call.url, response.status, response.headers, response.read() if call.body_bytes else b"")

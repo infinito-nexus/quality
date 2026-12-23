@@ -8,13 +8,13 @@ from quality.online.network import Call, NoEntry, Unanswered, host_of, literal
 from quality.ruledata import require
 
 HTTP = b"http"
-URL = re.compile(r"https?://(?:(?<=[/=])https?://|(?!https?://)[^\s<>'\"`\]|])+")
+LONGEST = 2048
+URL = re.compile(r"https?://(?:(?<=[/=])https?://|(?!https?://)[^\s<>'\"`\]|]){1,%d}" % LONGEST)
 ESCAPED_END = re.compile(r"\\[nrt\"'\\]")
 PLACEHOLDER = re.compile("[{}$*^\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
 SENTENCE_END = ".,;:?"
 EMPHASIS = "*"
 EXAMPLE = "example"
-LONGEST = 2048
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class Place:
     Args:
         path: File of the snapshot.
         line: Line of the target in it.
-        host: The host that is asked.
+        host: The host that is asked, empty for one that cannot be.
         target: What it is asked for, equal for equal questions.
     """
 
@@ -71,44 +71,50 @@ def public_name(host: str, reserved: list) -> bool:
     return len(labels) > 1 and labels[0] != EXAMPLE and not labels[-1].isdigit() and below.isdisjoint(reserved)
 
 
-def literal_url(text: str, before: str) -> str | None:
+def literal_url(text: str, emphasised: bool) -> str | None:
     """
     Args:
         text: One match of URL.
-        before: The line in front of it. An asterisk in it makes one that
-            ends the URL close an emphasis; without it the URL is a pattern.
+        emphasised: Whether an asterisk stands in front of it, so one that
+            ends the URL closes an emphasis; else the URL is a pattern.
 
     Returns:
         The URL without its fragment, the escaped line break or quote that
         ends it in source code and the punctuation and markup behind it, or
-        None for a pattern or a placeholder.
+        None for a pattern or a placeholder. One over LONGEST characters
+        stays as it is, cut somewhere behind them.
     """
     escape = ESCAPED_END.search(text)
-    whole = enclosed(text if escape is None else text[: escape.start()])
-    if whole is None:
-        return None
-    url = whole.rstrip(SENTENCE_END + (EMPHASIS if EMPHASIS in before else "")).partition("#")[0]
-    return None if PLACEHOLDER.search(url) or len(url) > LONGEST else url
+    url = (text if escape is None else text[: escape.start()]).partition("#")[0]
+    if len(url) <= LONGEST:
+        whole = enclosed(url)
+        if whole is None:
+            return None
+        url = whole.rstrip(SENTENCE_END + (EMPHASIS if emphasised else ""))
+    return None if PLACEHOLDER.search(url) else url
 
 
-def link_of(text: str, before: str, reserved: list) -> tuple | None:
+def link_of(text: str, emphasised: bool, reserved: list) -> tuple | None:
     """
     Args:
         text: One match of URL.
-        before: See literal_url().
+        emphasised: See literal_url().
         reserved: See public_name().
 
     Returns:
-        (host, URL), or None for text that is no literal URL of a public
-        host.
+        (host, URL), the host empty for a name the DNS cannot hold, or None
+        for text that is no literal URL of a public host.
     """
-    url = literal_url(text, before)
+    url = literal_url(text, emphasised)
     if url is None:
         return None
     try:
-        host = host_of(urlsplit(url))
-    except (ValueError, Unanswered):
+        parts = urlsplit(url)
+        host = host_of(parts)
+    except ValueError:
         return None
+    except Unanswered:
+        return ("", url) if "." in parts.hostname.strip(".") else None
     return (host, url) if public_name(host, reserved) else None
 
 
@@ -129,7 +135,8 @@ def link_places(item, snapshot) -> list:
         if data is None or HTTP not in data:
             continue
         for row, line in enumerate(data.decode("utf-8", "replace").split("\n"), start=1):
-            links = (link_of(match.group(), line[: match.start()], reserved) for match in URL.finditer(line))
+            star = line.find(EMPHASIS)
+            links = (link_of(match.group(), 0 <= star < match.start(), reserved) for match in URL.finditer(line))
             found += [Place(path, row, *link) for link in dict.fromkeys(links) if link is not None]
     return found
 
@@ -145,6 +152,8 @@ def link_judge(client: Client, _item):
     """
 
     def judge(url: str) -> bool:
+        if len(url) > LONGEST:
+            raise Unanswered(f"an address over {LONGEST} characters")
         try:
             return served(lambda method: client.follow(Call(method, url, {}, 0)))
         except NoEntry:

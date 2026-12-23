@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -142,7 +143,7 @@ def test_token_service_is_checked_like_any_other_address(serve, realm: str):
     assert {line.split(" ")[1] for line in site.asked} == {MANIFEST}
 
 
-@pytest.mark.parametrize("answer", [(403, {}, b""), (200, {}, b"no json"), (200, {}, b"[]"), (200, {}, b'{"token": 1}'), (200, {}, b'{"token": "a\\r\\nX: y"}')])
+@pytest.mark.parametrize("answer", [(403, {}, b""), (200, {}, b"no json"), (200, {}, b"[]"), (200, {}, b'{"token": 1}'), (200, {}, b'{"token": "a\\r\\nX: y"}'), (200, {}, b'{"token": "' + b"a" * 60000 + b'"}')])
 def test_registry_that_wants_a_login_gives_no_verdict(serve, answer: tuple):
     site = serve({MANIFEST: guarded("https://auth.test/token", FOUND), "auth.test/token?scope=repository%3Ateam%2Fapp%3Apull&service=registry.test": answer})
     with pytest.raises(Unanswered, match="401"):
@@ -155,12 +156,29 @@ def test_answer_that_says_nothing_about_the_image_is_no_verdict(serve, status: i
         served(serve({MANIFEST: (status, {}, b"")}), APP)
 
 
-@pytest.mark.parametrize("image", [Image("registry.test", "../../admin", "1"), Image("registry.test", "app", "1?x=y"), Image("registry.test", "Team/App", "1")])
+@pytest.mark.parametrize("image", [Image("registry.test", "../../admin", "1"), Image("registry.test", "app", "1?x=y"), Image("registry.test", "Team/App", "1"), Image("registry.test?\ud800", "app", "1"), Image("reader@registry.test", "app", "1")])
 def test_malformed_reference_is_never_asked(serve, image: Image):
     site = serve({})
     with pytest.raises(Unanswered):
         served(site, image)
     assert site.asked == []
+
+
+@pytest.mark.parametrize("challenge", ["Bearer " + "a" * 60000, "Bearer " + 'a="' * 20000, "Bearer " + 'realm="https://auth.test/token",' * 1000])
+def test_endless_challenge_costs_no_time_and_gives_no_verdict(serve, challenge: str):
+    site = serve({MANIFEST: (401, {"WWW-Authenticate": challenge}, b"")})
+    started = time.monotonic()
+    with pytest.raises(Unanswered, match="401"):
+        served(site, APP)
+    assert time.monotonic() - started < 3
+
+
+def test_token_never_goes_to_a_registry_that_asked_for_none(serve):
+    away = (307, {"Location": "https://other.test/v2/app"}, b"")
+    site = serve({MANIFEST: away, "other.test/v2/app": guarded("https://auth.test/token", FOUND)})
+    with pytest.raises(Unanswered, match="401"):
+        served(site, APP)
+    assert not any("auth.test" in line for line in site.asked)
 
 
 def test_digest_is_right_only_where_no_tag_names_a_version(serve):
@@ -174,7 +192,7 @@ def test_version_tag_on_a_later_page_counts(serve):
     assert digest_is_right(serve({TAGS: first, "registry.test/v2/team/app/tags/list?last=main&n=1000": tags("v2.0")})) is False
 
 
-@pytest.mark.parametrize("page", ["https://other.test/v2/team/app/tags/list?n=1", "/v2/team/other/tags/list?n=1", "http://registry.test/v2/team/app/tags/list?n=1"])
+@pytest.mark.parametrize("page", ["https://other.test/v2/team/app/tags/list?n=1", "/v2/team/other/tags/list?n=1", "http://registry.test/v2/team/app/tags/list?n=1", "https://[/"])
 def test_later_page_of_another_image_gives_no_verdict(serve, page: str):
     site = serve({TAGS: (200, {"Link": f'<{page}>; rel="next"'}, tags("main")[2])})
     with pytest.raises(Unanswered):
