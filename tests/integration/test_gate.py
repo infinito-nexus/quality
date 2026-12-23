@@ -14,6 +14,17 @@ F401 = rule_for("F401")
 F821 = rule_for("F821")
 INP001 = rule_for("INP001")
 FILLER = "".join(f"filler_{index} = {index}\n" for index in range(20))
+IGNORE = ".qualityignore.yml"
+COMMENTS = ".quality/comments.yml"
+S108 = rule_for("S108")
+TEMP = "A = '/tmp/a'\n"
+WAIVED_TEMP = f"A = '/tmp/a'  # nocheck: {S108} -- documented\n"
+OTHER_TEMP = "B = '/tmp/b'\n"
+FOLDER_TEMP = f"# nocheck: {S108} -- documented\n"
+
+
+def ignored_temp(path: str) -> str:
+    return f"- rule: {S108}\n  paths: [{path}]\n  reason: documented\n"
 
 
 def assert_clean(result) -> None:
@@ -299,3 +310,54 @@ def test_architecture_skips_a_javascript_clone_at_the_base(target):
     target.advance("base")
     assert architecture(target.judge("base", "--json")) == (100, [])
     assert architecture(target.check("--all", "--json")) == (None, CLONE_FRAGMENTS)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "found"),
+    [
+        ({"a.py": WAIVED_TEMP}, {"a.py": WAIVED_TEMP + OTHER_TEMP}, [("a.py", 2)]),
+        ({"a.py": WAIVED_TEMP}, {"a.py": TEMP}, [("a.py", 1)]),
+        ({"a.py": WAIVED_TEMP + OTHER_TEMP}, {"a.py": f"{WAIVED_TEMP}{OTHER_TEMP}C = 1\n"}, []),
+        ({IGNORE: ignored_temp("a.py"), "a.py": TEMP}, {IGNORE: None, "a.py": WAIVED_TEMP + OTHER_TEMP}, [("a.py", 2)]),
+        ({IGNORE: ignored_temp("a.py"), "a.py": TEMP}, {IGNORE: None, "a.py": f"{TEMP}C = 1\n"}, [("a.py", 1)]),
+        ({"d/.nocheck": FOLDER_TEMP, "d/a.py": TEMP}, {"d/.nocheck": None, "d/a.py": WAIVED_TEMP + OTHER_TEMP}, [("d/a.py", 2)]),
+        ({"d/.nocheck": FOLDER_TEMP, "d/a.py": TEMP}, {"d/a.py": None, "e/a.py": TEMP}, [("e/a.py", 1)]),
+        (
+            {IGNORE: ignored_temp("a.py"), "a.py": f"{TEMP}C = 1\n"},
+            {IGNORE: ignored_temp("b.py"), "a.py": None, "b.py": f"{TEMP}C = 1\n", "c.py": TEMP},
+            [("c.py", 1)],
+        ),
+        (
+            {COMMENTS: "directive: []\n", "a.py": WAIVED_TEMP},
+            {COMMENTS: "directives: []\n", "a.py": WAIVED_TEMP + OTHER_TEMP},
+            [("a.py", 2)],
+        ),
+        ({"a.py": TEMP}, {"a.py": WAIVED_TEMP + OTHER_TEMP}, []),
+        ({"a.py": TEMP}, {"a.py": WAIVED_TEMP + OTHER_TEMP * 2}, [("a.py", 3)]),
+    ],
+    ids=[
+        "new one beside a waived one",
+        "nocheck removed",
+        "old one beside a waived one",
+        "waiver moved from the ignore file to the line",
+        "ignore entry removed",
+        "waiver moved from the folder to the line",
+        "file moved out of its waived folder",
+        "file moved with its waiver, its line copied",
+        "directives of the old side unreadable",
+        "one waived and one added",
+        "one waived and two added",
+    ],
+)
+def test_a_waived_finding_of_the_old_side_makes_no_other_one_old(target, mode, before, after, found):
+    target.write("seed.py", "x = 1\n")
+    for path, text in before.items():
+        target.write(path, text)
+    target.start_feature(mode)
+    for path, text in after.items():
+        if text is None:
+            (target.path / path).unlink()
+        else:
+            target.write(path, text)
+    target.advance(mode)
+    assert [(finding["path"], finding["line"]) for finding in report(target.judge(mode, "--json"))["findings"]] == found

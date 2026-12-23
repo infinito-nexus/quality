@@ -128,7 +128,8 @@ class Baseline:
 def baseline_of(hits: list, renames: dict) -> Baseline:
     """
     Args:
-        hits: Findings of that side, unsuppressed.
+        hits: Findings of that side that neither its own waivers nor the
+            entries of the head side clear.
         renames: Map of base path to head path.
 
     Returns:

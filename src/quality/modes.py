@@ -28,8 +28,7 @@ from quality.environment import (
 from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
-from quality.ignorefile import audit_lines, folder_entries, refuse_stale, stale_names
-from quality.ignorefile import parse as parse_ignore
+from quality.ignorefile import audit_lines, refuse_stale, stale_names
 from quality.legal import index, registry
 from quality.legal.checks import split_unchecked, unchecked_notes
 from quality.optout import checked_entries, not_covered_notes, switch_off
@@ -59,7 +58,14 @@ from quality.snapshot import (
     materialize,
     refuse_control_names,
 )
-from quality.waivers import base_side_entries, finding_notes, hard_waivers, suppressed
+from quality.waivers import (
+    base_side_entries,
+    finding_notes,
+    hard_waivers,
+    side_entries,
+    suppressed,
+    unwaived,
+)
 
 FAST = "fast"
 FAST_TIER = (FAST,)
@@ -312,30 +318,11 @@ def parent_baseline(session: Session, plan: Plan, parent: str, index: int):
     }
     wanted |= {change.old_path for change in plan.changes if change.old_path}
     paths = sorted(path for path in wanted if path in snapshot.files)
-    hits = baseline_hits(session, snapshot, paths, plan) + session.structure(snapshot, plan_folders(plan), wanted) + bot_hits(session, snapshot, False)
-    return baseline_of(hits, {old: new for new, old in renames_back.items()})
-
-
-def baseline_hits(session: Session, snapshot: Snapshot, paths: list, plan: Plan) -> list:
-    """
-    Args:
-        session: The running check.
-        snapshot: Snapshot of one parent.
-        paths: Its files the plan touches.
-        plan: The plan with the ignore entries the head side applies.
-
-    Returns:
-        The parent's soft findings without changed_only ones, plus its unused
-        nochecks judged under the same ignore entries as the head side's.
-        Every rule runs, hard ones included.
-    """
     hits = session.collect(snapshot, paths, None, True)
-    try:
-        unused = suppressed(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, None))[1]
-    except QualityError as error:
-        session.notes.append(f"base side failed, so its unused nochecks are not judged: {error}")
-        unused = []
-    return without_changed_only([hit for hit in hits if not hit.rule.hard]) + unused
+    hits += session.structure(snapshot, plan_folders(plan), wanted) + bot_hits(session, snapshot, False)
+    kept, notes = unwaived(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries))
+    session.notes.extend(notes)
+    return baseline_of(kept, {old: new for new, old in renames_back.items()})
 
 
 def plan_folders(plan: Plan) -> list:
@@ -418,8 +405,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
     hits += session.structure(head, None, None) + bot_hits(session, head, True)
-    head_entries = parse_ignore(head.ignore_data(), session.data)
-    soft = head_entries + folder_entries(head.nocheck_data(), session.data)
+    head_entries, soft = side_entries(session.data, head)
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
     kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
     refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
@@ -441,8 +427,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     head = session.snapshot(repo.index_entries(), "head")
     merge_head = repo.merge_head()
     parents = [first_parent, merge_head] if merge_head else [first_parent]
-    entries = parse_ignore(head.ignore_data(), session.data)
-    soft = entries + folder_entries(head.nocheck_data(), session.data)
+    entries, soft = side_entries(session.data, head)
     plan = Plan(head, changes, parents, repo.staged_changes, soft, entries, lambda paths: repo.added_lines(first_parent, None, paths))
     return judged(session, plan, notes)
 
@@ -454,8 +439,7 @@ def check_base(session: Session, options: Options) -> Outcome:
     changes = repo.range_changes(base, "HEAD")
     head_tree = repo.tree_entries("HEAD")
     head = session.snapshot(head_tree, "head")
-    head_entries = parse_ignore(head.ignore_data(), session.data)
-    soft = head_entries + folder_entries(head.nocheck_data(), session.data)
+    head_entries, soft = side_entries(session.data, head)
     base_entries = base_side_entries(repo, session.data, base)
     notes = session.database_notes() + audit_lines(base_entries, head_entries) + session.pending_notes(ALL_TIERS)
 

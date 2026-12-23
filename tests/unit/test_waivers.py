@@ -226,7 +226,7 @@ def test_an_ignore_entry_naming_only_unwaivable_rules_is_never_stale():
     assert [entry.rule for entry in checked_entries(DATA, entries, {})] == [WAIVABLE]
 
 
-@pytest.mark.parametrize("content", [b"- rule: \xff\n", b"- rule: a\x00\n"], ids=["invalid UTF-8", "NUL"])
+@pytest.mark.parametrize("content", [b"- rule: \xff\n", b"- rule: a\x00\n", b"[" * 3000], ids=["invalid UTF-8", "NUL", "too deep"])
 def test_an_unreadable_ignore_file_names_no_waiver(content):
     assert entry_lines(content) == []
 
