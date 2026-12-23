@@ -6,6 +6,7 @@ MODULE_SUFFIXES = (".py", ".pyi", ".pyw")
 PACKAGE_STEM = "/__init__"
 SOURCE_FOLDER = "/src"
 OFFER = "__all__"
+DUNDER = re.compile(r"__\w+__")
 COMMENT_OR_CONTINUATION = re.compile(r"#[^\n]*|\\\r?\n")
 FROM_IMPORT = re.compile(
     r"(?m)^[ \t]*from[ \t]+(?=[.\w])(\.*)((?:\w[\w.]*)?)[ \t]+import\b[ \t]*(\([^()]*\)|[^\n;(]*)"
@@ -187,9 +188,11 @@ class Modules:
 
         Returns:
             Whether another file imports the name from there or a package
-            marker without `__all__` offers it; never for an import inside a
-            function or class. A module that reads the library of its own name
-            is not where another file finds that library.
+            marker offers it: any name without `__all__`, and beside `__all__`
+            only the likes of `__author__`, which no `__all__` lists. Never for
+            an import inside a function or class. A module that reads the
+            library of its own name is not where another file finds that
+            library.
         """
         if path not in self.statements:
             self.statements[path] = top_level_imports(self.snapshot.data(path))
@@ -198,4 +201,5 @@ class Modules:
             return False
         statement, name = found[end]
         takers = taken.get((module_path(path), name), set()) - read_modules(statement)
-        return bool(takers) or (not stated and self.package_part(path, statement, name))
+        unlisted = not stated or DUNDER.fullmatch(name) is not None
+        return bool(takers) or (unlisted and self.package_part(path, statement, name))
