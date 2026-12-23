@@ -5,6 +5,7 @@ import yaml
 
 from quality.gate import code_hit
 from quality.ruledata import require
+from quality.uniqueyaml import document
 
 FOLDER = ".github/workflows/"
 LOCAL_PREFIX = "./.github/workflows/"
@@ -29,10 +30,7 @@ def text_of(node) -> str:
 
 
 def composed(data: bytes):
-    try:
-        return yaml.compose(data.decode("utf-8", "replace"), Loader=yaml.SafeLoader)
-    except (yaml.YAMLError, RecursionError, ValueError, OverflowError):
-        return None
+    return document(data.decode("utf-8", "replace"))
 
 
 def cancels(root) -> bool:
@@ -45,11 +43,21 @@ def cancels(root) -> bool:
         but false.
     """
     node = entries(entries(root).get("concurrency")).get("cancel-in-progress")
-    return isinstance(node, yaml.ScalarNode) and yaml.safe_load(node.value) is not False
+    return isinstance(node, yaml.ScalarNode) and node.value.lower() != "false"
 
 
 def jobs_of(root) -> dict:
-    return {job_id: entries(job) for job_id, job in entries(entries(root).get("jobs")).items() if isinstance(job, yaml.MappingNode)}
+    """
+    Args:
+        root: Root node of a workflow.
+
+    Returns:
+        Job id to the entries of each job, which a job and its aliases
+        share.
+    """
+    jobs = {job_id: job for job_id, job in entries(entries(root).get("jobs")).items() if isinstance(job, yaml.MappingNode)}
+    read = {node: entries(node) for node in set(jobs.values())}
+    return {job_id: read[job] for job_id, job in jobs.items()}
 
 
 def cancellable(documents: dict) -> set:

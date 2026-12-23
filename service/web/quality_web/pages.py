@@ -1,5 +1,6 @@
 import base64
 import json
+import time
 from importlib.metadata import version
 from urllib.parse import urlsplit
 
@@ -239,8 +240,12 @@ def show_report(spool, job_id):
         job_id: Id from the report link.
 
     Returns:
-        The report or pending page; runs only while the caller holds one of the limits.report_renders slots.
+        The report or pending page; runs only while the caller holds one of the limits.report_renders slots. A report
+        older than limits.retention_hours is gone, though its file stays until the launcher runs again.
     """
+    if outlived(spool.stamp(job_id)):
+        quality()["pages"].forget(job_id)
+        abort(404)
     size = spool.stored(job_id)
     if size is not None:
         count_report_view(size)
@@ -253,6 +258,11 @@ def show_report(spool, job_id):
         return build_page(spool, job_id, size)
     key = (job_id, stamp, g.language, g.explicit, json.dumps(current_user(), sort_keys=True))
     return quality()["pages"].page(key, stamp[1] / 1e9, lambda: build_page(spool, job_id, size))
+
+
+def outlived(stamp):
+    hours = quality()["settings"]["limits"]["retention_hours"]
+    return stamp is not None and stamp[1] / 1e9 < time.time() - hours * 3600
 
 
 def build_page(spool, job_id, size):
@@ -291,6 +301,16 @@ def require_login():
         abort(404)
 
 
+def refuse_embedded():
+    """
+    Raises:
+        HTTPException: 403 when the browser says that an image, a frame or a script asks. A foreign page could use up a
+            person's hourly limit that way.
+    """
+    if request.headers.get("Sec-Fetch-Dest") not in (None, "document"):
+        abort(403)
+
+
 def within_hourly_limit(kind):
     """
     Args:
@@ -306,6 +326,7 @@ def within_hourly_limit(kind):
 @pages.get("/account/login")
 def login():
     require_login()
+    refuse_embedded()
     if not within_hourly_limit("login"):
         abort(429)
     flow_id, url = quality()["login"].start()
@@ -337,6 +358,7 @@ def callback():
 @pages.get("/account/logout")
 def logout():
     require_login()
+    refuse_embedded()
     signed_in = current_user() is not None
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
     if not signed_in and not within_hourly_limit("logout"):

@@ -157,6 +157,16 @@ def test_a_new_script_that_sources_an_unchanged_one_counts_only_its_own_findings
     assert findings_of_rule(result, "coding.shell-lint") == [("scripts/setup/run.sh", 4)]
 
 
+def test_a_name_only_the_library_beside_the_script_uses_is_no_unused_one(target, mode):
+    target.write("scripts/lib.sh", "#!/bin/bash\nprintf '%s\\n' \"$NAME\"\n")
+    target.start_feature(mode)
+    sourcing = "# shellcheck source=SCRIPTDIR/lib.sh\nsource \"$(dirname \"$0\")/lib.sh\"\n"
+    target.write("scripts/run.sh", f"#!/bin/bash\nNAME=run\nOTHER=run\n{sourcing}")
+    target.advance(mode)
+    result = target.judge(mode, "--json")
+    assert findings_of_rule(result, "coding.shell-lint") == [("scripts/run.sh", 3)]
+
+
 def test_shell_lint_keeps_the_findings_of_every_command_past_the_file_cap(target):
     names = [f"s{index:02d}.sh" for index in range(30)]
     for name in names:

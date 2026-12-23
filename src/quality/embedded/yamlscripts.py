@@ -3,6 +3,7 @@ import re
 import yaml
 
 from quality.embedded.workflow import first_visit, mapping_items, mapping_value, scalar
+from quality.uniqueyaml import composed
 
 SCRIPT_KEYS = frozenset({"run", "shell", "command", "script", "raw", "win_shell", "cmd", "entrypoint"})
 ARGV_KEY = "argv"
@@ -24,13 +25,9 @@ def script_nodes(data: bytes, keyed: bool) -> list:
         from the key; labels name the mapping keys above it and each list
         item by its `name` or position. Each mapping is walked once.
     """
-    try:
-        roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
-    except yaml.YAMLError:
-        return []
     found = []
     seen = set()
-    for index, root in enumerate(roots):
+    for index, root in enumerate(composed(data)):
         walk_scripts(root, (str(index),) if index else (), seen, found, keyed)
     return found
 

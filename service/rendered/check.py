@@ -134,7 +134,7 @@ async def check(before: Path | None, after: Path, out: Path) -> dict:
     kept = {name: os.environ[name] for name in KEPT_VARIABLES if name in os.environ}
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(chromium_sandbox=os.geteuid() != 0, env=kept)
+            browser = await playwright.chromium.launch(chromium_sandbox=True, env=kept)
         except Error as error:
             raise NoBrowser(str(error).partition("\n")[0]) from error
         old = {} if before is None else await judged_side(browser, before, out, "before")
@@ -172,6 +172,8 @@ def main(argv: list) -> int:
     parser.add_argument("--after", type=Path, required=True, metavar="DIR", help="pages after the change")
     parser.add_argument("--out", type=Path, required=True, metavar="DIR", help="folder to create for pictures and reports")
     args = parser.parse_args(argv)
+    if os.geteuid() == 0:
+        parser.error("as root the browser runs without its sandbox; run it as a normal user")
     if "QUALITY_AXE" not in os.environ:
         parser.error("QUALITY_AXE is not set; run it in `nix develop .#rendered`")
     for name, folder in (("--before", args.before), ("--after", args.after)):
@@ -179,13 +181,12 @@ def main(argv: list) -> int:
             parser.error(f"{name} {folder} holds no HTML page; pass the folder of the rendered pages")
     try:
         leave_network()
-        args.out.mkdir(parents=True)
-    except FileExistsError:
-        parser.error(f"--out {args.out} exists; name a new folder")
     except OSError as error:
-        parser.error(f"cannot leave the network ({error.strerror}); run it under `sudo unshare --net`")
-    if os.geteuid() == 0:
-        print("check: the browser runs without its sandbox as root; run it as a normal user for pages you do not trust", file=sys.stderr)
+        parser.error(f"cannot leave the network ({error.strerror}); run it on a machine that allows unprivileged user namespaces, the sandbox of the browser needs them too")
+    try:
+        args.out.mkdir(parents=True)
+    except OSError as error:
+        parser.error(f"cannot create --out {args.out} ({error.strerror}); name a new folder")
     try:
         report = asyncio.run(check(args.before, args.after, args.out))
     except NoBrowser as error:

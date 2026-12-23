@@ -4,7 +4,13 @@ import pytest
 
 from quality import QualityError
 from quality.gate import Hit
-from quality.ignorefile import audit_lines, parse, split_ignored, stale_names
+from quality.ignorefile import (
+    audit_lines,
+    parse,
+    refuse_stale,
+    split_ignored,
+    stale_names,
+)
 from quality.linearglob import GlobSpec
 from quality.ruledata import load, locate
 
@@ -24,6 +30,14 @@ def hit(rule_id: str, path: str) -> Hit:
 def test_parse_absent_and_empty_files():
     assert parse(None, DATA) == []
     assert parse(b"", DATA) == []
+
+
+def test_every_stale_entry_is_named_at_once():
+    entries = parse(f"- rule: {SOFT}\n  reason: one\n- rule: {HARD}\n  paths: [a.py]\n  reason: two\n".encode(), DATA)
+    refuse_stale([])
+    with pytest.raises(QualityError) as refused:
+        refuse_stale(entries)
+    assert [part.partition(": ")[2] for part in str(refused.value).split("; ")] == [f"rule={SOFT} paths=[] reason=one", f"rule={HARD} paths=['a.py'] reason=two"]
 
 
 def test_parse_entry_fields():

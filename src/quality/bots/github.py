@@ -15,7 +15,7 @@ SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?([^@/:]+):")
 GITHUB_HOST = "github.com"
 READ = "GET"
 API_WHERE = "bots.yml api"
-UNREADABLE = (403, 404)
+UNREADABLE = (403, 404, 409)
 PAGE_SIZE = 100
 
 
@@ -217,13 +217,25 @@ def read(github, path: str) -> tuple:
         path: API path below the root.
 
     Returns:
-        (document, None) on success, or (None, reason) when GitHub answers 403
-        or 404, so the caller reports not_covered and never a pass.
+        (document, None) on success, or (None, reason) when GitHub answers
+        with a status of UNREADABLE, so the caller reports not_covered and
+        never a pass.
 
     Raises:
         QualityError: GitHub answered with another failure.
     """
-    response = github.get(path)
+    return readable(github.get(path), path)
+
+
+def readable(response: Response, path: str) -> tuple:
+    """
+    Args:
+        response: The answer to a GET.
+        path: Its API path.
+
+    Returns:
+        What read() returns for that answer.
+    """
     failure = f"GitHub answered {response.status} for GET {path.split('?', 1)[0]}"
     if response.status in UNREADABLE:
         return None, failure

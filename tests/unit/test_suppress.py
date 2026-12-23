@@ -100,6 +100,20 @@ def test_python_comments_survive_a_broken_file():
     assert python_comments(b'# first\nx = "open\n(') == {1: "# first"}
 
 
+@pytest.mark.parametrize(
+    ("source", "comments"),
+    [
+        ("# coding: latin-1\nx = 1  # gr\xfcn\n".encode("latin-1"), {1: "# coding: latin-1", 2: "# gr\ufffdn"}),
+        ("\ufeffx = 1  # gr\xfcn\n".encode(), {1: "# gr\xfcn"}),
+        (b"# coding: rot13\nx = 1  # nocheck\n", {}),
+        (b"# coding: no-such-one\nx = 1  # nocheck\n", {}),
+    ],
+    ids=["latin", "byte-order-mark", "no-text-encoding", "unknown"],
+)
+def test_python_comments_read_like_the_lines_they_stand_on(source, comments):
+    assert python_comments(source) == comments
+
+
 def test_python_comments_survive_undecodable_bytes():
     assert python_comments(b'# first\nx = 1\ny = "caf\xe9"\n# later\n').get(1) == "# first"
     assert python_comments(b'x = "caf\xe9"  # hidden\n') == {}

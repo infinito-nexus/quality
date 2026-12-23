@@ -13,6 +13,7 @@ from quality.embedded.workflow import (
 from quality.embedded.yamlscripts import script_key
 from quality.generic.source.commands import Word, called_values, commands_of
 from quality.kinds import mask_jinja
+from quality.uniqueyaml import composed
 
 COMMAND_KEYS = frozenset({"command", "shell", "raw", "entrypoint"})
 ARGV, SCRIPT, ARGUMENTS, EXECUTABLE, INPUT, IMAGE = "argv", "cmd", "args", "executable", "stdin", "image"
@@ -55,10 +56,7 @@ def tasks(data: bytes) -> list:
         an Ansible module prefix dropped, whose value is a text, a list or a
         mapping with `cmd` or `argv`. Each node is walked once.
     """
-    try:
-        pending = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
-    except (yaml.YAMLError, RecursionError):
-        return []
+    pending = composed(data)
     found, seen = [], set()
     while pending:
         node = pending.pop()

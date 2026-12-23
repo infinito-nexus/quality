@@ -74,22 +74,24 @@ def switch_off(collector, snapshot) -> dict:
     return disabled
 
 
-def checked_entries(data: RuleData, entries: list, disabled: dict) -> list:
+def checked_entries(data: RuleData, entries: list, disabled: dict, unjudged: set) -> list:
     """
     Args:
         data: Rule data of the run, before any tool was switched off.
         entries: The checked side's ignore entries.
         disabled: Tools the repository switched off, with their reasons.
+        unjudged: Ids of the rules that judge nothing in this repository.
 
     Returns:
-        The entries whose rules all ran: --rule kept them and none of them
-        is enforced by switched-off or missing tools only, so an unused one
-        is stale. A group with one such member, or with an online rule among
-        its members, is left out, since the finding it waives may be that
-        member's. An entry naming a rule that refuses waivers is left out:
-        the refused-waiver check reports it instead; a group name stays in.
+        The entries whose rules all ran: --rule kept them, none of them is
+        unjudged or enforced by switched-off or missing tools only, so an
+        unused one is stale. A group with one such member, or with an online
+        rule among its members, is left out, since the finding it waives may
+        be that member's. An entry naming a rule that refuses waivers is left
+        out: the refused-waiver check reports it instead; a group name stays
+        in.
     """
-    quiet = silenced(data, disabled) | {rule.id for rule in data.rules if rule.tier == ONLINE}
+    quiet = silenced(data, disabled) | unjudged | {rule.id for rule in data.rules if rule.tier == ONLINE}
     refused = data.unwaivable_ids()
     checked = []
     for entry in entries:

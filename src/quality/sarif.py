@@ -56,7 +56,7 @@ def level_of(severity: str) -> str:
 
 
 def location(path: str, line: int) -> dict:
-    artifact = {"uri": quote(path, safe="/"), "uriBaseId": SOURCE_ROOT}
+    artifact = {"uri": quote(path, safe="/", errors="surrogateescape"), "uriBaseId": SOURCE_ROOT}
     return {"physicalLocation": {"artifactLocation": artifact, "region": {"startLine": line}}}
 
 

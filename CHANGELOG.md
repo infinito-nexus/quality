@@ -11,6 +11,10 @@ Added:
 - Score: *quality check* measures the UX value of a change people see
 - Review: lens *ux* takes the agent's judgement and refuses a wrong answer
 - Release: `make rendered` compares pages by picture, axe-core and layout
+- Export: *quality export agents* writes the common part of *AGENTS.md*
+- Rules: *repo.agents.\** checks that part, the locks of branches and version tags, open secrets and labels
+- Rules: *convention.branch-name* knows six prefixes, *cloud/* is none of them
+- Rules: those on test files know the tests an Ansible role holds in its *tests/*
 
 Fixed:
 
@@ -20,6 +24,20 @@ Fixed:
 - Audit: `prepare` creates its run folder through the output directory it checked
 - Rules: a comment mark inside a string hides no line of an inline script or style
 - Rules: a regex of `.quality/comments.yml` that only Rust refuses is named with its key
+- Rules: a Python file in another encoding stops no check, its nochecks count
+- Rules: YAML more than 100 levels deep or with an endless alias is a finding, not an internal error
+- Waivers: an entry or a nocheck of a GitHub bot rule is not stale outside GitHub
+- Waivers: a check names every stale entry at once, not only the first
+- Tools: the quick ones may run 300 s instead of 60 or 120 s, so a busy machine kills none
+- Rules: *clean.default-value* takes about half the time on Python files
+- Review: lens *ux* refuses a message that holds a link, a tag or an @name
+- Release: `make rendered` refuses root, where the browser has no sandbox
+- Launcher: a job whose place in the queue is taken fails alone
+- SARIF: a file whose name is no UTF-8 is written like any other
+
+Upgrade notes:
+
+- From v1.5.0 or older: grant the job that calls *quality.yml* the permissions `actions: read`, `contents: read` and `security-events: write`, else the run ends as `startup_failure` without a failed check
 
 ## [1.7.0] - 2026-12-21
 

@@ -6,7 +6,7 @@ import yaml
 
 from quality import QualityError
 from quality.declared import pinfile
-from quality.uniqueyaml import Merged
+from quality.uniqueyaml import Merged, TooDeep, roots_of
 
 DOCKERFILE = "dockerfile"
 COMPOSE = "compose"
@@ -316,12 +316,12 @@ def yaml_nodes(scanned: Scanned, patterns: tuple) -> list:
     """
     seen, merged = set(), Merged(scanned.path)
     try:
-        documents = list(yaml.compose_all(scanned.masked, Loader=yaml.SafeLoader))
-        return [found for document in documents for found in walked(document, (), patterns, seen, merged)]
+        documents = roots_of(scanned.masked, yaml.SafeLoader)
+    except TooDeep:
+        raise QualityError(f"{scanned.path} nests too deep to parse") from None
     except yaml.YAMLError:
         return []
-    except RecursionError:
-        raise QualityError(f"{scanned.path} nests too deep to parse") from None
+    return [found for document in documents for found in walked(document, (), patterns, seen, merged)]
 
 
 def matches(keys: tuple, pattern: tuple) -> bool:

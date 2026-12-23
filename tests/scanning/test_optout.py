@@ -44,15 +44,21 @@ def test_a_switched_off_tool_loses_every_binding_and_the_others_keep_theirs():
 
 def test_an_ignore_entry_of_a_switched_off_tool_is_not_judged_stale():
     entries = parse_ignore(b"- rule: security.static-analysis\n  reason: x\n- rule: coding.unused-import\n  reason: y\n", DATA)
-    assert [entry.rule for entry in checked_entries(DATA, entries, {"semgrep": "off"})] == ["coding.unused-import"]
-    assert len(checked_entries(DATA, entries, {})) == 2
+    assert [entry.rule for entry in checked_entries(DATA, entries, {"semgrep": "off"}, set())] == ["coding.unused-import"]
+    assert len(checked_entries(DATA, entries, {}, set())) == 2
 
 
 def test_a_group_entry_whose_member_lost_its_only_tool_is_not_judged_stale():
     entries = parse_ignore(b"- rule: test\n  reason: x\n", DATA) + folder_entries({"": b"# nocheck: test -- y\n"}, DATA)
     assert [entry.rule for entry in entries] == ["test", "test"]
-    assert checked_entries(DATA, entries, {"passledger": "passledger not on PATH"}) == []
-    assert checked_entries(DATA, entries, {}) == entries
+    assert checked_entries(DATA, entries, {"passledger": "passledger not on PATH"}, set()) == []
+    assert checked_entries(DATA, entries, {}, set()) == entries
+
+
+def test_an_entry_of_a_rule_that_judges_nothing_here_is_not_judged_stale():
+    entries = parse_ignore(b"- rule: repo.bots.missing-config\n  reason: x\n- rule: coding.unused-import\n  reason: y\n", DATA)
+    assert checked_entries(DATA, entries, {}, {"repo.bots.missing-config"}) == entries[1:]
+    assert checked_entries(DATA, entries, {}, set()) == entries
 
 
 def test_silenced_names_the_rules_only_disabled_tools_enforce():

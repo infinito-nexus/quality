@@ -1,3 +1,5 @@
+import contextlib
+import re
 from collections import Counter
 from collections.abc import Hashable
 
@@ -9,8 +11,127 @@ MERGE_TAG = "tag:yaml.org,2002:merge"
 VALUE_TAG = "tag:yaml.org,2002:value"
 TEXT_TAG = "tag:yaml.org,2002:str"
 MERGED_PAIRS = 1_000_000
-UNREADABLE = (yaml.YAMLError, RecursionError, ValueError, OverflowError)
+UNTAKEN = (ValueError, OverflowError)
 YAML_LOADER = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
+DEEPEST = 100
+INDICATORS = re.compile(rb"[\0 ?:-]+")
+
+
+class TooDeep(yaml.YAMLError):
+    pass
+
+
+def too_deep(data) -> bool:
+    """
+    Args:
+        data: YAML text or bytes.
+
+    Returns:
+        Whether it nests more than DEEPEST levels. A bracket opens at
+        most two levels and so does a column of indentation, so most
+        files need no parser; the events of the others are counted,
+        which takes no stack. libyaml refuses some text that PyYAML
+        reads, so the slower reader counts what the fast one refuses.
+    """
+    raw = data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data
+    column = max(map(len, INDICATORS.findall(raw)), default=0)
+    if 2 * (raw.count(b"[") + raw.count(b"{") + column + 1) <= DEEPEST:
+        return False
+    for loader in (YAML_LOADER, yaml.SafeLoader):
+        with contextlib.suppress(yaml.YAMLError):
+            return passes_deepest(data, loader)
+    return False
+
+
+def passes_deepest(data, loader: type) -> bool:
+    level = 0
+    for event in yaml.parse(data, Loader=loader):
+        if isinstance(event, yaml.CollectionStartEvent):
+            level += 1
+            if level > DEEPEST:
+                return True
+        elif isinstance(event, yaml.CollectionEndEvent):
+            level -= 1
+    return False
+
+
+def guarded(read, data):
+    """
+    Args:
+        read: Takes the data and parses it.
+        data: YAML text or bytes.
+
+    Returns:
+        What read returns.
+
+    Raises:
+        TooDeep: The text nests more than DEEPEST levels.
+        yaml.YAMLError: It is no valid YAML or holds a value no reader
+            takes, such as an impossible date or escape.
+    """
+    try:
+        if too_deep(data):
+            raise TooDeep(f"nests more than {DEEPEST} levels")
+        return read(data)
+    except RecursionError:
+        raise TooDeep("nests deeper than Python follows") from None
+    except UNTAKEN as error:
+        raise yaml.YAMLError(f"no reader takes it: {type(error).__name__}") from error
+
+
+def roots_of(data, loader: type) -> list:
+    """
+    Args:
+        data: YAML text or bytes.
+        loader: The PyYAML loader that composes it.
+
+    Returns:
+        The root node of each document.
+
+    Raises:
+        TooDeep: The text, or its nodes once each alias stands for what it
+            names, nest more than DEEPEST levels.
+        yaml.YAMLError: See guarded() and height().
+    """
+    roots = guarded(lambda text: list(yaml.compose_all(text, Loader=loader)), data)
+    anchor = "&" if isinstance(data, str) else b"&"
+    if anchor in data and height(roots) > DEEPEST:
+        raise TooDeep(f"aliases nest more than {DEEPEST} levels")
+    return roots
+
+
+def height(roots: list) -> int:
+    """
+    Args:
+        roots: Composed YAML nodes, aliases shared.
+
+    Returns:
+        The sequences and mappings on the longest way down from one of
+        them.
+
+    Raises:
+        yaml.YAMLError: An alias names a node that holds it, a way without
+            end.
+    """
+    heights, above, waiting = {}, set(), [(root, False) for root in roots]
+    while waiting:
+        node, ready = waiting.pop()
+        if ready:
+            above.remove(id(node))
+            heights[id(node)] = 1 + max((heights[id(child)] for child in below(node)), default=0)
+        elif isinstance(node, yaml.ScalarNode):
+            heights[id(node)] = 0
+        elif id(node) in above:
+            raise yaml.YAMLError("an alias names a node that holds it")
+        elif id(node) not in heights:
+            above.add(id(node))
+            waiting.append((node, True))
+            waiting += [(child, False) for child in below(node)]
+    return max(heights.values(), default=0)
+
+
+def below(node) -> list:
+    return [part for pair in node.value for part in pair] if isinstance(node, yaml.MappingNode) else node.value
 
 
 class Merges:
@@ -271,12 +392,12 @@ def composed(text) -> list:
         text: YAML text or bytes.
 
     Returns:
-        The root node of each document, none where the text is no valid YAML
-        or nests too deep to parse.
+        The root node of each document, none where guarded() refuses the
+        text.
     """
     try:
-        return list(yaml.compose_all(text, Loader=yaml.SafeLoader))
-    except UNREADABLE:
+        return roots_of(text, yaml.SafeLoader)
+    except yaml.YAMLError:
         return []
 
 
@@ -302,10 +423,9 @@ def load_yaml(data):
         The loaded document.
 
     Raises:
-        yaml.YAMLError: The text is no valid YAML, or see
-            Merges.flatten_mapping().
+        yaml.YAMLError: See guarded() and Merges.flatten_mapping().
     """
-    return yaml.load(data, Loader=MergeLoader)
+    return guarded(lambda text: yaml.load(text, Loader=MergeLoader), data)
 
 
 def load_unique(data):
@@ -317,11 +437,7 @@ def load_unique(data):
         The loaded document.
 
     Raises:
-        yaml.YAMLError: The text is no valid YAML or a mapping at any level
-            repeats a key.
+        yaml.YAMLError: See guarded(), or a mapping at any level repeats a
+            key.
     """
-    loader = UniqueKeyLoader(data)
-    try:
-        return loader.get_single_data()
-    finally:
-        loader.dispose()
+    return guarded(lambda text: yaml.load(text, Loader=UniqueKeyLoader), data)

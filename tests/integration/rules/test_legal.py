@@ -118,10 +118,14 @@ def test_external_request_in_a_template(target, mode, line, expected):
     assert legal(document) == expected
 
 
+UNLICENSED = (50, 1, 0, [("legal.vendored-license", "vendor/lib", None)])
+OWN_WAIVER = {"vendor/lib/.nocheck": "# nocheck: legal.vendored-license -- ours\n"}
+
+
 @pytest.mark.parametrize(
     ("extra", "expected"),
-    [({"vendor/lib/LICENSE": MIT}, CLEAN), ({}, (50, 1, 0, [("legal.vendored-license", "vendor/lib", None)]))],
-    ids=["with-licence", "without-licence"],
+    [({"vendor/lib/LICENSE": MIT}, CLEAN), ({}, UNLICENSED), (OWN_WAIVER, UNLICENSED)],
+    ids=["with-licence", "without-licence", "waived-by-itself"],
 )
 def test_vendored_folder_needs_a_licence_file(target, mode, extra, expected):
     before = {**SEED, CONFIG: "vendored: [vendor/lib]\n"}

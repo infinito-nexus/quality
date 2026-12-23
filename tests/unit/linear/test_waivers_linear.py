@@ -12,7 +12,11 @@ RULE = "coding.unused-import"
 
 
 def hit(path: str) -> Hit:
-    rule = next(rule for rule in DATA.rules if rule.id == RULE)
+    return hit_of(RULE, path)
+
+
+def hit_of(rule_id: str, path: str) -> Hit:
+    rule = next(rule for rule in DATA.rules if rule.id == rule_id)
     return Hit(rule, path, 1, "", "", None, "", None, False, frozenset(), ())
 
 
@@ -60,6 +64,20 @@ def test_a_folder_waiver_leaves_the_findings_of_other_folders():
     entries = folder_entries({"a/b": f"# nocheck: {RULE} -- why\n".encode()}, DATA)
     hits = [hit("a/b/x.py"), hit("a/bc/x.py"), hit("a/x.py")]
     assert split_ignored(hits, entries, []) == (hits[1:], entries)
+
+
+def test_a_folder_waiver_covers_a_measure_of_the_folder_itself():
+    entries = folder_entries({"a/b": b"# nocheck: clean.folder-items -- why\n"}, DATA)
+    hits = [hit_of("clean.folder-items", path) for path in ("a/b", "a/b/c", "a", "a/bc")]
+    assert split_ignored(hits, entries, []) == (hits[2:], entries)
+
+
+def test_a_foreign_folder_cannot_waive_its_own_missing_licence():
+    line = b"# nocheck: legal.vendored-license -- why\n"
+    above, own = folder_entries({"a": line, "a/b": line}, DATA)
+    missing = [hit_of("legal.vendored-license", "a/b")]
+    assert split_ignored(missing, [own], []) == (missing, [])
+    assert split_ignored(missing, [above], []) == ([], [above])
 
 
 @pytest.mark.parametrize(

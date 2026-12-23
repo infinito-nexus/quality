@@ -285,6 +285,15 @@ def test_used_up_logouts_leave_the_sign_ins_of_the_address(tmp_path, monkeypatch
     assert client.get("/account/login", headers=headers()).status_code == 429
 
 
+@pytest.mark.parametrize("place", ["image", "iframe", "script", "empty"])
+def test_a_foreign_page_uses_up_no_hourly_limit(tmp_path, monkeypatch, place):
+    _app, client, _fake = with_rates(tmp_path, monkeypatch, login_per_ip_hour=1, logout_per_ip_hour=1)
+    for path in ("/account/login", "/account/logout"):
+        embedded = [client.get(path, headers=headers(**{"Sec-Fetch-Dest": place})).status_code for _ in range(3)]
+        assert embedded == [403, 403, 403]
+        assert client.get(path, headers=headers(**{"Sec-Fetch-Dest": "document"})).status_code == 302
+
+
 def test_a_logout_over_the_limit_clears_the_cookie_and_says_what_is_left_to_do(tmp_path, monkeypatch):
     _app, client, _fake = with_rates(tmp_path, monkeypatch, logout_per_ip_hour=0)
     response = client.get("/account/logout", headers=headers(**session_cookie("token-from-before-the-restart")))

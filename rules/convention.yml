@@ -14,7 +14,7 @@
     any:
       builtin: branch-name
       size_guard: false
-      prefixes: [agent, chore, claude, cloud, codex, copilot, documentation, feature, fix, hotfix, update]
+      prefixes: [agent, chore, documentation, feature, fix, update]
       others: [main, master, trunk, develop, dev, staging, production, next, stable, canary, gh-pages, 'v?\d+(?:\.(?:\d+|x))*', '(?:release|stable)[/-][a-z0-9.-]+', 'alert-autofix-\d+', 'revert-\d+-.+', '[A-Za-z0-9-]+-patch-\d+', '\d+-[a-z0-9-]+', '(?:dependabot|renovate|changeset-release|gh-readonly-queue)/.+', 'release-please--.+', pre-commit-ci-update-config]
 - id: convention.workflow-step-name
   severity: low
@@ -68,23 +68,23 @@
       pattern: '^(?!(?:\.nocheck|\.nojekyll|\.gitkeep|\.gitignore|CNAME|CODEOWNERS|README|LICENSE|COPYING|NOTICE|Makefile|make\.bat|conf\.py)$)(?!.*\.(?i:mdx?|markdown|rst|adoc|asciidoc|org|tex|bib|txt|html?|pdf|docx?|pptx?|xlsx?|od[tps]|svg|eps|png|jpe?g|gif|webp|avif|ico|mp4|webm|drawio|excalidraw|puml|plantuml|mmd|dot|ipynb|css|json|ya?ml|toml|xml|csv|woff2?)$)'
 - id: convention.test-file-prefix
   severity: low
-  summary: Python file under tests/ starts neither with test_ nor with an underscore, the mark of a helper module
+  summary: Python file under tests/ or in the tests of a role starts neither with test_ nor with an underscore, the mark of a helper module
   file_level: true
   enforcer:
     any:
       builtin: name-pattern
       size_guard: false
-      files: ["/tests/**/*.py", "!/tests/utils/**", "!/tests/**/fixtures/**"]
+      files: ["/tests/**/*.py", "**/roles/*/tests/**/*.py", "!/tests/utils/**", "!**/roles/*/tests/e2e/**", "!**/tests/**/fixtures/**"]
       pattern: '^(?!_|test_|conftest\.py$)'
 - id: convention.test-file-location
   severity: low
-  summary: Python file named test_*.py lies outside the top-level tests/ folder
+  summary: Python file named test_*.py lies outside the top-level tests/ folder and the tests/ folder of a role
   file_level: true
   enforcer:
     any:
       builtin: name-pattern
       size_guard: false
-      files: ["*.py", "!/tests/**"]
+      files: ["*.py", "!/tests/**", "!**/roles/*/tests/**"]
       pattern: '^test_'
 - id: convention.upper-case-readme
   severity: low

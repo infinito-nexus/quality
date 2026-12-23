@@ -135,6 +135,18 @@ def test_github_without_token_reports_every_online_rule_not_covered(target):
     assert VISIBILITY_NOTE in notes
 
 
+def test_an_open_secret_without_a_reason_stops_the_check(target):
+    target.write("app.py", "x = 1\n")
+    target.write(".quality/agents.yml", "")
+    target.commit()
+    assert target.check("--all", "--json").returncode != 2
+    target.write(".quality/agents.yml", "open_secrets:\n  - name: KEY\n")
+    target.commit()
+    refused = target.check("--all", "--json")
+    assert refused.returncode == 2
+    assert ".quality/agents.yml: open_secrets entry 1 is missing key 'reason'" in refused.stderr
+
+
 def test_merge_the_operator_never_approved_is_reported_once_it_is_new(target):
     on_github(target)
     target.write(".github/CODEOWNERS", "* @kevinveenbirkenbach\n")

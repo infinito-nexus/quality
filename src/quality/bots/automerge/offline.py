@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+from quality.bots.agents.switch import Agents
 from quality.bots.automerge.files import Files, composed
 from quality.bots.automerge.owners import owned, owner_rules, sole_owner
 from quality.bots.automerge.shell.scope import Scope
@@ -26,10 +27,13 @@ class Workflows:
         merging: Workflow path to its Merging steps.
         uses: Environment name to its Use; under None what a job whose
             environment only shows at runtime does.
+        agents: The Agents that .quality/agents.yml declares, or None
+            without that file.
     """
 
     merging: dict
     uses: dict
+    agents: Agents | None
 
 
 def offline_rules(data) -> dict:
@@ -75,17 +79,18 @@ def workflows_of(config: dict, snapshot) -> Workflows:
         snapshot: Snapshot of one side.
 
     Returns:
-        What its workflows merge and which environments they use.
+        What its workflows merge and which environments they use, without
+        its Agents.
     """
     paths = workflow_paths(snapshot)
     if not paths:
-        return Workflows({}, {})
+        return Workflows({}, {}, None)
     files = Files(snapshot)
     scope = Scope(operator_pattern(config, snapshot))
     checks = assumptions(config["label"], config["operator"])
     roots = {path: root for path in paths if (root := composed(snapshot.data(path))) is not None}
     merging = {path: merging_steps(root, scope, files, checks) if files.may_merge(files.text(path)) else [] for path, root in roots.items()}
-    return Workflows(merging, environment_uses(roots))
+    return Workflows(merging, environment_uses(roots), None)
 
 
 def merge_hits(rules: dict, workflows: Workflows, snapshot) -> list:

@@ -1,4 +1,6 @@
+import html
 import json
+import re
 from pathlib import Path
 
 from quality import QualityError
@@ -10,6 +12,10 @@ UX = "ux"
 KEYS = ("rule", "severity", "path", "line", "message")
 WEIGHTS = {"high": 25, "medium": 10, "low": 5}
 MESSAGE_LENGTH = 300
+BLANKS = {0xA0: " ", 0xAD: " "}
+NUMBER = r"\d+(?![0-9A-Za-z])"
+CLOSES = rf"(?i:(?<![0-9A-Za-z])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:#|GH-){NUMBER})"
+LIVE = re.compile(rf"\][(:]|<[A-Za-z/!?]|@\w|://|www\.|\\[^\w\s]|\w#{NUMBER}|{CLOSES}")
 PRINCIPLES = (
     "nielsen.visible-status",
     "nielsen.familiar-words",
@@ -80,11 +86,24 @@ def fault_of(item, scope: frozenset) -> str | None:
         return f"severity must be one of {', '.join(WEIGHTS)}"
     if not isinstance(item["path"], str) or item["path"] not in scope:
         return "path must be a file this change touches inside the scope of the UX score"
-    return None if one_line(item["message"]) else f"message must be one printable line of at most {MESSAGE_LENGTH} characters"
+    return message_fault(item["message"])
 
 
-def one_line(message) -> bool:
-    return isinstance(message, str) and message.isprintable() and bool(message.strip()) and len(message) <= MESSAGE_LENGTH
+def message_fault(message) -> str | None:
+    """
+    Args:
+        message: What the finding says. Somebody may post it as Markdown.
+
+    Returns:
+        Why it is refused and what it must be instead, or None.
+    """
+    fits = isinstance(message, str) and len(message) <= MESSAGE_LENGTH
+    shown = html.unescape(message).translate(BLANKS) if fits else ""
+    if not shown.strip() or not shown.isprintable():
+        return f"message must be one printable line of at most {MESSAGE_LENGTH} characters"
+    if LIVE.search(shown):
+        return "message must hold no link, tag, @name, escaped sign or issue to close; write 'the img tag' or 'the media rule'"
+    return None
 
 
 def line_fault(line, count: int) -> str | None:

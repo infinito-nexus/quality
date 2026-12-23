@@ -16,6 +16,7 @@ from quality.embedded.workflow import mapping_items, scalar
 from quality.embedded.yamlscripts import walk_scripts
 from quality.gate import code_hit
 from quality.suppress import waived_row
+from quality.uniqueyaml import composed
 
 SHELL_TEXT_KEYS = frozenset({"shell", "raw", "cmd"})
 ARGV_KEYS = frozenset({"argv", "command", "entrypoint"})
@@ -72,10 +73,7 @@ def shell_texts(data: bytes) -> list:
         to a shell, NAME read in the innermost mapping around the run text
         that defines it; line is that of the value.
     """
-    try:
-        roots = list(yaml.compose_all(data, Loader=yaml.SafeLoader))
-    except yaml.YAMLError:
-        return []
+    roots = composed(data)
     nodes, seen = [], set()
     for root in roots:
         walk_scripts(root, (), seen, nodes, True)

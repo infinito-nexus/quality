@@ -19,7 +19,7 @@ dependencies = ["PyYAML", "pathspec"]
 quality = "quality.cli:main"
 
 [tool.setuptools]
-packages = ["quality", "quality.adapters", "quality.agent", "quality.architecture", "quality.bots", "quality.bots.automerge", "quality.bots.automerge.shell", "quality.declared", "quality.embedded", "quality.embedded.written", "quality.export", "quality.generic", "quality.generic.delivery", "quality.generic.documents", "quality.generic.source", "quality.generic.source.jinja", "quality.generic.source.make", "quality.ids", "quality.image", "quality.legal", "quality.online", "quality.port", "quality.rules", "quality.ux", "quality.version"]
+packages = ["quality", "quality.adapters", "quality.agent", "quality.architecture", "quality.bots", "quality.bots.agents", "quality.bots.automerge", "quality.bots.automerge.shell", "quality.declared", "quality.embedded", "quality.embedded.written", "quality.export", "quality.generic", "quality.generic.delivery", "quality.generic.documents", "quality.generic.source", "quality.generic.source.jinja", "quality.generic.source.make", "quality.ids", "quality.image", "quality.legal", "quality.online", "quality.port", "quality.rules", "quality.ux", "quality.version"]
 include-package-data = false
 
 [tool.setuptools.package-dir]
@@ -27,7 +27,7 @@ include-package-data = false
 "quality.rules" = "rules"
 
 [tool.setuptools.package-data]
-"quality.rules" = ["*.yml", "semgrep/*.yml", "ast-grep/*.yml", "ast-grep/*/*.yml"]
+"quality.rules" = ["*.yml", "agents.md", "semgrep/*.yml", "ast-grep/*.yml", "ast-grep/*/*.yml"]
 
 [tool.setuptools.dynamic]
 version = { attr = "quality.__version__" }

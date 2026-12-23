@@ -28,7 +28,7 @@ def mounting(*sources: str) -> str:
             "x-build: &b\n  network: host\nservices:\n  a: {build: *b}\n  c: {build: {<<: *b, context: .}}\n  d: {build: {<<: *b, network: none}}\n",
             [2],
         ),
-        ("services:\n  a: &a\n    build: {network: host}\n    <<: *a\n", [3]),
+        ("services:\n  a: &a\n    build: {network: host}\n    <<: *a\n", []),
         ("x: &x {a: {build: &b {network: host}}}\nservices:\n  <<: *x\n  c: {build: {<<: [*b, *b]}}\n", [1]),
         ("services: [a]\n", []),
         ("services:\n  a:\n  b: text\n", []),

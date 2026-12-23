@@ -166,6 +166,7 @@
             ./LICENSE
             (lib.fileset.fileFilter (file: file.hasExt "py") ./src)
             (lib.fileset.fileFilter (file: file.hasExt "yml") ./rules)
+            ./rules/agents.md
           ];
         };
         build-system = [ python.pkgs.setuptools python.pkgs.wheel ];

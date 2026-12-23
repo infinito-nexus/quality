@@ -95,6 +95,26 @@ def remote_hit(rule, path: str, reason: str) -> Hit:
     return Hit(rule, path, None, reason, "", reason, "", None, True, frozenset(), ())
 
 
+def answers(rules: list, results: dict, slug: str) -> tuple:
+    """
+    Args:
+        rules: Catalogue rules asked on GitHub.
+        results: Per enforcer of one a function that reads GitHub and returns
+            its (path, reason) findings and its (name, reason) gaps.
+        slug: The repository, `<owner>/<name>`.
+
+    Returns:
+        (hits, notes): a finding per path, and a not_covered note per gap.
+    """
+    hits = []
+    notes = []
+    for rule in rules:
+        found, uncovered = results[rule.enforcer]()
+        hits += [remote_hit(rule, f"github.com/{slug}/{path}", reason) for path, reason in found]
+        notes += [not_covered(rule.id, name, reason) for name, reason in uncovered]
+    return hits, notes
+
+
 def policy_hits(data, github, remote, config: dict, workflows) -> tuple:
     """
     Args:
@@ -116,10 +136,4 @@ def policy_hits(data, github, remote, config: dict, workflows) -> tuple:
         MERGE_PIN: lambda: branch_results(branch, remote.branch, workflows),
         ENVIRONMENT_POLICY: lambda: Environments(github, remote.slug, branch, workflows.uses).results(),
     }
-    hits = []
-    notes = []
-    for rule in online_rules(data):
-        found, uncovered = results[rule.enforcer]()
-        hits += [remote_hit(rule, f"github.com/{remote.slug}/{path}", reason) for path, reason in found]
-        notes += [not_covered(rule.id, name, reason) for name, reason in uncovered]
-    return hits, notes
+    return answers(online_rules(data), results, remote.slug)

@@ -365,3 +365,19 @@
   severity: high
   summary: GitHub environment with a secret or an OIDC job accepts deployments from every branch, or that of a tag-push release has no tag policy
   enforcer: bots-environment-policy
+- id: repo.agents.guide
+  severity: medium
+  summary: AGENTS.md lacks the common part of this release, or another guide beside it says more than where it lies; run `quality export agents --write`
+  enforcer: agents-guide
+- id: repo.agents.labels
+  severity: low
+  summary: A repository in which agents work lacks a label of the common set, so its pull requests do not say in the same words what they are
+  enforcer: agents-labels
+- id: repo.agents.branch-lock
+  severity: high
+  summary: A branch or a version tag of a repository in which agents work can be changed by somebody it does not name; lock it with a ruleset, or name the account or the ref in .quality/agents.yml
+  enforcer: agents-branch-lock
+- id: repo.agents.open-secret
+  severity: high
+  summary: Every branch of a repository in which agents work can read a secret; store it in an environment, or name it with the reason in .quality/agents.yml
+  enforcer: agents-open-secret

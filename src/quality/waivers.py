@@ -111,7 +111,8 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         a rule it names ran on the file, or although no rule it names can
         fire there in any run; none when --rule leaves this check out. A
         nocheck naming an unwaivable rule is left to refused_waivers(), one
-        naming a rule of a tool the run left uncovered is never judged.
+        naming a rule the repository leaves unjudged or a rule of a tool the
+        run left uncovered is never judged.
     """
     rule = data.runner_rule(UNUSED_NOCHECK)
     if not data.runs(rule):
@@ -121,7 +122,7 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
     own = declared_directives(data, snapshot)
     files = {path: snapshot.kinds_of(path) for path in paths if NOCHECK_BYTES in snapshot.data(path)}
     able = able_ids(data, files)
-    uncovered = uncovered_ids(snapshot, data.bindings())
+    uncovered = uncovered_ids(snapshot, data.bindings()) | snapshot.unjudged
     return [
         code_hit(rule, path, line, "", snapshot)
         for path in files

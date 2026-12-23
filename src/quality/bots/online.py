@@ -4,6 +4,9 @@ from dataclasses import dataclass, replace
 from urllib.parse import quote
 
 from quality import QualityError
+from quality.bots.agents.online import agent_hits, agent_rules
+from quality.bots.agents.switch import PATH as AGENTS_FILE
+from quality.bots.agents.switch import read_switch
 from quality.bots.automerge.online import online_rules, policy_hits
 from quality.bots.catalogue import (
     DEFAULT_BRANCH,
@@ -297,13 +300,14 @@ def online_outcome(outcome, connection: Connection | None, rules: str | None, se
         on_github: True when the checked repository has a github.com remote.
 
     Returns:
-        The outcome with the findings of the online repo.bots rules, or with
+        The outcome with the findings of the online repo.bots and
+        repo.agents rules, or with
         a not_covered note per online rule without a github.com remote or
         without a token.
     """
     data = load(locate(rules)).select(selected)
     evidence, setting = rule_of(data, MISSING_EVIDENCE), rule_of(data, SETTING_OFF)
-    active = [rule for rule in (evidence, setting) if rule is not None] + online_rules(data)
+    active = [rule for rule in (evidence, setting) if rule is not None] + online_rules(data) + agent_rules(data)
     if not on_github or connection is None:
         reason = NOT_ON_GITHUB if not on_github else f"no {' or '.join(TOKEN_VARIABLES)} in the environment"
         notes = [rule_note(rule.id, reason) for rule in active]
@@ -314,9 +318,31 @@ def online_outcome(outcome, connection: Connection | None, rules: str | None, se
     notes = [*outcome.notes, *notes, *uncovered]
     for workflows in outcome.workflows:
         merging, unread = policy_hits(data, connection.github, connection.remote, connection.catalogue.auto_merge, workflows)
-        findings += merging
-        notes += unread
+        locks, refused = agent_results(data, connection, workflows.agents)
+        findings += merging + locks
+        notes += unread + refused
     return replace(outcome, findings=findings, notes=notes)
+
+
+def agent_results(data, connection: Connection, agents) -> tuple:
+    """
+    Args:
+        data: The run's RuleData.
+        connection: The GitHub connection.
+        agents: The Agents of the checked side, or None without its file.
+
+    Returns:
+        (hits, notes) of the online repo.agents rules; none when neither the
+        checked side nor the default branch declares agents, so a change that
+        deletes .quality/agents.yml is still judged.
+    """
+    if not agent_rules(data):
+        return [], []
+    github, remote = connection.github, connection.remote
+    if agents is None:
+        content = remote_file(github, remote.slug, AGENTS_FILE, remote.branch)[0]
+        agents = None if content is None else read_switch(content)
+    return ([], []) if agents is None else agent_hits(data, github, remote, agents)
 
 
 def evidence_hits(rule, connection: Connection) -> tuple:

@@ -6,9 +6,14 @@ from types import SimpleNamespace
 import pytest
 
 from quality.bots.automerge.offline import OFFLINE_CHECKS
-from quality.bots.catalogue import CONFIG_DRIFT, MISSING_CONFIG, NOT_ON_GITHUB
+from quality.bots.catalogue import (
+    CONFIG_DRIFT,
+    MISSING_CONFIG,
+    NOT_ON_GITHUB,
+    PUBLIC,
+)
 from quality.bots.github import github_url, hosted
-from quality.bots.offline import off_github, snapshot_hits
+from quality.bots.offline import off_github, snapshot_hits, unjudged_ids
 from quality.gate import baseline_of, new_hits
 from quality.repo import Repo, hardened_env
 from quality.ruledata import load
@@ -35,7 +40,7 @@ OTHER_REMOTES = (
 
 
 def snapshot(files: dict) -> SimpleNamespace:
-    return SimpleNamespace(files=files, data=files.__getitem__, irregular=set(), unchecked=[])
+    return SimpleNamespace(files=files, data=files.__getitem__, irregular=set(), unchecked=[], unjudged=set())
 
 
 def side(files: dict, head_side: bool, rules) -> list:
@@ -82,6 +87,26 @@ def test_only_non_github_remotes_are_not_hosted(tmp_path):
 
 def test_without_github_remote_every_offline_rule_is_not_covered():
     assert off_github(load(RULES)) == uncovered((MISSING_CONFIG, CONFIG_DRIFT, *OFFLINE_CHECKS), NOT_ON_GITHUB)
+
+
+@pytest.mark.parametrize(("url", "judged"), [(GITHUB_REMOTES[0], True), (OTHER_REMOTES[0], False)], ids=["github", "elsewhere"])
+def test_the_offline_rules_judge_only_a_repository_on_github(tmp_path, url, judged):
+    unjudged = unjudged_ids(load(RULES), repository(tmp_path, url))
+    assert (MISSING in unjudged, len(unjudged)) == ((False, 0) if judged else (True, len(off_github(load(RULES)))))
+
+
+def test_a_rule_the_selection_leaves_out_judges_nothing_on_github_either(tmp_path):
+    chosen = load(RULES).select([MISSING])
+    every = unjudged_ids(chosen, repository(tmp_path / "elsewhere", OTHER_REMOTES[0]))
+    assert every > {MISSING}
+    assert unjudged_ids(chosen, repository(tmp_path / "github", GITHUB_REMOTES[0])) == every - {MISSING}
+
+
+@pytest.mark.parametrize(("visibility", "unjudged"), [(None, {MISSING}), (PUBLIC, set())], ids=["unread", "public"])
+def test_a_bot_only_public_repositories_need_leaves_its_rule_open_until_that_is_read(visibility, unjudged):
+    taken = snapshot({"app.py": b"x = 1\n"})
+    snapshot_hits(load(RULES), RULES.resolve(), taken, visibility, True)
+    assert taken.unjudged & {MISSING} == unjudged
 
 
 def test_github_remote_reports_the_missing_files_of_bots_required_everywhere(tmp_path):

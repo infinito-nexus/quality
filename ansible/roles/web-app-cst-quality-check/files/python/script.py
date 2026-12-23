@@ -264,7 +264,7 @@ class Launcher:
             if entry.name.startswith("."):
                 if modified < time.time() - STALE_TEMPORARY_SECONDS:
                     discard(spool, entry.name)
-            elif JOB_FILE.match(entry.name) and not os.path.lexists(self.path("claimed", entry.name)):
+            elif not entry.is_dir(follow_symlinks=False) and JOB_FILE.match(entry.name) and not os.path.lexists(self.path("claimed", entry.name)):
                 candidates.append((entry.name[0], modified, entry.name))
             else:
                 discard(spool, entry.name)
@@ -319,7 +319,11 @@ class Launcher:
         with self.writer:
             requeued = name[0] != ANONYMOUS or queued(self.path("spool"), "anonymous") < self.limits["anonymous_queue"]
             if requeued:
-                os.rename(self.path("claimed", name), self.path("spool", name))
+                try:
+                    os.rename(self.path("claimed", name), self.path("spool", name))
+                except OSError as error:
+                    print(f"launcher: job {job_id_of(name)} not returned to the queue ({error.strerror}), shown as queue full; check the free space and that name in the spool folder", file=sys.stderr)
+                    requeued = False
         if requeued:
             return discard(*os.path.split(self.marker(name)))
         self.write_report(name, failed("queue full"))

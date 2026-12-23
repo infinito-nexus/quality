@@ -78,6 +78,85 @@ utils:
         has:
           field: attribute
           regex: '^(?:get|getenv)$'
+  client-name:
+    kind: identifier
+    regex: '^(?:\w*_)?(?:client|http|requests|session)$'
+  http-client:
+    any:
+      - matches: client-name
+      - kind: attribute
+        has:
+          field: attribute
+          matches: client-name
+  request-base:
+    kind: string
+    regex: '^[fFrR]{0,2}["'']https?://'
+    follows:
+      kind: string
+      regex: '^[fFrR]{0,2}["'']/'
+      stopBy: end
+    inside:
+      kind: argument_list
+      inside:
+        kind: call
+        has:
+          field: function
+          has:
+            field: object
+            matches: http-client
+  class-name:
+    kind: identifier
+    regex: '^[A-Z]\w*[a-z]\w*$'
+  model-class:
+    any:
+      - matches: class-name
+      - kind: attribute
+        has:
+          field: attribute
+          matches: class-name
+  session-name:
+    kind: identifier
+    regex: '^(?:\w*_)?(?:db|session)$'
+  database-session:
+    any:
+      - matches: session-name
+      - kind: attribute
+        has:
+          field: attribute
+          matches: session-name
+  primary-key:
+    not:
+      kind: string
+    follows:
+      matches: model-class
+      stopBy: end
+    inside:
+      kind: argument_list
+      inside:
+        kind: call
+        has:
+          field: function
+          has:
+            field: object
+            matches: database-session
+  parser-option:
+    kind: string
+    inside:
+      kind: argument_list
+      inside:
+        all:
+          - pattern: $PARSER.get($SECTION, $OPTION)
+          - inside:
+              stopBy:
+                kind: block
+              kind: block
+              inside:
+                any:
+                  - kind: if_statement
+                  - kind: elif_clause
+                has:
+                  field: condition
+                  pattern: $PARSER.has_option($SECTION, $OPTION)
   second-of-two:
     matches: positional
     all:
@@ -103,39 +182,46 @@ utils:
           ofRule:
             matches: positional
 rule:
-  any:
-    - kind: identifier
-    - kind: attribute
-    - kind: subscript
-    - kind: call
-    - kind: string
-    - kind: concatenated_string
-    - kind: integer
-    - kind: float
-    - kind: "true"
-    - kind: list
-    - kind: tuple
-    - kind: set
-    - kind: dictionary
-    - kind: list_comprehension
-    - kind: dictionary_comprehension
-    - kind: set_comprehension
-    - kind: generator_expression
-    - kind: parenthesized_expression
-    - kind: unary_operator
-    - kind: binary_operator
-    - kind: boolean_operator
-    - kind: not_operator
-    - kind: comparison_operator
-    - kind: conditional_expression
-    - kind: lambda
-    - kind: await
-    - kind: list_splat
-  not:
-    matches: absent
   all:
     - any:
+        - kind: identifier
+        - kind: attribute
+        - kind: subscript
+        - kind: call
+        - kind: string
+        - kind: concatenated_string
+        - kind: integer
+        - kind: float
+        - kind: "true"
+        - kind: list
+        - kind: tuple
+        - kind: set
+        - kind: dictionary
+        - kind: list_comprehension
+        - kind: dictionary_comprehension
+        - kind: set_comprehension
+        - kind: generator_expression
+        - kind: parenthesized_expression
+        - kind: unary_operator
+        - kind: binary_operator
+        - kind: boolean_operator
+        - kind: not_operator
+        - kind: comparison_operator
+        - kind: conditional_expression
+        - kind: lambda
+        - kind: await
+        - kind: list_splat
+    - inside:
+        any:
+          - kind: argument_list
+          - kind: keyword_argument
+    - any:
         - matches: second-of-two
+          not:
+            any:
+              - matches: request-base
+              - matches: primary-key
+              - matches: parser-option
           inside:
             kind: argument_list
             inside:
@@ -170,6 +256,8 @@ rule:
                       has:
                         field: attribute
                         regex: '^add_argument$'
+    - not:
+        matches: absent
 ---
 id: clean.default-value/or-literal
 language: python

@@ -50,6 +50,18 @@ def test_folder_limit(target, mode):
     assert findings(result) == [("clean.folder-items", "pkg", 13)]
 
 
+def test_a_folder_nocheck_waives_the_size_of_its_own_folder(target):
+    for index in range(13):
+        target.write(f"pkg/m{index}.txt", "x\n")
+        target.write(f"wide/m{index}.txt", "x\n")
+    target.write("pkg/.nocheck", "# nocheck: clean.folder-items -- the loader reads one flat folder\n")
+    target.commit()
+    result = target.check("--all", "--rule", "clean.folder-items", "--json")
+    assert result.returncode == 1, result.stderr
+    assert findings(result) == [("clean.folder-items", "wide", 13)]
+    assert [item["paths"] for item in report(result)["ignored"]] == [["/pkg/"]]
+
+
 TOOL_FILES = (".gitignore", ".github/workflows/ci.yml", "Dockerfile", "README.md", "pyproject.toml", "requirements.lock", "requirements-dev.txt")
 
 

@@ -74,7 +74,7 @@ flowchart TD
 
 ### Role
 
-- [x] `ansible/roles/web-app-cst-quality-check/` holds `meta/main.yml`, `meta/domains.yml`, `meta/networks.yml`, `meta/services.yml`, `meta/server.yml`, `meta/rbac.yml`, `meta/volumes.yml`, `meta/csp.yml`, `meta/variants.yml`, `vars/main.yml`, `tasks/main.yml`, `tasks/00_core.yml`, `templates/compose.yml.j2`, `templates/keycloak/clients.json.j2`, `files/python/script.py` and `files/playwright/playwright.spec.js`.
+- [x] `ansible/roles/web-app-cst-quality-check/` holds `meta/main.yml`, `meta/domains.yml`, `meta/networks.yml`, `meta/services.yml`, `meta/server.yml`, `meta/rbac.yml`, `meta/volumes.yml`, `meta/csp.yml`, `meta/variants.yml`, `vars/main.yml`, `tasks/main.yml`, `tasks/00_core.yml`, `templates/compose.yml.j2`, `templates/keycloak/clients.json.j2`, `files/python/script.py` and `tests/e2e/playwright/playwright.spec.js`.
 - [x] `vars/main.yml` sets `application_id: "web-app-cst-quality-check"` and `system_service_id` to the same value.
 - [x] `wc -l files/python/script.py` is at most 500.
 - [x] `meta/domains.yml` declares `quality.{{ DOMAIN_PRIMARY }}` as canonical domain.

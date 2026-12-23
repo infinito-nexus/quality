@@ -16,7 +16,7 @@ from quality.bots.automerge.calls import (
 from quality.bots.automerge.shell.grammar import parsed
 from quality.bots.automerge.shell.outputs import unread_writes
 from quality.bots.automerge.shell.scope import Scope, expressions
-from quality.ruledata import YAML_LOADER
+from quality.uniqueyaml import YAML_LOADER, roots_of
 
 SHELL_SUFFIXES = frozenset({".sh", ".bash", ".zsh", ".ksh"})
 SCRIPT_SUFFIXES = frozenset({".js", ".mjs", ".cjs", ".ts"})
@@ -51,9 +51,10 @@ def composed(data: bytes):
         GitHub does not run either.
     """
     try:
-        return yaml.compose(data, Loader=YAML_LOADER)
-    except (yaml.YAMLError, RecursionError):
+        roots = roots_of(data, YAML_LOADER)
+    except yaml.YAMLError:
         return None
+    return roots[0] if len(roots) == 1 else None
 
 
 def suffix_of(path: str) -> str:
