@@ -27,6 +27,20 @@ def test_jobs_beyond_the_run_budget_return_to_the_spool(harness):
     assert names_in(harness, "claimed") == [] and names_in(harness, "reports") == []
 
 
+def test_a_job_whose_place_in_the_spool_is_taken_fails_and_stops_no_other_job(harness, capsys):
+    for number in (1, 2):
+        harness.submit(number, TEXT_JOB)
+    late = launcher.Launcher(harness.config)
+    claimed = late.claim()
+    (harness.state / "spool" / f"2-{ident(1)}.json").mkdir()
+    miss_the_deadline(late, claimed)
+    assert f"job {ident(1)} not returned to the queue (Is a directory)" in capsys.readouterr().err
+    assert harness.report(1)["status"] == "failed"
+    assert names_in(harness, "claimed") == [f"2-{ident(1)}.json"]
+    assert harness.run() == 0
+    assert harness.report(2)["status"] == "done" and names_in(harness, "spool") == []
+
+
 def test_returned_job_with_a_leftover_running_marker_resumes_under_its_link(harness):
     harness.submit(1, TEXT_JOB)
     (harness.state / "reports" / f"{ident(1)}.running").write_text("", encoding="utf-8")

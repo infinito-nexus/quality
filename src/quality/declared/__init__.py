@@ -15,15 +15,29 @@ def document(snapshot, path: str) -> dict | None:
         side holds no such file.
 
     Raises:
-        QualityError: The file is a link or over the size limit, is no valid
-            YAML, repeats a key of one mapping, or holds no mapping.
+        QualityError: The file is a link or over the size limit, or as
+            mapping_of() says.
     """
     if path in snapshot.irregular or path in snapshot.unchecked:
         raise QualityError(f"{path} must be a regular file under the size limit")
-    if path not in snapshot.files:
-        return None
+    return mapping_of(snapshot.data(path), path) if path in snapshot.files else None
+
+
+def mapping_of(data: bytes, path: str) -> dict:
+    """
+    Args:
+        data: Content of a repository settings file.
+        path: Its path, for the error.
+
+    Returns:
+        Its YAML mapping, an empty file as an empty one.
+
+    Raises:
+        QualityError: It is no valid YAML, repeats a key of one mapping, or
+            holds no mapping.
+    """
     try:
-        loaded = load_unique(snapshot.data(path))
+        loaded = load_unique(data)
     except yaml.constructor.ConstructorError as error:
         message = f"{path}: {error.problem}"
         raise QualityError(message) from None

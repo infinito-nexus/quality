@@ -2,9 +2,9 @@
 import contextlib
 import errno
 import os
-import shutil
 import stat
 import subprocess
+import sys
 
 LABEL = "quality-check.job"
 CLEAN_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
@@ -19,9 +19,16 @@ def unmount(path):
 
 
 def discard(directory, name):
+    """
+    Args:
+        directory: Directory a less trusted uid may have written to.
+        name: Entry in it that goes, a directory of any depth included. One whose owner still adds to it can stay, which ends no run.
+    """
     target = os.path.join(directory, name)
     if os.path.isdir(target) and not os.path.islink(target):
-        shutil.rmtree(target)
+        removal = subprocess.run(["rm", "-rf", "--", target], env=CLEAN_ENV, stderr=subprocess.DEVNULL, check=False)
+        if removal.returncode != 0:
+            print(f"launcher: a directory in {os.path.basename(directory)} was not removed, the next run tries again", file=sys.stderr)
     elif os.path.lexists(target):
         os.unlink(target)
 

@@ -2,8 +2,7 @@ import yaml
 
 from quality.embedded.workflow import first_visit
 from quality.gate import code_hit
-from quality.ruledata import YAML_LOADER
-from quality.uniqueyaml import MERGE_TAG
+from quality.uniqueyaml import MERGE_TAG, YAML_LOADER, roots_of
 
 DUPLICATE_KEY = "coding.structural/duplicate-key"
 
@@ -39,7 +38,7 @@ def repeated_rows(data: bytes) -> list:
         overridden.
     """
     try:
-        roots = list(yaml.compose_all(data, Loader=YAML_LOADER))
+        roots = roots_of(data, YAML_LOADER)
     except yaml.YAMLError:
         return []
     rows = []

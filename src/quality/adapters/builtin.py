@@ -33,8 +33,9 @@ from quality.generic.python import parsed
 from quality.ids.checks import BUILTINS as IDS_BUILTINS
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.port.checks import BUILTINS as PORT_BUILTINS
-from quality.ruledata import YAML_LOADER, require
+from quality.ruledata import require
 from quality.suppress import waived_row
+from quality.uniqueyaml import YAML_LOADER, roots_of
 from quality.version.checks import BUILTINS as VERSION_BUILTINS
 
 ROOT_FOLDER = "."
@@ -317,11 +318,11 @@ def yaml_error(data: bytes) -> tuple:
 
     Returns:
         (broken, line) from composing every document, which covers syntax and
-        aliases but constructs nothing.
+        aliases but constructs nothing. A file roots_of() refuses for its
+        depth or a value is broken too, since no other check reads it.
     """
     try:
-        for _ in yaml.compose_all(data, Loader=YAML_LOADER):
-            pass
+        roots_of(data, YAML_LOADER)
     except yaml.MarkedYAMLError as error:
         return True, None if error.problem_mark is None else error.problem_mark.line + 1
     except yaml.YAMLError:

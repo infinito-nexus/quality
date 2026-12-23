@@ -6,7 +6,8 @@ import yaml
 
 from quality.gate import code_hit
 from quality.kinds import TEMPLATE_KIND, KindMap
-from quality.ruledata import FIXTURE_COPY, YAML_LOADER, RuleData
+from quality.ruledata import FIXTURE_COPY, RuleData
+from quality.uniqueyaml import YAML_LOADER, roots_of
 
 TEST_SEGMENTS = frozenset({"tests", "test", "__tests__"})
 SHORTEST_COPY_BREAKS = 2
@@ -209,8 +210,8 @@ def yaml_strings(data: bytes) -> list:
         for content that is not YAML.
     """
     try:
-        stack = list(yaml.compose_all(data, Loader=YAML_LOADER))
-    except (yaml.YAMLError, RecursionError):
+        stack = roots_of(data, YAML_LOADER)
+    except yaml.YAMLError:
         return []
     found = []
     seen = set()

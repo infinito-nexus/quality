@@ -107,6 +107,13 @@ def test_an_accepted_row_hides_a_rule_finding_and_never_a_judged_one(target, tmp
         ([{**JUDGED, "line": None}], "line must be a line of the file"),
         ([{**JUDGED, "message": " "}], "message must be one printable line"),
         ([{**JUDGED, "message": "one\ntwo"}], "message must be one printable line"),
+        ([{**JUDGED, "message": "See [the page](page.html)"}], "message must hold no link"),
+        ([{**JUDGED, "message": "Sends people to https:" + "//example.org"}], "message must hold no link"),
+        ([{**JUDGED, "message": "The logo <img src=x> says nothing"}], "message must hold no link"),
+        ([{**JUDGED, "message": "Ask @somebody what it means"}], "message must hold no link"),
+        ([{**JUDGED, "message": "Ask &#64;somebody what it means"}], "message must hold no link"),
+        ([{**JUDGED, "message": "[page]: page.html"}], "message must hold no link"),
+        ([{**JUDGED, "message": "Sends people to _www.example.org/x_"}], "message must hold no link"),
         ({"findings": []}, "must hold a JSON list"),
     ],
 )

@@ -149,7 +149,7 @@ class Branch:
         document, reason = read(self.github, f"{self.base}/rulesets/{ruleset}")
         if document is None:
             return False, reason
-        if "bypass_actors" not in document:
+        if document.get("bypass_actors") is None:
             return False, f"GitHub shows the bypass actors of ruleset {ruleset} only to a token with write access"
-        kinds = {actor.get("actor_type") for actor in document["bypass_actors"] or []} - {KEY_ACTOR}
+        kinds = {actor.get("actor_type") for actor in document["bypass_actors"]} - {KEY_ACTOR}
         return bool(kinds if user else kinds & {APP_ACTOR}), None

@@ -85,7 +85,19 @@ rule:
     field: right
     regex: '^(?:[''"`\[{]|-?\.?\d|true\b)'
     not:
-      regex: '^\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*$'
+      any:
+        - regex: '^\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*$'
+        - kind: binary_expression
+          has:
+            field: operator
+            regex: '^(?:[=!]==?|[<>]=?|&&|in|instanceof)$'
+        - kind: call_expression
+          has:
+            field: function
+            kind: member_expression
+            has:
+              field: property
+              regex: '^(?:every|includes|some)$'
 ---
 id: test.text-presence/tsx
 language: tsx

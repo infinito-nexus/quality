@@ -175,8 +175,6 @@ def test_merge_keys_give_a_service_its_inherited_image(tmp_path):
         "  own:\n"
         "    <<: *base\n"
         "    image: nginx:1.28\n"
-        "  loop: &loop\n"
-        "    <<: *loop\n"
     )
     assert pins_of(tmp_path, {"compose.yml": text}) == [
         Pin("compose.yml", 2, "compose", "nginx", "1.27", None, False),
@@ -185,10 +183,14 @@ def test_merge_keys_give_a_service_its_inherited_image(tmp_path):
     ]
 
 
-def test_alias_cycles_and_bombs_stay_bounded(tmp_path):
+def test_an_alias_cycle_is_left_to_the_syntax_rules(tmp_path):
+    assert pins_of(tmp_path, {"compose.yml": "services:\n  app: {image: 'nginx:1.27'}\n  loop: &loop\n    self: *loop\n"}) == []
+
+
+def test_an_alias_bomb_stays_bounded(tmp_path):
     levels = ["l0: &l0 [" + ", ".join(["x"] * 10) + "]"]
     levels += [f"l{n}: &l{n} [" + ", ".join([f"*l{n - 1}"] * 10) + "]" for n in range(1, 9)]
-    bomb = "\n".join(levels) + "\nservices:\n  app: *l8\n  loop: &loop\n    self: *loop\n"
+    bomb = "\n".join(levels) + "\nservices:\n  app: *l8\n"
     assert pins_of(tmp_path, {"compose.yml": bomb}) == []
 
 

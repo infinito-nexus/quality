@@ -33,7 +33,7 @@
   enforcer:
     python:
       builtin: empty-test-file
-      files: ["/tests/**/test_*.py", "/test/**/test_*.py"]
+      files: ["/tests/**/test_*.py", "/test/**/test_*.py", "**/roles/*/tests/**/test_*.py"]
 - id: test.declares-inputs
   severity: high
   summary: "passledger lint fails a test or source: declare the test's inputs in covers:, or fix what passledger names"

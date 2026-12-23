@@ -38,6 +38,7 @@ CASES = [
     ("coding.shell-not-executable", "scripts/run.sh", "#!/bin/sh\necho\n", "echo\n", None),
     ("clean.self-path-reference", "docs/setup.md", "# Setup\n\nSee docs/setup.md.\n", "# Setup\n\nSee docs/start.md.\n", 3),
     ("test.empty-test-file", "tests/unit/test_app.py", "import app\n", "def test_app():\n    pass\n", None),
+    ("test.empty-test-file", "roles/app/tests/unit/python/test_app.py", "import app\n", "def test_app():\n    pass\n", None),
 ]
 
 
@@ -62,6 +63,16 @@ def test_make_goals_of_scripts_and_workflows_are_looked_up_in_the_makefile(targe
     result = target.check("--staged", "--json")
     assert findings_of_rule(result, "coding.make-missing-target") == [(".github/workflows/ci.yml", 7), ("run.sh", 3)]
     assert findings_of_rule(result, "coding.make-phony") == [("tools/makefile/Makefile", 1)]
+
+
+def test_make_goals_an_agent_guide_names_are_looked_up_in_the_makefile(target):
+    target.write("Makefile", "include more.mk\n.PHONY: build\nbuild:\n\techo\n")
+    target.write("more.mk", ".PHONY: lint\nlint:\n\techo\n")
+    text = "# Guide\n\nRun `make build`, `make lint` or `make <target>`, never `make gone`.\n\n```bash\nmake lost\n```\n"
+    target.write("AGENTS.md", text)
+    target.write("docs/guide.md", text)
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.make-missing-target") == [("AGENTS.md", 3), ("AGENTS.md", 6)]
 
 
 def test_a_file_of_another_format_is_no_env_file(target):

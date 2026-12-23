@@ -104,6 +104,7 @@ class Snapshot:
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
     uncovered: dict = field(default_factory=dict)
+    unjudged: set = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def paths(self) -> list:

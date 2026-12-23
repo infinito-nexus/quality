@@ -132,12 +132,14 @@ def test_spool_hostile_file(harness, tmp_path):
     harness.submit(4, "x" * (harness.config["limits"]["job_bytes"] + 1))
     harness.submit(5, text_job())
     harness.run()
-    assert [harness.report(number)["status"] for number in range(1, 6)] == ["failed"] * 4 + ["done"]
+    reports = {number: harness.report(number) for number in range(1, 6)}
+    assert reports.pop(3) is None
+    assert [report["status"] for report in reports.values()] == ["failed"] * 3 + ["done"]
     assert target.read_text(encoding="utf-8") == planted
     assert not any("canary" in (call["stdin"] or "") for call in harness.calls_made())
     assert list(spool.iterdir()) == []
     kept = [path.lstat() for path in (harness.state / "claimed").iterdir()]
-    assert [(stat.S_ISREG(info.st_mode), info.st_size, info.st_nlink) for info in kept] == [(True, 0, 1)] * 5
+    assert [(stat.S_ISREG(info.st_mode), info.st_size, info.st_nlink) for info in kept] == [(True, 0, 1)] * 4
 
 
 @pytest.mark.parametrize("name", [f"2-{'A' * 32}.json", f"-2-{'a' * 32}.json", f"2-..{'a' * 30}.json", f"3-{'a' * 32}.json"])
@@ -161,8 +163,9 @@ def test_report_no_overwrite(harness):
 def test_a_job_file_named_like_a_kept_entry_stops_no_other_job(harness):
     harness.submit(1, text_job())
     harness.run()
-    (harness.state / "spool" / f"2-{ident(1)}.json").mkdir()
+    harness.submit(1, text_job())
     harness.submit(2, text_job())
+    assert launcher.Launcher(harness.config).waiting() == [f"2-{ident(2)}.json"]
     assert harness.run() == 0
     assert harness.report(1)["status"] == "done" and harness.report(2)["status"] == "done"
     assert list((harness.state / "spool").iterdir()) == []

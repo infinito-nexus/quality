@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from quality import QualityError, printable
+from quality.bots.agents.guide import EXPORT, GUIDE, common_part, placed
 from quality.bots.export import execute_export, write_in_tree
 from quality.environment import open_repository, validated_path
 from quality.export.render import (
@@ -57,7 +58,7 @@ def execute_tool_export(name: str, write: bool, data, cwd: str) -> int:
         return 0
     text = render(name, settings, data, scanning.docstring_style)
     if write:
-        write_in_tree(repo.root, file, text)
+        write_in_tree(repo.root, file, text.encode("utf-8"))
         print(f"quality: wrote {printable(file)}")
     else:
         sys.stdout.write(text)
@@ -66,10 +67,38 @@ def execute_tool_export(name: str, write: bool, data, cwd: str) -> int:
     return 0
 
 
+def execute_guide(write: bool, rules_dir: Path, data, cwd: str) -> int:
+    """
+    Args:
+        write: True puts the common part into AGENTS.md; False prints it.
+        rules_dir: Directory holding the rule data.
+        data: Loaded rule data.
+        cwd: Directory inside the repository.
+
+    Returns:
+        0 once printed or written.
+
+    Raises:
+        QualityError: AGENTS.md is a link, or see placed().
+    """
+    part = common_part(rules_dir)
+    if not write:
+        print(part.decode("utf-8"))
+        return 0
+    repo = open_repository(cwd, data.limit("git_timeout"), validated_path(os.environ), os.environ)
+    path = Path(repo.root) / GUIDE
+    if path.is_symlink():
+        raise QualityError(f"{GUIDE} is a link; replace it by a file, then run this again")
+    write_in_tree(repo.root, GUIDE, placed(path.read_bytes() if path.is_file() else None, part))
+    print(f"quality: wrote {GUIDE}")
+    return 0
+
+
 def execute(name: str, write: bool, rules: str | None, cwd: str) -> int:
     """
     Args:
-        name: Export name: a tool of the tool-config-drift rule, else a bot.
+        name: Export name: agents, a tool of the tool-config-drift rule, else
+            a bot.
         write: True writes the file into the work tree, False prints it.
         rules: The --rules value, or None for the packaged rule data.
         cwd: Directory inside the repository.
@@ -78,9 +107,13 @@ def execute(name: str, write: bool, rules: str | None, cwd: str) -> int:
         0 once rendered.
 
     Raises:
-        QualityError: See execute_tool_export and execute_export.
+        QualityError: See execute_guide, execute_tool_export and
+            execute_export.
     """
-    data = load(locate(rules))
+    rules_dir = locate(rules)
+    data = load(rules_dir)
+    if name == EXPORT:
+        return execute_guide(write, rules_dir, data, cwd)
     if name in require(drift_settings(data), "exports", WHERE):
         return execute_tool_export(name, write, data, cwd)
     return execute_export(name, write, rules, cwd)

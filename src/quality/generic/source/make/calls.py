@@ -18,7 +18,9 @@ from quality.embedded.workflow import (
 )
 from quality.gate import code_hit
 from quality.generic.source.commands import TOP, Word, called, read
+from quality.generic.source.make.guide import guide_gaps
 from quality.generic.source.make.tree import COMMAND_NAME, EXPANSION, MAKEFILES, Tree
+from quality.uniqueyaml import document
 
 MAKES = frozenset({"make", "gmake"})
 PUSH = "pushd"
@@ -39,6 +41,7 @@ WORKFLOW_EXPRESSION = re.compile(r"\$\{\{[^{}\n]*\}\}")
 ONE_SHELL = ".ONESHELL"
 NO_NAME = re.compile(r"\W+")
 WORKFLOW_KIND = "workflow"
+MARKDOWN_KIND = "markdown"
 CONTINUATION = "\\"
 RUN = "run"
 WORKING_FOLDER = "working-directory"
@@ -256,10 +259,7 @@ def workflow_steps(data: bytes) -> list:
         (run node, working directory or None) of each step bash or sh runs,
         the steps of a job that checks out another repository left out.
     """
-    try:
-        root = yaml.compose(data, Loader=yaml.SafeLoader)
-    except (yaml.YAMLError, RecursionError):
-        return []
+    root = document(data)
     found, seen = {}, set()
     for _, job in mapping_items(mapping_value(root, "jobs")):
         listed = mapping_value(job, "steps")
@@ -359,7 +359,8 @@ def recipe_scripts(text: str) -> list:
 def missing_goals(item, snapshot) -> list:
     """
     Args:
-        item: Bound rule and the scripts, makefiles and workflows it judges.
+        item: Bound rule and the scripts, makefiles, workflows and agent
+            guides it judges.
         snapshot: Snapshot of the whole tree or index.
 
     Returns:
@@ -376,6 +377,7 @@ def missing_goals(item, snapshot) -> list:
             rows = makefile_gaps(tree, path, data.decode("utf-8", "replace"))
         else:
             folder = posixpath.dirname(path)
-            rows = Calls(tree, folder, tree.above(folder)).gaps(data.decode("utf-8", "replace"))
+            calls, text = Calls(tree, folder, tree.above(folder)), data.decode("utf-8", "replace")
+            rows = guide_gaps(calls, text) if MARKDOWN_KIND in kinds else calls.gaps(text)
         hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in sorted(set(rows))]
     return hits

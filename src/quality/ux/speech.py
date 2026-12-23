@@ -3,12 +3,12 @@ import re
 from bisect import bisect_right
 
 from quality.adapters.uxrules import ERROR_CALLS, is_stderr, to_stderr
+from quality.generic.python import parsed
 
 PROMPT_CALLS = frozenset({"input", "getpass", "prompt", "confirm"})
 HELP_KEYWORDS = frozenset({"help", "description", "epilog", "usage", "prompt"})
 HOOK_KEYS = frozenset({"reason", "permissionDecisionReason", "stopReason", "systemMessage"})
 WRITES = frozenset({"write", "writelines"})
-UNPARSED = (SyntaxError, ValueError, RecursionError, MemoryError)
 CALL_LINES = 12
 FIRST_PART = {ast.Call: "func", ast.Attribute: "value", ast.BinOp: "left", ast.Subscript: "value"}
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---$", re.DOTALL | re.MULTILINE)
@@ -143,9 +143,8 @@ def python_rows(text: str) -> set:
         The lines holding a string literal a person reads, see said_by(),
         also one a name stands for; none for source that does not parse.
     """
-    try:
-        tree = ast.parse(text)
-    except UNPARSED:
+    tree = parsed(text)
+    if tree is None:
         return set()
     said = [item for node in ast.walk(tree) for item in said_by(node)]
     literals = [part for item in [*said, *values_of(tree, {root_name(item) for item in said})] for part in texts_in(item)]

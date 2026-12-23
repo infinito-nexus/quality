@@ -53,7 +53,7 @@ DELETION_RULE = {"type": "deletion", "ruleset_source_type": "Repository", "rules
 APP_STEP = {"env": {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"}, "run": PINNED}
 USER_STEP = {"env": {"GH_TOKEN": "${{ secrets.OPERATOR_TOKEN }}"}, "run": PINNED}
 TOKEN = "${{ secrets.PAT }}"
-NO_WORKFLOWS = Workflows({}, {})
+NO_WORKFLOWS = Workflows({}, {}, None)
 
 
 def answer(body) -> dict:

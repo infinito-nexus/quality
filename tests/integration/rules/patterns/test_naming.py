@@ -12,13 +12,13 @@ LAYOUTS = [
     ),
     (
         "convention.test-file-prefix",
-        ("tests/check_a.py", "tests/unit/helpers.py"),
-        ("tests/test_a.py", "tests/_scan.py", "tests/__init__.py", "tests/conftest.py", "tests/utils/clock.py", "tests/unit/fixtures/broken.py", "src/check_a.py", "tests/run.sh"),
+        ("tests/check_a.py", "tests/unit/helpers.py", "roles/app/tests/unit/python/helpers.py"),
+        ("tests/test_a.py", "tests/_scan.py", "tests/__init__.py", "tests/conftest.py", "tests/utils/clock.py", "tests/unit/fixtures/broken.py", "src/check_a.py", "tests/run.sh", "roles/app/tests/lint/python/test_a.py", "roles/app/tests/unit/python/fixtures/a.py", "roles/app/tests/e2e/cli/probe.py", "roles/app/files/probe.py"),
     ),
     (
         "convention.test-file-location",
-        ("src/test_a.py", "test_b.py", "service/tests/test_c.py"),
-        ("tests/test_a.py", "tests/unit/test_b.py", "src/contest_a.py", "src/test_a.sh"),
+        ("src/test_a.py", "test_b.py", "service/tests/test_c.py", "roles/app/files/test_d.py"),
+        ("tests/test_a.py", "tests/unit/test_b.py", "src/contest_a.py", "src/test_a.sh", "roles/app/tests/unit/python/test_c.py", "ansible/roles/app/tests/unit/python/test_d.py"),
     ),
 ]
 
@@ -114,6 +114,9 @@ def test_settings_of_another_shape_are_no_finding(target, text):
         ("release-1.2", True),
         ("123-fix-the-login", True),
         ("revert-12-feature/ldap", True),
+        ("agent/shorter-guide", True),
+        ("cloud/ldap", False),
+        ("hotfix/ldap", False),
         ("feat/ldap", False),
         ("feature/LDAP", False),
         ("feature/ldap_login", False),

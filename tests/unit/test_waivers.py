@@ -223,7 +223,7 @@ def test_a_note_names_the_rule_a_refused_entry_names(tmp_path, name, refused):
 
 def test_an_ignore_entry_naming_only_unwaivable_rules_is_never_stale():
     entries = parse(f"- rule: {UNWAIVABLE}\n  reason: why\n- rule: {WAIVABLE}\n  reason: why\n".encode(), DATA)
-    assert [entry.rule for entry in checked_entries(DATA, entries, {})] == [WAIVABLE]
+    assert [entry.rule for entry in checked_entries(DATA, entries, {}, set())] == [WAIVABLE]
 
 
 @pytest.mark.parametrize("content", [b"- rule: \xff\n", b"- rule: a\x00\n", b"[" * 3000], ids=["invalid UTF-8", "NUL", "too deep"])

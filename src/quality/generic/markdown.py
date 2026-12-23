@@ -1,6 +1,7 @@
 import posixpath
 import re
 
+from quality.embedded.markup import code_spans
 from quality.generic.documents.inline import Hidden
 from quality.kinds import blank_spans
 
@@ -12,7 +13,6 @@ BLANKS = " \t"
 QUOTE_MARKS = " \t>"
 LINK_MIDDLE = "]("
 LINK = re.compile(r"!?\[[^\[\]]*\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
-CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 SKIPPED = ("http://", "https://", "//", "mailto:", "tel:", "ftp://", "ssh://")
 PLACEHOLDER = frozenset("<>{}*$|")
 
@@ -165,8 +165,9 @@ def unlinked_paths(text: str, folder: str, tree: tuple, index_pages: list) -> li
     files, folders = tree
     rows = []
     for number, line in prose_lines(text):
-        for match in CODE_SPAN.finditer(LINK.sub("", line)):
-            span = match.group(2)
+        shown = LINK.sub("", line)
+        for start, end in code_spans(shown):
+            span = shown[start:end].strip("`")
             path = resolved(folder, span.strip().rstrip("/"))
             if candidate(span) and path in folders and standing(path, files, folders, index_pages):
                 rows.append(number)

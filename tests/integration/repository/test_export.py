@@ -6,9 +6,17 @@ import yaml
 
 from quality.export.render import drift_settings, limit_of
 from quality.ruledata import load
-from tests.integration.support import RULES, quality, raw_tool, report
+from tests.integration.support import (
+    RULES,
+    findings_of_rule,
+    quality,
+    raw_tool,
+    report,
+)
 
 DRIFT = "repo.tool-config-drift"
+COMMON_GUIDE = "repo.agents.guide"
+SWITCH = ".quality/agents.yml"
 SCANNING = ".quality/scanning.yml"
 ARGS_RETURNS = "args-returns"
 BRANCHES = Path(__file__).resolve().parents[1] / "hardening" / "own_ruff" / "programs" / "branches.txt"
@@ -50,6 +58,38 @@ def export(target, *args: str):
 def drift_paths(target) -> list:
     result = target.check("--all", "--json")
     return sorted(item["path"] for item in report(result)["findings"] if item["rule"] == DRIFT)
+
+
+def guides(target, mode: str) -> list:
+    return [path for path, _line in findings_of_rule(target.check(mode, "--json"), COMMON_GUIDE)]
+
+
+def test_the_common_guide_is_asked_for_where_agents_work_and_the_export_writes_it(target):
+    own = "# Rules\n\n- a rule of this repository\n"
+    target.write("AGENTS.md", own)
+    target.commit()
+    assert guides(target, "--all") == []
+    target.write(SWITCH, "")
+    target.commit()
+    assert guides(target, "--all") == ["AGENTS.md"]
+    export(target, "agents", "--write")
+    written = (target.path / "AGENTS.md").read_text(encoding="utf-8")
+    assert written.replace(export(target, "agents").stdout, "") == own.replace("\n\n", "\n\n\n", 1)
+    export(target, "agents", "--write")
+    assert (target.path / "AGENTS.md").read_text(encoding="utf-8") == written
+    target.commit()
+    assert guides(target, "--all") == []
+    target.write("AGENTS.md", own)
+    (target.path / SWITCH).unlink()
+    target.stage()
+    assert guides(target, "--staged") == ["AGENTS.md"]
+
+
+def test_the_common_guide_is_not_written_through_a_link(target):
+    target.write("docs/guide.md", "# Rules\n")
+    (target.path / "AGENTS.md").symlink_to("docs/guide.md")
+    result = quality(target.path, "export", "agents", "--write")
+    assert (result.returncode, (target.path / "docs/guide.md").read_text(encoding="utf-8")) == (2, "# Rules\n")
 
 
 def test_ruff_loads_the_export(target):

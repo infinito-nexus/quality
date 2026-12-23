@@ -165,17 +165,17 @@ def execute_export(name: str, write: bool, rules: str | None, cwd: str) -> int:
     if not write:
         print(text, end="")
         return 0
-    write_in_tree(repo.root, path, text)
+    write_in_tree(repo.root, path, text.encode("utf-8"))
     print(printable(f"quality: wrote {path}"))
     return 0
 
 
-def write_in_tree(root: str, path: str, text: str) -> None:
+def write_in_tree(root: str, path: str, data: bytes) -> None:
     """
     Args:
         root: The repository root.
         path: Relative path of the file below the root.
-        text: The file's new content.
+        data: The file's new content.
 
     Raises:
         QualityError: The path leaves the root, or a folder or the file
@@ -197,8 +197,8 @@ def write_in_tree(root: str, path: str, text: str) -> None:
     except OSError as error:
         message = f"quality export refuses to write {path}: a symlink or non-folder on its path ({error.strerror})"
         raise QualityError(message) from None
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(data)
 
 
 def entered(directory: int, folder: str) -> int:

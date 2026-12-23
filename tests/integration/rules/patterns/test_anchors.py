@@ -32,6 +32,13 @@ def test_a_reworded_heading_names_the_link_it_breaks_in_an_untouched_file(target
     assert lost(target, mode) == [("README.md", 4)]
 
 
+def test_a_dead_link_of_an_agent_guide_is_a_finding(target):
+    target.write("docs/guide.md", "# Guide\n")
+    target.write("AGENTS.md", "# Agents\n\n[a](docs/guide.md)\n[b](docs/gone.md)\n")
+    target.stage()
+    assert lost(target, "staged") == [("AGENTS.md", 4)]
+
+
 def test_a_heading_only_a_template_knows_is_not_looked_up(target):
     target.write("a/README.md", "# A\n")
     target.write("b/GUIDE.md", "# {{ title }}\n")

@@ -4,6 +4,7 @@
     "body": {
       "full_name": "infinito-nexus/quality",
       "private": false,
+      "fork": false,
       "visibility": "public",
       "default_branch": "main",
       "security_and_analysis": {
@@ -17,6 +18,10 @@
     }
   },
   "GET /repos/infinito-nexus/quality/contents/.quality/scanning.yml?ref=main": {
+    "status": 404,
+    "body": {"message": "Not Found", "status": "404"}
+  },
+  "GET /repos/infinito-nexus/quality/contents/.quality/agents.yml?ref=main": {
     "status": 404,
     "body": {"message": "Not Found", "status": "404"}
   },

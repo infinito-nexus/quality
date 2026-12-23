@@ -5,13 +5,15 @@ import posixpath
 from quality import QualityError
 from quality.adapters.base import Command, all_files, known_path, relative
 from quality.gate import code_hit
+from quality.generic.python import parsed
+from quality.generic.reexports import MODULE_SUFFIXES, Modules
 from quality.ruledata import require
 
-PYTHON_SUFFIXES = (".py", ".pyi", ".pyw", ".ipynb")
 NOTEBOOK_SUFFIX = ".ipynb"
+PYTHON_SUFFIXES = (*MODULE_SUFFIXES, NOTEBOOK_SUFFIX)
 SOURCE_ROOTS = ("", "src/")
 PACKAGE_MARKERS = ("__init__.py", "__init__.pyi")
-UNPARSED = (SyntaxError, ValueError, RecursionError, MemoryError)
+UNUSED_IMPORT = "F401"
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -126,8 +128,10 @@ def imports_of(data: bytes) -> set | None:
     """
     try:
         source = data.decode("utf-8-sig")
-        tree = ast.parse(source)
-    except UNPARSED:
+    except UnicodeDecodeError:
+        return None
+    tree = parsed(source)
+    if tree is None:
         return None
     names = set()
     for node in ast.walk(tree):
@@ -155,10 +159,34 @@ def code_index(bound: list) -> dict:
     return index
 
 
+def reexported(violations: list, snapshot) -> list:
+    """
+    Args:
+        violations: Every violation of one ruff run.
+        snapshot: Snapshot ruff ran in.
+
+    Returns:
+        The violations without each unused import whose name another file
+        imports from there or a package marker offers.
+    """
+    if all(item["code"] != UNUSED_IMPORT for item in violations):
+        return violations
+    modules = Modules(snapshot)
+    taken = modules.passed_on()
+    kept = []
+    for item in violations:
+        path = known_path(relative(item["filename"], snapshot.root), snapshot)
+        end = item["end_location"]
+        judged = item["code"] == UNUSED_IMPORT and path.endswith(MODULE_SUFFIXES)
+        if not (judged and modules.offers(path, (end["row"], end["column"] - 1), taken)):
+            kept.append(item)
+    return kept
+
+
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     index = code_index(command.bound)
     hits = []
-    for item in json.loads(stdout):
+    for item in reexported(json.loads(stdout), snapshot):
         binding = index.get(item["code"])
         if binding is None:
             raise QualityError("ruff reported a code outside the selected rules")

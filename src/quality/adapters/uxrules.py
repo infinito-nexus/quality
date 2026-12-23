@@ -1,8 +1,10 @@
 import ast
+import bisect
 import html
 import re
 
 from quality.gate import code_hit
+from quality.generic.python import parsed
 
 CONTROLS = r"(?:button|input|select|textarea|\.btn[\w-]*)"
 RAW_SIZE = re.compile(r"(?<![\w.-])(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)px\b")
@@ -41,8 +43,17 @@ NEXT_STEP = re.compile(
 ERROR_CALLS = frozenset({"error", "exit", "SystemExit"})
 
 
-def line_of(text: str, offset: int) -> int:
-    return text.count("\n", 0, offset) + 1
+def rows_of(text: str, offsets: list) -> list:
+    """
+    Args:
+        text: A source.
+        offsets: Offsets in it.
+
+    Returns:
+        The line of each offset.
+    """
+    starts = [found.end() for found in re.finditer("\n", text)]
+    return [bisect.bisect_right(starts, offset) + 1 for offset in offsets]
 
 
 def raw_values(text: str) -> list:
@@ -55,13 +66,13 @@ def raw_values(text: str) -> list:
         literal; a custom-property definition and an at-rule, which state
         the design tokens and breakpoints, are left out.
     """
-    found = set()
+    found = []
     for _selector, body, offset in css_rules(text):
         for declaration in DECLARATION.finditer(body):
             prop, value = declaration.groups()
             start = offset + declaration.start(2)
-            found |= {line_of(text, start + position) for position in raw_offsets(prop, value)}
-    return sorted(found)
+            found += [start + position for position in raw_offsets(prop, value)]
+    return sorted(set(rows_of(text, found)))
 
 
 def raw_offsets(prop: str, value: str) -> list:
@@ -143,8 +154,8 @@ def icon_only_controls(text: str) -> list:
             continue
         icon = ICON.search(body)
         if (icon or ICON.fullmatch(shown)) and not LABELLED.search(match.group("attrs")):
-            found.append(line_of(text, match.start("body") + (icon.start() if icon else shown_offset(body))))
-    return found
+            found.append(match.start("body") + (icon.start() if icon else shown_offset(body)))
+    return rows_of(text, found)
 
 
 def buttons(text: str) -> list:
@@ -180,11 +191,12 @@ def worded_controls(text: str) -> list:
         The line of each button that shows one word a symbol serves and no icon.
     """
     text = blanked(text, HTML_COMMENT)
-    return [
-        line_of(text, match.start("body") + shown_offset(body))
+    found = [
+        match.start("body") + shown_offset(body)
         for match, body, shown in buttons(text)
         if shown.lower() in SYMBOL_WORDS and not ICON.search(body)
     ]
+    return rows_of(text, found)
 
 
 def stateless_buttons(text: str) -> list:
@@ -238,8 +250,8 @@ def uneven_heights(text: str) -> list:
         for declaration in DECLARATION.finditer(body):
             prop, value = declaration.groups()
             if prop == "height" and not CONTROL_HEIGHT.search(value):
-                found.append(line_of(text, offset + declaration.start()))
-    return found
+                found.append(offset + declaration.start())
+    return rows_of(text, found)
 
 
 def message_text(node) -> str | None:
@@ -275,11 +287,8 @@ def vague_messages(text: str) -> list:
         The line of each error message literal of `parser.error`, `exit`,
         `SystemExit` or a print to `sys.stderr` that names no next step.
     """
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return []
-    return [message_line(node) for node in ast.walk(tree) if vague(node)]
+    tree = parsed(text)
+    return [] if tree is None else [message_line(node) for node in ast.walk(tree) if vague(node)]
 
 
 def message_line(node) -> int:

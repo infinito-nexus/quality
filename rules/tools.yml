@@ -1,5 +1,5 @@
 ruff:
-  timeout: 120
+  timeout: 300
   memory_mib: [50, 5]
   exit_codes: [0, 1]
   target_version: py314
@@ -17,7 +17,7 @@ own-ruff:
     - ruff.toml
     - .ruff.toml
 rg:
-  timeout: 60
+  timeout: 300
   memory_mib: [60, 5]
   exit_codes: [0, 1]
   templates: true
@@ -28,14 +28,14 @@ rg:
     - .ripgreprc
     - .gitignore
 shellcheck:
-  timeout: 120
+  timeout: 300
   files_per_command: 25
   memory_mib: [50, 0]
   exit_codes: [0, 1]
   loads:
     - .shellcheckrc
 actionlint:
-  timeout: 60
+  timeout: 300
   memory_mib: [30, 5]
   exit_codes: [0, 1]
   loads:
@@ -43,7 +43,7 @@ actionlint:
     - .github/actionlint.yml
     - actionlint.yaml
 ast-grep:
-  timeout: 120
+  timeout: 300
   memory_mib: [50, 5]
   exit_codes: [0, 1]
   stderr_fails: true
@@ -73,7 +73,7 @@ gitleaks:
     - .gitleaks.toml
     - .gitleaksignore
 hadolint:
-  timeout: 120
+  timeout: 300
   memory_mib: [50, 5]
   exit_codes: [0]
   stderr_fails: true
@@ -147,7 +147,7 @@ depcruise:
   loads:
     - .dependency-cruiser.json
 passledger:
-  timeout: 120
+  timeout: 300
   memory_mib: [80, 0]
   exit_codes: [0, 1]
   stderr_fails: true

@@ -306,6 +306,10 @@
     shell: &make-missing-target {builtin: make-missing-target, parses: true}
     make: *make-missing-target
     workflow: *make-missing-target
+    markdown:
+      builtin: make-missing-target
+      files: [AGENTS.md, CLAUDE.md, GEMINI.md]
+      parses: true
 - id: coding.make-phony
   severity: low
   summary: Makefile target that builds no file of its name is not declared .PHONY, so a file of that name stops it, or .PHONY names a target that does not exist

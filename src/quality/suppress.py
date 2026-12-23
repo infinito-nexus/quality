@@ -271,15 +271,18 @@ def python_comments(data: bytes) -> dict:
         data: File content.
 
     Returns:
-        Line number to the text of each real comment. A file that stops
+        Line number to the text of each real comment, read as UTF-8 like
+        Snapshot.lines(), whatever encoding the file names. A file that stops
         tokenizing yields the comments before that point.
     """
-    found = {}
+    found, encoding = {}, "utf-8"
     try:
         for token in tokenize.tokenize(io.BytesIO(data).readline):
-            if token.type == tokenize.COMMENT:
-                found[token.start[0]] = token.string
-    except (tokenize.TokenError, SyntaxError, ValueError):
+            if token.type == tokenize.ENCODING:
+                encoding = token.string
+            elif token.type == tokenize.COMMENT:
+                found[token.start[0]] = token.string.encode(encoding).decode("utf-8", "replace")
+    except (tokenize.TokenError, SyntaxError, ValueError, LookupError):
         return found
     return found
 

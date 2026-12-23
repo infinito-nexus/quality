@@ -32,6 +32,10 @@ AUTOMERGE_GATE = "bots-automerge-gate"
 MERGE_PIN = "bots-merge-pin"
 WORKFLOW_OWNER = "bots-workflow-owner"
 ENVIRONMENT_POLICY = "bots-environment-policy"
+AGENT_LOCK = "agents-branch-lock"
+AGENT_SECRET = "agents-open-secret"
+AGENT_GUIDE = "agents-guide"
+AGENT_LABELS = "agents-labels"
 
 
 @dataclass(frozen=True)

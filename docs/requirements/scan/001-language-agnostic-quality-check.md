@@ -187,6 +187,8 @@ flowchart TD
 - [x] `test_unused_nocheck_is_a_finding`: a new nocheck that waives nothing exits 1, an old one in a touched file stays in the baseline, and `--all` names every one.
 - [x] `test_a_base_side_nocheck_waives_one_line_of_an_unreadable_region`: a nocheck on the first line of a 34-line unreadable region leaves every other line a finding.
 - [x] `test_folder_nocheck_waives_its_folder_and_every_folder_below`: `pkg/.nocheck` waives `pkg/a.py` and `pkg/sub/b.py`, not `pkgs/c.py` or `d.py`, and lists the entry with paths `/pkg/`.
+- [x] `test_a_folder_nocheck_waives_the_size_of_its_own_folder`: `pkg/.nocheck` also waives a measure of `pkg` itself, such as `clean.folder-items`.
+- [x] `test_a_foreign_folder_cannot_waive_its_own_missing_licence`: `vendor/lib/.nocheck` leaves `legal.vendored-license` on `vendor/lib`; the file of a folder above waives it.
 - [x] `test_folder_nocheck_skips_names_outside_the_catalogue`: a `.nocheck` holding only project lint names waives nothing.
 - [x] `test_folder_nocheck_needs_a_reason` and `test_folder_nocheck_refuses_a_hard_rule`: both exit 2 and name the file and line, or `.qualityignore.yml`.
 - [x] `test_stale_folder_nocheck_fails_under_all`: a `.nocheck` line that waives nothing exits 2 under `--all`.

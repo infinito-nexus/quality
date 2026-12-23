@@ -1,4 +1,6 @@
 import json
+import os
+import time
 
 from quality_web import access, i18n
 
@@ -85,3 +87,16 @@ def test_a_report_that_found_no_room_says_when_to_try_again_and_not_that_nothing
     assert i18n.SOURCE["report.storage_full"].format(hours=hours) in full
     assert i18n.SOURCE["report.not_scanned"] not in full
     assert i18n.SOURCE["report.not_scanned"] in timeout
+
+
+def test_a_report_is_gone_after_its_hours_though_the_launcher_did_not_run(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    client = app.test_client(use_cookies=False)
+    kept = app.extensions["quality"]["settings"]["limits"]["retention_hours"] * 3600
+    path = state / "reports" / f"{ident(1)}.json"
+    path.write_text(json.dumps({"status": "failed", "reason": "timeout", "finished": 0}), encoding="utf-8")
+    seen = []
+    for age in (kept - 60, kept + 60):
+        os.utime(path, (time.time() - age, time.time() - age))
+        seen.append(client.get(f"/r/{ident(1)}", headers=webapp.headers()).status_code)
+    assert seen == [200, 404]

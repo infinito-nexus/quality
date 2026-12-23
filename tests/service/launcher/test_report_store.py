@@ -2,6 +2,7 @@ import contextlib
 import errno
 import json
 import os
+import shutil
 import threading
 import time
 
@@ -182,3 +183,30 @@ def test_claim_without_a_free_inode_leaves_the_job_queued_and_fails_the_run(harn
     assert path.exists()
     assert claimer.unstored
     assert "not claimed" in capsys.readouterr().err
+
+
+def nested(folder, levels):
+    folder.mkdir()
+    for _ in range(levels):
+        folder = folder / "d"
+        folder.mkdir()
+
+
+@pytest.mark.parametrize("place", ["spool", "claimed"])
+def test_a_deep_folder_named_like_a_job_stops_no_other_job(harness, place):
+    folder = harness.state / place / f"2-{ident(1)}.json"
+    nested(folder, 1500)
+    harness.submit(2, TEXT_JOB)
+    assert harness.run() == 0
+    assert harness.report(2)["status"] == "done"
+    assert not folder.is_dir()
+
+
+def test_a_folder_that_stays_ends_no_run(harness, monkeypatch, capsys):
+    monkeypatch.setattr(launcher.job_storage, "CLEAN_ENV", {"PATH": str(harness.root)})
+    (harness.root / "rm").symlink_to(shutil.which("false"))
+    folder = harness.state / "spool" / f"2-{ident(1)}.json"
+    folder.mkdir()
+    assert launcher.Launcher(harness.config).waiting() == []
+    assert folder.is_dir()
+    assert "a directory in spool was not removed" in capsys.readouterr().err

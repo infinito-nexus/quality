@@ -318,15 +318,19 @@ def parent_baseline(session: Session, plan: Plan, parent: str, index: int):
     wanted |= {change.old_path for change in plan.changes if change.old_path}
     paths = sorted(path for path in wanted if path in snapshot.files)
     hits = session.collect(snapshot, paths, None, True)
-    hits += session.structure(snapshot, plan_folders(plan), wanted) + bot_hits(session, snapshot, False)
+    hits += session.structure(snapshot, plan_folders(plan), wanted) + bot_hits(session, snapshot, False, ())
     renames = {old: new for new, old in renames_back.items()}
     kept, notes = unwaived(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, renames))
     session.notes.extend(notes)
     return baseline_of(kept, renames)
 
 
+def named_paths(plan: Plan) -> set:
+    return {path for change in plan.changes for path in (change.path, change.old_path) if path}
+
+
 def plan_folders(plan: Plan) -> list:
-    return changed_folders([path for change in plan.changes for path in (change.path, change.old_path) if path])
+    return changed_folders(named_paths(plan))
 
 
 def ungated(hit) -> bool:
@@ -352,7 +356,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
     paths = touched_paths(plan)
     hits = session.collect(plan.head, paths, None, False)
     hits += session.oversized(plan.head, oversize) + session.binary_code(plan.head)
-    hits += session.structure(plan.head, plan_folders(plan), changed) + bot_hits(session, plan.head, True)
+    hits += session.structure(plan.head, plan_folders(plan), changed) + bot_hits(session, plan.head, True, named_paths(plan))
     refuse_stale(stale_names(plan.soft_entries, hits, set(paths), session.file_gap_rules()))
     waivers = (plan.soft_entries, plan.hard_entries, lambda gaps: added_lines(session, plan, gaps))
     kept, unused, ignored, nocheck = suppressed(session.data, plan.head, paths, hits, waivers)
@@ -406,11 +410,12 @@ def check_all(session: Session, options: Options) -> Outcome:
     disabled = switch_off(session.collector, head)
     hits = session.collect(head, head.paths(), None, False)
     hits += session.oversized(head, head.unchecked) + session.binary_code(head)
-    hits += session.structure(head, None, None) + bot_hits(session, head, True)
+    hits += session.structure(head, None, None) + bot_hits(session, head, True, ())
     head_entries, soft = side_entries(session.data, head)
     entries, unread = hard_waivers(session.repo, session.data, options.waivers, head_entries)
     kept, unused, ignored, nocheck = suppressed(session.data, head, head.paths(), hits, (soft, entries, None))
-    refuse_stale([entry for entry in checked_entries(session.data, soft, {**disabled, **head.uncovered}) if entry not in ignored and entry not in unread])
+    checked = checked_entries(session.data, soft, {**disabled, **head.uncovered}, head.unjudged)
+    refuse_stale([entry for entry in checked if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_known(without_changed_only(kept + unused), hits, session.data.bindings()))
     notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():

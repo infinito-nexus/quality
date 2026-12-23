@@ -10,7 +10,7 @@ from quality.linearglob import glob_spec
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.ruledata import RuleData
 from quality.suppress import nocheck_names, rule_matches
-from quality.uniqueyaml import MergeLoader, load_yaml
+from quality.uniqueyaml import MergeLoader, guarded, load_yaml
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
 GLOB_CHARACTERS = re.compile(r"[*?\[\\]")
@@ -132,7 +132,7 @@ def parse(content: bytes | None, data: RuleData) -> list:
         return []
     try:
         document = load_yaml(content)
-    except (yaml.YAMLError, ValueError, RecursionError):
+    except yaml.YAMLError:
         raise QualityError(f"{IGNORE_FILE}: not valid YAML") from None
     if document is None:
         return []
@@ -224,17 +224,19 @@ def merged_entries(content: bytes) -> list:
         none for content that is not YAML.
     """
     try:
-        loader = MergeLoader(content)
+        return guarded(flat_mappings, content)
     except yaml.YAMLError:
         return []
+
+
+def flat_mappings(content: bytes) -> list:
+    loader = MergeLoader(content)
     try:
         root = loader.get_single_node()
         items = [item for item in root.value if isinstance(item, yaml.MappingNode)] if isinstance(root, yaml.SequenceNode) else []
         for item in items:
             loader.flatten_mapping(item)
         return items
-    except (yaml.YAMLError, RecursionError):
-        return []
     finally:
         loader.dispose()
 
@@ -326,9 +328,12 @@ class Waivers:
             hit: A finding.
 
         Returns:
-            Positions of entries that cover its path, the first one among them.
+            Positions of entries that cover its path, the first one among
+            them. A folder's own file covers a measure of the folder, and no
+            other finding on it.
         """
-        folders = ["", *(hit.path[: cut.end()] for cut in re.finditer("/", hit.path))]
+        own = hit.path if hit.rule.metric is None else f"{hit.path}/"
+        folders = ["", *(own[: cut.end()] for cut in re.finditer("/", own))]
         found = [self.folders[name, folder] for name in names for folder in folders if (name, folder) in self.folders]
         for name in names:
             waiving = (place for place in self.globs.get(name, []) if self.entries[place].covers(hit.rule.id, hit.path))
@@ -338,7 +343,7 @@ class Waivers:
 
 def refuse_stale(stale: list) -> None:
     if stale:
-        raise QualityError(f"stale {stale[0].source} entry: {describe(stale[0])}")
+        raise QualityError("; ".join(f"stale {entry.source} entry: {describe(entry)}" for entry in stale))
 
 
 def stale_names(entries: list, hits: list, checked: set, rule_ids: set) -> list:

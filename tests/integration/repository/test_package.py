@@ -169,6 +169,7 @@ def test_package_excludes_service(wheel):
     assert "quality/cli.py" in names
     assert "quality/rules/tools.yml" in names
     assert "quality/rules/semgrep/javascript.yml" in names
+    assert "quality/rules/agents.md" in names
     leaked = [name for name in names if "service" in name or "ansible" in name or "planted" in name]
     assert leaked == []
 
@@ -187,6 +188,10 @@ def test_package_excludes_service_from_image(tmp_path):
     source = Path(nix_eval(ROOT, f"packages.{SYSTEM}.default.src"))
     assert sorted(path.name for path in source.iterdir()) == ["LICENSE", "README.md", "pyproject.toml", "rules", "src"]
     assert [path for path in source.rglob("*") if "service" in path.name or "ansible" in path.name] == []
+    patterns = project()["tool"]["setuptools"]["package-data"]["quality.rules"]
+    shipped = {path.relative_to(ROOT) for pattern in patterns for path in (ROOT / "rules").glob(pattern)}
+    assert shipped
+    assert [path for path in sorted(shipped) if not (source / path).is_file()] == []
 
 
 @pytest.mark.deep

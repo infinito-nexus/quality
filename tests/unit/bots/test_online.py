@@ -1,6 +1,7 @@
 import base64
 from dataclasses import replace
 
+from quality.bots.agents.online import AGENT_CHECKS
 from quality.bots.automerge.online import ONLINE_CHECKS
 from quality.bots.catalogue import (
     MERGE_PIN,
@@ -37,7 +38,7 @@ from tests.unit.bots.support import (
     variant,
 )
 
-ONLINE = (MISSING_EVIDENCE, SETTING_OFF, *ONLINE_CHECKS)
+ONLINE = (MISSING_EVIDENCE, SETTING_OFF, *ONLINE_CHECKS, *AGENT_CHECKS)
 PULLS = f"GET {REPO}/pulls?state=all&sort=created&direction=desc&per_page=1"
 
 

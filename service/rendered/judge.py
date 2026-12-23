@@ -50,9 +50,6 @@ def own_namespace(user: int, group: int) -> None:
             browser can build its own sandbox there.
         group: The group of that user.
     """
-    if user == 0:
-        os.unshare(os.CLONE_NEWNET)
-        return
     os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)
     for name, content in (("setgroups", "deny"), ("uid_map", f"{user} {user} 1"), ("gid_map", f"{group} {group} 1")):
         Path("/proc/self", name).write_text(content, encoding="ascii")

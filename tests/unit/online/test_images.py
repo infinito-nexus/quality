@@ -116,9 +116,16 @@ def test_tag_a_registry_serves_is_there_and_an_unknown_one_is_missing(serve):
     assert served(site, Image(APP.host, APP.repository, DIGEST)) is False
 
 
-@pytest.mark.parametrize("headers", [{}, {"Content-Type": "text/html; charset=utf-8"}])
+@pytest.mark.parametrize("headers", [{}, {"Content-Type": "text/html; charset=utf-8"}, {"Content-Type": "application/json"}])
 def test_page_a_registry_redirects_to_is_no_manifest(serve, headers: dict):
     site = serve({MANIFEST: (302, {"Location": "https://login.test/"}, b""), "login.test/": (200, headers, b"")})
+    with pytest.raises(Unanswered, match="no registry gives"):
+        served(site, APP)
+
+
+@pytest.mark.parametrize("status", [204, 302])
+def test_answer_without_a_manifest_proves_no_image(serve, status: int):
+    site = serve({MANIFEST: (status, FOUND[1], b"")})
     with pytest.raises(Unanswered, match="no registry gives"):
         served(site, APP)
 

@@ -8,6 +8,7 @@ from quality.online.client import (
     CREDENTIAL,
     GET,
     OK,
+    REFUSED,
     Client,
     origin_of,
     served,
@@ -36,7 +37,7 @@ LONGEST_TOKEN = 16384
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
-MANIFEST_TYPES = ("application/vnd.oci.", "application/vnd.docker.", "application/json")
+MANIFEST_TYPES = ("application/vnd.oci.", "application/vnd.docker.")
 
 
 @dataclass(frozen=True)
@@ -306,15 +307,16 @@ def image_judge(client: Client, _item):
 
     Returns:
         A function from an Image to whether its registry serves it. Only a
-        manifest shows that, not the page a redirect ends at.
+        manifest shows that, not the page a redirect ends at and not an
+        answer without one.
     """
     registry = Registry(client)
 
     def judge(image: Image) -> bool:
         def ask(method: str) -> Reply:
             reply = registry.ask(method, image, f"manifests/{image.reference}", 0)
-            kind = reply.headers.get("Content-Type")
-            if reply.status == OK and (kind is None or not kind.lower().startswith(MANIFEST_TYPES)):
+            kind = reply.headers.get("Content-Type") if reply.status == OK else None
+            if reply.status < REFUSED and (kind is None or not kind.lower().startswith(MANIFEST_TYPES)):
                 raise Unanswered(UNREADABLE)
             return reply
 
