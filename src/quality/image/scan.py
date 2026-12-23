@@ -3,13 +3,13 @@ import os
 import re
 import shutil
 import tarfile
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db, dbhome, printable, ruledata
 from quality.adapters.trivy import offline_flags
+from quality.agent.scratch import Scratch
 from quality.environment import tool_environment, validated_path
 from quality.image import engines
 from quality.process import run
@@ -315,13 +315,10 @@ def scan(targets: list, rules_option: str | None, db_option: str | None, update_
     bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), datetime.now(timezone.utc), heal)
     path_value = validated_path(os.environ)
     programs = {name: executable(name, path_value) for name in (TRIVY, OSV)}
-    scratch = Path(tempfile.mkdtemp(prefix="quality-image-")).resolve()
-    try:
+    with Scratch("quality-image-", None) as scratch:
         home = scratch / "home"
         home.mkdir()
         context = Context(scratch, tool_environment(path_value, home, bundle), data, bundle, programs)
         findings, unscanned = scanned(sources(targets, context, path_value), context)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
     print(rendered({"findings": findings, "unscanned": unscanned, "notes": [bundle.note()]}, as_json))
     return 1 if findings or unscanned else 0

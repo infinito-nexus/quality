@@ -2,12 +2,13 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 from quality import QualityError, db
+from quality.agent.scratch import writable
+from quality.dbswap import staging
 
 
 def location(option: str | None, environ: dict) -> Path:
@@ -95,16 +96,12 @@ def copy_legacy(old: Path, root: Path) -> None:
             therefore stays where it is.
         root: The default bundle directory, which does not exist yet.
     """
-    staging = Path(tempfile.mkdtemp(prefix=f".{root.name}.", dir=root.parent))
-    try:
-        copy = staging / root.name
+    with staging(root) as folder:
+        copy = folder / root.name
         shutil.copytree(old, copy, symlinks=True)
-        db.writable(copy)
+        writable(copy, None)
         if intact(copy):
             copy.rename(root)
-    finally:
-        db.writable(staging)
-        shutil.rmtree(staging, ignore_errors=True)
 
 
 def bundle_root(option: str | None, environ: dict) -> Path:

@@ -151,6 +151,32 @@ def test_update_retires_a_read_only_bundle(tmp_path, monkeypatch):
     assert db.open_bundle(root, 7, datetime.now(timezone.utc)).handle is not None
 
 
+def test_update_removes_what_a_killed_update_left_and_nothing_of_a_running_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "fetch_trivy", fake_fetch)
+    monkeypatch.setattr(db, "fetch_osv", fake_fetch)
+    root = tmp_path / "db"
+    with db.staging(root) as running:
+        killed = db.staging(root)
+        killed.lock.close()
+        db.update(root, load(RULES), os.environ["PATH"], {})
+        assert {path.name for path in tmp_path.iterdir()} == {"db", running.parent.name}
+
+
+def test_update_keeps_what_was_put_at_its_place_meanwhile(tmp_path, monkeypatch):
+    root = tmp_path / "db"
+
+    def filling_fetch(work: Path, *_args) -> None:
+        fake_fetch(work)
+        root.mkdir()
+        (root / "notes.txt").write_text("keep", encoding="utf-8")
+
+    monkeypatch.setattr(db, "fetch_trivy", filling_fetch)
+    monkeypatch.setattr(db, "fetch_osv", fake_fetch)
+    with pytest.raises(QualityError, match="holds no vulnerability database"):
+        db.update(root, load(RULES), os.environ["PATH"], {})
+    assert [path.name for path in tmp_path.rglob("*")] == ["db", "notes.txt"]
+
+
 def test_update_never_opens_a_tree_swapped_in_for_the_bundle(tmp_path, monkeypatch):
     root = bundle_at(tmp_path / "db", NOW)
     victim = tmp_path / "victim"
@@ -165,7 +191,7 @@ def test_update_never_opens_a_tree_swapped_in_for_the_bundle(tmp_path, monkeypat
     monkeypatch.setattr(db, "fetch_trivy", swapping_fetch)
     monkeypatch.setattr(db, "fetch_osv", fake_fetch)
     try:
-        with pytest.raises(QualityError, match="turned into a link or file during the update"):
+        with pytest.raises(QualityError, match="is not a directory, refusing to replace it"):
             db.update(root, load(RULES), os.environ["PATH"], {})
         assert stat.S_IMODE((victim / "inner").stat().st_mode) == 0o555
     finally:
@@ -178,18 +204,6 @@ def test_update_leaves_the_bundle_readable_to_the_image_user(tmp_path, monkeypat
     root = tmp_path / "db"
     db.update(root, load(RULES), os.environ["PATH"], {})
     assert root.stat().st_mode & (stat.S_IROTH | stat.S_IXOTH) == stat.S_IROTH | stat.S_IXOTH
-
-
-def test_open_bundle_keeps_update_from_swapping_it(tmp_path):
-    root = bundle_at(tmp_path / "db", NOW)
-    bundle = db.open_bundle(root, 7, NOW)
-    work = bundle_at(tmp_path / "work", NOW)
-    with pytest.raises(QualityError, match="in use by a running check"):
-        db.replace_bundle(work, root)
-    assert work.is_dir()
-    bundle.handle.close()
-    db.replace_bundle(work, root)
-    assert not work.exists()
 
 
 def test_digest_covers_content_not_manifest(tmp_path):

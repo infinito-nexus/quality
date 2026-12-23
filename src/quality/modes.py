@@ -1,6 +1,4 @@
 import os
-import shutil
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -17,6 +15,7 @@ from quality.adapters.builtin import (
 )
 from quality.adapters.memory import sized
 from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
+from quality.agent.scratch import Scratch
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
 from quality.environment import (
@@ -489,11 +488,8 @@ def check(options: Options) -> Outcome:
     Raises:
         QualityError: Usage, configuration, missing tool or fail-closed abort.
     """
-    scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
-    try:
+    with Scratch("quality-", None) as scratch:
         session = open_session(options, scratch)
         session.repo.assert_no_conflict()
         outcome = HANDLERS[options.mode](session, options)
         return replace(outcome, notes=[*outcome.notes, *session.notes, *finding_notes(outcome.findings)])
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)

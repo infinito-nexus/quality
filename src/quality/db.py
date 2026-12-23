@@ -6,7 +6,6 @@ import re
 import shutil
 import stat
 import sys
-import tempfile
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -14,10 +13,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from quality import QualityError
+from quality.dbswap import (
+    MANIFEST,
+    UPDATE_HINT,
+    refuse_foreign,
+    replace_bundle,
+    staging,
+)
 from quality.process import run
 from quality.ruledata import RuleData, require
 
-MANIFEST = "manifest.json"
 FORMAT = 1
 TRIVY_DIR = "trivy"
 OSV_DIR = "osv"
@@ -30,7 +35,6 @@ TRIVY_DATABASES = (
     ("java_db_repository", "--download-java-db-only", "--java-db-repository"),
 )
 TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"
-UPDATE_HINT = "run `quality db update`"
 COPY_CHUNK = 1 << 20
 BUNDLE_MODE = 0o755
 CACHE_MODE = 0o700
@@ -384,67 +388,6 @@ def guard_cache(directory: Path) -> None:
         )
 
 
-def refuse_foreign(root: Path) -> None:
-    if root.is_symlink() or (root.exists() and not root.is_dir()):
-        raise QualityError(f"{root} is not a directory, refusing to replace it")
-    if root.is_dir() and any(root.iterdir()) and not (root / MANIFEST).is_file():
-        raise QualityError(f"{root} holds no vulnerability database, refusing to replace it")
-
-
-def exclusive_manifest(root: Path):
-    """
-    Args:
-        root: Bundle directory about to be replaced.
-
-    Returns:
-        Its manifest, open and exclusively locked.
-
-    Raises:
-        QualityError: A running check holds the bundle open.
-    """
-    handle = (root / MANIFEST).open("rb")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        handle.close()
-        raise QualityError(
-            f"vulnerability database at {root} is in use by a running check: {UPDATE_HINT} when it ends"
-        ) from None
-    return handle
-
-
-def replace_bundle(work: Path, root: Path) -> None:
-    if not (root / MANIFEST).is_file():
-        retire(work, root)
-        return
-    with exclusive_manifest(root):
-        retire(work, root)
-
-
-def retire(work: Path, root: Path) -> None:
-    if not root.exists():
-        work.rename(root)
-        return
-    retired = root.with_name(f"{work.name}.retired")
-    root.rename(retired)
-    if retired.is_symlink() or not retired.is_dir():
-        raise QualityError(f"{root} turned into a link or file during the update, left it at {retired}")
-    work.rename(root)
-    writable(retired)
-    shutil.rmtree(retired)
-
-
-def writable(tree: Path) -> None:
-    """
-    Args:
-        tree: A directory of this user, made writable to its owner in every
-            directory level so it can be renamed into another parent or removed,
-            also when it was copied from a read-only bundle.
-    """
-    for directory in [tree, *(path for path in tree.rglob("*") if path.is_dir() and not path.is_symlink())]:
-        directory.chmod(directory.stat().st_mode | stat.S_IWUSR)
-
-
 def update(root: Path, data: RuleData, path_value: str, environ: dict, licenses=None) -> Bundle:
     """
     Args:
@@ -467,13 +410,13 @@ def update(root: Path, data: RuleData, path_value: str, environ: dict, licenses=
     refuse_foreign(root)
     try:
         root.parent.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix=f".{root.name}.", dir=root.parent))
+        beside = staging(root)
     except OSError as error:
         raise QualityError(
             f"cannot stage the update next to {root} ({error.strerror}), since only a rename "
             "in the same directory swaps it whole: point --db at a directory inside a writable one"
         ) from None
-    try:
+    with beside as work:
         work.chmod(BUNDLE_MODE)
         fetch_trivy(work, data, path_value, environ)
         fetch_osv(work, data)
@@ -482,6 +425,4 @@ def update(root: Path, data: RuleData, path_value: str, environ: dict, licenses=
         digest = tree_digest(work)
         write_manifest(work, date, digest, index_digest)
         replace_bundle(work, root)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
     return Bundle(root, date, digest, None)

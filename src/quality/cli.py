@@ -189,21 +189,16 @@ def execute_image(args: argparse.Namespace) -> int:
 
 def execute_coverage(args: argparse.Namespace) -> int:
     import json
-    import shutil
-    import tempfile
-    from pathlib import Path
 
+    from quality.agent.scratch import Scratch
     from quality.modes import ALL_TIERS, COVERAGE, Options, open_session
 
-    scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
-    try:
+    with Scratch("quality-", None) as scratch:
         session = open_session(Options(COVERAGE, None, args.rules, None, False, os.getcwd(), None, None, False), scratch)
         snapshot = session.snapshot(session.repo.index_entries(), "head")
         counted = snapshot.census()
         files = {path: snapshot.kinds_of(path) for path in snapshot.paths()}
         active, pending = session.data.kind_rules(files, ALL_TIERS)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
     document = coverage_document(counted, active, pending)
     print(json.dumps(document, indent=2, sort_keys=True) if args.as_json else coverage_text(document))
     return 0
