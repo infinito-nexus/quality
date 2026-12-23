@@ -234,6 +234,7 @@ def test_coverage_lists_only_rules_that_run(target):
         "clean.em-dash",
         "clean.private-use-char",
         "clean.tool-pragma",
+        "coding.compose-bare-dollar",
         "coding.conflict-marker",
         "coding.env-unquoted-words",
         "coding.env-value-whitespace",
