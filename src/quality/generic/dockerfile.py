@@ -3,13 +3,11 @@ import re
 from quality.embedded.recipes import instructions, run_bodies
 from quality.kinds import mask_jinja
 
-JINJA_TAG = re.compile(r"\{%-?.*?-?%\}", re.DOTALL)
-APT = re.compile(r"\bapt-get\b(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+(?:update|install)\b", re.IGNORECASE)
+APT_OPTIONS = r"\bapt-get\b(?:\s+-\S+(?:\s+[^-\s]\S*)?){0,16}\s+"
+APT = re.compile(APT_OPTIONS + r"(?:update|install)\b", re.IGNORECASE)
 RETRIES = re.compile(r"Acquire::Retries", re.IGNORECASE)
-
-
-APT_UPDATE = re.compile(r"\bapt-get\b(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+update\b", re.IGNORECASE)
-RM_LISTS = re.compile(r"\brm\s+-[rRfv]*r[rRfv]*f?[rRfv]*\s+/var/lib/apt/lists/\*")
+APT_UPDATE = re.compile(APT_OPTIONS + r"update\b", re.IGNORECASE)
+RM_LISTS = re.compile(r"\brm\s+-[Rfv]*r[rRfv]*\s+/var/lib/apt/lists/\*")
 FROM = re.compile(r"\s*FROM\s", re.IGNORECASE)
 ARG = re.compile(r"\s*ARG\s", re.IGNORECASE)
 ARG_WORD = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^\s\"'])+")
@@ -27,11 +25,10 @@ def stale_apt_lists(text: str) -> list:
         The line of each RUN that calls `apt-get update` without an
         `rm -rf /var/lib/apt/lists/*` before it in the same RUN, or that
         passes Acquire::Check-Valid-Until=false, 0 or no. A RUN with both
-        problems is listed once. Jinja statement tags are blanked first.
+        problems is listed once. Jinja tags are blanked first.
     """
-    cleaned = JINJA_TAG.sub(lambda match: "\n" * match.group().count("\n"), text)
     rows = []
-    for row, script in run_bodies(cleaned):
+    for row, script in run_bodies(mask_jinja(text)):
         update = APT_UPDATE.search(script)
         if update is None:
             continue
@@ -50,11 +47,10 @@ def apt_without_retries(text: str) -> list:
 
     Returns:
         The line of each RUN that calls `apt-get update` or `apt-get
-        install` and names Acquire::Retries nowhere in its body. Jinja
-        statement tags are blanked first, their line breaks kept.
+        install` and names Acquire::Retries nowhere in its body. Jinja tags
+        are blanked first, their line breaks kept.
     """
-    cleaned = JINJA_TAG.sub(lambda match: "\n" * match.group().count("\n"), text)
-    return [row for row, script in run_bodies(cleaned) if APT.search(script) and not RETRIES.search(script)]
+    return [row for row, script in run_bodies(mask_jinja(text)) if APT.search(script) and not RETRIES.search(script)]
 
 
 def undeclared_from_args(text: str) -> list:

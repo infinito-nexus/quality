@@ -72,7 +72,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [ ] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
 - [ ] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
 - [ ] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
-- [ ] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
+- [x] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
 - [ ] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
 
 ### Sub-wave 1b: workflows, compose, Dockerfile
@@ -84,8 +84,8 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [ ] `lint/repository/test_compose_build_needs_no_host_network.py` → `coding.compose-build-host-network`.
 - [ ] `lint/repository/test_compose_override_services_defined.py` → `coding.compose-override-undefined`.
 - [ ] `lint/ansible/jinja/test_compose_template_no_bare_dollar.py` → `coding.compose-bare-dollar`.
-- [ ] `lint/docker/dockerfile/apt/test_retries.py` → `coding.apt-no-retries`.
-- [ ] `lint/docker/dockerfile/test_arg_scope.py` → `coding.dockerfile-arg-scope`.
+- [x] `lint/docker/dockerfile/apt/test_retries.py` → `coding.apt-no-retries`.
+- [x] `lint/docker/dockerfile/test_arg_scope.py` → `coding.dockerfile-arg-scope`.
 
 ### Sub-wave 1c: Python, shell, env, Makefile, CSS, Jinja, JavaScript
 
