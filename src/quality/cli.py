@@ -166,16 +166,19 @@ def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
 
     Raises:
         QualityError: --sarif comes without --all, whose full scan alone may
-            replace a tool's earlier upload, or with --rule, or --audit
-            without --sarif, or --waivers-from without --all.
+            replace a tool's earlier upload, or with --rule or --online, or
+            --audit without --sarif, or --waivers-from without --all.
     """
     if args.waivers_from is not None and mode != "all":
         raise QualityError("--waivers-from needs --all: --base already takes hard-rule waivers from the base")
     if args.sarif is not None and mode != "all":
         message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
         raise QualityError(message)
-    if args.sarif is not None and args.rule is not None:
-        message = "--sarif refuses --rule: an upload replaces the tool's earlier results, so a filtered one would close the alerts of every rule left out"
+    if args.sarif is not None and (args.rule is not None or args.online):
+        message = (
+            "--sarif refuses --rule and --online: an upload replaces the tool's earlier results, so a filtered one would close "
+            "the alerts of every rule left out, and one that gets no answer that of a dead link"
+        )
         raise QualityError(message)
     if args.audit is not None and args.sarif is None:
         raise QualityError("--audit needs --sarif")

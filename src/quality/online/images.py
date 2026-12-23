@@ -29,6 +29,7 @@ LONGEST_TOKEN = 16384
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
+MANIFEST_TYPES = ("application/vnd.oci.", "application/vnd.docker.", "application/json")
 
 
 @dataclass(frozen=True)
@@ -311,12 +312,19 @@ def image_judge(client: Client, _item):
         _item: Unused.
 
     Returns:
-        A function from an Image to whether its registry serves it.
+        A function from an Image to whether its registry serves it. Only a
+        manifest shows that, not the page a redirect ends at.
     """
     registry = Registry(client)
 
     def judge(image: Image) -> bool:
-        return served(lambda method: registry.ask(method, image, f"manifests/{image.reference}", 0), frozenset())
+        def ask(method: str) -> Reply:
+            reply = registry.ask(method, image, f"manifests/{image.reference}", 0)
+            if reply.status == OK and not reply.headers.get("Content-Type", "").lower().startswith(MANIFEST_TYPES):
+                raise Unanswered(UNREADABLE)
+            return reply
+
+        return served(ask, frozenset())
 
     return judge
 

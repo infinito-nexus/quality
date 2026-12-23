@@ -401,6 +401,7 @@
       builtin: unreachable-url
       files: []
       reserved: [domain-example.com, example, example.com, example.net, example.org, home.arpa, internal, invalid, local, localdomain, localhost, onion, test, tld]
+      secrets: [accesstoken, apikey, auth, credential, jwt, key, passwd, password, pwd, secret, sig, signature, token]
       online:
         canaries: ["https://github.com/", "https://pypi.org/", "https://registry.npmjs.org/"]
         workers: 16

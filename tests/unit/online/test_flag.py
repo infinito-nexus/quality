@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import socket
 
 import pytest
@@ -19,7 +20,7 @@ HOST = "site.dev"
 REGISTRY = "registry.dev"
 DIGEST = "sha256:" + "a" * 64
 UNUSED = "clean.unused-nocheck"
-FOUND = (200, {}, b"")
+FOUND = (200, {"Content-Type": "application/vnd.oci.image.index.v1+json"}, b"")
 SERVED = {
     f"{HOST}/there": FOUND,
     f"{REGISTRY}/v2/app/manifests/1.2.3": FOUND,
@@ -327,3 +328,60 @@ def test_file_staged_while_the_change_is_read_is_part_of_it(target, online, serv
     monkeypatch.setattr("quality.modes.check", slow)
     code, report = checked(capsys, "--staged", "--online")
     assert (code, hits(report)) == (1, [(LINK, "b.md", 1)])
+
+
+def test_link_with_a_secret_in_its_query_is_never_sent(target, online, serve, capsys):
+    site = online(serve(SERVED), {})
+    links = ("a?token=1", "b?X-Amz-Signature=1", "c?api_key=1", "gone?keyword=token")
+    target.write("a.md", "".join(f"https://{HOST}/{link}\n" for link in links))
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report)) == (1, [(LINK, "a.md", 4)])
+    assert set(site.beside_canaries()) == {f"HEAD {HOST}/gone?keyword=token", f"GET {HOST}/gone?keyword=token"}
+    assert [note for note in report["notes"] if "3 links" in note and HOST in note]
+
+
+@pytest.fixture
+def hard(tmp_path, online, serve) -> list:
+    """
+    Returns:
+        The arguments of an online check whose rule data makes the links a
+        hard rule.
+    """
+    online(serve(SERVED), {})
+    rules = tmp_path / "rules"
+    shutil.copytree(locate(None), rules)
+    text = (rules / "clean.yml").read_text(encoding="utf-8")
+    (rules / "clean.yml").write_text(text.replace(f"- id: {LINK}\n", f"- id: {LINK}\n  hard: true\n"), encoding="utf-8")
+    return ["--rules", str(rules), "--online"]
+
+
+@pytest.mark.parametrize("mode", [("--base", "main"), ("--all", "--waivers-from", "main")])
+@pytest.mark.parametrize("held", [False, True])
+def test_hard_rule_heeds_only_the_waivers_of_the_base(target, capsys, hard, mode: tuple, held: bool):
+    waiver = f"- rule: {LINK}\n  paths: [a.md]\n  reason: fixture\n"
+    target.write("a.md", "text\n")
+    if held:
+        target.write(".qualityignore.yml", waiver)
+    target.start_feature("base")
+    target.write(".qualityignore.yml", "" if held else waiver)
+    target.write("a.md", f"https://{HOST}/gone\n")
+    target.commit()
+    code, report = checked(capsys, *mode, *hard)
+    assert (code, hits(report)) == ((0, []) if held else (1, [(LINK, "a.md", 1)]))
+
+
+def test_hard_rule_excuses_no_target_the_changed_file_held(target, capsys, hard):
+    target.write("a.md", f"https://{HOST}/gone\n")
+    target.start_feature("base")
+    target.write("a.md", f"https://{HOST}/gone\nmore text\n")
+    target.commit()
+    code, report = checked(capsys, "--base", "main", *hard)
+    assert (code, hits(report)) == (1, [(LINK, "a.md", 1)])
+
+
+def test_code_scanning_refuses_answers_the_next_upload_may_lack(target, capsys):
+    target.write("a.md", "text\n")
+    target.commit()
+    assert main(["check", "--all", "--online", "--sarif", "out.sarif"]) == 2
+    assert "--sarif refuses" in capsys.readouterr().err

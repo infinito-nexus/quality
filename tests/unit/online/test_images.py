@@ -20,7 +20,7 @@ HUB = "registry-1.docker.io"
 APP = Image("registry.test", "team/app", "1.2.3")
 MANIFEST = "registry.test/v2/team/app/manifests/1.2.3"
 TAGS = "registry.test/v2/team/app/tags/list?n=1000"
-FOUND = (200, {}, b"")
+FOUND = (200, {"Content-Type": "application/vnd.oci.image.index.v1+json"}, b"")
 OPEN_TOKEN = (200, {}, b'{"token": "word"}')
 CHALLENGE = 'Bearer realm="{realm}",service="registry.test",scope="repository:other/app:push"'
 
@@ -115,6 +115,13 @@ def test_tag_a_registry_serves_is_there_and_an_unknown_one_is_missing(serve):
     assert served(site, APP) is True
     assert served(site, Image(APP.host, APP.repository, "9.9.9")) is False
     assert served(site, Image(APP.host, APP.repository, DIGEST)) is False
+
+
+@pytest.mark.parametrize("headers", [{}, {"Content-Type": "text/html; charset=utf-8"}])
+def test_page_a_registry_redirects_to_is_no_manifest(serve, headers: dict):
+    site = serve({MANIFEST: (302, {"Location": "https://login.test/"}, b""), "login.test/": (200, headers, b"")})
+    with pytest.raises(Unanswered, match="no registry gives"):
+        served(site, APP)
 
 
 @pytest.mark.parametrize("answer", [(200, {}, b'{"token": "word"}'), (200, {}, b'{"access_token": "word"}')])

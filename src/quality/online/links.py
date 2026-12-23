@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from quality.online.address import public
 from quality.online.client import ALIVE, Client, served
@@ -15,6 +15,7 @@ URL = re.compile(f"https?://(?:{ADDRESS}{PART}{{0,{LONGEST}}}|{PART}{{1,{LONGEST
 BRACKETED = re.compile(f"https?://{ADDRESS}")
 ESCAPED_END = re.compile(r"\\[nrt\"'\\]|&(?:quot|apos|lt|gt|#0*3[49]|#x2[27]);")
 AMPERSAND = "&amp;"
+WORD = re.compile(r"[a-z0-9]+")
 PLACEHOLDER = re.compile("[{}$*^[\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
 SENTENCE_END = ".,;:?"
 EMPHASIS = "*"
@@ -88,8 +89,8 @@ def literal_url(text: str, emphasised: bool) -> str | None:
     Returns:
         The URL without its fragment, the escaped line break or quote that
         ends it in source code or markup and the punctuation behind it, each
-        ampersand unescaped, or None for a pattern or a placeholder. One over LONGEST characters
-        stays as it is, cut somewhere behind them.
+        ampersand unescaped, or None for a pattern or a placeholder. One
+        over LONGEST characters stays as it is, cut somewhere behind them.
     """
     escape = ESCAPED_END.search(text)
     url = (text if escape is None else text[: escape.start()]).replace(AMPERSAND, "&").partition("#")[0]
@@ -162,17 +163,35 @@ def link_places(item, snapshot) -> list:
     return found
 
 
-def link_judge(client: Client, _item):
+def holds_secret(url: str, words: list) -> bool:
+    """
+    Args:
+        url: A URL.
+        words: Words that name a secret.
+
+    Returns:
+        True where the name of a value in its query holds one of them, such
+        as `X-Amz-Signature` and `api_key`.
+    """
+    names = [name.lower() for name, _value in parse_qsl(urlsplit(url).query)]
+    return not set(words).isdisjoint(word for name in names for word in WORD.findall(name))
+
+
+def link_judge(client: Client, item):
     """
     Args:
         client: The client of the run.
-        _item: Unused.
+        item: Bound rule whose `secrets` setting holds_secret() reads.
 
     Returns:
-        A function from a URL to whether it leads anywhere.
+        A function from a URL to whether it leads anywhere. One that holds a
+        secret is never sent.
     """
+    secrets = require(item.binding.settings, "secrets", f"enforcer of {item.binding.rule.id}")
 
     def judge(url: str) -> bool:
+        if holds_secret(url, secrets):
+            raise Unanswered("a secret in the query")
         if len(url) > LONGEST:
             raise Unanswered(f"an address over {LONGEST} characters")
         try:

@@ -242,3 +242,13 @@ def test_network_of_the_machine_refuses_its_own_addresses():
 def test_proxy_of_the_environment_is_seen(name: str):
     assert proxied({name: "http://proxy.test:3128"})
     assert not proxied({name: "", "NO_PROXY": "*"})
+
+
+def test_lookup_that_gets_no_thread_is_no_verdict(serve, monkeypatch):
+    def refused(_thread) -> None:
+        raise RuntimeError
+
+    network = network_to(serve({}), {})
+    monkeypatch.setattr("threading.Thread.start", refused)
+    with pytest.raises(Unanswered, match="no thread"):
+        asked(network, Call("GET", "http://site.test/a", {}, 0), 5)

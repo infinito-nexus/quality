@@ -14,6 +14,10 @@ def places(root, files: dict) -> list:
     return link_places(bound_of("clean.unreachable-url", "builtin", dict.fromkeys(files, "")), snapshot_of(root, files))
 
 
+def judge_of(network):
+    return link_judge(Client(network, BOUNDS), bound_of("clean.unreachable-url", "builtin", {}))
+
+
 def links(root, text: str) -> list:
     return [place.target for place in places(root, {"a.md": text})]
 
@@ -88,7 +92,7 @@ def test_host_outside_ascii_is_asked_under_its_dns_name(tmp_path, serve):
     site = serve({"xn--mller-kva.dev/a": (200, {}, b"")})
     (place,) = places(tmp_path, {"a.md": "https://m\N{LATIN SMALL LETTER U WITH DIAERESIS}ller.dev/a\n"})
     assert place.host == "xn--mller-kva.dev"
-    assert link_judge(Client(network_to(site, {}), BOUNDS), None)(place.target) is True
+    assert judge_of(network_to(site, {}))(place.target) is True
 
 
 @pytest.mark.parametrize("url", ["https://a..dev/b", f"https://{HOST}/{'a' * 3000}", "https://stra\N{LATIN SMALL LETTER SHARP S}e.dev/a"])
@@ -96,7 +100,7 @@ def test_link_nobody_can_ask_for_is_named_and_never_asked(tmp_path, serve, url: 
     site = serve({})
     (place,) = places(tmp_path, {"a.md": f"{url}\n"})
     with pytest.raises(Unanswered):
-        link_judge(Client(network_to(site, {}), BOUNDS), None)(place.target)
+        judge_of(network_to(site, {}))(place.target)
     assert site.asked == []
     assert len(place.target) < 2100
 
@@ -107,17 +111,17 @@ def test_each_line_of_a_url_is_a_place(tmp_path):
 
 
 def test_host_without_a_dns_entry_makes_a_link_dead(serve):
-    judge = link_judge(Client(network_to(serve({f"{HOST}/a": (200, {}, b"")}), {GONE: NO_ENTRY}), BOUNDS), None)
+    judge = judge_of(network_to(serve({f"{HOST}/a": (200, {}, b"")}), {GONE: NO_ENTRY}))
     assert judge(f"https://{GONE}/a") is False
     assert judge(f"https://{HOST}/a") is True
 
 
 def test_redirect_to_a_host_without_a_dns_entry_makes_a_link_dead(serve):
     site = serve({f"{HOST}/a": (301, {"Location": f"https://{GONE}/a"}, b"")})
-    assert link_judge(Client(network_to(site, {GONE: NO_ENTRY}), BOUNDS), None)(f"https://{HOST}/a") is False
+    assert judge_of(network_to(site, {GONE: NO_ENTRY}))(f"https://{HOST}/a") is False
 
 
 def test_host_nobody_answers_for_is_no_dead_link(serve):
     network = network_to(serve({}), {HOST: ["10.0.0.5"]})
     with pytest.raises(Unanswered):
-        link_judge(Client(network, BOUNDS), None)(f"https://{HOST}/a")
+        judge_of(network)(f"https://{HOST}/a")

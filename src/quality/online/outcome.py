@@ -200,14 +200,15 @@ def asked_places(check: Check, binding, scope: Scope, data: RuleData) -> tuple:
         The (Place, finding) pairs to ask for, no waiver covering them and
         no side the change starts from holding their target without one,
         then the ignore entries and nochecks that cover others and a note
-        per such side that cannot be read, which holds no target then.
+        per such side that cannot be read, which holds no target then. A
+        hard rule asks for each target, as the gate excuses none of it.
     """
-    _, entries = side_entries(data, scope.head)
-    kept, ignored, nocheck = unwaived(check, binding, scope.head, scope.paths, entries)
+    _, soft = side_entries(data, scope.head)
+    kept, ignored, nocheck = unwaived(check, binding, scope.head, scope.paths, (soft, scope.hard))
     known, failed = set(), []
-    for parent in scope.parents:
+    for parent in [] if binding.rule.hard else scope.parents:
         try:
-            before, _, _ = unwaived(check, binding, parent, parent.paths(), [*entries, *parent_entries(data, parent)])
+            before, _, _ = unwaived(check, binding, parent, parent.paths(), ([*soft, *parent_entries(data, parent)], scope.hard))
             known |= {place.target for place, _ in before}
         except QualityError as error:
             failed.append(f"base side failed, so every target of {binding.rule.id} counts as new: {error}")
@@ -221,11 +222,11 @@ def parent_entries(data: RuleData, parent) -> list:
         return []
 
 
-def unwaived(check: Check, binding, snapshot, paths: list, entries: list) -> tuple:
+def unwaived(check: Check, binding, snapshot, paths: list, entries: tuple) -> tuple:
     files = [path for path in paths if not binding.rule.excludes(path)]
     places = check.places(Bound(binding, files, {}), snapshot)
     pairs = [(place, code_hit(binding.rule, place.path, place.line, "", snapshot)) for place in places]
-    hits, ignored = split_ignored([hit for _, hit in pairs], entries, entries)
+    hits, ignored = split_ignored([hit for _, hit in pairs], *entries)
     hits, nocheck, _ = split_nocheck(hits, snapshot, None)
     left = {id(hit) for hit in hits}
     return [(place, hit) for place, hit in pairs if id(hit) in left], ignored, nocheck

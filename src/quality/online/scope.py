@@ -6,6 +6,7 @@ from quality.declared.pinfile import PATH as PINS_FILE
 from quality.repo import IGNORE_FILE, NOCHECK_FILE, Repo
 from quality.ruledata import RuleData
 from quality.snapshot import Snapshot, materialize
+from quality.waivers import base_side_entries, hard_waivers, side_entries
 
 CONTROL_FILES = frozenset({IGNORE_FILE, NOCHECK_FILE, posixpath.basename(PINS_FILE)})
 
@@ -19,11 +20,15 @@ class Scope:
         paths: Files of the run.
         parents: The same files on each side the change starts from, none
             under --all.
+        hard: The ignore entries a hard rule heeds: under --base and with
+            --waivers-from those of the base side, so no change waives its
+            own finding.
     """
 
     head: Snapshot
     paths: list
     parents: list
+    hard: list
 
 
 def waiver_files(repo: Repo, data: RuleData, scratch: Path) -> Snapshot:
@@ -63,12 +68,13 @@ def scope_of(repo: Repo, data: RuleData, options, tree: str | None, scratch: Pat
 
     if options.mode == "all":
         head = side(repo.index_entries() if tree is None else repo.tree_entries(tree), None, "head")
-        return Scope(head, head.paths(), [])
+        return Scope(head, head.paths(), [], hard_waivers(repo, data, options.waivers, side_entries(data, head)[0])[0])
     starts, diff, entries = change_of(repo, options)
     wanted = names_of(diff(starts[0]))
     head = side(entries(), wanted, "head")
     parents = [side(repo.tree_entries(start), wanted | names_of(diff(start)), f"start-{index}") for index, start in enumerate(starts)]
-    return Scope(head, sorted(wanted & head.files.keys()), parents)
+    hard = base_side_entries(repo, data, starts[0]) if options.mode == "base" else side_entries(data, head)[0]
+    return Scope(head, sorted(wanted & head.files.keys()), parents, hard)
 
 
 def change_of(repo: Repo, options) -> tuple:

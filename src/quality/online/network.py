@@ -232,6 +232,8 @@ def within(seconds: float, call: Callable):
     Raises:
         TimeoutError: It did not end in time; its thread is left behind and
             does not keep the process alive.
+        Unanswered: The threads left behind are as many as the machine
+            allows.
         OSError, ValueError: As the call raises them.
     """
     done = queue.SimpleQueue()
@@ -242,7 +244,10 @@ def within(seconds: float, call: Callable):
         except (OSError, ValueError) as error:
             done.put((None, error))
 
-    threading.Thread(target=run, daemon=True).start()
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except RuntimeError:
+        raise Unanswered("no thread left to look up a name") from None
     try:
         value, error = done.get(timeout=seconds)
     except queue.Empty:
