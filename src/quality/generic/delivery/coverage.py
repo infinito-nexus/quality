@@ -67,6 +67,17 @@ class Manifests:
         """
         return [(path, ecosystem) for path in paths for ecosystem in self.ecosystems(path)]
 
+    def gaps(self, held: list, found: dict) -> list:
+        """
+        Args:
+            held: The held() of the paths to judge.
+            found: The updates() of the dependabot.yml.
+
+        Returns:
+            Each manifest no update covers for one of its ecosystems.
+        """
+        return list(dict.fromkeys(path for path, ecosystem in held if not self.covered(path, ecosystem, found)))
+
     def idle(self, held: list, found: dict) -> list:
         """
         Args:
@@ -114,7 +125,7 @@ def dependabot_coverage(item, snapshot) -> list:
     rule = item.binding.rule
     whole = config in item.files
     held = manifests.held(snapshot.paths() if whole else item.files)
-    gaps = dict.fromkeys(path for path, ecosystem in held if not manifests.covered(path, ecosystem, found))
+    gaps = manifests.gaps(held, found)
     idle = manifests.idle(held, found) if whole else []
     places = [(path, None) for path in gaps] + [(config, row) for row in idle]
     return [code_hit(rule, path, row, "", snapshot) for path, row in places]

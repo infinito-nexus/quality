@@ -54,6 +54,9 @@ class Tree:
         index = bisect.bisect_left(self.ordered, f"{path}/")
         return index < len(self.ordered) and self.ordered[index].startswith(f"{path}/")
 
+    def holds(self, path: str) -> bool:
+        return path in self.names or self.folder(path)
+
     def patterns(self, folder: str):
         """
         Args:
@@ -84,7 +87,7 @@ class Tree:
             return True
         if parts[0] == UP:
             return False
-        if target in self.names or self.folder(target):
+        if self.holds(target):
             return True
         for depth in range(len(parts)):
             place = "/".join(parts[:depth])

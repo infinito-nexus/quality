@@ -167,6 +167,22 @@ def script_rows(run) -> list:
     ]
 
 
+def shell_runs(text: str, jobs: list, foreign: set) -> list:
+    """
+    Args:
+        text: Content of a workflow.
+        jobs: Its composed_jobs().
+        foreign: Names of the jobs to leave out.
+
+    Returns:
+        The node of each `run:` that bash or sh runs.
+    """
+    if not jobs:
+        return []
+    found = [(entity.partition("/")[0], run) for entity, run, *shells in workflow_runs(text) if step_shell(*shells) in POSIX_SHELLS]
+    return [run for job, run in found if job not in foreign]
+
+
 def missing_scripts(text: str, jobs: list, tree: Tree) -> list:
     """
     Args:
@@ -181,16 +197,26 @@ def missing_scripts(text: str, jobs: list, tree: Tree) -> list:
         checks out another repository into the root is not judged.
     """
     foreign, folders = checkouts(jobs)
-    runs = [found for found in workflow_runs(text) if step_shell(found[2], found[3]) in POSIX_SHELLS] if jobs else []
-    optional = {posixpath.normpath(path) for _, run, _, _ in runs for path in OPTIONAL.findall(run.value)}
-    named = [found for entity, run, _, _ in runs if entity.partition("/")[0] not in foreign for found in script_rows(run)]
-    unwritten = {path for _, path in named if path not in optional and path.partition("/")[0] not in folders}
-    missing = {path for path in unwritten if not holds_script(path, tree)}
+    runs = shell_runs(text, jobs, foreign)
+    optional = {posixpath.normpath(path) for run in runs for path in OPTIONAL.findall(run.value)}
+    named = [found for run in runs for found in script_rows(run)]
+    missing = {path for path in {path for _, path in named} - optional if not brought(path, folders, tree)}
     return sorted({row for row, path in named if path in missing})
 
 
-def holds_script(path: str, tree: Tree) -> bool:
-    return not tree.folder(path.partition("/")[0]) or tree.ends(path) or tree.accounted(path)
+def brought(path: str, folders: set, tree: Tree) -> bool:
+    """
+    Args:
+        path: A script path a workflow names.
+        folders: The folders its checkouts write to.
+        tree: The Tree it is part of.
+
+    Returns:
+        Whether the repository or a checkout brings it, or its first folder
+        is none of the repository's.
+    """
+    top = path.partition("/")[0]
+    return top in folders or not tree.folder(top) or tree.ends(path) or tree.accounted(path)
 
 
 def missing_helpers(text: str, folder: str, tree: Tree) -> list:
