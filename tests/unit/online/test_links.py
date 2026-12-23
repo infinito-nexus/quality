@@ -31,11 +31,16 @@ def links(root, text: str) -> list:
         (f"**See https://{HOST}/a**", f"https://{HOST}/a"),
         (f"* **See https://{HOST}/a**", f"https://{HOST}/a"),
         (f"<td>https://{HOST}/<br>b</td>", f"https://{HOST}/"),
+        (f"<td>https://{HOST}/<strong>b</strong></td>", f"https://{HOST}/"),
         (f"<a>https://{HOST}/a</a>", f"https://{HOST}/a"),
         (f"| https://{HOST}/a| b |", f"https://{HOST}/a"),
         (f"https://{HOST}", f"https://{HOST}"),
         (f"https://web.archive.org/web/2020/https://{HOST}/a", f"https://web.archive.org/web/2020/https://{HOST}/a"),
         (f"https://{HOST}/a%20b", f"https://{HOST}/a%20b"),
+        (f'<a href="https://{HOST}/a?b=1&amp;c=2">', f"https://{HOST}/a?b=1&c=2"),
+        (f"&quot;https://{HOST}/a&quot;, b", f"https://{HOST}/a"),
+        ("[b](http://[2606:4700:4700::1111]/a) c", "http://[2606:4700:4700::1111]/a"),
+        ("http://[2606:4700:4700::1111]", "http://[2606:4700:4700::1111]"),
     ],
 )
 def test_literal_url_is_read_without_what_surrounds_it(tmp_path, text: str, url: str):

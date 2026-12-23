@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from quality.online.client import Client, Cut, served, sweep
+from quality.online.client import ALIVE, Client, Cut, served, sweep
 from quality.online.network import Call, NoEntry, Unanswered
 from tests.unit.online.support import (
     BOUNDS,
@@ -35,7 +35,7 @@ def chain(length: int) -> dict:
 
 
 def judge_of(client: Client):
-    return lambda url: served(lambda method: client.follow(Call(method, url, {}, 0)))
+    return lambda url: served(lambda method: client.follow(Call(method, url, {}, 0)), ALIVE)
 
 
 def test_five_redirects_are_followed_and_a_sixth_is_not(serve):

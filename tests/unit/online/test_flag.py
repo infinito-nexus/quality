@@ -5,6 +5,8 @@ import socket
 import pytest
 
 from quality.cli import main
+from quality.modes import check
+from quality.repo import Repo
 from quality.ruledata import load, locate
 from tests.integration.support import Target
 from tests.unit.online.support import NO_ENTRY, network_to, refusing_head
@@ -286,3 +288,42 @@ def test_certificates_nobody_can_read_leave_every_rule_not_covered(target, capsy
     filled(target)
     code, report = checked(capsys, "--all", "--online")
     assert (code, hits(report), not_covered(report)) == (0, [], sorted(ONLINE_RULES))
+
+
+def test_change_staged_during_the_check_is_not_part_of_it(target, online, serve, capsys, monkeypatch):
+    online(serve(SERVED), {})
+    target.write("a.md", f"https://{HOST}/there\n")
+    target.commit()
+
+    def slow(options):
+        outcome = check(options)
+        target.write("a.md", f"https://{HOST}/gone\n")
+        target.git("add", "a.md")
+        return outcome
+
+    monkeypatch.setattr("quality.modes.check", slow)
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report)) == (0, [])
+
+
+def test_file_staged_while_the_change_is_read_is_part_of_it(target, online, serve, capsys, monkeypatch):
+    online(serve(SERVED), {})
+    target.write("a.md", "text\n")
+    target.commit()
+    target.write("a.md", "more text\n")
+    target.git("add", "a.md")
+    changes = Repo.staged_changes
+
+    def late(repo, rev):
+        target.write("b.md", f"https://{HOST}/gone\n")
+        target.git("add", "b.md")
+        return changes(repo, rev)
+
+    def slow(options):
+        outcome = check(options)
+        monkeypatch.setattr(Repo, "staged_changes", late)
+        return outcome
+
+    monkeypatch.setattr("quality.modes.check", slow)
+    code, report = checked(capsys, "--staged", "--online")
+    assert (code, hits(report)) == (1, [(LINK, "b.md", 1)])

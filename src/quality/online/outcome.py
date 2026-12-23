@@ -168,7 +168,7 @@ def online_outcome(outcome, rules: OnlineRules, options, network: Network | str,
     if not rules.bindings:
         return outcome
     with Scratch("quality-", None) as scratch:
-        scope = scope_of(rules.repository(options, environ), rules.data, options, scratch)
+        scope = scope_of(rules.repository(options, environ), rules.data, options, outcome.tree, scratch)
         for binding in rules.bindings:
             outcome = with_answers(outcome, binding, scope, rules.data, network)
     return outcome

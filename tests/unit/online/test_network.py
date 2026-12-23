@@ -1,3 +1,4 @@
+import contextlib
 import socket
 import ssl
 import time
@@ -187,6 +188,17 @@ def test_body_over_the_size_limit_is_cut_and_one_below_it_is_read(serve):
     assert len(asked(network, Call("GET", "http://site.test/big", {}, 2 * LIMIT), 5).body) == 2 * LIMIT
     with pytest.raises(Unanswered, match="size limit"):
         asked(network, Call("GET", "http://site.test/big", {}, 10), 5)
+
+
+@pytest.mark.parametrize(("allowed", "cut"), [(4000, False), (3999, True)])
+def test_body_that_comes_with_the_headers_is_measured_too(serve, allowed: int, cut: bool):
+    def at_once(handler) -> None:
+        handler.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 4000\r\n\r\n" + b"x" * 4000)
+
+    call = Call("GET", "http://site.test/once", {}, allowed)
+    network = network_to(serve({"site.test/once": at_once}), {})
+    with pytest.raises(Unanswered, match="size limit") if cut else contextlib.nullcontext():
+        assert len(asked(network, call, 5).body) == 4000
 
 
 def test_answer_that_drips_in_ends_at_the_deadline(serve):

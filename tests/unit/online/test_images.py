@@ -88,11 +88,12 @@ def test_image_a_compose_file_builds_and_a_local_tag_are_never_asked(tmp_path):
 
 def test_image_of_a_workflow_and_of_a_declared_source_is_asked(tmp_path):
     files = {
-        ".github/workflows/ci.yml": "jobs:\n  test:\n    runs-on: ubuntu-24.04\n    container: ghcr.io/team/ci:2.0\n    steps: []\n",
+        ".github/workflows/ci.yml": "jobs:\n  test:\n    runs-on: ubuntu-24.04\n    container: ghcr.io/team/ci:2.0\n    steps:\n      - uses: team/action@v4\n      - uses: docker://ghcr.io/team/step:3.0\n",
         ".quality/pins.yml": "sources:\n  - files: [meta/services.yml]\n    image: image\n    version: version\n",
         "meta/services.yml": "app:\n  image: ghcr.io/team/app\n  version: 1.2.3\n",
     }
-    assert set(pinned(tmp_path, image_places, files)) == {Image("ghcr.io", "team/ci", "2.0"), Image("ghcr.io", "team/app", "1.2.3")}
+    names = {"ci": "2.0", "step": "3.0", "app": "1.2.3"}
+    assert set(pinned(tmp_path, image_places, files)) == {Image("ghcr.io", f"team/{name}", tag) for name, tag in names.items()}
 
 
 def test_marker_that_keeps_a_version_does_not_hide_a_missing_image(tmp_path):
@@ -151,7 +152,7 @@ def test_registry_that_wants_a_login_gives_no_verdict(serve, answer: tuple):
     assert not any("Authorization" in headers for headers in site.headers)
 
 
-@pytest.mark.parametrize("status", [403, 429, 500, 503])
+@pytest.mark.parametrize("status", [403, 405, 406, 415, 429, 500, 503])
 def test_answer_that_says_nothing_about_the_image_is_no_verdict(serve, status: int):
     with pytest.raises(Unanswered, match=str(status)):
         served(serve({MANIFEST: (status, {}, b"")}), APP)

@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlencode, urljoin, urlsplit
 
-from quality.declared.pins import COMPOSE, discover
+from quality.declared.pins import COMPOSE, DOCKER_SCHEME, USES, discover
 from quality.online.client import GET, OK, Client, origin_of, served
 from quality.online.links import Place
 from quality.online.network import Call, Reply, Unanswered
@@ -70,6 +70,20 @@ def image_of(pin) -> Image | None:
     return Image(host, repository, reference)
 
 
+def names_image(pin, snapshot) -> bool:
+    """
+    Args:
+        pin: One Pin.
+        snapshot: Snapshot holding its file.
+
+    Returns:
+        True for a pin of an image, a step that `uses:` one included.
+    """
+    if pin.origin == USES:
+        return DOCKER_SCHEME in snapshot.lines(pin.path)[pin.line - 1]
+    return pin.origin in IMAGE_ORIGINS
+
+
 def pinned_images(item, snapshot) -> list:
     """
     Args:
@@ -85,7 +99,7 @@ def pinned_images(item, snapshot) -> list:
     built = {}
     found = []
     for pin in discover(snapshot, item.files):
-        image = image_of(pin) if pin.origin in IMAGE_ORIGINS and pin.version not in local_tags else None
+        image = image_of(pin) if names_image(pin, snapshot) and pin.version not in local_tags else None
         if pin.origin == COMPOSE and pin.path not in built:
             built[pin.path] = built_images(snapshot.data(pin.path))
         if image is not None and not (pin.origin == COMPOSE and pin.name in built[pin.path]):
@@ -302,7 +316,7 @@ def image_judge(client: Client, _item):
     registry = Registry(client)
 
     def judge(image: Image) -> bool:
-        return served(lambda method: registry.ask(method, image, f"manifests/{image.reference}", 0))
+        return served(lambda method: registry.ask(method, image, f"manifests/{image.reference}", 0), frozenset())
 
     return judge
 

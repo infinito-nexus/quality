@@ -3,19 +3,24 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from quality.online.address import public
-from quality.online.client import Client, served
+from quality.online.client import ALIVE, Client, served
 from quality.online.network import Call, NoEntry, Unanswered, host_of, literal
 from quality.ruledata import require
 
 HTTP = b"http"
 LONGEST = 2048
-URL = re.compile(r"https?://(?:(?<=[/=])https?://|(?!https?://)[^\s<>'\"`\]|]){1,%d}" % LONGEST)
-ESCAPED_END = re.compile(r"\\[nrt\"'\\]")
+ADDRESS = r"\[[0-9A-Fa-f:.]+\]"
+PART = r"(?:(?<=[/=])https?://|(?!https?://)[^\s<>'\"`\]|])"
+URL = re.compile(f"https?://(?:{ADDRESS}{PART}{{0,{LONGEST}}}|{PART}{{1,{LONGEST}}})")
+BRACKETED = re.compile(f"https?://{ADDRESS}")
+ESCAPED_END = re.compile(r"\\[nrt\"'\\]|&(?:quot|apos|lt|gt|#0*3[49]|#x2[27]);")
+AMPERSAND = "&amp;"
 PLACEHOLDER = re.compile("[{}$*^[\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
 SENTENCE_END = ".,;:?"
 EMPHASIS = "*"
 OPENED = re.compile(r"\*(?=[^\s*])")
-NAMED_PART = re.compile(r"(?<=[/=._:-])<(?!br\b)[A-Za-z]")
+TAGS = "a|abbr|b|br|code|del|div|em|h[1-6]|i|img|ins|kbd|li|mark|p|small|span|strong|sub|sup|td|tr|u|wbr"
+NAMED_PART = re.compile(rf"(?<=[/=._:-])<(?!(?:{TAGS})\b)[A-Za-z]")
 EXAMPLE = "example"
 
 
@@ -82,18 +87,18 @@ def literal_url(text: str, emphasised: bool) -> str | None:
 
     Returns:
         The URL without its fragment, the escaped line break or quote that
-        ends it in source code and the punctuation and markup behind it, or
-        None for a pattern or a placeholder. One over LONGEST characters
+        ends it in source code or markup and the punctuation behind it, each
+        ampersand unescaped, or None for a pattern or a placeholder. One over LONGEST characters
         stays as it is, cut somewhere behind them.
     """
     escape = ESCAPED_END.search(text)
-    url = (text if escape is None else text[: escape.start()]).partition("#")[0]
+    url = (text if escape is None else text[: escape.start()]).replace(AMPERSAND, "&").partition("#")[0]
     if len(url) <= LONGEST:
         whole = enclosed(url)
         if whole is None:
             return None
         url = whole.rstrip(SENTENCE_END + (EMPHASIS if emphasised else ""))
-    return None if PLACEHOLDER.search(url) else url
+    return None if PLACEHOLDER.search(BRACKETED.sub("", url, count=1)) else url
 
 
 def link_of(text: str, emphasised: bool, reserved: list) -> tuple | None:
@@ -171,7 +176,7 @@ def link_judge(client: Client, _item):
         if len(url) > LONGEST:
             raise Unanswered(f"an address over {LONGEST} characters")
         try:
-            return served(lambda method: client.follow(Call(method, url, {}, 0)))
+            return served(lambda method: client.follow(Call(method, url, {}, 0)), ALIVE)
         except NoEntry:
             return False
 

@@ -25,6 +25,7 @@ ADDRESSES = 4
 SAFE = "/%:@!$&'()*+,;=~?[]"
 UNPROXIED = "no_proxy"
 MALFORMED = "a malformed address"
+OVERSIZED = "an answer over the size limit"
 
 
 class Unanswered(Exception):
@@ -271,7 +272,7 @@ class Bounded(io.RawIOBase):
 
     def readinto(self, buffer) -> int:
         if self.left <= 0:
-            raise Unanswered("an answer over the size limit")
+            raise Unanswered(OVERSIZED)
         self.sock.settimeout(seconds_left(self.deadline))
         count = self.sock.recv_into(memoryview(buffer)[: self.left])
         self.left -= count
@@ -285,7 +286,7 @@ class Wire:
     Args:
         sock: A connected socket.
         deadline: See Bounded.
-        limit: See Bounded; it holds until allow() raises it.
+        limit: See Bounded; it holds until allow() sets the next one.
     """
 
     def __init__(self, sock, deadline: float, limit: int):
@@ -294,7 +295,7 @@ class Wire:
         self.reader = Bounded(sock, deadline, limit)
 
     def allow(self, count: int) -> None:
-        self.reader.left += count
+        self.reader.left = count
 
     def sendall(self, data: bytes) -> None:
         self.sock.settimeout(seconds_left(self.deadline))
@@ -397,10 +398,27 @@ def exchange(network: Network, call: Call, head_bytes: int, deadline: float) -> 
 
 
 def answer(wire: Wire, target: Target, call: Call) -> Reply:
+    """
+    Args:
+        wire: The connection.
+        target: Where it leads.
+        call: The request.
+
+    Returns:
+        The answer.
+
+    Raises:
+        Unanswered: It is over a size limit. The body is measured as well,
+            since the part that came with the headers is in the buffer
+            before its own limit holds.
+    """
     connection = http.client.HTTPConnection(target.host, target.port)
     connection.sock = wire
     headers = {"Host": target.authority(), "User-Agent": AGENT, "Accept": "*/*", "Connection": "close"}
     connection.request(call.method, target.path, headers={**headers, **call.headers})
     with contextlib.closing(connection.getresponse()) as response:
         wire.allow(call.body_bytes)
-        return Reply(call.url, response.status, response.headers, response.read() if call.body_bytes else b"")
+        body = response.read() if call.body_bytes else b""
+        if len(body) > call.body_bytes:
+            raise Unanswered(OVERSIZED)
+        return Reply(call.url, response.status, response.headers, body)

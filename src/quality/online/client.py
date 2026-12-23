@@ -199,11 +199,12 @@ def moved_to(url: str, place: str) -> str:
         raise Unanswered("a malformed redirect") from None
 
 
-def served(ask: Callable) -> bool:
+def served(ask: Callable, alive: frozenset) -> bool:
     """
     Args:
         ask: Sends one request with the method it is given, HEAD or GET,
             and returns the Reply.
+        alive: The statuses from 400 on that show the target is there.
 
     Returns:
         True when the target is there, False when it is gone. A HEAD that
@@ -218,7 +219,7 @@ def served(ask: Callable) -> bool:
         status = ask(GET).status
     if status in GONE:
         return False
-    if OK <= status < REFUSED or status in ALIVE:
+    if OK <= status < REFUSED or status in alive:
         return True
     raise Unanswered(f"HTTP {status}")
 
