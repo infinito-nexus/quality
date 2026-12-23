@@ -1,6 +1,7 @@
 import ast
 import sys
 
+from quality import QualityError
 from quality.adapters.pylabels import (
     ARCHIVES,
     BUILTIN_NAMES,
@@ -46,6 +47,9 @@ from quality.adapters.pylabels import (
     write_mode,
 )
 
+FREE_NODES = 1_000_000
+REPEATS = 16
+
 
 def written(node) -> frozenset:
     """
@@ -72,6 +76,118 @@ def enumerates(node) -> frozenset:
     if name in GLOBS and literal and not any(mark in first.value for mark in "*?["):
         return EMPTY
     return ENUMERATED_ONLY
+
+
+class CutSummaries:
+    """
+    Summaries of helpers with a call below them past the depth bound or back
+    into an open caller, each kept until something it read has changed.
+
+    Attributes:
+        kept: Reader to its summary; a reader is a summary key and its depth.
+        readers: Source to the readers that read it.
+        sources: Reader to the sources it read.
+        open: Readers whose analysis runs, the innermost last.
+        stale: Readers dropped since their analysis began.
+    """
+
+    def __init__(self):
+        self.kept = {}
+        self.readers = {}
+        self.sources = {}
+        self.open = []
+        self.stale = set()
+
+    def link(self, reader: tuple, source) -> None:
+        self.readers.setdefault(source, set()).add(reader)
+        self.sources.setdefault(reader, set()).add(source)
+
+    def read(self, *sources) -> None:
+        for source in sources if self.open else ():
+            self.link(self.open[-1], source)
+
+    def drop(self, reader: tuple) -> set:
+        """
+        Returns:
+            The sources the reader read before it was dropped.
+        """
+        self.kept.pop(reader, None)
+        read = self.sources.pop(reader, set())
+        for source in read & self.readers.keys():
+            self.readers[source].discard(reader)
+        return read
+
+    def changed(self, source, root: tuple | None) -> None:
+        """
+        Args:
+            source: What has another value from now on.
+            root: The reader whose end changed it, which stays and takes over
+                what the dropped readers below it read, or None.
+        """
+        waiting = [source]
+        while waiting:
+            for reader in self.readers.pop(waiting.pop(), set()) - {root}:
+                self.stale.add(reader)
+                waiting.append(reader)
+                below = self.drop(reader) - {source}
+                for read in below if root else ():
+                    self.link(root, read)
+
+    def begin(self, reader: tuple) -> None:
+        self.drop(reader)
+        self.stale.discard(reader)
+        self.open.append(reader)
+
+    def end(self, summary, opened) -> None:
+        """
+        Args:
+            summary: The summary of the innermost open reader.
+            opened: The source that stood for it while it was open.
+        """
+        reader = self.open.pop()
+        fresh = reader not in self.stale
+        self.changed(opened, reader)
+        if fresh:
+            self.kept[reader] = summary
+
+
+class Work:
+    """
+    What the analysis of helpers costs, counted in nodes of their code. Most
+    are analysed once or twice, a helper called with other arguments or cut
+    at another depth more often, so all of them together may cost REPEATS
+    times the code the run reached.
+
+    Attributes:
+        sizes: Function to its nodes, by id.
+        reached: Nodes of every function analysed at least once.
+        spent: Nodes analysed, and checks taken over from a callee.
+    """
+
+    def __init__(self):
+        self.sizes = {}
+        self.reached = 0
+        self.spent = 0
+
+    def reach(self, function) -> int:
+        if id(function) not in self.sizes:
+            self.sizes[id(function)] = sum(1 for _node in ast.walk(function))
+            self.reached += self.sizes[id(function)]
+        return self.sizes[id(function)]
+
+    def spend(self, path: str, function, nodes: int) -> None:
+        """
+        Args:
+            path: The file of the function.
+            function: The function analysed or called.
+            nodes: What that costs.
+
+        Raises:
+            QualityError: The run costs more than its code allows.
+        """
+        self.spent += nodes
+        if self.spent > max(FREE_NODES, REPEATS * self.reached):
+            raise QualityError(f"{path}: {function.name} and the helpers around it are called in too many ways to analyse")
 
 
 class Calls:

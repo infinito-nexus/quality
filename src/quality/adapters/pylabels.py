@@ -1,6 +1,7 @@
 import ast
 import builtins
 import re
+from dataclasses import dataclass
 
 EMPTY = frozenset()
 PATH = "P"
@@ -367,3 +368,112 @@ def under(func, roots) -> bool:
 
 def os_path(func) -> bool:
     return isinstance(func, ast.Attribute) and ast.unparse(func.value) in ("os.path", "posixpath", "os")
+
+
+def producing(condition) -> frozenset:
+    """
+    Args:
+        condition: Taint of an `if` around a finding.
+
+    Returns:
+        Its presence tags, SHAPED where it checks parsed data without one,
+        as a key or a value, else nothing, also for an order of parsed
+        entries, which ranks what holds a text.
+    """
+    if condition & TAGS:
+        return condition & TAGS
+    return frozenset({SHAPED}) if STRUCT in condition and ORDERED not in condition else EMPTY
+
+
+def lacks(condition, tags) -> bool | None:
+    """
+    Args:
+        condition: Taint of a condition.
+        tags: Its presence tags.
+
+    Returns:
+        True where it keeps only lines lacking a literal, False where it
+        keeps only lines holding a text, None where the condition around it
+        decides.
+    """
+    if LACKS in condition and tags == {ABSENT}:
+        return True
+    return False if tags == {PRESENT} else None
+
+
+@dataclass(frozen=True)
+class Said:
+    """
+    Args:
+        labels: Labels of the conditions but what ran in them.
+        direct: What producing() gives for the innermost enclosing `if` that
+            has any.
+        skipped: Tags of the innermost skipped-past condition with any.
+        present: True where a skipped-past one keeps only lines with a text.
+        lacking: What lacks() gives for the innermost one it decides.
+    """
+
+    labels: frozenset
+    direct: frozenset
+    skipped: frozenset
+    present: bool
+    lacking: bool | None
+
+    def around(self, inner):
+        lacking = self.lacking if inner.lacking is None else inner.lacking
+        return Said(self.labels | inner.labels, inner.direct or self.direct, inner.skipped or self.skipped, self.present or inner.present, lacking)
+
+    def tag(self) -> frozenset:
+        """
+        Returns:
+            One presence tag: that of the innermost enclosing `if` with one,
+            SHAPED where that `if` checks parsed data instead, else ABSENT
+            when a skipped-past `if ...: continue` kept only lines lacking a
+            literal, else PRESENT when one kept only lines holding a text,
+            else the tag of the innermost skipped-past one.
+        """
+        if self.direct or self.lacking:
+            return self.direct or frozenset({ABSENT})
+        return frozenset({PRESENT}) if self.present else self.skipped
+
+
+NOTHING = Said(EMPTY, EMPTY, EMPTY, False, None)
+
+
+def said(condition, enclosing: bool) -> Said:
+    tags = condition & TAGS
+    direct = producing(condition) if enclosing else EMPTY
+    skipped = EMPTY if direct else tags
+    return Said(condition - TAGS - ORIGINS - {CODE, MARKED, SHAPED, ORDERED}, direct, skipped, PRESENT in skipped, lacks(condition, tags))
+
+
+class Conditions:
+    """
+    Args:
+        whole: What the conditions around a body say together.
+
+    Attributes:
+        stack: Per condition, from the outermost, what all up to it say, what
+            those outside the innermost enclosing `if` say, None without one,
+            and what those skipped past inside it say.
+    """
+
+    def __init__(self, whole: Said):
+        self.stack = [(whole, None, NOTHING)]
+
+    def __len__(self) -> int:
+        return len(self.stack) - (self.stack[0][0] is NOTHING)
+
+    def push(self, condition, enclosing: bool) -> None:
+        whole, outside, inside = self.stack[-1]
+        found = said(condition, enclosing)
+        self.stack.append((whole.around(found), whole, NOTHING) if enclosing else (whole.around(found), outside, inside.around(found)))
+
+    def past_step(self):
+        """
+        Returns:
+            The conditions without the innermost enclosing one, the `if` a
+            skip step stands in; themselves without one.
+        """
+        _whole, outside, inside = self.stack[-1]
+        return self if outside is None else Conditions(outside.around(inside))

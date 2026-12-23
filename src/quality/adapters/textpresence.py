@@ -120,6 +120,7 @@ class Tests(Program):
             The scope, the name taints and the class attribute taints a
             test's body is analysed with.
         """
+        self.work.reach(function)
         env = Names(self.module_env(module))
         env.update(self.parameter_taints(module, function))
         attrs = self.class_attrs(module, cls) if cls is not None else {}

@@ -1,31 +1,22 @@
 import ast
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 
-from quality.adapters.pychecks import Analyzer
+from quality.adapters.pycalls import CutSummaries, Work
+from quality.adapters.pychecks import Analyzer, returned
 from quality.adapters.pylabels import (
     ARG,
     CARRIED,
-    CODE,
-    CROSS,
     DATA,
     DATA_ONLY,
     EMPTY,
-    EVALUATOR_NAME,
     HANDLE,
-    KEYED,
-    NAMED,
-    ORDERED,
     OTHER,
-    PARSE_NAME,
     PATH,
-    READER_NAME,
-    REAL,
     REAL_ONLY,
     RUN,
-    RUN_NAME,
     SELF,
-    SHAPED,
     SHAPER_NAME,
     STRUCT,
     TAGS,
@@ -39,6 +30,7 @@ from quality.adapters.pymodules import Index, Module
 from quality.adapters.pytaint import Names
 
 DEPTH = 5
+KEPT_TAINTS = 4096
 ABSTRACT = frozenset({PATH, TEMP, HANDLE, RUN, STRUCT}) | CARRIED
 ARG_TEXT = f"{TEXT}~"
 SETUPS = ("setUp", "setUpClass", "setup_method", "setup_class", "asyncSetUp", "__init__")
@@ -104,13 +96,20 @@ def substitute(taint, actual: dict, site: str) -> frozenset:
         callee, analysed with it in its signature, keeps it, since code
         under test inside the callee drops it.
     """
-    found = set()
-    for label in taint:
-        if label.startswith(ARG):
-            found |= actual.get(label[len(ARG) :], frozenset()) - DATA_ONLY
-        elif label != ARG_TEXT:
-            found.add(site if label.startswith(TEXT) else label)
+    found = {site if label.startswith(TEXT) else label for label in unbound(taint)}
+    for name in actual if len(actual) < len(taint) else [label[len(ARG) :] for label in taint - unbound(taint)]:
+        if f"{ARG}{name}" in taint:
+            found |= actual.get(name, frozenset()) - DATA_ONLY
     return frozenset(found)
+
+
+@lru_cache(maxsize=KEPT_TAINTS)
+def unbound(taint: frozenset) -> frozenset:
+    """
+    Returns:
+        The labels of a taint inside a callee that stand for no argument.
+    """
+    return frozenset(label for label in taint if not label.startswith(ARG) and label != ARG_TEXT)
 
 
 def abstract(taint) -> frozenset:
@@ -121,50 +120,6 @@ def acted(summary: Summary, statement: bool) -> bool:
     if summary.test:
         return summary.acts or (statement and not summary.checks)
     return statement
-
-
-def loaded(found, label: str) -> frozenset | None:
-    """
-    Args:
-        found: Taint a production loader returns at the call site.
-        label: Text label for the call.
-
-    Returns:
-        The read text it loads with STRUCT added, the call's own label where
-        it loads a path or what a helper of its own made, or None where it
-        loads neither.
-    """
-    if texts(found):
-        return (found - TAGS - {CROSS, REAL}) | {STRUCT}
-    return (found - TAGS - {CROSS, CODE, REAL}) | {STRUCT, label} if found & {PATH, CODE} else None
-
-
-def returned(found, summary: Summary, name: str, label: str) -> frozenset:
-    """
-    Args:
-        found: Taint of the callee's return at the call site.
-        summary: The callee's summary.
-        name: The callee's name.
-        label: Text label for the call.
-
-    Returns:
-        The taint of the call's value: RUN added where a test helper lexes or
-        evaluates a condition or an order, or production code runs, STRUCT
-        where production code loads read text or a file, without the shape
-        of its own conditions, the text replaced by CODE where production
-        code not named for reading made it, since a check on it tests that
-        code.
-    """
-    if summary.test:
-        return found | (OTHER if EVALUATOR_NAME.search(name) else EMPTY)
-    found = found - {NAMED, KEYED, SHAPED, ORDERED}
-    load = loaded(found, label) if PARSE_NAME.search(name) else None
-    if load is not None:
-        return load
-    named = OTHER if RUN_NAME.search(name) else EMPTY
-    if texts(found) and not READER_NAME.search(name):
-        return (found - texts(found) - TAGS - {CROSS}) | {CODE} | named
-    return (found - TAGS - {CROSS}) | (summary.plain if texts(found) else EMPTY) | named
 
 
 def built(analyzer, call, module: Module, statement: bool) -> frozenset:
@@ -193,13 +148,16 @@ def built(analyzer, call, module: Module, statement: bool) -> frozenset:
     return OTHER | found
 
 
-def parsed_parameter(function, is_method: bool) -> str | None:
+def parsed_parameter(function, names: list) -> str | None:
     """
+    Args:
+        function: A function of the snapshot.
+        names: Its parameters a call fills.
+
     Returns:
         The first parameter of a parser or loader, which it parses, or None
         for other code.
     """
-    names = [name for name in parameters(function) if not (is_method and name in SELF)]
     return names[0] if names and SHAPER_NAME.search(function.name) else None
 
 
@@ -230,6 +188,19 @@ def tested(found, name: str, actual: dict, parsed: str | None) -> frozenset:
     return found - (REAL_ONLY if read else DATA_ONLY)
 
 
+def canonical(taint) -> frozenset:
+    """
+    Args:
+        taint: Taint inside a callee.
+
+    Returns:
+        The taint with one label for all text the callee read itself, which
+        substitute() names after the call anyway.
+    """
+    own = frozenset(label for label in texts(taint) if label != ARG_TEXT)
+    return (taint - own) | {TEXT} if own else taint
+
+
 class Program:
     """
     Args:
@@ -239,26 +210,49 @@ class Program:
     def __init__(self, index: Index):
         self.index = index
         self.summaries = {}
-        self.cut_summaries = {}
-        self.settled = 0
+        self.cuts = CutSummaries()
+        self.unfinished = set()
+        self.methods = {}
+        self.named = {}
+        self.work = Work()
         self.envs = {}
         self.attributes = {}
         self.globals = {}
 
+    def once(self, held: dict, key, start, build):
+        """
+        Args:
+            held: Key to its value.
+            key: The key asked for.
+            start: What the key holds while build() runs, which can ask for
+                it again.
+            build: Gives the value.
+
+        Returns:
+            The value held for the key, built on the first call.
+        """
+        if key not in held:
+            held[key] = start
+            self.unfinished.add(key)
+            held[key] = build()
+            self.unfinished.discard(key)
+            self.cuts.changed(key, None)
+        elif key in self.unfinished:
+            self.cuts.read(key)
+        return held[key]
+
     def module_env(self, module: Module) -> dict:
-        if module.path not in self.envs:
-            self.envs[module.path] = {}
-            analyzer = Analyzer(self, Scope(module, None, 0), self.envs[module.path], {})
-            for node in module.assignments:
-                analyzer.stmt_Assign(node) if isinstance(node, ast.Assign) else analyzer.stmt_AnnAssign(node)
-        return self.envs[module.path]
+        env = {}
+        return self.once(self.envs, module.path, env, lambda: self.assigned(module, env))
+
+    def assigned(self, module: Module, env: dict) -> dict:
+        analyzer = Analyzer(self, Scope(module, None, 0), env, {})
+        for node in module.assignments:
+            analyzer.stmt_Assign(node) if isinstance(node, ast.Assign) else analyzer.stmt_AnnAssign(node)
+        return env
 
     def global_taint(self, module: Module, name: str) -> frozenset:
-        key = (module.path, name)
-        if key not in self.globals:
-            self.globals[key] = EMPTY
-            self.globals[key] = self.resolved_global(module, name)
-        return self.globals[key]
+        return self.once(self.globals, (module.path, name), EMPTY, lambda: self.resolved_global(module, name))
 
     def resolved_global(self, module: Module, name: str) -> frozenset:
         env = self.module_env(module)
@@ -293,11 +287,7 @@ class Program:
         return found[0] == "module" and not found[1].test
 
     def class_attrs(self, module: Module, cls) -> dict:
-        key = (module.path, cls.name)
-        if key not in self.attributes:
-            self.attributes[key] = {}
-            self.attributes[key] = self.collect_attrs(module, cls)
-        return self.attributes[key]
+        return self.once(self.attributes, (module.path, cls.name), {}, lambda: self.collect_attrs(module, cls))
 
     def collect_attrs(self, module: Module, cls) -> dict:
         attrs = {}
@@ -333,9 +323,12 @@ class Program:
         return found
 
     def method(self, module: Module, cls, name: str, depth: int) -> tuple | None:
-        for node in cls.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
-                return (Scope(module, cls, depth + 1), node, True)
+        if id(cls) not in self.methods:
+            defined = [node for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            self.methods[id(cls)] = {node.name: node for node in reversed(defined)}
+        node = self.methods[id(cls)].get(name)
+        if node is not None:
+            return (Scope(module, cls, depth + 1), node, True)
         for base_module, base in self.bases(module, cls):
             found = self.method(base_module, base, name, depth)
             if found is not None:
@@ -398,10 +391,12 @@ class Program:
         if target[0] == "class":
             return built(analyzer, call, target[1], statement)
         scope, function, is_method = target
-        actual = self.arguments(analyzer, call, function, is_method)
+        names = self.filled(function, is_method)
+        actual = self.arguments(analyzer, call, names)
         crossing = analyzer.scope.module.test and not scope.module.test
-        parsed = parsed_parameter(function, is_method) if crossing else None
+        parsed = parsed_parameter(function, names) if crossing else None
         summary = self.summary(scope, function, signature(actual, crossing, parsed))
+        self.work.spend(scope.module.path, function, len(summary.checks))
         first = ast.unparse(call.args[0]) if call.args else ""
         label = f"{TEXT}{scope.module.path}:{function.name}({first})"
         analyzer.cut = analyzer.cut or summary.cut
@@ -411,10 +406,19 @@ class Program:
         found = returned(substitute(summary.ret, actual, label), summary, function.name, label)
         return tested(found, function.name, actual, parsed) if crossing else found
 
-    def arguments(self, analyzer, call, function, is_method: bool) -> dict:
-        names = parameters(function)
-        if is_method and names and names[0] in SELF:
-            names = names[1:]
+    def filled(self, function, is_method: bool) -> list:
+        """
+        Returns:
+            The parameters of the function a call fills, without the self or
+            cls of a method.
+        """
+        key = (id(function), is_method)
+        if key not in self.named:
+            names = parameters(function)
+            self.named[key] = names[1:] if is_method and names and names[0] in SELF else names
+        return self.named[key]
+
+    def arguments(self, analyzer, call, names: list) -> dict:
         actual = {}
         for position, argument in enumerate(call.args):
             if position < len(names) and not isinstance(argument, ast.Starred):
@@ -426,22 +430,30 @@ class Program:
 
     def summary(self, scope: Scope, function, signature: tuple) -> Summary:
         key = (scope.module.path, getattr(scope.cls, "name", None), function.name, function.lineno, signature)
-        if key in self.summaries:
-            return self.summaries[key]
-        if scope.depth > DEPTH:
-            return CUT
-        cut_key = (key, scope.depth)
-        if cut_key in self.cut_summaries and self.cut_summaries[cut_key][0] == self.settled:
-            return self.cut_summaries[cut_key][1]
+        reader = (key, scope.depth)
+        found = self.summaries.get(key)
+        if found is None:
+            found = CUT if scope.depth > DEPTH else self.cuts.kept.get(reader) or self.settled(scope, function, reader)
+        if found is BLANK:
+            self.cuts.read(key, (BLANK, key))
+        elif found.cut:
+            self.cuts.read(key, reader)
+        return found
+
+    def settled(self, scope: Scope, function, reader: tuple) -> Summary:
+        key = reader[0]
+        self.work.spend(scope.module.path, function, self.work.reach(function))
         self.summaries[key] = BLANK
-        summary = self.analysed(scope, function, dict(signature))
+        self.cuts.changed(key, None)
+        self.cuts.begin(reader)
+        summary = self.analysed(scope, function, dict(key[-1]))
         if summary.cut:
             del self.summaries[key]
-            self.settled += 1
-            self.cut_summaries[cut_key] = (self.settled, summary)
+            self.cuts.end(summary, (BLANK, key))
         else:
             self.summaries[key] = summary
-            self.settled += 1
+            self.cuts.drop(self.cuts.open.pop())
+            self.cuts.changed(key, None)
         return summary
 
     def analysed(self, scope: Scope, function, signature: dict) -> Summary:
@@ -450,4 +462,5 @@ class Program:
         attrs = self.class_attrs(scope.module, scope.cls) if scope.cls is not None else {}
         analyzer = Analyzer(self, scope, env, attrs)
         analyzer.block(function.body)
-        return Summary(analyzer.ret, analyzer.plain & TAGS, tuple(analyzer.checks), analyzer.acts, scope.module.test, analyzer.cut)
+        checks = tuple(dict.fromkeys(map(canonical, analyzer.checks)))
+        return Summary(canonical(analyzer.ret), analyzer.plain & TAGS, checks, analyzer.acts, scope.module.test, analyzer.cut)
