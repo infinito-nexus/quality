@@ -4,6 +4,7 @@ import re
 import yaml
 
 from quality.declared import pinfile
+from quality.declared.dependabot import CONFIGS, updates
 from quality.declared.pins import (
     COMPOSE,
     CONTAINER,
@@ -18,7 +19,6 @@ from quality.gate import code_hit
 from quality.ruledata import require
 
 FLOATING = frozenset({"latest", "stable", "edge", "main", "master", "nightly", "lts", "current", "rolling"})
-DEPENDABOT = (".github/dependabot.yml", ".github/dependabot.yaml")
 ECOSYSTEMS = {DOCKERFILE: "docker", COMPOSE: "docker-compose", CONTAINER: "github-actions", USES: "github-actions"}
 IMAGE_ORIGINS = (DOCKERFILE, COMPOSE, CONTAINER, DECLARED)
 DIGIT = re.compile(r"\d")
@@ -104,49 +104,11 @@ def run_pins(item, snapshot) -> list:
     ]
 
 
-def directory_regex(pattern: str) -> re.Pattern:
-    """
-    Args:
-        pattern: A `directory` value of dependabot.yml, `*` for one folder
-            level and `**` for any depth.
-
-    Returns:
-        The expression a directory without leading or trailing slash matches.
-    """
-    folder = pattern.strip("/")
-    parts = re.split(r"(\*\*/|\*\*|\*)", folder)
-    expressions = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
-    return re.compile("".join(expressions.get(part) or re.escape(part) for part in parts))
-
-
-def watched_folders(data: bytes) -> dict:
-    """
-    Args:
-        data: Content of dependabot.yml.
-
-    Returns:
-        Each package ecosystem to the expressions of the directories it
-        watches; empty where the file is no valid update list.
-    """
-    try:
-        document = yaml.safe_load(data)
-    except yaml.YAMLError:
-        return {}
-    updates = document.get("updates") if isinstance(document, dict) else None
-    watched = {}
-    for entry in updates if isinstance(updates, list) else []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("package-ecosystem"), str):
-            continue
-        folders = entry.get("directories") if isinstance(entry.get("directories"), list) else [entry.get("directory")]
-        watched.setdefault(entry["package-ecosystem"], []).extend(directory_regex(folder) for folder in folders if isinstance(folder, str))
-    return watched
-
-
-def watched(pin: Pin, folders: dict) -> bool:
+def watched(pin: Pin, found: dict) -> bool:
     """
     Args:
         pin: One pin.
-        folders: watched_folders() of the repository.
+        found: The updates() of the repository's dependabot.yml.
 
     Returns:
         Whether a Dependabot update of the pin's ecosystem covers the folder
@@ -157,7 +119,7 @@ def watched(pin: Pin, folders: dict) -> bool:
     if ecosystem is None:
         return False
     folder = "" if pin.origin in (CONTAINER, USES) else posixpath.dirname(pin.path)
-    return any(expression.fullmatch(folder) for expression in folders.get(ecosystem, []))
+    return any(update.folders.holds(folder) for update in found.get(ecosystem, ()))
 
 
 def unwatched_pin(item, snapshot) -> list:
@@ -171,14 +133,14 @@ def unwatched_pin(item, snapshot) -> list:
         Dependabot update covers. Without a dependabot.yml there is none:
         repo.bots.missing-config reports the missing file.
     """
-    configs = [path for path in DEPENDABOT if path in snapshot.files]
+    configs = [path for path in CONFIGS if path in snapshot.files]
     if not configs:
         return []
-    folders = watched_folders(snapshot.data(configs[0]))
+    found = updates(snapshot.data(configs[0]))
     return [
         code_hit(item.binding.rule, pin.path, pin.line, pin.origin, snapshot)
         for pin in run_pins(item, snapshot)
-        if not watched(pin, folders)
+        if not watched(pin, found)
     ]
 
 
