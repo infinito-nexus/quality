@@ -5,15 +5,11 @@ import pytest
 from quality.adapters.builtin import run_builtin
 from quality.generic.delivery import compose
 from tests.unit.deep.support import bound_of, snapshot_of
+from tests.unit.delivery.support import rows
 
 SIZE = 200_000
 SECONDS = 10
 BASE = "services:\n  web:\n    image: web:1\n"
-
-
-def rows(root, rule: str, files: dict, checked: list) -> list:
-    item = bound_of(rule, "builtin", dict.fromkeys(checked, "yaml"))
-    return sorted((hit.path, hit.line) for hit in run_builtin(item, snapshot_of(root, files), {}))
 
 
 def mounting(*sources: str) -> str:

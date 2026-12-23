@@ -3,19 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from quality.adapters.builtin import run_builtin
 from quality.declared.dependabot import Folders
-from tests.unit.deep.support import bound_of, snapshot_of
+from tests.unit.delivery.support import rows
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "delivery"
 CONFIG = ".github/dependabot.yml"
 CODEQL = ".github/workflows/codeql.yml"
 SECONDS = 5
-
-
-def rows(root, rule: str, files: dict, checked: list) -> list:
-    item = bound_of(rule, "builtin", dict.fromkeys(checked, "yaml"))
-    return sorted((hit.path, hit.line) for hit in run_builtin(item, snapshot_of(root, files), {}))
 
 
 def config(ecosystem: str, *directories: str) -> str:

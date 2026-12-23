@@ -88,11 +88,12 @@ class Tree:
             return True
         for depth in range(len(parts)):
             place = "/".join(parts[:depth])
-            if place in self.snapshot.irregular:
+            if place in self.snapshot.irregular or self.generated(place, "/".join(parts[depth:])):
                 return True
             if depth and not self.folder(place):
                 return False
-            rest = "/".join(parts[depth:])
-            if self.patterns(place).match_file(rest) or self.patterns(place).match_file(f"{rest}/_"):
-                return True
         return False
+
+    def generated(self, folder: str, rest: str) -> bool:
+        patterns = self.patterns(folder)
+        return patterns.match_file(rest) or patterns.match_file(f"{rest}/_")

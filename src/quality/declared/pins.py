@@ -11,8 +11,6 @@ DOCKERFILE = "dockerfile"
 COMPOSE = "compose"
 CONTAINER = "workflow-container"
 USES = "workflow-uses"
-DECLARED = "declared"
-UPDATED = "declared-updated"
 DOCKERFILE_KIND = "dockerfile"
 WORKFLOW_KIND = "workflow"
 SCRATCH = "scratch"
@@ -429,14 +427,12 @@ def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin 
     literal = {key: scalar_value(scanned, values[key]) for key in present}
     if not present or None in literal.values():
         return None
-    image = literal.get(source.image)
-    version = literal.get(source.version)
+    image, version = literal.get(source.image), literal.get(source.version)
     name, tag, digest = (None, None, None) if image is None else image_parts(image)
-    if source.version is not None and (version, tag, digest) == (None, None, None):
+    version = tag if version is None else version
+    if source.version is not None and (version, digest) == (None, None):
         return None
-    anchor = values[source.version if source.version in values else source.image]
-    origin = DECLARED if values.keys().isdisjoint(source.updater) else UPDATED
-    return scanned.pin(anchor.start_mark.line + 1, origin, (name, tag if version is None else version, digest))
+    return scanned.pin(values[present[-1]].start_mark.line + 1, source.origin(values), (name, version, digest))
 
 
 def finders(snapshot, path: str, sources: tuple) -> list:

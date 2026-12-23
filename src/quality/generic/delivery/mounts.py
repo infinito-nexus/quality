@@ -9,6 +9,10 @@ VARIABLE = re.compile(r"\$(?:\{(\w+)[^${}]*\}|(\w+))")
 ASSIGNMENT = re.compile(r"^(?:export[ \t]+)?(\w+)=([^\n]*)$", re.MULTILINE)
 
 
+def value_of(name: str, tables: list) -> str:
+    return next((table[name] for table in tables if name in table), "$")
+
+
 def expanded(source: str, tables: list) -> str | None:
     """
     Args:
@@ -23,7 +27,7 @@ def expanded(source: str, tables: list) -> str | None:
     if len(source) > LONGEST_PATH:
         return None
     names = [braced or plain for braced, plain in VARIABLE.findall(source)]
-    values = {name: next((table[name] for table in tables if name in table), "$") for name in names}
+    values = {name: value_of(name, tables) for name in names}
     if len(source) + sum(len(values[name]) for name in names) > LONGEST_PATH:
         return None
     text = VARIABLE.sub(lambda found: values[found[1] or found[2]], source)

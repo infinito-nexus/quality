@@ -112,6 +112,12 @@ def checkouts(jobs: list) -> tuple:
     return foreign, folders
 
 
+def missing_calls(jobs: list, tree: Tree) -> list:
+    called = [mapping_value(job, "uses") for _, job in jobs]
+    local = [node for node in called if (scalar(node) or "").startswith(LOCAL)]
+    return [node.start_mark.line + 1 for node in local if posixpath.normpath(node.value) not in tree.names]
+
+
 def missing_actions(jobs: list, tree: Tree) -> list:
     """
     Args:
@@ -124,11 +130,8 @@ def missing_actions(jobs: list, tree: Tree) -> list:
         checkout brings.
     """
     foreign, folders = checkouts(jobs)
-    rows, seen = [], set()
+    rows, seen = missing_calls(jobs, tree), set()
     for name, job in jobs:
-        called = mapping_value(job, "uses")
-        if (scalar(called) or "").startswith(LOCAL) and posixpath.normpath(called.value) not in tree.names:
-            rows.append(called.start_mark.line + 1)
         steps = mapping_value(job, "steps")
         if name in foreign or id(steps) in seen:
             continue
@@ -144,6 +147,24 @@ def holds_action(folder: str, brought: set, tree: Tree) -> bool:
     if not brought.isdisjoint(above(folder)[:-1]) or EXPRESSION in folder:
         return True
     return any(posixpath.normpath(posixpath.join(folder, name)) in tree.names for name in ACTION_FILES)
+
+
+def script_rows(run) -> list:
+    """
+    Args:
+        run: Node of a `run:`.
+
+    Returns:
+        (line, path) per script file its text names; a block that is not
+        literal gives the line of the node for all of them.
+    """
+    literal = run.style == LITERAL_STYLE
+    start = run.start_mark.line + 1
+    return [
+        (start + index if literal else start, posixpath.normpath(path))
+        for index, line in enumerate(run.value.split("\n"), start=1)
+        for path in SCRIPT.findall(line)
+    ]
 
 
 def missing_scripts(text: str, jobs: list, tree: Tree) -> list:
@@ -162,19 +183,14 @@ def missing_scripts(text: str, jobs: list, tree: Tree) -> list:
     foreign, folders = checkouts(jobs)
     runs = [found for found in workflow_runs(text) if step_shell(found[2], found[3]) in POSIX_SHELLS] if jobs else []
     optional = {posixpath.normpath(path) for _, run, _, _ in runs for path in OPTIONAL.findall(run.value)}
-    rows, judged = set(), {}
-    for entity, run, _, _ in runs:
-        if entity.partition("/")[0] in foreign:
-            continue
-        for index, line in enumerate(run.value.split("\n")):
-            for match in SCRIPT.finditer(line):
-                path = posixpath.normpath(match.group())
-                if path not in judged:
-                    top = path.partition("/")[0]
-                    judged[path] = path in optional or top in folders or not tree.folder(top) or tree.ends(path) or tree.accounted(path)
-                if not judged[path]:
-                    rows.add(run.start_mark.line + 1 + (index + 1 if run.style == LITERAL_STYLE else 0))
-    return sorted(rows)
+    named = [found for entity, run, _, _ in runs if entity.partition("/")[0] not in foreign for found in script_rows(run)]
+    unwritten = {path for _, path in named if path not in optional and path.partition("/")[0] not in folders}
+    missing = {path for path in unwritten if not holds_script(path, tree)}
+    return sorted({row for row, path in named if path in missing})
+
+
+def holds_script(path: str, tree: Tree) -> bool:
+    return not tree.folder(path.partition("/")[0]) or tree.ends(path) or tree.accounted(path)
 
 
 def missing_helpers(text: str, folder: str, tree: Tree) -> list:

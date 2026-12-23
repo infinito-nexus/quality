@@ -5,12 +5,11 @@ import yaml
 
 from quality.declared import pinfile
 from quality.declared.dependabot import CONFIGS, updates
+from quality.declared.pinfile import DECLARED, UPDATED
 from quality.declared.pins import (
     COMPOSE,
     CONTAINER,
-    DECLARED,
     DOCKERFILE,
-    UPDATED,
     USES,
     Pin,
     discover,

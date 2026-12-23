@@ -88,6 +88,24 @@ def bind_missing(item, snapshot) -> list:
     return hits
 
 
+def defined_services(snapshot) -> dict:
+    """
+    Args:
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        The names of the services its compose files define, those of the
+        override files as False and those of the others as True.
+    """
+    paths = [path for path in snapshot.paths() if path.endswith(YAML_SUFFIXES) and path not in snapshot.links]
+    snapshot.export(paths)
+    defined = {False: set(), True: set()}
+    for path in paths:
+        names = {service.name for service in compose.services(parsed_text(snapshot, path)) if service.defined()}
+        defined[OVERRIDE_NAME.fullmatch(posixpath.basename(path)) is None] |= names
+    return defined
+
+
 def override_undefined(item, snapshot) -> list:
     """
     Args:
@@ -102,15 +120,10 @@ def override_undefined(item, snapshot) -> list:
     extended = {path: compose.services(parsed_text(snapshot, path)) for path in item.files if OVERRIDE_NAME.fullmatch(posixpath.basename(path))}
     if not any(extended.values()):
         return []
-    defined = {}
-    paths = [path for path in snapshot.paths() if path.endswith(YAML_SUFFIXES) and path not in snapshot.links]
-    snapshot.export(paths)
-    for path in paths:
-        names = {service.name for service in compose.services(parsed_text(snapshot, path)) if service.defined()}
-        defined.setdefault(OVERRIDE_NAME.fullmatch(posixpath.basename(path)) is None, set()).update(names)
-    if not defined.get(True):
+    defined = defined_services(snapshot)
+    if not defined[True]:
         return []
-    known = set().union(*defined.values())
+    known = defined[True] | defined[False]
     return [
         code_hit(item.binding.rule, path, service.line, "", snapshot)
         for path, services in extended.items()
