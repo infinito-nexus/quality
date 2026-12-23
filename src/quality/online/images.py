@@ -175,18 +175,13 @@ class Registry:
             The tags of the image, page by page.
 
         Raises:
-            Unanswered: The registry lists none, sends no list of tags,
-                names a next page on another host or has more pages.
+            Unanswered: See tags_in() and next_path(); or the registry has
+                more pages.
         """
         path = "tags/list?n=1000"
         for _page in range(most):
             reply = self.ask(GET, image, path, self.client.bounds.body_bytes)
-            document = document_of(reply.body) if reply.status == OK else None
-            if reply.status != OK:
-                raise Unanswered(f"HTTP {reply.status} for the list of tags")
-            if not isinstance(document, dict) or not isinstance(document.get("tags") or [], list):
-                raise Unanswered(UNREADABLE)
-            yield [tag for tag in document.get("tags") or [] if isinstance(tag, str)]
+            yield tags_in(reply)
             path = next_path(reply.headers.get("Link"), image)
             if path is None:
                 return
@@ -223,6 +218,28 @@ def token_in(document) -> str | None:
     """
     found = [document[name] for name in TOKEN_KEYS if name in document] if isinstance(document, dict) else []
     return next((token for token in found if isinstance(token, str) and token.isascii() and token.isprintable()), None)
+
+
+def tags_in(reply: Reply) -> list:
+    """
+    Args:
+        reply: A registry's answer to a request for a page of tags.
+
+    Returns:
+        The tags in it, none for an empty repository.
+
+    Raises:
+        Unanswered: It holds no list of tags.
+    """
+    if reply.status != OK:
+        raise Unanswered(f"HTTP {reply.status} for the list of tags")
+    document = document_of(reply.body)
+    tags = document["tags"] if isinstance(document, dict) and "tags" in document else UNREADABLE
+    if tags is None:
+        return []
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise Unanswered(UNREADABLE)
+    return tags
 
 
 def document_of(body: bytes):

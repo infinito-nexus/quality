@@ -182,7 +182,7 @@ def test_later_page_of_another_image_gives_no_verdict(serve, page: str):
     assert len(site.asked) == 1
 
 
-@pytest.mark.parametrize("answer", [(404, {}, b""), (500, {}, b""), (200, {}, b"no json"), (200, {}, b'{"tags": "1.2.3"}')])
+@pytest.mark.parametrize("answer", [(404, {}, b""), (500, {}, b""), (200, {}, b"no json"), (200, {}, b'{"tags": "1.2.3"}'), (200, {}, b'{"tags": [1]}'), (200, {}, b'{"errors": []}')])
 def test_registry_without_a_list_of_tags_gives_no_verdict(serve, answer: tuple):
     with pytest.raises(Unanswered):
         digest_is_right(serve({TAGS: answer}))
