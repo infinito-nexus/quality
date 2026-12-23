@@ -392,6 +392,23 @@
       builtin: markdown-unlinked-path
       files: ["*.md"]
       index_pages: [index.rst, index.md, README.md, README.rst]
+- id: clean.unreachable-url
+  severity: medium
+  summary: Link leads nowhere, since its server answers 404 or 410 or its host has no DNS entry; correct or remove it (asked only with --online)
+  tier: online
+  enforcer:
+    any:
+      builtin: unreachable-url
+      reserved: [example, example.com, example.net, example.org, home.arpa, internal, invalid, local, localdomain, localhost, onion, test, tld]
+      online:
+        canaries: ["https://github.com/", "https://pypi.org/", "https://registry.npmjs.org/"]
+        workers: 16
+        timeout: 10
+        seconds: 1800
+        requests: 20000
+        head_bytes: 65536
+        body_bytes: 0
+        patience: 3
 - id: clean.clones
   severity: medium
   summary: Duplicated code block

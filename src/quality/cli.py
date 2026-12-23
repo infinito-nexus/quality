@@ -56,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--audit", metavar="DIR")
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
+    check.add_argument("--online", action="store_true")
     export = commands.add_parser("export", allow_abbrev=False)
     export.add_argument("tool", metavar="NAME")
     export.add_argument("--write", action="store_true")
@@ -127,6 +128,7 @@ def execute_bots(args: argparse.Namespace) -> int:
 
 def execute_check(args: argparse.Namespace) -> int:
     from quality.modes import Options, check
+    from quality.online.outcome import online_outcome, online_rules, opened
     from quality.report import exit_code, render_json, render_text
 
     mode = selected_mode(args)
@@ -140,12 +142,14 @@ def execute_check(args: argparse.Namespace) -> int:
         on_github = checked_hosted(cwd, args.rules, os.environ)
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, not args.no_db_update, visibility, args.waivers_from)
+    rules = online_rules(args.rules, args.rule)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, rules.offline_ids(), not args.no_db_update, visibility, args.waivers_from)
     outcome = check(options)
     if args.github:
-        from quality.bots.online import online_outcome
+        from quality.bots.online import online_outcome as bot_outcome
 
-        outcome = online_outcome(outcome, connection, args.rules, args.rule, on_github)
+        outcome = bot_outcome(outcome, connection, args.rules, args.rule, on_github)
+    outcome = online_outcome(outcome, rules, options, opened(args.online, os.environ), os.environ)
     if args.sarif is not None:
         from quality.sarif import save
 

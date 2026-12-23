@@ -1,0 +1,89 @@
+import pytest
+
+from quality.online.client import Client
+from quality.online.links import link_judge, link_places
+from quality.online.network import Unanswered
+from tests.unit.deep.support import bound_of, snapshot_of
+from tests.unit.online.support import BOUNDS, NO_ENTRY, network_to
+
+HOST = "site.dev"
+GONE = "gone.dev"
+
+
+def places(root, files: dict) -> list:
+    return link_places(bound_of("clean.unreachable-url", "builtin", dict.fromkeys(files, "")), snapshot_of(root, files))
+
+
+def links(root, text: str) -> list:
+    return [place.target for place in places(root, {"a.md": text})]
+
+
+@pytest.mark.parametrize(
+    ("text", "url"),
+    [
+        (f"See https://{HOST}/a.", f"https://{HOST}/a"),
+        (f"[a](https://{HOST}/a_(b)) and", f"https://{HOST}/a_(b)"),
+        (f"<https://{HOST}/a?b=c&d=e#part>", f"https://{HOST}/a?b=c&d=e"),
+        (f'url = "http://{HOST}/a"', f"http://{HOST}/a"),
+        (f"print('https://{HOST}/a\\n')", f"https://{HOST}/a"),
+        (f"**https://{HOST}/a**", f"https://{HOST}/a"),
+        (f"**See https://{HOST}/a**", f"https://{HOST}/a"),
+        (f"| https://{HOST}/a| b |", f"https://{HOST}/a"),
+        (f"https://{HOST}", f"https://{HOST}"),
+        (f"https://web.archive.org/web/2020/https://{HOST}/a", f"https://web.archive.org/web/2020/https://{HOST}/a"),
+        (f"https://{HOST}/a%20b", f"https://{HOST}/a%20b"),
+    ],
+)
+def test_literal_url_is_read_without_what_surrounds_it(tmp_path, text: str, url: str):
+    assert links(tmp_path, text) == [url]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://{{ domain }}/a",
+        f"https://{HOST}/${{version}}/a",
+        f"https://{HOST}/$1",
+        f"https://{HOST}/%s",
+        f"https://{HOST}/*",
+        f"https://{HOST}/a*",
+        f"https://{HOST}/(?:a|b",
+        "https://example.com/a",
+        "https://docs.example.org/a",
+        "https://example.dev/a",
+        "http://localhost/a",
+        "http://service/a",
+        "http://printer.local/a",
+        "http://10.0.0.1/a",
+        "http://169.254.169.254/latest",
+        "http://[::1]/a",
+        "https://<host>/a",
+        f"https://{HOST}/\N{HORIZONTAL ELLIPSIS}",
+        "https://1.2.3/a",
+        f"ftp://{HOST}/a",
+    ],
+)
+def test_placeholder_or_a_host_that_is_not_public_is_no_link(tmp_path, text: str):
+    assert links(tmp_path, text) == []
+
+
+def test_each_line_of_a_url_is_a_place(tmp_path):
+    found = places(tmp_path, {"a.md": f"https://{HOST}/a https://{HOST}/a\n\nhttps://{HOST}/a\n", "b.py": f"'https://{HOST}/a'\n"})
+    assert [(place.path, place.line, place.host) for place in found] == [("a.md", 1, HOST), ("a.md", 3, HOST), ("b.py", 1, HOST)]
+
+
+def test_host_without_a_dns_entry_makes_a_link_dead(serve):
+    judge = link_judge(Client(network_to(serve({f"{HOST}/a": (200, {}, b"")}), {GONE: NO_ENTRY}), BOUNDS), None)
+    assert judge(f"https://{GONE}/a") is False
+    assert judge(f"https://{HOST}/a") is True
+
+
+def test_redirect_to_a_host_without_a_dns_entry_makes_a_link_dead(serve):
+    site = serve({f"{HOST}/a": (301, {"Location": f"https://{GONE}/a"}, b"")})
+    assert link_judge(Client(network_to(site, {GONE: NO_ENTRY}), BOUNDS), None)(f"https://{HOST}/a") is False
+
+
+def test_host_nobody_answers_for_is_no_dead_link(serve):
+    network = network_to(serve({}), {HOST: ["10.0.0.5"]})
+    with pytest.raises(Unanswered):
+        link_judge(Client(network, BOUNDS), None)(f"https://{HOST}/a")
