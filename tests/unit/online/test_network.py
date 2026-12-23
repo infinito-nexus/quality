@@ -116,6 +116,17 @@ def test_unknown_name_differs_from_a_lookup_that_failed(serve):
     assert not isinstance(failure.value, NoEntry)
 
 
+def test_search_domain_of_the_machine_is_never_appended(monkeypatch):
+    def resolver(host: str, port: int, **_kinds) -> list:
+        if host.endswith("."):
+            raise NO_ENTRY
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (OUTSIDE, port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolver)
+    with pytest.raises(socket.gaierror):
+        addresses_of("wiki.internal", 443)
+
+
 def test_request_says_nothing_about_the_user_or_the_machine(serve, monkeypatch, tmp_path):
     (tmp_path / ".netrc").write_text("default login reader password word\n", encoding="utf-8")
     monkeypatch.setenv("HOME", str(tmp_path))

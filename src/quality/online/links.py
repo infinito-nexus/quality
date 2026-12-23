@@ -11,7 +11,7 @@ HTTP = b"http"
 URL = re.compile(r"https?://(?:(?<=[/=])https?://|(?!https?://)[^\s<>'\"`\]|])+")
 ESCAPED_END = re.compile(r"\\[nrt\"'\\]")
 PLACEHOLDER = re.compile("[{}$*^\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
-SENTENCE_END = ".,;:"
+SENTENCE_END = ".,;:?"
 EMPHASIS = "*"
 EXAMPLE = "example"
 LONGEST = 2048

@@ -3,12 +3,12 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlencode, urljoin, urlsplit
 
-from quality.declared.pins import COMPOSE
+from quality.declared.pins import COMPOSE, discover
 from quality.online.client import GET, OK, Client, served
 from quality.online.links import Place
 from quality.online.network import Call, Reply, Unanswered
 from quality.ruledata import require
-from quality.version.pinrules import IMAGE_ORIGINS, built_images, run_pins
+from quality.version.pinrules import IMAGE_ORIGINS, built_images
 
 HUB = "registry-1.docker.io"
 HUB_NAMES = frozenset({"docker.io", "index.docker.io", HUB})
@@ -24,6 +24,7 @@ PARAMETER = re.compile(r'(\w+)="([^"]*)"')
 BEARER = "bearer "
 TOKEN_KEYS = ("token", "access_token")
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
+MAX_PAGES = 30
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
 
@@ -66,17 +67,19 @@ def image_of(pin) -> Image | None:
 def pinned_images(item, snapshot) -> list:
     """
     Args:
-        item: Bound rule, see run_pins().
+        item: Bound rule whose files are the files of the run and whose
+            `local_tags` setting lists the tags no registry serves.
         snapshot: Snapshot holding the files of the run.
 
     Returns:
-        (pin, Image) per unwaived image pin that names a tag or a digest,
-        without the images a compose file builds itself.
+        (pin, Image) per image pin that names a tag or a digest, a waived
+        one included, without the images a compose file builds itself.
     """
+    local_tags = require(item.binding.settings, "local_tags", f"enforcer of {item.binding.rule.id}")
     built = {}
     found = []
-    for pin in run_pins(item, snapshot):
-        image = image_of(pin) if pin.origin in IMAGE_ORIGINS else None
+    for pin in discover(snapshot, item.files):
+        image = image_of(pin) if pin.origin in IMAGE_ORIGINS and pin.version not in local_tags else None
         local = pin.origin == COMPOSE and pin.name in built.setdefault(pin.path, built_images(snapshot.data(pin.path)))
         if image is not None and not local:
             found.append((pin, image))
@@ -84,18 +87,24 @@ def pinned_images(item, snapshot) -> list:
 
 
 def image_places(item, snapshot) -> list:
+    """
+    Returns:
+        One Place per image pin. The marker of .quality/pins.yml keeps a
+        version as it is, which says nothing about an image that is gone.
+    """
     return [Place(pin.path, pin.line, image.host, image) for pin, image in pinned_images(item, snapshot)]
 
 
 def digest_places(item, snapshot) -> list:
     """
     Returns:
-        One Place per image pinned by a digest without a tag beside it.
+        One Place per unwaived image pinned by a digest without a tag
+        beside it.
     """
     return [
         Place(pin.path, pin.line, image.host, image)
         for pin, image in pinned_images(item, snapshot)
-        if DIGEST.fullmatch(image.reference) and pin.version in (None, image.reference)
+        if not pin.waived and DIGEST.fullmatch(image.reference) and pin.version in (None, image.reference)
     ]
 
 
@@ -166,11 +175,12 @@ class Registry:
             The tags of the image, page by page.
 
         Raises:
-            Unanswered: The registry lists none, sends no list of tags or
-                names a next page on another host.
+            Unanswered: The registry lists none, sends no list of tags,
+                names a next page on another host or has more than
+                MAX_PAGES of them.
         """
         path = "tags/list?n=1000"
-        while path is not None:
+        for _page in range(MAX_PAGES):
             reply = self.ask(GET, image, path, self.client.bounds.body_bytes)
             document = document_of(reply.body) if reply.status == OK else None
             if reply.status != OK:
@@ -179,6 +189,9 @@ class Registry:
                 raise Unanswered(UNREADABLE)
             yield [tag for tag in document.get("tags") or [] if isinstance(tag, str)]
             path = next_path(reply.headers.get("Link"), image)
+            if path is None:
+                return
+        raise Unanswered(f"more than {MAX_PAGES} pages of tags")
 
 
 def token_address(challenge: str | None, repository: str) -> str | None:

@@ -94,6 +94,15 @@ def test_image_of_a_workflow_and_of_a_declared_source_is_asked(tmp_path):
     assert set(pinned(tmp_path, image_places, files)) == {Image("ghcr.io", "team/ci", "2.0"), Image("ghcr.io", "team/app", "1.2.3")}
 
 
+def test_marker_that_keeps_a_version_does_not_hide_a_missing_image(tmp_path):
+    files = {
+        ".quality/pins.yml": "sources:\n  - files: [none.yml]\n    image: image\nwaiver: keep-pin\n",
+        "Dockerfile": f"# keep-pin\nFROM ghcr.io/team/app@{DIGEST}\n",
+    }
+    assert pinned(tmp_path, image_places, files) == [Image("ghcr.io", "team/app", DIGEST)]
+    assert pinned(tmp_path, digest_places, files) == []
+
+
 def test_only_a_digest_without_a_tag_is_asked_for_a_version(tmp_path):
     text = f"FROM ghcr.io/team/one@{DIGEST}\nFROM ghcr.io/team/two:1.2.3@{DIGEST}\nFROM ghcr.io/team/three:1.2.3\n"
     assert pinned(tmp_path, digest_places, {"Dockerfile": text}) == [Image("ghcr.io", "team/one", DIGEST)]
@@ -177,6 +186,16 @@ def test_later_page_of_another_image_gives_no_verdict(serve, page: str):
 def test_registry_without_a_list_of_tags_gives_no_verdict(serve, answer: tuple):
     with pytest.raises(Unanswered):
         digest_is_right(serve({TAGS: answer}))
+
+
+def test_list_of_tags_without_an_end_gives_no_verdict(serve):
+    def endless(handler) -> None:
+        number = int(handler.path.rpartition("=")[2])
+        respond(handler, 200, {"Link": f'</v2/team/app/tags/list?n={number + 1}>; rel="next"'}, b'{"tags": ["main"]}')
+
+    pages = {f"registry.test/v2/team/app/tags/list?n={number}": endless for number in range(1000, 1200)}
+    with pytest.raises(Unanswered, match="pages"):
+        digest_is_right(serve(pages))
 
 
 def test_list_of_tags_over_the_size_limit_gives_no_verdict(serve):

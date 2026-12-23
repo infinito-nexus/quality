@@ -22,6 +22,7 @@ def links(root, text: str) -> list:
     ("text", "url"),
     [
         (f"See https://{HOST}/a.", f"https://{HOST}/a"),
+        (f"Did you read https://{HOST}/a?", f"https://{HOST}/a"),
         (f"[a](https://{HOST}/a_(b)) and", f"https://{HOST}/a_(b)"),
         (f"<https://{HOST}/a?b=c&d=e#part>", f"https://{HOST}/a?b=c&d=e"),
         (f'url = "http://{HOST}/a"', f"http://{HOST}/a"),

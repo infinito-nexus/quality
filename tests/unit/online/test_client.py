@@ -174,9 +174,11 @@ def test_time_of_the_run_is_bounded(serve):
 
 
 def test_request_under_way_ends_with_the_run(serve):
-    site = serve({"site.test/a": lambda handler: time.sleep(2)})
+    site = serve({"site.test/a": lambda handler: time.sleep(4)})
+    started = time.monotonic()
     with pytest.raises(Cut):
         Client(network_to(site, {}), replace(BOUNDS, seconds=0.3)).send(head("https://site.test/a"))
+    assert time.monotonic() - started < 3
 
 
 def test_time_of_a_request_is_bounded(serve):
