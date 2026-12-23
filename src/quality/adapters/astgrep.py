@@ -1,5 +1,6 @@
 import json
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -7,9 +8,8 @@ import yaml
 from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
-from quality.directives import BLANK, at_place
+from quality.directives import Directives
 from quality.gate import code_hit
-from quality.linearre import searches
 from quality.ruledata import (
     COMMENTS,
     NOCHECK_NAMES,
@@ -23,7 +23,6 @@ from quality.suppress import (
     COMMENTS_FILE,
     DECLARATION_FILE,
     PATTERN_STEPS,
-    STEPS,
     declaration,
     language_patterns,
     waived_row,
@@ -49,6 +48,19 @@ SUPPRESSION = re.compile(rb"ast-grep-ignore")
 NEUTRAL = b"ast_grep_ignore"
 SHEBANG = re.compile(rb"\A#!(?!\[)[^\r\n]*")
 HOSTS = {"php": phpmode.unhosted}
+POSITIONAL = "@positional"
+
+
+@dataclass(frozen=True, eq=False)
+class Scan(Command):
+    """
+    Args:
+        directives: The language's directives a tool reads only at one place.
+            They stay here, since ast-grep repeats a rule's metadata in every
+            match.
+    """
+
+    directives: Directives = field(kw_only=True)
 
 
 def language_of(item) -> str:
@@ -79,7 +91,9 @@ def commands(bound: list, settings: dict, empty_file: Path) -> list:
         target = empty_file.with_name(f"ast-grep-{language}.yml")
         target.write_text("\n---\n".join(json.dumps(doc) for doc in documents), encoding="utf-8")
         argv = ["scan", "--config", CONFIG_NAME, "--rule", str(target), *FLAGS, *thread_args(settings, "--threads"), "--"]
-        found.append(Command(argv, all_files(items), items))
+        comments = require(settings, COMMENTS, "tools.yml ast-grep")
+        positional = language_patterns(comments, require(settings, NOCHECK_NAMES, "tools.yml ast-grep"), language)[POSITIONAL]
+        found.append(Scan(argv, all_files(items), items, directives=Directives(positional, comments)))
     return found
 
 
@@ -134,6 +148,7 @@ def composed(rule_dir: Path, language: str, settings: dict) -> list:
     fill = {
         **require(settings, PLACEHOLDERS, "tools.yml ast-grep"),
         **language_patterns(comments, names, language),
+        POSITIONAL: True,
         "@comment": [{"kind": kind} for kind in require(facts, "comments", f"{SHARED_FILE} {language}")],
         "@root": require(facts, "root", f"{SHARED_FILE} {language}"),
         "@empty": [{"kind": kind} for kind in require(facts, "empty", f"{SHARED_FILE} {language}")],
@@ -258,37 +273,17 @@ def broken(snapshot, path: str, above: dict, row: int) -> bool:
         True where the opener does not carry the match: code precedes the
         opener on its line, or a blank line lies between the two.
     """
-    lines = snapshot.lines(path)
     start = above["range"]["start"]
-    if not BLANK.fullmatch(lines[start["line"]][: start["column"]]):
+    if snapshot.indent(path, start["line"]) < start["column"]:
         return True
     return snapshot.next_blank(path, above["range"]["end"]["line"] + 1) < row - 1
 
 
-def placed(entry: dict, match: dict, lines: list) -> bool:
-    """
-    Args:
-        entry: A directive a tool reads only at one place: its pattern and
-            either `trailing` or the first and last lines it may stand on.
-        match: The comment ast-grep matched.
-        lines: Lines of the file.
-
-    Returns:
-        True where the comment is that directive at its place.
-    """
-    if STEPS in entry:
-        if not searches(entry["pattern"], match["text"], entry[STEPS]):
-            return False
-    elif not re.fullmatch(entry["pattern"], match["text"]):
-        return False
-    start = match["range"]["start"]
-    return at_place(entry["position"], start["line"], start["column"], lines)
-
-
-def stands(match: dict, snapshot, path: str, row: int) -> bool:
+def stands(match: dict, directives: Directives, snapshot, path: str, row: int) -> bool:
     """
     Args:
         match: One ast-grep match with its rule's metadata.
+        directives: The language's directives a tool reads only at one place.
         snapshot: Snapshot holding the file.
         path: The file.
         row: Line the match reports.
@@ -301,7 +296,8 @@ def stands(match: dict, snapshot, path: str, row: int) -> bool:
     metadata = match.get("metadata", {})
     if "unless" in metadata and re.fullmatch(metadata["unless"], match["text"]):
         return False
-    if any(placed(entry, match, snapshot.lines(path)) for entry in metadata.get("positional", [])):
+    start = match["range"]["start"]
+    if metadata.get("positional") and directives.placed(match["text"], (start["line"], start["column"]), snapshot, path):
         return False
     above = bound_node(match, "ABOVE")
     return above is None or broken(snapshot, path, above, row)
@@ -330,7 +326,7 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         rows = reported_rows(match)
         if prefix(match["ruleId"]) == INCOMPLETE:
             snapshot.unparsed.add(path)
-        if owner is not None and rows and path in owner[1] and stands(match, snapshot, path, rows[0]):
+        if owner is not None and rows and path in owner[1] and stands(match, command.directives, snapshot, path, rows[0]):
             rows = waivable_rows(match, rows, snapshot, path, owner[0].id)
             hits.extend(code_hit(owner[0], path, row, match["ruleId"], snapshot) for row in rows)
     snapshot.unparsed.update(path for path in command.files if not decodes(snapshot.data(path)))

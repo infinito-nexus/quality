@@ -96,6 +96,8 @@ class Snapshot:
     comment_cache: dict = field(default_factory=dict)
     nocheck_cache: dict = field(default_factory=dict)
     blank_cache: dict = field(default_factory=dict)
+    indent_cache: dict = field(default_factory=dict)
+    automata: dict = field(default_factory=dict)
     markup_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
     ran: dict = field(default_factory=dict)
@@ -206,6 +208,21 @@ class Snapshot:
             self.blank_cache[path] = table
         table = self.blank_cache[path]
         return table[min(start, len(table) - 1)]
+
+    def indent(self, path: str, index: int) -> int:
+        """
+        Args:
+            path: The file.
+            index: Index of one of its lines.
+
+        Returns:
+            How many blanks open the line, counted once per line.
+        """
+        key = (path, index)
+        if key not in self.indent_cache:
+            line = self.lines(path)[index]
+            self.indent_cache[key] = len(line) - len(line.lstrip())
+        return self.indent_cache[key]
 
     def line_count(self, path: str) -> int:
         data = self.data(path)

@@ -4,7 +4,7 @@ from pathlib import Path
 from quality import QualityError
 from quality.adapters.astgrep import SHARED_FILE
 from quality.adapters.unbundled import uncovered_ids
-from quality.directives import declared_comment, declares
+from quality.directives import declared_comment
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
 from quality.ignorefile import entry_lines, folder_lines, split_ignored
@@ -133,7 +133,7 @@ def declared_directives(data: RuleData, snapshot):
         return lambda *_: False
     settings = data.tool(AST_GREP)
     shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
-    entries = declared_comment(
+    declared = declared_comment(
         require(settings, COMMENTS, "tools.yml ast-grep"),
         snapshot.data(DECLARATION_FILE),
         set(require(shared, "languages", SHARED_FILE)),
@@ -144,8 +144,11 @@ def declared_directives(data: RuleData, snapshot):
     def own(path: str, line: int, comment: str) -> bool:
         if path not in held:
             held[path] = ast_languages(data, path, snapshot.kinds_of(path))
-        lines = snapshot.lines(path)
-        return declares(entries, comment, (line - 1, max(lines[line - 1].rfind(comment), 0), lines), held[path])
+        start = (line - 1, max(snapshot.lines(path)[line - 1].rfind(comment), 0))
+        return any(
+            entry["languages"] is None or held[path] & set(entry["languages"])
+            for entry in declared.placed(comment, start, snapshot, path)
+        )
 
     return own
 

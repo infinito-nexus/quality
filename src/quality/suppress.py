@@ -17,7 +17,7 @@ DECLARATION_FILE = ".quality/comments.yml"
 DIRECTIVES = "directives"
 PRAGMAS_ALLOWED = "pragmas_allowed"
 PATTERN_STEPS = "pattern_steps"
-STEPS = "steps"
+PATTERN_WORK = "pattern_work"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
 LEADING_FLAGS = re.compile(r"\(\?(?P<flags>[aiLmsux]+)\)")
@@ -96,7 +96,7 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
             without spellings or with an unknown language, a regex that
             does not compile, or an allowed pragma regex that
             linearre.program() refuses under the cap, since
-            linearre.searches() matches those on the comments themselves.
+            linearre.Automaton matches those on the comments themselves.
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}
@@ -120,10 +120,7 @@ def with_declaration(comments: dict, declared: dict) -> dict:
 
     Returns:
         comments.yml with the declared directive groups after the
-        catalogue's and the declared allowed pragmas. A declared group with
-        a `position` carries the `pattern_steps` cap as `steps`, so
-        astgrep.placed() matches it with linearre instead of Python's
-        backtracking engine.
+        catalogue's and the declared allowed pragmas.
 
     Raises:
         QualityError: A declared group with a `position` whose directive
@@ -131,17 +128,15 @@ def with_declaration(comments: dict, declared: dict) -> dict:
     """
     return {
         **comments,
-        DIRECTIVES: [*spellings(comments, DIRECTIVES), *(stepped(comments, group) for group in declared[DIRECTIVES])],
+        DIRECTIVES: [*spellings(comments, DIRECTIVES), *(accepted(comments, group) for group in declared[DIRECTIVES])],
         PRAGMAS_ALLOWED: declared[PRAGMAS_ALLOWED],
     }
 
 
-def stepped(comments: dict, group: dict) -> dict:
-    if "position" not in group:
-        return group
-    cap = spellings(comments, PATTERN_STEPS)
-    linear(f"^{directive_form(spellings(comments, 'marker'), group)}$", f"{DIRECTIVES} spellings", cap)
-    return {**group, STEPS: cap}
+def accepted(comments: dict, group: dict) -> dict:
+    if "position" in group:
+        linear(f"^{directive_form(spellings(comments, 'marker'), group)}$", f"{DIRECTIVES} spellings", spellings(comments, PATTERN_STEPS))
+    return group
 
 
 def spellings(raw: dict, key: str):
@@ -190,15 +185,7 @@ def directive_form(marker: str, group: dict) -> str:
 
 
 def positional_patterns(marker: str, groups: list) -> list:
-    return [
-        {
-            "pattern": f"^{directive_form(marker, group)}$",
-            "position": group["position"],
-            **({STEPS: group[STEPS]} if STEPS in group else {}),
-        }
-        for group in groups
-        if "position" in group
-    ]
+    return [{"pattern": f"^{directive_form(marker, group)}$", "position": group["position"]} for group in groups if "position" in group]
 
 
 def allowed_pattern(raw: dict) -> str:
