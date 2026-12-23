@@ -5,6 +5,7 @@ import re
 MODULE_SUFFIXES = (".py", ".pyi", ".pyw")
 PACKAGE_STEM = "/__init__"
 SOURCE_FOLDER = "/src"
+OFFER = "__all__"
 COMMENT_OR_CONTINUATION = re.compile(r"#[^\n]*|\\\r?\n")
 FROM_IMPORT = re.compile(
     r"(?m)^[ \t]*from[ \t]+(?=[.\w])(\.*)((?:\w[\w.]*)?)[ \t]+import\b[ \t]*(\([^()]*\)|[^\n;(]*)"
@@ -41,29 +42,44 @@ def named_imports(data: bytes) -> list:
     ]
 
 
-def top_level_imports(data: bytes) -> dict:
+def read_modules(statement) -> set:
+    """
+    Args:
+        statement: An import of a Python file.
+
+    Returns:
+        The modules it reads by their full name; none for a relative one.
+    """
+    if isinstance(statement, ast.Import):
+        return {alias.name for alias in statement.names}
+    return set() if statement.level else {statement.module}
+
+
+def top_level_imports(data: bytes) -> tuple:
     """
     Args:
         data: Content of a Python file.
 
     Returns:
         The row and the byte column behind each name an import outside every
-        function and class binds, mapped to its statement and that name;
-        empty for a file that does not parse.
+        function and class binds, mapped to its statement and that name, and
+        whether the file states in `__all__` what it offers; empty for a file
+        that does not parse.
     """
     try:
         pending = [ast.parse(data)]
     except UNPARSED:
-        return {}
-    found = {}
+        return {}, False
+    found, stated = {}, False
     while pending:
         node = pending.pop()
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
                 found[alias.end_lineno, alias.end_col_offset] = (node, alias.asname or alias.name.split(".")[0])
         elif not isinstance(node, OWN_SCOPE):
+            stated = stated or (isinstance(node, ast.Name) and node.id == OFFER and isinstance(node.ctx, ast.Store))
             pending.extend(ast.iter_child_nodes(node))
-    return found
+    return found, stated
 
 
 class Modules:
@@ -77,7 +93,7 @@ class Modules:
         self.names = {module_path(path) for path in self.paths}
         self.packages = {module_path(path) for path in self.paths if posixpath.splitext(f"/{path}")[0].endswith(PACKAGE_STEM)}
         self.holders = {}
-        self.root_cache = {}
+        self.last_roots = (None, set())
         self.statements = {}
         for name in self.names:
             self.hold(name)
@@ -100,14 +116,15 @@ class Modules:
         Returns:
             The folders an absolute import there can start from: the root,
             each folder on the way that is no package, and the `src` beside
-            each of them.
+            each of them. Only the last answer is kept: in a deep tree all of
+            them together outgrow the files.
         """
-        if folder not in self.root_cache:
+        if self.last_roots[0] != folder:
             parts = folder.split("/")
             above = {"/".join(parts[:count]) for count in range(1, len(parts) + 1)}
             places = (above - self.packages) | {""}
-            self.root_cache[folder] = places | {f"{place}{SOURCE_FOLDER}" for place in places}
-        return self.root_cache[folder]
+            self.last_roots = (folder, places | {f"{place}{SOURCE_FOLDER}" for place in places})
+        return self.last_roots[1]
 
     def targets(self, folder: str, dots: str, module: str) -> set:
         """
@@ -127,19 +144,21 @@ class Modules:
             starts = self.holders.get(module.partition(".")[0], set()) & self.roots(folder)
         return {f"{start}{below}" for start in starts} & self.names
 
-    def passed_on(self) -> set:
+    def passed_on(self) -> dict:
         """
         Returns:
             The module_path() and the name of everything a Python file imports
-            by name from another one.
+            by name from another one, mapped to the modules it is imported
+            from as those files write them.
         """
         self.snapshot.export(self.paths)
-        found = set()
+        found = {}
         for path in self.paths:
             folder = posixpath.dirname(f"/{path}").rstrip("/")
             for dots, module, names in named_imports(self.snapshot.data(path)):
                 sources = self.targets(folder, dots, module) - {module_path(path)}
-                found.update((source, name) for source in sources for name in names)
+                for taken in ((source, name) for source in sources for name in names):
+                    found.setdefault(taken, set()).add(f"{dots}{module}")
         return found
 
     def package_part(self, path: str, statement, name: str) -> bool:
@@ -159,7 +178,7 @@ class Modules:
         sources = self.targets(package, "." * statement.level, statement.module or "")
         return any(source.startswith(f"{package}/") or f"{package}/{name}" in self.names for source in sources)
 
-    def offers(self, path: str, end: tuple, taken: set) -> bool:
+    def offers(self, path: str, end: tuple, taken: dict) -> bool:
         """
         Args:
             path: A Python file.
@@ -168,12 +187,15 @@ class Modules:
 
         Returns:
             Whether another file imports the name from there or a package
-            marker offers it; never for an import inside a function or class.
+            marker without `__all__` offers it; never for an import inside a
+            function or class. A module that reads the library of its own name
+            is not where another file finds that library.
         """
         if path not in self.statements:
             self.statements[path] = top_level_imports(self.snapshot.data(path))
-        bound = self.statements[path].get(end)
-        if bound is None:
+        found, stated = self.statements[path]
+        if end not in found:
             return False
-        statement, name = bound
-        return (module_path(path), name) in taken or self.package_part(path, statement, name)
+        statement, name = found[end]
+        takers = taken.get((module_path(path), name), set()) - read_modules(statement)
+        return bool(takers) or (not stated and self.package_part(path, statement, name))

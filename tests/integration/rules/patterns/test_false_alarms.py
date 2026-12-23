@@ -36,6 +36,7 @@ MENTIONS = {
     "message": 'echo "cannot read mode"',
     "option": "build --mode fast",
     "comment": "echo ready # sets the $mode",
+    "escaped": 'echo "set \\$mode first"',
     "assignment": "mode=slow",
     "own-local": 'show() {\n  local mode=$1\n  echo "$mode"\n}',
 }
@@ -54,7 +55,18 @@ def test_the_target_path_of_a_sourced_link_uses_no_name(target):
     assert hits(target, SHELL_LINT, {"check/run.sh": "#!/bin/bash\n. ../lib/tool.sh\nmode=fast\n"}) == [("check/run.sh", 3)]
 
 
-@pytest.mark.parametrize("line", ['echo "greet done"', "greet() { echo hello; }", "echo ready # greet"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "greet done"',
+        "greet() { echo hello; }",
+        "echo ready # greet",
+        "cat <<HELP\n  greet   say hello\nHELP",
+        'case "$1" in\n  stop|greet) echo known ;;\nesac',
+        'names=(\n  greet\n)\necho "${names[@]}"',
+        "docker compose run \\\n  greet",
+    ],
+)
 def test_a_function_the_sourced_script_does_not_call_is_reported_unused(target, line):
     script = "#!/bin/bash\n. ../lib/tool.sh\ngreet() { echo hi; }\nexit 0\n"
     found = hits(target, SHELL_LINT, {"lib/tool.sh": f"#!/bin/bash\n{line}\n", "check/run.sh": script})
@@ -83,6 +95,9 @@ FORGOTTEN = {
     "empty-column": "name=$1\necho '$name;;$name'\n",
     "sentence": "name=$1\necho 'Backup of $name done; then restart; do not wait; exit'\n",
     "status": "code=$1\necho 'exit $code'\n",
+    "remote-test": "file=$1\nkubectl exec web -- sh -c '[ -f \"$file\" ] || touch \"$file\"'; echo 'at $file'\n",
+    "remote-loop": "folder=$1\nsu - app -c 'for f in $folder/*; do rm \"$f\"; done'; echo 'at $folder'\n",
+    "watched": "text=$1\nwatch -n 5 'echo \"$text\"'; echo 'at $text'\n",
     "remote-command": "folder=$1\nsu - deploy -c 'cd $folder && make'; echo 'at $folder'\n",
     "arithmetic": """n=$((1 + 2))\necho 'built on `date`' "$n"\n""",
     "backticks": "echo 'built on `date`'\n",
@@ -197,6 +212,14 @@ UNOFFERED = {
         "app/order.py": "from typing import Any\n\nprint(Any)\n",
     },
     "inside-a-function": {"shop/__init__.py": "def start():\n    from .routes import helper\n", "shop/routes.py": "helper = 1\n"},
+    "stated-offer": {
+        "shop/__init__.py": 'from .cart import Cart, helper\n\n__all__ = ["Cart"]\n',
+        "shop/cart.py": "class Cart:\n    pass\n\n\nhelper = 1\n",
+    },
+    "wrapper-beside-its-user": {
+        "api/celery.py": "from celery import Celery, shared_task\n\napp = Celery()\n",
+        "api/tasks.py": "from celery import shared_task\n\nprint(shared_task)\n",
+    },
     "from-the-parent": {"shop/__init__.py": "", "shop/pay/__init__.py": "from ..tools import helper\n", "shop/tools.py": "helper = 1\n"},
 }
 

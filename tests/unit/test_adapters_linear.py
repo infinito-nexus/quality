@@ -1,5 +1,6 @@
 import json
 import re
+import tracemalloc
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -150,8 +151,12 @@ def test_an_import_that_never_ends_is_read_in_linear_time(build):
         lambda size: "local a=$a " * size,
         lambda size: "}\n" * size,
         lambda size: "f" * size + ";" + " " * size + "#",
+        lambda size: "cat <<a\n" * size,
+        lambda size: "case a in a" + "|a" * size,
+        lambda size: "in a |" * size,
+        lambda size: "a=(b " * size,
     ],
-    ids=["assignments", "quotes", "environment", "keywords", "arithmetic", "locals", "ends", "words"],
+    ids=["assignments", "quotes", "environment", "keywords", "arithmetic", "locals", "ends", "words", "heredocs", "labels", "cases", "arrays"],
 )
 def test_the_names_a_script_uses_are_read_in_linear_time(build):
     assert min(slowdowns(shellcheck.used_names, 20000, build)) < SLOWDOWN_LIMIT
@@ -163,3 +168,15 @@ def test_an_import_deep_in_the_tree_is_resolved_in_linear_time():
         return reexports.Modules(Files({f"{folder}/m{row}.py": f"from a.b{row} import c\n" for row in range(size)}))
 
     assert min(slowdowns(reexports.Modules.passed_on, 200, deep)) < SLOWDOWN_LIMIT
+
+
+def test_a_file_on_each_level_of_a_deep_tree_needs_no_memory_for_all_of_them():
+    levels = ["/".join(["a"] * depth) for depth in range(1, 401)]
+    files = Files({f"{folder}/m.py": "from b import c\n" for folder in levels})
+    tracemalloc.start()
+    try:
+        reexports.Modules(files).passed_on()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 20 * sum(map(len, files.files))

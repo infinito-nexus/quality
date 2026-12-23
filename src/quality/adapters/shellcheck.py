@@ -12,7 +12,7 @@ UNUSED_FUNCTION = 2329
 VARIABLE = re.compile(r"\w+")
 FUNCTION = re.compile(r"(?:function[ \t]+)?(\w+)[ \t]*[({]")
 COMMENT = re.compile(r"(?m)(?:^|[ \t])#.*$")
-READ_VARIABLE = re.compile(r"\$\{?[#!]?([A-Za-z_]\w*)")
+READ_VARIABLE = re.compile(r"(?<!\\)\$\{?[#!]?([A-Za-z_]\w*)")
 ARITHMETIC = re.compile(r"\(\(([^()\n]*)\)\)")
 DECLARED = re.compile(r"\b(?:declare|local|typeset)[ \t]([^\n;&|]*)")
 FUNCTION_END = re.compile(r"(?m)^\}")
@@ -22,7 +22,13 @@ CALLED = re.compile(
     r"(?:\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|[^ \t\n\"';&|()`]*)[ \t]+)*"
     r"([A-Za-z_]\w*)\b(?![ \t]*\([ \t]*\)|=)"
 )
+HEREDOC = re.compile(r"<<-?[ \t]*[\"'\\]?([A-Za-z_]\w*)")
+CONTINUED = re.compile(r"\\\r?\n")
+CASE_LABEL = re.compile(r"(?m)(?:^|;;|\bin[ \t])[ \t]*\(?[\w*?.\"'-]+(?:[ \t]*\|[ \t]*[\w*?.\"'-]+)*[ \t]*\)")
+ARRAY = re.compile(r"\w=\([^()]*\)")
 SINGLE_QUOTED = 2016
+RUN_NOW = re.compile(r"(?:(?:^|[ \t])-[a-z]*c|\b(?:parallel|watch)\b[^;&|]*)[ \t]*$")
+RUN_NOW_WIDTH = 80
 BACKTICK_COMMAND = 2006
 SUBSTITUTION = re.compile(rb"(?m)^[^#'\n]*\$\((?!\()")
 EXPANSION = re.compile(r"\$[\w{(@*#?!$-]")
@@ -107,6 +113,29 @@ class Sourced:
         return None
 
 
+def statements(script: str) -> str:
+    """
+    Args:
+        script: A shell script without its comments.
+
+    Returns:
+        The script without the words that stand where a command can stand and
+        are none: text of a heredoc, labels of a case, items of an array and
+        arguments on a continued line.
+    """
+    lines = script.split("\n")
+    present = {line.strip() for line in lines}
+    kept, end = [], None
+    for line in lines:
+        if end is None:
+            kept.append(line)
+            opened = HEREDOC.search(line)
+            end = opened[1] if opened and opened[1] in present else None
+        elif line.strip() == end:
+            end = None
+    return CASE_LABEL.sub(")", ARRAY.sub("=", CONTINUED.sub(" ", "\n".join(kept))))
+
+
 def used_names(script: str) -> set:
     """
     Args:
@@ -121,7 +150,8 @@ def used_names(script: str) -> set:
         declared = set(VARIABLE.findall(" ".join(DECLARED.findall(function))))
         counted = VARIABLE.findall(" ".join(ARITHMETIC.findall(function)))
         read |= {*READ_VARIABLE.findall(function), *counted} - declared
-    return {(UNUSED_VARIABLE, name) for name in read} | {(UNUSED_FUNCTION, name) for name in CALLED.findall(script)}
+    called = CALLED.findall(statements(script))
+    return {(UNUSED_VARIABLE, name) for name in read} | {(UNUSED_FUNCTION, name) for name in called}
 
 
 def quoted_text(item: dict, snapshot) -> str:
@@ -137,6 +167,20 @@ def quoted_text(item: dict, snapshot) -> str:
     rows[-1] = rows[-1][: item["endColumn"] - 1]
     rows[0] = rows[0][item["column"] - 1 :]
     return "\n".join(rows)[1:-1]
+
+
+def runs_now(item: dict, snapshot) -> bool:
+    """
+    Args:
+        item: One comment of shellcheck on a single-quoted string.
+        snapshot: Snapshot the script lies in.
+
+    Returns:
+        Whether a command runs the string at once, as `su -c` and `watch` do.
+    """
+    end = item["column"] - 1
+    before = snapshot.lines(item["file"])[item["line"] - 1][max(end - RUN_NOW_WIDTH, 0) : end]
+    return RUN_NOW.search(before) is not None
 
 
 def dollar_scripts(comments: list, snapshot) -> set:
@@ -166,7 +210,7 @@ def written_out(item: dict, dollars: set, snapshot) -> bool:
         is shell code for another file, or that only quotes a name in
         backticks where the script substitutes with `$(...)`.
     """
-    if item["code"] != SINGLE_QUOTED:
+    if item["code"] != SINGLE_QUOTED or runs_now(item, snapshot):
         return False
     text = quoted_text(item, snapshot)
     return SHELL_CODE.search(text) is not None if EXPANSION.search(text) else item["file"] in dollars
