@@ -4,6 +4,7 @@ from tests.integration.support import findings_of_rule
 
 DEFAULT_VALUE = "clean.default-value"
 SHELL_LINT = "coding.shell-lint"
+UNUSED_IMPORT = "coding.unused-import"
 LIBRARY = "#!/bin/bash\n# greet and colour stand in this comment alone\ninstall() {\n  fetch\n  echo \"${MODE}\"\n}\n"
 SOURCING = "#!/bin/bash\n. {source}\nfetch() {{ echo canned; }}\nMODE=fast\ninstall\nexit 0\n"
 
@@ -120,3 +121,27 @@ def test_a_get_that_reads_a_mapping_reports_its_default_value(target):
     found = hits(target, DEFAULT_VALUE, {"app.py": LOOKUPS + MAPPINGS})
     first = LOOKUPS.count("\n") + 1
     assert found == [("app.py", row) for row in range(first, first + MAPPINGS.count("\n"))]
+
+
+PASSING_ON = {
+    "src/shop/__init__.py": "from .cart import Cart\n",
+    "src/shop/cart.py": "class Cart:\n    pass\n",
+    "src/shop/portable.py": "from json import (\n    dumps,  # (compact)\n    loads as parse,\n)\n",
+    "src/shop/order.py": "from .portable import dumps\n\nprint(dumps(1))\n",
+    "tests/test_order.py": "from shop.portable import (\n    parse,  # (strict)\n)\n\nprint(parse(b'1'))\n",
+}
+
+
+def test_an_import_another_file_takes_from_there_is_used(target):
+    assert hits(target, UNUSED_IMPORT, PASSING_ON) == []
+
+
+def test_an_import_nobody_takes_from_there_is_reported(target):
+    leftovers = {
+        "src/shop/__init__.py": "import os\n\nfrom .cart import Cart\n",
+        "src/shop/portable.py": "from json import dumps, load\n",
+        "tools/portable.py": "from json import dumps\n",
+        "tests/test_order.py": "from shop.missing import load\n\nprint(load)\n",
+    }
+    found = hits(target, UNUSED_IMPORT, PASSING_ON | leftovers)
+    assert found == [("src/shop/__init__.py", 1), ("src/shop/portable.py", 1), ("tools/portable.py", 1)]

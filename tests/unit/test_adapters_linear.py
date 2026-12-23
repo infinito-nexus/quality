@@ -1,10 +1,11 @@
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from quality.adapters import shellcheck
+from quality.adapters import ruff, shellcheck
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 RULE = SimpleNamespace(id="fixture", file_level=False)
@@ -21,6 +22,12 @@ class Files:
 
     def lines(self, path: str) -> list:
         return self.split[path]
+
+    def paths(self) -> list:
+        return sorted(self.files)
+
+    def export(self, paths: list) -> None:
+        assert set(paths) <= self.files.keys()
 
     def source_key(self, path: str, row: int) -> str:
         return re.sub(r"\s+", "", self.split[path][row - 1])
@@ -83,3 +90,49 @@ def test_single_quoted_texts_are_judged_in_linear_time(size, texts):
     assert len(shellcheck.parse(quoting(texts(1))[0], COMMAND, quoting(texts(1))[1])) == 1
     slower = slowdowns(lambda built: shellcheck.parse(built[0], COMMAND, built[1]), size, lambda length: quoting(texts(length)))
     assert min(slower) < SLOWDOWN_LIMIT
+
+
+def passing_on(size: int) -> tuple:
+    """
+    Args:
+        size: Number of names one module imports and never uses, and of files
+            that import one of them each from there.
+
+    Returns:
+        The violations of ruff and the files.
+    """
+    contents = {f"pkg/user_{row}.py": f"from pkg.names import (  # note\n    name_{row},\n)\n" for row in range(size)}
+    contents["pkg/names.py"] = "".join(f"from far import name_{row}\n" for row in range(size))
+    found = [
+        {
+            "code": "F401",
+            "filename": "/root/pkg/names.py",
+            "message": "`far.name` imported but unused",
+            "location": {"row": row + 1, "column": 17},
+            "end_location": {"row": row + 1, "column": 22 + len(str(row))},
+        }
+        for row in range(size)
+    ]
+    files = Files(contents)
+    files.root = Path("/root")
+    return found, files
+
+
+def test_reexported_names_are_found_in_linear_time():
+    assert ruff.reexported(*passing_on(10)) == []
+    assert min(slowdowns(lambda built: ruff.reexported(*built), 200, passing_on)) < SLOWDOWN_LIMIT
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda size: "from " + "." * size,
+        lambda size: "from a import (" * size,
+        lambda size: "from a import b, \\\n" * size,
+        lambda size: " " * size + "from",
+        lambda size: "from" + " " * size + "a" * size,
+    ],
+    ids=["dots", "parentheses", "continuations", "blanks", "words"],
+)
+def test_an_import_that_never_ends_is_read_in_linear_time(build):
+    assert min(slowdowns(ruff.named_imports, 20000, lambda size: build(size).encode())) < SLOWDOWN_LIMIT
