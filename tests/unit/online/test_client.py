@@ -174,7 +174,7 @@ def test_time_of_the_run_is_bounded(serve):
 
 
 def test_request_under_way_ends_with_the_run(serve):
-    site = serve({"site.test/a": lambda handler: time.sleep(4)})
+    site = serve({"site.test/a": lambda _handler: time.sleep(4)})
     started = time.monotonic()
     with pytest.raises(Cut):
         Client(network_to(site, {}), replace(BOUNDS, seconds=0.3)).send(head("https://site.test/a"))
@@ -182,7 +182,7 @@ def test_request_under_way_ends_with_the_run(serve):
 
 
 def test_time_of_a_request_is_bounded(serve):
-    site = serve({"site.test/a": lambda handler: time.sleep(2)})
+    site = serve({"site.test/a": lambda _handler: time.sleep(2)})
     with pytest.raises(Unanswered, match="in time") as failure:
         Client(network_to(site, {}), replace(BOUNDS, timeout=0.3)).send(head("https://site.test/a"))
     assert not isinstance(failure.value, Cut)

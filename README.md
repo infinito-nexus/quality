@@ -175,6 +175,7 @@ A dead link and a deleted image look fine in a file; only a request shows them. 
 - **The files choose the addresses, so they are not trusted**: only http and https on ports 80 and 443, only public addresses, checked on the connection itself and again after each of at most five redirects. No token, cookie, `.netrc` or user name leaves; a registry gets the anonymous token it hands to anybody. One request at a time goes to a host, HEAD first, and only status and headers are read, apart from the token and the tag list of a registry.
 - **Bounds**: the `online` settings of each rule in `rules/clean.yml` and `rules/version.yml` limit the time per request and per run, the number of requests and the size of an answer. What a bound cuts off is `not_covered`, with the count.
 - **Behind a proxy**: when one of `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set, nothing is asked. The proxy would look up the name itself, so nothing could check which address a request reaches.
+- **What a host learns**: the address of the machine, as with any request, and which link or image was asked for. So the flag is off unless it is given.
 - **Hosted scan**: it never sends these requests. Only the command line sets the flag, no file of the repository and no variable, and its scan container has no network.
 
 ## Conventions
