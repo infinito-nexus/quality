@@ -487,7 +487,7 @@ def discover(snapshot, paths: list) -> list:
     declared = pinfile.read(snapshot)
     waiver = None if declared is None else declared.waiver
     sources = () if declared is None else declared.sources
-    snapshot.export([path for path in paths if snapshot.kind_map.needs_first_line(path)])
+    snapshot.export(filter(snapshot.kind_map.needs_first_line, paths))
     wanted = {path: finds for path in paths if (finds := finders(snapshot, path, sources))}
     snapshot.export(wanted)
     found = []
