@@ -117,6 +117,14 @@
         - '(?i)<(?:script|link|img|iframe|source|video|audio)\b[^>]*\b(?:src|href)[ \t]*=[ \t]*["'']?(?:https?:)?//|url\([ \t]*["'']?(?:https?:)?//|@import[ \t]+["'']?(?:https?:)?//'
     css: *markup-request
     jinja: *markup-request
+- id: legal.credit-link-mismatch
+  severity: medium
+  summary: Person or project in a Credits section is linked to another address than in most linked credits of the repository, or named in bold without that link
+  legal: 25
+  enforcer:
+    markdown:
+      builtin: credit-mismatch
+      files: ["*.md"]
 - id: legal.reuse
   severity: medium
   summary: Changed file lacks REUSE data (SPDX-License-Identifier and SPDX-FileCopyrightText in the file or its .license file, and the named licence under LICENSES/) in a repository that opts into REUSE

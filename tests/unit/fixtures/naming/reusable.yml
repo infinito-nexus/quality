@@ -1,0 +1,3 @@
+name: 🔧 A name of any length, since no menu lists it
+on: [workflow_call]
+jobs: {}

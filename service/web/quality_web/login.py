@@ -120,12 +120,13 @@ class Login:
         flow = json.loads(base64.urlsafe_b64decode(payload))
         return flow if flow["created"] > time.time() - FLOW_SECONDS else None
 
-    def finish(self, sealed, state, code):
+    def finish(self, sealed, state, code, replaced):
         """
         Args:
             sealed: Value of the login cookie, or None.
             state: State parameter of the callback, or None.
             code: Authorization code of the callback, or None.
+            replaced: Value of the session cookie, or None; that session ends with the sign-in.
 
         Returns:
             A new session token, or None when the flow, the state or the ID token does not check out, or when the flow was already used.
@@ -144,7 +145,7 @@ class Login:
         if record is None:
             return None
         session = secrets.token_urlsafe(32)
-        self.admit(session, record)
+        self.admit(session, record, replaced)
         return session
 
     def record(self, claims):
@@ -177,11 +178,12 @@ class Login:
             self.consumed[flow["state"]] = flow["created"] + FLOW_SECONDS
         return True
 
-    def admit(self, token, record):
+    def admit(self, token, record, replaced):
         """
         Args:
             token: The new session token.
             record: name, subject and member of the new session.
+            replaced: The session token whose place the new one takes, or None.
 
         Raises:
             SessionsFull: sessions_total live sessions remain after the subject's oldest sessions beyond sessions_per_subject - 1 are evicted.
@@ -189,6 +191,7 @@ class Login:
         now = time.time()
         with self.lock:
             self.expire(now)
+            self.sessions.pop(replaced, None)
             own = [key for key, session in self.sessions.items() if session["subject"] == record["subject"]]
             for key in own[: max(0, len(own) - self.sessions_per_subject + 1)]:
                 del self.sessions[key]
@@ -251,10 +254,9 @@ class Login:
             token: Value of the session cookie, or None.
 
         Returns:
-            The IdP's end-session URL when its metadata is already cached, else the post-logout redirect; never fetches.
+            The IdP's end-session URL, known from the configuration, so a logout fetches nothing, right after a restart either.
         """
         with self.lock:
             self.sessions.pop(token or "", None)
         query = urlencode({"client_id": self.oidc["client_id"], "post_logout_redirect_uri": self.oidc["logout_redirect"]})
-        endpoint = (self.metadata or {}).get("end_session_endpoint")
-        return f"{endpoint}?{query}" if endpoint else self.oidc["logout_redirect"]
+        return f"{self.oidc['end_session_endpoint']}?{query}"

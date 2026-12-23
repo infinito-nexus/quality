@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from quality import db
+from tests.integration.repository.support import JAR_PACKAGE, vulnerable_image
 from tests.integration.support import path_with, quality
 from tests.unit.stubs import install_stub
 
@@ -127,6 +128,18 @@ def test_archive_and_oci_layout_give_the_findings_of_the_daemon_ref(fakes):
     assert "index.json" in fakes.log.read_text(encoding="utf-8")
 
 
+@pytest.mark.deep
+def test_both_engines_read_a_jar_from_an_archive_and_from_an_oci_layout_alike(vulnerability_database, tmp_path):
+    reports = []
+    for image in vulnerable_image(tmp_path):
+        result = quality(tmp_path, "image", str(image), "--json", "--db", str(vulnerability_database))
+        assert result.returncode == 1, result.stderr
+        assert json.loads(result.stdout)["unscanned"] == []
+        reports.append(findings_without_path(result))
+    assert reports[0] == reports[1]
+    assert {item["package"]: item["engines"] for item in reports[0]} == {JAR_PACKAGE: ["osv-scanner", "trivy"], "requests": ["osv-scanner", "trivy"]}
+
+
 def test_a_file_named_like_a_ref_never_replaces_the_daemon_image(fakes):
     planted = fakes.root / REGISTRY_REF
     planted.parent.mkdir(parents=True)
@@ -163,7 +176,7 @@ def test_engines_run_offline_on_the_archive_only(fakes):
 
 
 def test_a_missing_bundle_exits_2_naming_db_update(fakes):
-    result = fakes.run(REGISTRY_REF, db_dir=fakes.root / "none")
+    result = fakes.run(REGISTRY_REF, "--no-db-update", db_dir=fakes.root / "none")
     assert result.returncode == 2
     assert "quality db update" in result.stderr
     assert fakes.calls("docker") == []

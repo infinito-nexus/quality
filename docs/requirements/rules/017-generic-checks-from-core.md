@@ -66,76 +66,77 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Sub-wave 1a: pins, SPOT, security
 
-- [ ] `lint/docker/dockerfile/test_pip_no_version_pins.py` → `version.dockerfile-pip-pin`, scope widened beyond `roles/`.
+- [x] `lint/docker/dockerfile/test_pip_no_version_pins.py` → `version.dockerfile-pip-pin`, scope widened beyond `roles/`.
 - [ ] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
-- [ ] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
-- [ ] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
-- [ ] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
+- [x] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
+- [x] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
+- [x] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
 - [ ] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
-- [ ] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
-- [ ] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
+- [x] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
+- [x] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
 
 ### Sub-wave 1b: workflows, compose, Dockerfile
 
 - [ ] `lint/repository/test_workflow_references.py` and the class `TestCancelHelperReferences` of `integration/meta/workflows/test_cancel_superseded_workflow.py` → `coding.workflow-missing-file` (every repository-local path a `run:` or `uses: ./` names exists).
 - [x] `lint/repository/test_workflow_cancellable_jobs_no_always.py` → `coding.workflow-cancel-always`.
-- [ ] `integration/meta/workflows/test_ci_inputs_documented.py` → `coding.workflow-input-undocumented`; the docs pages are a setting.
-- [ ] `lint/repository/test_compose_bind_sources_exist.py` → `coding.compose-bind-missing`.
-- [ ] `lint/repository/test_compose_build_needs_no_host_network.py` → `coding.compose-build-host-network`.
-- [ ] `lint/repository/test_compose_override_services_defined.py` → `coding.compose-override-undefined`.
-- [ ] `lint/ansible/jinja/test_compose_template_no_bare_dollar.py` → `coding.compose-bare-dollar`.
-- [ ] `lint/docker/dockerfile/apt/test_retries.py` → `coding.apt-no-retries`.
-- [ ] `lint/docker/dockerfile/test_arg_scope.py` → `coding.dockerfile-arg-scope`.
+- [x] `integration/meta/workflows/test_ci_inputs_documented.py` → `coding.workflow-input-undocumented`; the docs pages are a setting.
+- [x] `lint/repository/test_compose_bind_sources_exist.py` → `coding.compose-bind-missing`.
+- [x] `lint/repository/test_compose_build_needs_no_host_network.py` → `coding.compose-build-host-network`.
+- [x] `lint/repository/test_compose_override_services_defined.py` → `coding.compose-override-undefined`.
+- [x] `lint/ansible/jinja/test_compose_template_no_bare_dollar.py` → `coding.compose-bare-dollar`.
+- [x] `lint/docker/dockerfile/apt/test_retries.py` → `coding.apt-no-retries`.
+- [x] `lint/docker/dockerfile/test_arg_scope.py` → `coding.dockerfile-arg-scope`.
 
 ### Sub-wave 1c: Python, shell, env, Makefile, CSS, Jinja, JavaScript
 
 - [x] `lint/repository/python/test_all_declares_no_import.py` → `coding.all-imported-name`.
 - [x] `lint/repository/python/test_import_and_import_from.py` → `coding.import-both-forms`.
 - [x] `lint/repository/python/test_mixed_tuple_returns.py` → `coding.mixed-tuple-return`.
-- [ ] `lint/repository/python/test_unused_global_variables.py` → `coding.unused-global`.
-- [ ] `lint/repository/python/test_unused_imports_hidden_from_ruff.py` → `coding.unused-import` (redundant-alias enforcer added).
-- [ ] `lint/repository/python/test_unused_local_variables.py` → `coding.unused-local`.
-- [ ] `lint/filesystem/python/test_python_shebangs.py` → `coding.python-shebang`.
-- [ ] `lint/filesystem/python/test_no_self_path_reference.py` → `clean.self-path-reference`.
-- [ ] `lint/repository/naming/test_all_test_files_have_tests.py` → `test.empty-test-file`.
-- [ ] `lint/filesystem/shell/test_executable.py` → `coding.shell-not-executable`.
+- [x] `lint/repository/python/test_unused_global_variables.py` → `coding.unused-global`.
+- [x] `lint/repository/python/test_unused_imports_hidden_from_ruff.py` → `coding.unused-import` (redundant-alias enforcer added).
+- [x] `lint/repository/python/test_unused_local_variables.py` → `coding.unused-local`.
+- [x] `lint/filesystem/python/test_python_shebangs.py` → `coding.python-shebang`.
+- [x] `lint/filesystem/python/test_no_self_path_reference.py` → `clean.self-path-reference`.
+- [x] `lint/repository/naming/test_all_test_files_have_tests.py` → `test.empty-test-file`.
+- [x] `lint/filesystem/shell/test_executable.py` → `coding.shell-not-executable`.
 - [ ] `lint/filesystem/shell/test_no_inline_multiline_php_in_sh.py` → `clean.embedded-code` (built by requirement 018).
-- [ ] `lint/repository/test_shell_download_retry.py` → `coding.download-no-retry`.
-- [ ] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.
-- [ ] `lint/ansible/tasks/test_dnf_commands_assume_yes.py` → `coding.dnf-no-assume-yes`.
-- [ ] `lint/filesystem/env/test_env_file_schema.py` and `lint/ansible/jinja/test_env_file_template_dotenv_syntax.py` → `coding.env-file-syntax`.
+- [x] `lint/repository/test_shell_download_retry.py` → `coding.download-no-retry`.
+- [x] `lint/ansible/shell/test_no_sh_lc_pipefail.py` and `lint/ansible/shell/test_no_sh_pipefail_in_ansible_tasks.py` → one rule `coding.sh-pipefail`.
+- [x] `lint/ansible/tasks/test_dnf_commands_assume_yes.py` → `coding.dnf-no-assume-yes`.
+- [x] `lint/filesystem/env/test_env_file_schema.py` and `lint/ansible/jinja/test_env_file_template_dotenv_syntax.py` → `coding.env-file-syntax`.
 - [x] `lint/ansible/jinja/test_env_j2_no_value_whitespace.py` → `coding.env-value-whitespace`.
 - [x] `lint/filesystem/env/test_env_value_space_quoted.py` → `coding.env-unquoted-words`.
-- [ ] `lint/filesystem/env/test_alphabetical_sort.py` → `convention.env-key-order`.
-- [ ] `lint/filesystem/env/test_single_line_comments.py` → `convention.env-comment-lines`.
-- [ ] `lint/filesystem/makefile/test_phony_declarations.py` → `coding.make-phony`.
-- [ ] `lint/filesystem/makefile/test_referenced_targets_exist.py` → `coding.make-missing-target`.
-- [ ] `lint/filesystem/makefile/test_alphabetical_targets.py` → `convention.make-target-order`.
-- [ ] `lint/filesystem/makefile/test_single_line_comments.py` → `convention.make-comment-schema`; `test_target_re.py` moves with the shared Makefile parser as its unit test.
-- [ ] `lint/repository/test_css_split_var_fallbacks.py` → `coding.css-split-var-fallback`.
-- [ ] `lint/repository/test_css_vendor_pseudo_lists.py` → `coding.css-vendor-pseudo-list`.
-- [ ] `integration/ansible/jinja/test_syntax.py` → `coding.syntax-error` (new `jinja` enforcer).
-- [ ] `lint/ansible/jinja/test_no_leaked_jinja_expression.py` → `coding.jinja-leaked-expression`.
-- [ ] `lint/ansible/roles/test_template_has_jinja_logic.py` → `clean.static-template` (low).
-- [ ] `lint/filesystem/playwright/test_unguarded_env_default.py` → `coding.env-empty-fallback`.
-- [ ] `lint/repository/test_playwright_ignored_timeout.py` → `coding.playwright-ignored-timeout`.
+- [x] `lint/filesystem/env/test_alphabetical_sort.py` → `convention.env-key-order`.
+- [x] `lint/filesystem/env/test_single_line_comments.py` → `convention.env-comment-lines`.
+- [x] `lint/filesystem/makefile/test_phony_declarations.py` → `coding.make-phony`.
+- [x] `lint/filesystem/makefile/test_referenced_targets_exist.py` → `coding.make-missing-target`.
+- [x] `lint/filesystem/makefile/test_alphabetical_targets.py` → `convention.make-target-order`.
+- [x] `lint/filesystem/makefile/test_single_line_comments.py` → `convention.make-comment-schema`; `test_target_re.py` moves with the shared Makefile parser as its unit test.
+- [x] `lint/repository/test_css_split_var_fallbacks.py` → `coding.css-split-var-fallback`.
+- [x] `lint/repository/test_css_vendor_pseudo_lists.py` → `coding.css-vendor-pseudo-list`.
+- [x] `integration/ansible/jinja/test_syntax.py` → `coding.syntax-error` (new `jinja` enforcer).
+- [x] `lint/ansible/jinja/test_no_leaked_jinja_expression.py` → `coding.jinja-leaked-expression`.
+- [x] `lint/ansible/roles/test_template_has_jinja_logic.py` → `clean.static-template` (low).
+- [x] `lint/filesystem/playwright/test_unguarded_env_default.py` → `coding.env-empty-fallback`.
+- [x] `lint/repository/test_playwright_ignored_timeout.py` → `coding.playwright-ignored-timeout`.
 
 ### Sub-wave 1d: docs, naming, conventions
 
 - [x] `lint/repository/documentation/test_markdown_links.py` → `clean.markdown-broken-link`.
+- [x] No core test: `clean.markdown-broken-link` also reports a `#heading` no heading, `<a id>` or `<a name>` of the named Markdown file carries, in the same file and in other files; line anchors, other file kinds and headings a template fills in stay unchecked.
 - [x] `lint/repository/documentation/test_markdown_code_span_links.py` → `clean.markdown-unlinked-path`.
-- [ ] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`.
-- [ ] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`.
-- [ ] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`.
-- [ ] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
+- [x] `lint/repository/documentation/test_credits_attribution.py` → `legal.credit-link-mismatch`; a tie between two addresses is not reported, since nobody knows the right one.
+- [x] `lint/repository/documentation/test_package_changelog_completeness.py` → `convention.package-changelog`; a release older than the first packaged one is not missing.
+- [x] `lint/repository/documentation/test_requirements_completeness.py` → `convention.requirement-state`; core deleted its test in 88960418c3, since it only printed the open criteria and never failed. The rule reports a requirement whose state cannot be read: no box at all, or one Markdown does not know.
+- [x] `lint/filesystem/test_docs_holds_only_documents.py` → `convention.docs-only-documents`.
 - [x] `lint/filesystem/test_filename_conventions.py` → `convention.upper-case-readme`.
-- [ ] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting.
-- [ ] `lint/repository/naming/test_test_file.py` → `convention.test-file-prefix`.
-- [ ] `lint/repository/naming/test_test_files_location.py` → `convention.test-file-location`.
-- [ ] `lint/repository/settings/test_claude_sorted.py` → `convention.claude-settings-order`.
-- [ ] `lint/repository/test_name_emoji_and_length.py` (workflow half; the Ansible half stays in core) → `convention.workflow-step-name`.
-- [ ] `lint/repository/test_workflow_dispatch_name_length.py` → `convention.workflow-dispatch-name`.
-- [ ] `lint/repository/test_workflow_trigger_prefix.py` → `convention.workflow-file-prefix`.
+- [x] `lint/repository/naming/test_branch_name.py` → `convention.branch-name`; prefixes are a setting, and only a check of every file, as `--all` is, judges the name, since a change does not name its branch.
+- [x] `lint/repository/naming/test_test_file.py` → `convention.test-file-prefix`.
+- [x] `lint/repository/naming/test_test_files_location.py` → `convention.test-file-location`.
+- [x] `lint/repository/settings/test_claude_sorted.py` → `convention.claude-settings-order`.
+- [x] `lint/repository/test_name_emoji_and_length.py` (workflow half; the Ansible half stays in core) → `convention.workflow-step-name`.
+- [x] `lint/repository/test_workflow_dispatch_name_length.py` → `convention.workflow-dispatch-name`.
+- [x] `lint/repository/test_workflow_trigger_prefix.py` → `convention.workflow-file-prefix`.
 
 ### Already covered (delete after parity)
 
@@ -145,10 +146,10 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Wave 2: online
 
-- [ ] `external/repository/test_urls_reachable.py` with `_host_gate.py` → `clean.unreachable-url --online`, one concurrency gate per host.
-- [ ] `external/update/docker/test_image_reachable.py` → `version.image-missing --online`.
-- [ ] The digest half of `external/update/docker/test_image_pin_policy.py` → `version.image-pin-class --online` (a digest only where the registry publishes no semver tag).
-- [ ] Without `--online`, network or token each of them reports `not_covered`.
+- [ ] `external/repository/test_urls_reachable.py` with `_host_gate.py` → `clean.unreachable-url --online`, one concurrency gate per host. Built; open until a machine without a proxy has asked all links of core main, because the parity run could ask 219 of 2497.
+- [x] `external/update/docker/test_image_reachable.py` → `version.image-missing --online`. The parity run could not ask for 21 pins of core main, whose six registries the cloud blocks.
+- [x] The digest half of `external/update/docker/test_image_pin_policy.py` → `version.image-pin-class --online` (a digest only where the registry publishes no semver tag).
+- [x] Without `--online`, network or token each of them reports `not_covered`.
 
 ### Stays in core
 

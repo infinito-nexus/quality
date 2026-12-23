@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from quality.adapters import pymodules, valuepinning
@@ -5,6 +7,7 @@ from quality.adapters.valuepinning import Pins
 from tests.unit.support import def_lines, flagged_by
 
 PATH = "tests/test_config.py"
+BOUND_SECONDS = 10
 HEAD = (
     "import json\nimport subprocess\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\n\n"
     "from app import tool\nfrom app.caps import row_cap\nfrom app.expected import CAPS as EXPECTED\n"
@@ -78,6 +81,181 @@ CASES = {
             "    path.write_text('{\"a\": 3}')\n"
             "    assert json.loads(path.read_text())['a'] == 3\n"
         ),
+    ),
+    "the file a test opened for writing against the one it opened to read": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    with open(path) as handle:\n"
+            "        caps = json.load(handle)\n"
+            "    assert caps['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    with open(path, 'w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "    with open(path) as handle:\n"
+            "        caps = json.load(handle)\n"
+            "    assert caps['a'] == 3\n"
+        ),
+    ),
+    "a file a test only appends to against one it writes anew": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'caps.json'\n"
+            "    with open(path, 'a') as handle:\n"
+            "        handle.write('')\n"
+            "    assert json.loads(path.read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'caps.json'\n"
+            "    with open(path, 'x') as handle:\n"
+            "        handle.write('{\"a\": 3}')\n"
+            "    assert json.loads(path.read_text())['a'] == 3\n"
+        ),
+    ),
+    "a file a path opens to change against one it empties first": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'caps.json'\n"
+            "    with path.open('r+') as handle:\n"
+            "        handle.write('{')\n"
+            "    assert json.loads(path.read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'caps.json'\n"
+            "    with path.open('w+') as handle:\n"
+            "        handle.write('{\"a\": 3}')\n"
+            "    assert json.loads(path.read_text())['a'] == 3\n"
+        ),
+    ),
+    "the file a path opened for writing against one written too late": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    caps = json.loads(path.read_text())\n"
+            "    with path.open('w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "    assert caps['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    path = ROOT / 'build' / 'caps.json'\n"
+            "    with path.open('w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "    assert json.loads(path.read_text())['a'] == 3\n"
+        ),
+    ),
+    "a written path expression against another path": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    (ROOT / 'build.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    (ROOT / 'build.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads((ROOT / 'build.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a written path whose folder was bound again against the same folder": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    root = ROOT / 'build'\n"
+            "    (root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "    root = ROOT / 'config'\n"
+            "    assert json.loads((root / 'caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    root = ROOT / 'build'\n"
+            "    (root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "    other = ROOT / 'config'\n"
+            "    assert json.loads((root / 'caps.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a written path whose attribute was bound again against the same attribute": (
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        self.root = ROOT / 'build'\n"
+            "        (self.root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "        self.root = ROOT / 'config'\n"
+            "        self.assertEqual(json.loads((self.root / 'caps.json').read_text())['a'], 3)\n"
+        ),
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        self.root = ROOT / 'build'\n"
+            "        (self.root / 'caps.json').write_text('{\"a\": 3}')\n"
+            "        self.other = ROOT / 'config'\n"
+            "        self.assertEqual(json.loads((self.root / 'caps.json').read_text())['a'], 3)\n"
+        ),
+    ),
+    "a written path relative to the working directory against another one": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    Path('docs/build.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads(Path('docs/caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    Path('docs/caps.json').write_text('{\"a\": 3}')\n"
+            "    assert json.loads(Path('docs/caps.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a file read back while it is open for writing against another file": (
+        (
+            "def test_the_caps_read_back():\n"
+            "    with open(ROOT / 'build.json', 'w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "        handle.flush()\n"
+            "        assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_read_back():\n"
+            "    with open(ROOT / 'caps.json', 'w') as handle:\n"
+            "        json.dump({'a': 3}, handle)\n"
+            "        handle.flush()\n"
+            "        assert json.loads((ROOT / 'caps.json').read_text())['a'] == 3\n"
+        ),
+    ),
+    "a write a cleanup makes later against one made before the read": (
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        path = ROOT / 'caps.json'\n"
+            "        self.addCleanup(lambda: path.write_text('{}'))\n"
+            "        self.assertEqual(json.loads(path.read_text())['a'], 3)\n"
+        ),
+        (
+            "class TestCaps(unittest.TestCase):\n"
+            "    def test_the_caps_read_back(self):\n"
+            "        path = ROOT / 'caps.json'\n"
+            "        self.addCleanup(path.write_text('{\"a\": 3}'))\n"
+            "        self.assertEqual(json.loads(path.read_text())['a'], 3)\n"
+        ),
+    ),
+    "a file name with the letter of a write mode against that mode": (
+        (
+            "def test_the_caps_of_the_store():\n"
+            "    store = ROOT / 'data'\n"
+            "    store.open('caps.json')\n"
+            "    assert json.loads(store.read_text())['a'] == 3\n"
+        ),
+        (
+            "def test_the_caps_of_the_store():\n"
+            "    store = ROOT / 'data'\n"
+            "    store.open('wb')\n"
+            "    assert json.loads(store.read_text())['a'] == 3\n"
+        ),
+    ),
+    "a literal on the left against a computed value": (
+        "def test_the_role_caps_three():\n    assert 3 == json.loads((ROOT / 'caps.json').read_text())['a']\n",
+        "def test_the_role_caps_three():\n    assert limit(3) == json.loads((ROOT / 'caps.json').read_text())['a']\n",
     ),
     "two computed values state an invariant": (
         (
@@ -296,3 +474,11 @@ def test_a_pinned_collection_of_module_constants_resolves_each_name_in_constant_
     path = "tests/test_many.py"
     assert flagged_by(Pins, path, {path: source})
     assert len(steps) <= 8 * names
+
+
+def test_a_chain_of_writes_is_judged_in_time_linear_in_its_length():
+    chain = ".post('/x').write_text('y')" * 60
+    source = f"def test_the_reply():\n    path = Path('caps.json')\n    reply = path{chain}\n    assert reply == 3\n"
+    started = time.perf_counter()
+    flagged(source)
+    assert time.perf_counter() - started < BOUND_SECONDS

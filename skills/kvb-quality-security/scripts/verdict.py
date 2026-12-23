@@ -7,20 +7,28 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
+from bare import misread
 from launch import TIMED
-from ledger import fingerprint, neighbours, text_at
+from ledger import fingerprint, flagged, line_at, neighbours, text_at
+from memory import NEW, UNKNOWN, fresh, lines
 from staging import located
+from words import definitions, described, texts
+
+from quality import printable
 
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
 SAFE = 100
+AROUND = ("context", "before", "after")
+MISREAD = "misread"
+GRAVE = ("critical", "high")
 SHOWN = 5
 COUNTS = ("files_scanned", "lines_scanned")
-UNKNOWN = "?"
 FAULT = re.compile(rf"{TIMED.pattern}|could not be read and were skipped")
 SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
+UNFOLLOWED = "SC1091"
 YAML_SUFFIXES = (".yml", ".yaml")
 YAML_SPACE = " \t"
 YAML11_BREAK = re.compile(r"[\r\x85\u2028\u2029]")
@@ -41,12 +49,17 @@ class Result(NamedTuple):
         found: the findings that count.
         passed: the findings the accepted-findings ledger accepts.
         missed: the repository paths of the copied files medusa never takes up.
+        subject: what accept knows the scanned repository by, None for one
+            that cannot be identified.
+        other_words: the misread() findings, which never count.
     """
 
     scanned: int
     found: list
     passed: list
     missed: list
+    subject: str | None
+    other_words: list
 
 
 def plural(n: int, noun: str) -> str:
@@ -79,10 +92,12 @@ def report(reports: Path) -> tuple[str, list, dict]:
     return name, entries, summary
 
 
-def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
+def finding(entry: object, tree: Path, names: dict[str, str], known: dict[str, list[dict]]) -> dict | None:
     """Returns:
-        one entry of medusa's findings at its repository path, None for one
-        without a known severity.
+        one entry of medusa's findings at its repository path, described()
+        by known, the definitions() of medusa's rule files, and marked
+        MISREAD by them unless it is GRAVE; None for one without a known
+        severity.
     """
     severity = str(entry.get("severity", "")).lower() if isinstance(entry, dict) else ""
     if severity not in WEIGHTS:
@@ -92,16 +107,33 @@ def finding(entry: object, tree: Path, names: dict[str, str]) -> dict | None:
     scratch = located(str(named) if named else UNKNOWN, tree)
     sha1, context = fingerprint(tree, scratch, line)
     before, after = neighbours(tree, scratch, line)
+    defined = known.get(ruled(entry), [])
     return {
         "severity": severity,
-        "rule": entry.get("rule_id") if isinstance(entry.get("rule_id"), str) else None,
+        "rule": ruled(entry),
         "path": names.get(scratch, scratch),  # nocheck: clean.default-value -- a finding outside the copied files, as one without a file, keeps the path medusa named
         "line": line,
         "sha1": sha1,
         "context": context,
         "before": list(before),
         "after": list(after),
+        "description": described(entry.get("issue"), texts(defined), flagged(tree, scratch, line)),
+        MISREAD: severity not in GRAVE and misread(defined, line_at(tree, scratch, line)),
     }
+
+
+def parted(every: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Returns:
+        the findings that may count and those marked MISREAD, both without
+        that mark.
+    """
+    bare = [({key: value for key, value in f.items() if key != MISREAD}, f[MISREAD]) for f in every]
+    return [f for f, mark in bare if not mark], [f for f, mark in bare if mark]
+
+
+def ruled(entry: object) -> str | None:
+    rule = entry.get("rule_id") if isinstance(entry, dict) else None
+    return rule if isinstance(rule, str) else None
 
 
 @functools.cache
@@ -146,8 +178,7 @@ def block_valued(entry: object, tree: Path) -> bool:
         block: medusa's empty-password pattern ends at the line end, so it
         also hits such a key.
     """
-    rule = entry.get("rule_id") if isinstance(entry, dict) else None
-    key = BLOCK_VALUED.get(rule) if isinstance(rule, str) else None
+    key = BLOCK_VALUED.get(ruled(entry))
     line = entry.get("line") if key else None
     return isinstance(line, int) and opens_block(yaml_lines(str(entry.get("file") or ""), tree), line, key)
 
@@ -156,14 +187,18 @@ def order(entry: dict) -> tuple[int, str, int]:
     return RANK.index(entry["severity"]), entry["path"], entry["line"] if entry["line"] is not None else 0
 
 
-def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dict], dict]:
+def findings(reports: Path, tree: Path, names: dict[str, str], folder: Path) -> tuple[list[dict], dict]:
     """Returns:
         the findings of medusa's report at their repository paths, by
-        severity, path and line, without the block_valued ones, and its
-        `scan_summary`.
+        severity, path and line, described by the rule files in medusa's
+        package folder, without the block_valued ones and those of
+        UNFOLLOWED, which shellcheck prints for every sourced file unless it
+        runs with -x, as medusa never does, and its `scan_summary`.
     """
     name, entries, summary = report(reports)
-    found = [finding(entry, tree, names) for entry in entries if not block_valued(entry, tree)]
+    counted = [entry for entry in entries if ruled(entry) != UNFOLLOWED and not block_valued(entry, tree)]
+    known = definitions(folder, {ruled(entry) for entry in counted} - {None})
+    found = [finding(entry, tree, names, known) for entry in counted]
     if None in found:
         raise Unreadable(f"{name}: a finding without a known severity")
     return sorted(found, key=order), summary
@@ -211,20 +246,51 @@ def document(result: Result) -> dict:
     counts, value = tally(result.found)
     return {
         "security": value, "files": result.scanned, **counts, "findings": result.found, "accepted": result.passed,
-        "not_covered": result.missed,
+        "not_covered": result.missed, "repository": result.subject, "other_words": result.other_words,
     }
+
+
+def opened(result: Result) -> dict:
+    """Returns:
+        document() with the number of accepted findings, of files not
+        covered and of other_words in place of their lists and each finding
+        without the hashes around its line, which accept takes from the file
+        itself.
+    """
+    full = document(result)
+    numbers = {f"{name}_count": len(full.pop(name)) for name in ("accepted", "not_covered", "other_words")}
+    hits = [{key: value for key, value in f.items() if key not in AROUND} for f in result.found]
+    return {**full, **numbers, "findings": hits}
+
+
+def place(f: dict) -> str:
+    return f"{f['severity']} {f['path']}:{f['line'] if f['line'] is not None else UNKNOWN}"
 
 
 def summary_line(result: Result) -> str:
     counts, value = tally(result.found)
-    places = [f"{f['severity']} {f['path']}:{f['line'] if f['line'] is not None else UNKNOWN}" for f in result.found]
+    places = [place(f) for f in result.found]
     detail = f": {shown(places)}" if places else ""
     waived = f", {len(result.passed)} accepted" if result.passed else ""
+    others = f", {len(result.other_words)} on other words" if result.other_words else ""
     rest = f"; not covered: {shown(result.missed)}" if result.missed else ""
     return (
-        f"🛡️ security {value} % critical {counts['critical']} (medusa: {plural(len(result.found), 'finding')}{waived} "
+        f"🛡️ security {value} % critical {counts['critical']} (medusa: {plural(len(result.found), 'finding')}{waived}{others} "
         f"in {plural(result.scanned, 'file')}{detail}{rest})"
     )
+
+
+def hit_lines(f: dict) -> list[str]:
+    said = f": {f['description']}" if f["description"] else ""
+    return [f"- {NEW if fresh(f) else ''}{place(f)} {f['rule'] or UNKNOWN}{said}", *lines(f)]
+
+
+def text(result: Result) -> str:
+    """Returns:
+        summary_line() and below it, per finding that counts, one line with
+        its rule and what that rule looks for and memory.lines().
+    """
+    return "\n".join(map(printable, [summary_line(result), *(line for f in result.found for line in hit_lines(f))]))
 
 
 def exit_code(found: list[dict]) -> int:

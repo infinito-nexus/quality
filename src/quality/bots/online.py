@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import quote
 
 from quality import QualityError
+from quality.bots.automerge.online import online_rules, policy_hits
 from quality.bots.catalogue import (
     DEFAULT_BRANCH,
     MISSING_EVIDENCE,
@@ -289,26 +290,33 @@ def online_hit(rule, path: str, name: str) -> Hit:
 def online_outcome(outcome, connection: Connection | None, rules: str | None, selected: list | None, on_github: bool):
     """
     Args:
-        outcome: The offline Outcome.
+        outcome: The offline Outcome with the Workflows of the checked side.
         connection: The GitHub connection, or None without a token.
         rules: The --rules value, or None for the packaged rule data.
         selected: The --rule values, or None.
         on_github: True when the checked repository has a github.com remote.
 
     Returns:
-        The outcome with the repo.bots.missing-evidence and setting-off
-        findings, or with a not_covered note per online rule without a
-        github.com remote or without a token.
+        The outcome with the findings of the online repo.bots rules, or with
+        a not_covered note per online rule without a github.com remote or
+        without a token.
     """
     data = load(locate(rules)).select(selected)
     evidence, setting = rule_of(data, MISSING_EVIDENCE), rule_of(data, SETTING_OFF)
-    active = [rule for rule in (evidence, setting) if rule is not None]
+    active = [rule for rule in (evidence, setting) if rule is not None] + online_rules(data)
     if not on_github or connection is None:
         reason = NOT_ON_GITHUB if not on_github else f"no {' or '.join(TOKEN_VARIABLES)} in the environment"
-        return replace(outcome, notes=[*outcome.notes, *(rule_note(rule.id, reason) for rule in active)])
+        notes = [rule_note(rule.id, reason) for rule in active]
+        return replace(outcome, notes=[*outcome.notes, *(note for note in notes if note not in outcome.notes)])
     hits, notes = evidence_hits(evidence, connection)
     found, uncovered = setting_hits(setting, connection)
-    return replace(outcome, findings=[*outcome.findings, *hits, *found], notes=[*outcome.notes, *notes, *uncovered])
+    findings = [*outcome.findings, *hits, *found]
+    notes = [*outcome.notes, *notes, *uncovered]
+    for workflows in outcome.workflows:
+        merging, unread = policy_hits(data, connection.github, connection.remote, connection.catalogue.auto_merge, workflows)
+        findings += merging
+        notes += unread
+    return replace(outcome, findings=findings, notes=notes)
 
 
 def evidence_hits(rule, connection: Connection) -> tuple:

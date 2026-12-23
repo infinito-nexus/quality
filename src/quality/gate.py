@@ -44,6 +44,20 @@ def code_hit(rule: Rule, path: str, row: int | None, message: str, snapshot) -> 
     return Hit(rule, path, line, message, source, None, "", None, False, frozenset(), ())
 
 
+def row_hits(item, snapshot, rows_of) -> list:
+    """
+    Args:
+        item: Bound rule with its files.
+        snapshot: Snapshot holding the files.
+        rows_of: Function from the path of a file to the lines it holds a
+            finding on.
+
+    Returns:
+        One finding per line, without a message.
+    """
+    return [code_hit(item.binding.rule, path, row, "", snapshot) for path in item.files for row in rows_of(path)]
+
+
 def package_name(ecosystem: str, name: str) -> str:
     """
     Args:
@@ -196,10 +210,12 @@ def touches_added(hit: Hit, added: dict) -> bool:
 
     Returns:
         For a finding of a pair, whether a line of either half is one the
-        change adds; for any other finding, whether its own line is.
+        change adds; for one with a side of its own, such as the lines ruff
+        names, whether a line of it is; for any other, whether its line is.
     """
-    if hit.group:
-        return any(line in added.get(path, ()) for path, start, end in hit.group for line in range(start, end + 1))
+    sides = (*hit.group, hit.side) if hit.side else hit.group
+    if sides:
+        return any(line in added.get(path, ()) for path, start, end in sides for line in range(start, end + 1))
     return hit.line in added.get(hit.path, ())
 
 
@@ -211,12 +227,12 @@ def on_changed_lines(hit: Hit, added: dict) -> bool:
 
     Returns:
         False for a line finding of a changed_lines rule on a line the change
-        does not add; True for every other finding, so a changed_only rule
+        does not add, and for a pair without an added line in either half;
+        True for every other finding, so a changed_only rule
         such as coding.parse-incomplete still judges a changed file in full.
     """
-    if not hit.rule.changed_lines or hit.line is None:
-        return True
-    return touches_added(hit, added)
+    judged = hit.group or (hit.rule.changed_lines and hit.line is not None)
+    return not judged or touches_added(hit, added)
 
 
 def new_fingerprint_hits(hits: list, baseline: Baseline, added: dict) -> list:
@@ -225,7 +241,7 @@ def new_fingerprint_hits(hits: list, baseline: Baseline, added: dict) -> list:
     classes = Counter(gate_class(hit) for hit in preferred) - baseline.per_class
     favoured = Counter(gate_class(hit) for hit in preferred if touches_added(hit, added)) & classes
     picked = {id(hit) for hit in chosen(preferred, matched_counts((favoured, classes), *rises(hits, baseline)))}
-    return [hit for hit in ordered if id(hit) in picked and (not hit.group or touches_added(hit, added))]
+    return [hit for hit in ordered if id(hit) in picked and on_changed_lines(hit, added)]
 
 
 def rises(hits: list, baseline: Baseline) -> tuple:
@@ -381,7 +397,7 @@ def new_hits(hits: list, baseline: Baseline, added: dict) -> list:
         vulnerability id the same lockfile and package lacked on the base side.
     """
     packages = [hit for hit in hits if hit.ids]
-    plain = [hit for hit in hits if not hit.ids and hit.rule.metric is None and on_changed_lines(hit, added)]
+    plain = [hit for hit in hits if not hit.ids and hit.rule.metric is None]
     metric = [hit for hit in hits if not hit.ids and hit.rule.metric is not None]
     return (
         new_package_hits(packages, baseline)

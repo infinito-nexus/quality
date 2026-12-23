@@ -232,7 +232,7 @@ NOT_RUN = {
     "group.js": "export const b = 1; // nocheck: clean -- each test spells out its own request\n",
     "group.ts": "export const c = 1; // nocheck: security -- vetted by the semgrep rule set\n",
 }
-DEEP_TIER_NOCHECKS = [("dup.js", 1), ("group.js", 1), ("group.ts", 1)]
+DEEP_TIER_NOCHECKS = [("dup.js", 1), ("group.ts", 1)]
 
 
 @pytest.mark.deep
@@ -245,9 +245,9 @@ def test_nocheck_for_a_rule_that_did_not_run_is_not_judged(target, mode):
     assert findings_of_rule(target.judge(mode, "--json"), "clean.unused-nocheck") == sorted(judged)
 
 
-def test_a_group_nocheck_no_rule_of_which_reads_the_file_is_unused(target, mode):
+def test_a_group_nocheck_counts_only_the_rules_that_read_the_file(target, mode):
     target.start_feature(mode)
-    target.write("kind.py", "x = 1  # nocheck: version -- pinned in the Makefile\n")
+    target.write("kind.py", "x = 1  # nocheck: test -- counted by the caller\n")
     target.advance(mode)
     assert findings_of_rule(target.judge(mode, "--json"), "clean.unused-nocheck") == [("kind.py", 1)]
 

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import yaml
 
 from quality import QualityError
+from quality.uniqueyaml import load_yaml
 
 PATH = ".quality/architecture.yml"
 PYTHON = "python"
@@ -186,7 +187,7 @@ def parse(data: bytes) -> dict:
             or a key is missing, unknown or malformed; the error names it.
     """
     try:
-        document = yaml.safe_load(data)
+        document = load_yaml(data)
     except yaml.YAMLError:
         raise QualityError(f"{PATH} is no valid YAML") from None
     if not isinstance(document, dict) or not document:

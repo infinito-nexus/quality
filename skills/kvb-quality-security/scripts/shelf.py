@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from verdict import WEIGHTS
+from verdict import MISREAD, WEIGHTS
 
 CACHE = "security-cache"
 CACHE_SECONDS = 24 * 3600
@@ -18,7 +18,7 @@ NOTHING = type(None)
 SHAPE = {
     "severity": (str,), "rule": (str, NOTHING), "path": (str,), "line": (int, NOTHING),
     "sha1": (str, NOTHING), "context": (str, NOTHING),
-    "before": (list,), "after": (list,),
+    "before": (list,), "after": (list,), "description": (str, NOTHING), MISREAD: (bool,),
 }
 
 

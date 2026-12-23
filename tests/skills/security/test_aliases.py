@@ -10,7 +10,7 @@ class TestAliases(support.SecurityCase):
         self.write("tool.mjs", f"import run from 'run';\n{line}\n")
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 75 % critical 0 (medusa: 1 finding in 1 file: high tool.mjs:2)\n", 3),
         )
         sha1 = hashlib.sha1(line.encode()).hexdigest()
@@ -22,7 +22,7 @@ class TestAliases(support.SecurityCase):
         self.write("lib.CJS", "b  // MARK-LOW\n")
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 88 % critical 0 (medusa: 2 findings, 1 accepted in 3 files: medium tool.mjs.js:1, low lib.CJS:1)\n", 3),
         )
 
@@ -31,7 +31,7 @@ class TestAliases(support.SecurityCase):
         self.write("tool.mjs.js/inner.py", "b  # MARK-LOW\n")
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 73 % critical 0 (medusa: 2 findings in 2 files: high tool.mjs:1, low tool.mjs.js/inner.py:1)\n", 3),
         )
 
@@ -48,7 +48,7 @@ class TestAliases(support.SecurityCase):
         self.write("a/b/tool.mjs", "a  // MARK-MEDIUM\n")
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 90 % critical 0 (medusa: 1 finding in 1 file: medium a/b/tool.mjs:1)\n", 3),
         )
 
@@ -78,10 +78,10 @@ class TestAliases(support.SecurityCase):
         scored = ("🛡️ security 75 % critical 0 (medusa: 1 finding in 1 file: high tool.mjs:1)\n", 3)
         argv.unlink()
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), scored)
+        self.assertEqual((support.headline(result), result.returncode), scored)
         self.assertTrue(argv.exists())
         self.assertEqual(len(list(folder.glob("*.json"))), 1)
         argv.unlink()
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), scored)
+        self.assertEqual((support.headline(result), result.returncode), scored)
         self.assertFalse(argv.exists())

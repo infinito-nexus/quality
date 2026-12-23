@@ -452,7 +452,7 @@ def test_folder_nocheck_refuses_a_hard_rule(target):
 
 def test_folder_nocheck_applies_under_base_and_all(target, tmp_path):
     seeded(target)
-    target.git("checkout", "-q", "-b", "feature")
+    target.git("checkout", "-q", "-b", "feature/x")
     target.write("pkg/a.py", UNUSED)
     target.write("pkg/.nocheck", f"# nocheck: {F401} -- fixture\n")
     target.commit()

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from quality.bots.catalogue import load_catalogue
 from quality.bots.github import GitHub
-from quality.ruledata import BOTS_FILE
+from quality.ruledata import BOTS_FILE, load
 
 RECORDED = Path(__file__).with_name("recorded.json")
 RULES = Path(__file__).resolve().parents[3] / "rules"
@@ -138,6 +138,9 @@ settings:
     private: opt-in
     read: {path: /private-vulnerability-reporting, field: [enabled], value: true}
     enable: {method: PUT, path: /private-vulnerability-reporting}
+auto_merge:
+  label: operator-approved
+  operator: kevinveenbirkenbach
 pull_request:
   branch: chore/quality-bot-baseline
   title: "chore: synthetic baseline"
@@ -173,6 +176,19 @@ exports:
 
 def catalogue():
     return load_catalogue(RULES.resolve())
+
+
+def uncovered(checks: tuple, reason: str) -> list:
+    """
+    Args:
+        checks: Enforcers of repo.bots rules.
+        reason: Why they did not run.
+
+    Returns:
+        The not_covered note of each, under the id the rule data gives it.
+    """
+    data = load(RULES)
+    return [f"not_covered: {data.runner_rule(check).id}: {reason}" for check in checks]
 
 
 def synthetic_rules(directory: Path) -> Path:

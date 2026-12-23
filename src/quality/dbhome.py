@@ -3,7 +3,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db
@@ -69,6 +69,22 @@ def intact(root: Path) -> bool:
         return False
 
 
+def uncopied(root: Path, environ: dict) -> Path | None:
+    """
+    Args:
+        root: The default bundle directory, $XDG_STATE_HOME/quality/db.
+        environ: The caller's environment.
+
+    Returns:
+        legacy_location() while root does not exist, unverified and maybe
+        missing; None once root exists and where the legacy one is a link.
+    """
+    old = legacy_location(environ)
+    if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink():
+        return None
+    return old
+
+
 def migrate_legacy(root: Path, environ: dict) -> None:
     """
     Args:
@@ -79,8 +95,8 @@ def migrate_legacy(root: Path, environ: dict) -> None:
         QualityError: The state directory is a link, belongs to another user
             or is writable by others.
     """
-    old = legacy_location(environ)
-    if old is None or old == root or root.exists() or root.is_symlink() or old.is_symlink() or not intact(old):
+    old = uncopied(root, environ)
+    if old is None or not intact(old):
         return
     try:
         db.guard_cache(root.parent)
@@ -124,12 +140,17 @@ def bundle_root(option: str | None, environ: dict) -> Path:
     return root
 
 
-def open_healed(root: Path, max_age_days: int, now: datetime, heal: Callable | None) -> db.Bundle:
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def open_healed(root: Path, max_age_days: int, clock: Callable, heal: Callable | None) -> db.Bundle:
     """
     Args:
         root: Bundle directory.
         max_age_days: Age from limits.yml after which the bundle is refused.
-        now: Current UTC time.
+        clock: Function without arguments that returns the UTC time, read
+            again after heal(), whose bundle is dated later than the check.
         heal: Function without arguments that runs the database update, or
             None to refuse a missing bundle as db.open_bundle() does.
 
@@ -144,7 +165,7 @@ def open_healed(root: Path, max_age_days: int, now: datetime, heal: Callable | N
             still missing, the missing-bundle message with the failure appended.
     """
     try:
-        return db.open_bundle(root, max_age_days, now)
+        return db.open_bundle(root, max_age_days, clock())
     except db.MissingBundle as missing:
         if heal is None:
             raise
@@ -153,7 +174,7 @@ def open_healed(root: Path, max_age_days: int, now: datetime, heal: Callable | N
             heal()
         except (QualityError, OSError) as failure:
             try:
-                return db.open_bundle(root, max_age_days, now)
+                return db.open_bundle(root, max_age_days, clock())
             except db.MissingBundle:
                 raise QualityError(f"{missing} (automatic update failed: {failure})") from None
-    return db.open_bundle(root, max_age_days, now)
+    return db.open_bundle(root, max_age_days, clock())

@@ -1,3 +1,91 @@
+- id: convention.claude-settings-order
+  severity: low
+  summary: List of .claude/settings.json is not in ascending order from this entry on
+  enforcer:
+    json:
+      builtin: claude-settings-order
+      files: ["/.claude/settings.json"]
+      lists: [permissions.allow, permissions.deny, permissions.ask, sandbox.network.allowedDomains, sandbox.filesystem.allowWrite, sandbox.filesystem.denyRead]
+- id: convention.branch-name
+  severity: low
+  summary: Checked-out branch is not named <prefix>/<topic> in lower-case words joined by hyphens, with a prefix this rule lists
+  file_level: true
+  enforcer:
+    any:
+      builtin: branch-name
+      size_guard: false
+      prefixes: [agent, chore, claude, cloud, codex, copilot, documentation, feature, fix, hotfix, update]
+      others: [main, master, trunk, develop, dev, staging, production, next, stable, canary, gh-pages, 'v?\d+(?:\.(?:\d+|x))*', '(?:release|stable)[/-][a-z0-9.-]+', 'alert-autofix-\d+', 'revert-\d+-.+', '[A-Za-z0-9-]+-patch-\d+', '\d+-[a-z0-9-]+', '(?:dependabot|renovate|changeset-release|gh-readonly-queue)/.+', 'release-please--.+', pre-commit-ci-update-config]
+- id: convention.workflow-step-name
+  severity: low
+  summary: Name of a workflow, job or step, or description of a dispatch input, starts with a letter or digit instead of an emoji, or is longer than one line of a log
+  enforcer:
+    workflow:
+      builtin: workflow-step-name
+      width: 80
+- id: convention.workflow-dispatch-name
+  severity: low
+  summary: Name of a workflow a person can start is cut off in the Run workflow menu; shorten it and say more in run-name
+  enforcer:
+    workflow:
+      builtin: workflow-dispatch-name
+      width: 25
+- id: convention.workflow-file-prefix
+  severity: low
+  summary: "Workflow file name does not say what starts it (cron-, call- or entry-), or a scheduled workflow does not mark its scheduled runs, and only those, with \u23F0 in its run-name, or its name starts with \u23F0"
+  enforcer:
+    workflow:
+      builtin: workflow-file-prefix
+      prefixes: {schedule: cron-, workflow_call: call-, other: entry-}
+      clock: "\u23F0"
+- id: convention.package-changelog
+  severity: low
+  summary: Debian changelog or RPM %changelog misses a release of CHANGELOG.md or its archive next to this entry, or this entry names one they do not have
+  enforcer:
+    any:
+      builtin: package-changelog
+      size_guard: false
+      files: ["/CHANGELOG.md", "/docs/changelog/*.md", "**/debian/changelog", "*.spec"]
+      changelog: CHANGELOG.md
+      archive: docs/changelog
+      packages: ["**/debian/changelog", "*.spec"]
+- id: convention.requirement-state
+  severity: low
+  summary: Requirement does not show whether it is done; it needs a section "Acceptance Criteria" with a box [ ] or [x] per criterion
+  enforcer:
+    markdown:
+      builtin: requirement-state
+      files: ["/docs/requirements/**/[0-9][0-9][0-9]-*.md", "!000-template.md"]
+- id: convention.docs-only-documents
+  severity: low
+  summary: File under docs/ is no document, picture, diagram or data of a page; keep scripts outside docs/
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["/docs/**"]
+      pattern: '^(?!(?:\.nocheck|\.nojekyll|\.gitkeep|\.gitignore|CNAME|CODEOWNERS|README|LICENSE|COPYING|NOTICE|Makefile|make\.bat|conf\.py)$)(?!.*\.(?i:mdx?|markdown|rst|adoc|asciidoc|org|tex|bib|txt|html?|pdf|docx?|pptx?|xlsx?|od[tps]|svg|eps|png|jpe?g|gif|webp|avif|ico|mp4|webm|drawio|excalidraw|puml|plantuml|mmd|dot|ipynb|css|json|ya?ml|toml|xml|csv|woff2?)$)'
+- id: convention.test-file-prefix
+  severity: low
+  summary: Python file under tests/ starts neither with test_ nor with an underscore, the mark of a helper module
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["/tests/**/*.py", "!/tests/utils/**", "!/tests/**/fixtures/**"]
+      pattern: '^(?!_|test_|conftest\.py$)'
+- id: convention.test-file-location
+  severity: low
+  summary: Python file named test_*.py lies outside the top-level tests/ folder
+  file_level: true
+  enforcer:
+    any:
+      builtin: name-pattern
+      size_guard: false
+      files: ["*.py", "!/tests/**"]
+      pattern: '^test_'
 - id: convention.upper-case-readme
   severity: low
   summary: README.md or TODO.md is not spelled in capitals
@@ -8,3 +96,45 @@
       size_guard: false
       files: ["**/*.md", "*.md"]
       pattern: '^(?!README\.md$|TODO\.md$)(?i:readme\.md|todo\.md)$'
+- id: convention.own-ruff
+  severity: medium
+  summary: The repository's own ruff settings report this line; the value is ruff's code
+  changed_lines: true
+  enforcer:
+    python:
+      tool: own-ruff
+      same_as:
+        C901: clean.complexity
+        E722: coding.structural
+        F631: coding.structural
+        PLR0913: clean.parameters
+        T100: coding.structural
+        TD003: clean.todo-without-link
+- id: convention.make-target-order
+  severity: low
+  summary: Makefile target stands behind one its name sorts before; keep targets in alphabetical order
+  enforcer:
+    make: {builtin: make-target-order, parses: true}
+- id: convention.make-comment-schema
+  severity: low
+  summary: "Comment block above a Makefile target is not one line that says what it does, then only Usage:, Example:, Note: or Param <name>: lines, directly below the target's own .PHONY line"
+  enforcer:
+    make: {builtin: make-comment-schema, parses: true}
+- id: convention.env-key-order
+  severity: low
+  summary: Env file entry stands behind one its key sorts before; keep the keys in alphabetical order
+  enforcer:
+    env:
+      builtin: env-key-order
+      size_guard: false
+      files: &env-files ["*.env", "*.env.j2"]
+- id: convention.env-comment-lines
+  severity: low
+  summary: Env file entry has more than one comment line directly above it, or none in a documented file, or a comment line is indented or too long; say why in one line, and put the rest at the top of the file
+  enforcer:
+    env:
+      builtin: env-comment-lines
+      size_guard: false
+      files: *env-files
+      documented: ["/env/*.env", "/.env"]
+      width: 140

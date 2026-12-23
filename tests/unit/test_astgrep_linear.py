@@ -5,6 +5,7 @@ import yaml
 
 from quality import QualityError
 from quality.adapters import astgrep
+from quality.directives import Directives
 from quality.snapshot import Snapshot
 from quality.suppress import declaration, language_patterns, with_declaration
 from tests.unit.deep.support import DATA
@@ -14,6 +15,7 @@ CAP = COMMENTS["pattern_steps"]
 NAMES = ["coding"]
 BASH = Path(__file__).resolve().parents[2] / "rules" / "ast-grep" / "script" / "bash.yml"
 RUN = 2000
+NO_DIRECTIVES = Directives([], COMMENTS)
 
 
 class Reads(list):
@@ -41,6 +43,11 @@ class Text(str):
         return str.count(self, sub, start, end)
 
 
+def followed(rows: list, row: int, above: dict) -> dict:
+    start = {"line": row - 1, "column": 0}
+    return {"metadata": {}, "text": rows[row - 1], "range": {"start": start}, "metaVariables": {"single": {"ABOVE": above}}}
+
+
 def snapshot_of(rows):
     found = Counted(None, {}, [], set(), None, set(), {}, None, {})
     found.rows = Reads(rows)
@@ -53,7 +60,7 @@ def test_a_run_of_comments_under_one_opener_reads_each_line_a_bounded_number_of_
     found = snapshot_of(rows)
     Reads.reads = 0
     standing = [
-        astgrep.stands({"metadata": {}, "text": rows[row - 1], "metaVariables": {"single": {"ABOVE": above}}}, found, "f.py", row)
+        astgrep.stands(followed(rows, row, above), NO_DIRECTIVES, found, "f.py", row)
         for row in range(2, RUN + 1)
     ]
     assert not any(standing)
@@ -90,17 +97,31 @@ def declared(spelling: str) -> dict:
     return with_declaration(COMMENTS, found)
 
 
-def test_a_declared_directive_never_runs_in_the_backtracking_engine(monkeypatch):
+def python_directives(comments: dict) -> Directives:
+    return Directives(language_patterns(comments, NAMES, "python")["@positional"], comments)
+
+
+def standing(directives: Directives, row: str, column: int) -> bool:
+    match = {"metadata": {"positional": True}, "text": row[column:], "range": {"start": {"line": 9, "column": column}}}
+    return astgrep.stands(match, directives, snapshot_of([""] * 9 + [row] + [""] * 9), "f.py", 10)
+
+
+@pytest.mark.parametrize(
+    ("spelling", "comment", "finding"),
+    [("(?:a+)+", "# " + "a" * 40 + "!", True), ("(?:a+)+", "# aaa", False), ("b", "# type: x" + " " * 5000 + "y", True), ("b", "# type: x", False)],
+)
+def test_no_positional_directive_runs_in_the_backtracking_engine(monkeypatch, spelling, comment, finding):
     def refuse(*_args, **_kwargs):
-        raise AssertionError("re.fullmatch reached a declared spelling")
+        raise AssertionError("re.fullmatch reached a directive spelling")
 
     monkeypatch.setattr(astgrep.re, "fullmatch", refuse)
-    entry = language_patterns(declared("(?:a+)+"), NAMES, "python")["@positional"][-1]
-    text = "# " + "a" * 40 + "!"
-    match = {"text": text, "range": {"start": {"line": 0, "column": 5}}}
-    assert astgrep.placed(entry, match, ["x = 1  " + text]) is False
-    ok = {"text": "# aaa", "range": {"start": {"line": 0, "column": 5}}}
-    assert astgrep.placed(entry, ok, ["x = 1  # aaa"]) is True
+    assert standing(python_directives(declared(spelling)), "x = 1  " + comment, 7) is finding
+
+
+def test_a_trailing_directive_on_a_line_of_its_own_stays_a_finding():
+    directives = python_directives(COMMENTS)
+    assert standing(directives, "   # type: x", 3)
+    assert not standing(directives, "a  # type: x", 3)
 
 
 def test_a_declared_positional_spelling_without_a_linear_match_is_refused():

@@ -1,13 +1,16 @@
 from dataclasses import dataclass
+from functools import lru_cache
 
 STAR = object()
 ANY = object()
-RECURSIVE = "**"
-AT_LEAST_ONE = "**+"
-NONE = 0
-ABOVE = 1
-EXACT = 2
+RECURSIVE = object()
+AT_LEAST_ONE = object()
+LOOPS = (STAR, RECURSIVE, AT_LEAST_ONE)
+DOUBLE_STAR = "**"
 OPEN = "["
+CLOSE = "]"
+SEPARATOR = "/"
+READ_CHARACTERS = 128
 
 
 @dataclass(frozen=True)
@@ -25,87 +28,7 @@ class Charclass:
 class Glob:
     negate: bool
     dir_only: bool
-    segments: tuple
-
-    def matches(self, parts: list) -> int:
-        """
-        Args:
-            parts: The path split at `/`.
-
-        Returns:
-            EXACT when the glob names the file itself, ABOVE when it names a
-            folder above it, as gitignore patterns do, else NONE; `dir_only`
-            globs name only folders above. The work is bounded by segments
-            times path segments times the product of one segment's and one
-            text's length, since no step backtracks over an earlier one.
-        """
-        size = len(parts)
-        ends = {0}
-        for segment in self.segments:
-            ends = advance(ends, segment, parts)
-            if not ends:
-                return NONE
-        if size in ends and not self.dir_only:
-            return EXACT
-        return ABOVE if any(end < size for end in ends) else NONE
-
-
-def advance(ends: set, segment, parts: list) -> set:
-    """
-    Args:
-        ends: Path segment counts the globs before this segment can end at.
-        segment: `**`, or the tokens of one segment.
-        parts: The path split at `/`.
-
-    Returns:
-        The counts after this segment.
-    """
-    size = len(parts)
-    if segment == RECURSIVE:
-        return set(range(min(ends), size + 1))
-    if segment == AT_LEAST_ONE:
-        return set(range(min(ends) + 1, size + 1))
-    return {end + 1 for end in ends if end < size and segment_matches(segment, parts[end])}
-
-
-def segment_matches(tokens: tuple, text: str) -> bool:
-    """
-    Args:
-        tokens: One glob segment from `tokenize`.
-        text: One path segment.
-
-    Returns:
-        Whether they match, with a single remembered star position so the
-        work stays at most tokens times characters.
-    """
-    token = 0
-    char = 0
-    star = -1
-    mark = 0
-    while char < len(text):
-        current = tokens[token] if token < len(tokens) else None
-        if current is STAR:
-            star = token
-            mark = char
-            token += 1
-        elif current is not None and one_matches(current, text[char]):
-            token += 1
-            char += 1
-        elif star >= 0:
-            token = star + 1
-            mark += 1
-            char = mark
-        else:
-            return False
-    return all(item is STAR for item in tokens[token:])
-
-
-def one_matches(token, char: str) -> bool:
-    if token is ANY:
-        return True
-    if isinstance(token, Charclass):
-        return token.holds(char)
-    return token == char
+    tokens: tuple
 
 
 def tokenize(segment: str) -> tuple:
@@ -119,18 +42,20 @@ def tokenize(segment: str) -> tuple:
     """
     tokens = []
     index = 0
+    last = segment.rfind(CLOSE)
     while index < len(segment):
-        token, index = token_at(segment, index)
+        token, index = token_at(segment, index, last)
         if not (token is STAR and tokens and tokens[-1] is STAR):
             tokens.append(token)
     return tuple(tokens)
 
 
-def token_at(segment: str, index: int) -> tuple:
+def token_at(segment: str, index: int, last: int) -> tuple:
     """
     Args:
         segment: One glob segment.
         index: Index of the token's first character.
+        last: Index of the segment's last `]`, or -1.
 
     Returns:
         (token, index after it): an escaped character, a Charclass, STAR,
@@ -139,17 +64,19 @@ def token_at(segment: str, index: int) -> tuple:
     char = segment[index]
     if char == "\\" and index + 1 < len(segment):
         return segment[index + 1], index + 2
-    parsed = charclass(segment, index) if char == OPEN else None
+    parsed = charclass(segment, index, last) if char == OPEN else None
     if parsed is not None:
         return parsed
     return STAR if char == "*" else ANY if char == "?" else char, index + 1
 
 
-def charclass(segment: str, start: int):
+def charclass(segment: str, start: int, last: int):
     """
     Args:
         segment: One glob segment.
         start: Index of its `[`.
+        last: Index of the segment's last `]`, or -1, so a bracket that never
+            closes costs no scan.
 
     Returns:
         (Charclass, index after the `]`), or None when the bracket never
@@ -158,12 +85,10 @@ def charclass(segment: str, start: int):
     index = start + 1
     negate = index < len(segment) and segment[index] in "!^"
     index += negate
-    body_start = index
-    while index < len(segment) and (segment[index] != "]" or index == body_start):
-        index += 1
-    if index >= len(segment):
+    if last <= index:
         return None
-    return build_class(segment[body_start:index], negate), index + 1
+    end = segment.index(CLOSE, index + 1)
+    return build_class(segment[index:end], negate), end + 1
 
 
 def build_class(body: str, negate: bool) -> Charclass:
@@ -186,10 +111,10 @@ def compile_glob(raw: str):
         raw: One gitignore pattern.
 
     Returns:
-        A Glob, or None for a blank line, a comment or a lone `/`.
+        A Glob, or None for a blank line, a comment or a lone `/` or `!`.
     """
     line = trimmed(raw)
-    if not line or line.startswith("#") or line == "/":
+    if line in ("", "/", "!") or line.startswith("#"):
         return None
     negate = line.startswith("!")
     parts = (line[1:] if negate else line).split("/")
@@ -201,17 +126,15 @@ def compile_glob(raw: str):
         parts.pop(0)
     if not parts:
         return None
-    return Glob(negate, dir_only, glob_segments(parts, anchored))
+    return Glob(negate, dir_only, glob_tokens(parts, anchored))
 
 
 def trimmed(raw: str) -> str:
-    line = raw
-    while line.endswith(" ") and not line.endswith("\\ "):
-        line = line[:-1]
-    return line
+    line = raw.rstrip(" ")
+    return f"{line} " if line != raw and line.endswith("\\") else line
 
 
-def glob_segments(parts: list, anchored: bool) -> tuple:
+def glob_tokens(parts: list, anchored: bool) -> tuple:
     """
     Args:
         parts: The non-empty `/`-separated parts of a gitignore pattern.
@@ -219,27 +142,115 @@ def glob_segments(parts: list, anchored: bool) -> tuple:
             starts at the root instead of in any folder.
 
     Returns:
-        Its segments: RECURSIVE, AT_LEAST_ONE for a trailing `**`, or the
-        tokens of one part; a run of `**` is one.
+        Its tokens, the parts joined by separators: RECURSIVE for a `**` and
+        the separator after it, a run of them being one, and AT_LEAST_ONE for
+        a trailing one.
     """
-    segments = [] if anchored else [RECURSIVE]
-    for part in parts:
-        segment = RECURSIVE if part == RECURSIVE else tokenize(part)
-        if not (segment == RECURSIVE and segments and segments[-1] == RECURSIVE):
-            segments.append(segment)
-    if parts[-1] == RECURSIVE:
-        segments[-1] = AT_LEAST_ONE
-    return tuple(segments)
+    tokens = [] if anchored else [RECURSIVE]
+    for part in parts[:-1]:
+        if part != DOUBLE_STAR:
+            tokens += [*tokenize(part), SEPARATOR]
+        elif not tokens or tokens[-1] is not RECURSIVE:
+            tokens.append(RECURSIVE)
+    if parts[-1] != DOUBLE_STAR:
+        return (*tokens, *tokenize(parts[-1]))
+    return (*(tokens[:-1] if tokens and tokens[-1] is RECURSIVE else tokens), AT_LEAST_ONE)
+
+
+def bits(places: list) -> int:
+    """
+    Args:
+        places: Bit positions.
+
+    Returns:
+        The integer with those bits set, in time linear in the highest.
+    """
+    data = bytearray(max(places) // 8 + 1) if places else b""
+    for place in places:
+        data[place >> 3] |= 1 << (place & 7)
+    return int.from_bytes(data, "little")
 
 
 class GlobSpec:
     """
     Args:
         patterns: Gitignore patterns, the last one that matches deciding.
+            All of them are one automaton: a bit per token and a closing bit
+            per pattern, laid out in order, so a character of a path steps
+            every pattern at once.
     """
 
     def __init__(self, patterns: list):
-        self.globs = [glob for glob in map(compile_glob, patterns) if glob is not None]
+        self.places = {}
+        self.classes = []
+        self.selects = {}
+        starts, ends, files, place = [], [], [], 0
+        for glob in filter(None, map(compile_glob, patterns)):
+            starts.append(place)
+            for token in glob.tokens:
+                self.place(token, place)
+                place += 1
+            self.selects[place] = not glob.negate
+            ends.append(place)
+            files += [] if glob.dir_only else [place]
+            place += 1
+        self.stars, self.recursive, self.trailing = (bits(self.places.get(loop, [])) for loop in LOOPS)
+        self.ends, self.files = bits(ends), bits(files)
+        self.moves = lru_cache(maxsize=READ_CHARACTERS)(self.moved)
+        self.root = (self.opened(bits(starts), True), 0)
+        self.folder = ("", *self.root)
+
+    def place(self, token, place: int) -> None:
+        if isinstance(token, Charclass):
+            self.classes.append((token, place))
+        else:
+            self.places.setdefault(token, []).append(place)
+
+    def moved(self, char: str) -> int:
+        """
+        Args:
+            char: One character of a path.
+
+        Returns:
+            The bits of the tokens that consume it and pass on.
+        """
+        if char == SEPARATOR:
+            return bits(self.places.get(char, [])) | self.trailing
+        classes = [place for token, place in self.classes if token.holds(char)]
+        return bits(self.places.get(char, [])) | bits(self.places.get(ANY, [])) | bits(classes) | self.trailing
+
+    def opened(self, state: int, part: bool) -> int:
+        """
+        Args:
+            state: The bits reached.
+            part: Whether a part of the path starts here.
+
+        Returns:
+            The bits with those behind a star, and at the start of a part
+            behind a `**`, which both may consume nothing.
+        """
+        state |= (state & self.recursive) << 1 if part else 0
+        return state | (state & self.stars) << 1
+
+    def read(self, state: int, above: int, text: str) -> tuple:
+        """
+        Args:
+            state: The bits reached before the text.
+            above: The closing bits of the patterns naming a folder above.
+            text: The next characters of the path.
+
+        Returns:
+            Both after the text.
+        """
+        anywhere = self.recursive | self.trailing
+        for char in text:
+            if not state:
+                break
+            part = char == SEPARATOR
+            above |= state & self.ends if part else 0
+            held = state & (anywhere if part else anywhere | self.stars)
+            state = self.opened((state & self.moves(char)) << 1 | held, part)
+        return state, above
 
     def match_file(self, path: str) -> bool:
         """
@@ -249,17 +260,29 @@ class GlobSpec:
         Returns:
             Whether the patterns select it, as pathspec's GitIgnoreSpec does:
             the last pattern naming the file itself decides, and only without
-            one the last pattern naming a folder above it. The time is linear
-            in the number of patterns and polynomial of fixed degree in the
-            path, whatever the patterns hold.
+            one the last pattern naming a folder above it. The work is one
+            step per character of the path, the folder of the path before it
+            read once, whatever the patterns hold.
         """
-        parts = path.split("/")
-        decided = {}
-        for glob in self.globs:
-            kind = glob.matches(parts)
-            if kind != NONE:
-                decided[kind] = not glob.negate
-        return next((decided[kind] for kind in (EXACT, ABOVE) if kind in decided), False)
+        cut = path.rfind(SEPARATOR) + 1
+        folder, state, above = self.folder
+        if folder != path[:cut]:
+            state, above = self.read(*self.root, path[:cut])
+            self.folder = (path[:cut], state, above)
+        state, above = self.read(state, above, path[cut:])
+        found = state & self.files or above
+        return found != 0 and self.selects[found.bit_length() - 1]
+
+    def naming(self, path: str) -> int:
+        """
+        Args:
+            path: A path with `/` separators.
+
+        Returns:
+            The closing bits of the patterns that name the path itself, not
+            only a folder above it, in the order of `selects`.
+        """
+        return self.read(*self.root, path)[0] & self.files
 
 
 def glob_spec(patterns: list) -> GlobSpec:

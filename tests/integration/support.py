@@ -125,9 +125,14 @@ class Target:
             deep: True checks with the packaged rule data and the shared test
                 bundle; False with the fast tier only and no bundle, unless a
                 check passes its own --rules.
+
+        Attributes:
+            deep_tools: The deep tools a deep target is limited to, none for
+                all of them.
         """
         self.path = path
         self.deep = deep
+        self.deep_tools = ()
 
     @classmethod
     def create(cls, path: Path, deep: bool = False) -> "Target":
@@ -136,9 +141,9 @@ class Target:
         return cls(path, deep)
 
     def rule_args(self, args: tuple) -> tuple:
-        if self.deep or "--rules" in args:
+        if "--rules" in args or (self.deep and not self.deep_tools):
             return ()
-        return ("--rules", str(fast_rules()))
+        return ("--rules", str(shared_rules(self.deep_tools)))
 
     def write(self, relative: str, text: str) -> None:
         destination = self.path / relative
@@ -176,7 +181,7 @@ class Target:
     def start_feature(self, mode: str) -> None:
         self.commit()
         if mode == "base":
-            self.git("checkout", "-q", "-b", "feature")
+            self.git("checkout", "-q", "-b", "feature/x")
 
 
 def report(result: subprocess.CompletedProcess) -> dict:
@@ -204,10 +209,11 @@ def bundled_tools() -> dict:
     """
     Returns:
         The tools of tools.yml the flake pins and every test host carries:
-        all but those marked `unbundled`, which come from PATH or not at all.
+        all but those marked `unbundled`, which come from PATH or not at all,
+        and those that run the `binary` of another one.
     """
     catalogue = tools()
-    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled")}
+    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled") and "binary" not in settings}
 
 
 def rule_for(code: str) -> str:
@@ -252,16 +258,36 @@ def rules_copy(destination: Path, deep: bool = False) -> Path:
     return destination
 
 
-@functools.cache
-def fast_rules() -> Path:
+def keep_deep_tools(destination: Path, tools: tuple) -> Path:
     """
+    Args:
+        destination: A copy of the rule data.
+        tools: Deep tools whose rules stay.
+
     Returns:
-        The one copy of the fast-tier rule data of this test process; every
-        target without --rules of its own reads it and no test writes it.
+        The copy, without the deep rules none of those tools enforces.
     """
-    scratch = Path(tempfile.mkdtemp(prefix="quality-fast-rules-"))
+
+    def kept(rule: dict) -> bool:
+        return rule.get("tier") != "deep" or any(settings["tool"] in tools for settings in rule["enforcer"].values())
+
+    keep_rules(destination, kept)
+    return destination
+
+
+@functools.cache
+def shared_rules(tools: tuple) -> Path:
+    """
+    Args:
+        tools: Deep tools whose rules stay beside the fast tier.
+
+    Returns:
+        The one copy of that rule data of this test process; every target
+        without --rules of its own reads it and no test writes it.
+    """
+    scratch = Path(tempfile.mkdtemp(prefix="quality-test-rules-"))
     atexit.register(shutil.rmtree, scratch, True)
-    return rules_copy(scratch / "rules")
+    return keep_deep_tools(rules_copy(scratch / "rules", True), tools)
 
 
 def rules_without_pending(destination: Path, deep: bool = False) -> Path:
@@ -311,6 +337,11 @@ def path_without(directory: Path, missing: str) -> str:
     return str(directory)
 
 
+def enforcing_tools(rule_id: str) -> tuple:
+    [enforcer] = [rule["enforcer"] for rule in catalogue() if rule["id"] == rule_id]
+    return tuple(settings["tool"] for settings in enforcer.values())
+
+
 def rules_with_enforcers(destination: Path, rule_id: str, keep: set) -> Path:
     """
     Args:
@@ -319,10 +350,11 @@ def rules_with_enforcers(destination: Path, rule_id: str, keep: set) -> Path:
         keep: Enforcer keys that stay.
 
     Returns:
-        The copy. An enforcer another rule shares through a YAML alias
-        goes there too.
+        The copy, without the deep rules none of that rule's tools enforces.
+        An enforcer another rule shares through a YAML alias goes there too.
     """
     rules_copy(destination, True)
+    keep_deep_tools(destination, enforcing_tools(rule_id))
     for path in sorted(destination.glob("*.yml")):
         if path.name not in RESERVED:
             rules = yaml.safe_load(path.read_text(encoding="utf-8")) or []

@@ -29,17 +29,24 @@ from quality.adapters.base import (
     capped,
     chunked,
     gap_rule,
+    one_per_line,
     tagged,
     thread_environment,
 )
 from quality.adapters.builtin import run_builtin
 from quality.adapters.memory import memory_budget, side_by_side, tool_need, tool_threads
-from quality.adapters.unbundled import applies, reads_repository, runnable
+from quality.adapters.unbundled import (
+    applies,
+    executable,
+    reads_repository,
+    runnable,
+)
 from quality.adapters.verdict import check_result
 from quality.architecture import depcruise, importlinter
+from quality.declared import ownruff
 from quality.declared.conventions import switched
 from quality.gate import code_hit
-from quality.process import ToolTimeout, run
+from quality.process import ToolTimeout, Unfinished, run
 from quality.ruledata import BUILTIN, RuleData, gitignore_spec, require
 
 REGISTRY = {
@@ -50,6 +57,7 @@ REGISTRY = {
     "jscpd": jscpd,
     "lizard": lizard,
     "osv-scanner": osvscanner,
+    "own-ruff": ownruff,
     "passledger": passledger,
     "rg": rg,
     "ruff": ruff,
@@ -108,7 +116,7 @@ class Runtime:
     def resolve(self, tool: str) -> str:
         """
         Args:
-            tool: Tool name from tools.yml.
+            tool: Name of the executable.
 
         Returns:
             Absolute path of the executable.
@@ -204,6 +212,10 @@ def whole_scope(snapshot, active: list) -> dict:
     return {path: snapshot.kinds_of(path) for path in paths}
 
 
+def runner_of(adapter):
+    return adapter.bounded if hasattr(adapter, "bounded") else run
+
+
 class Collector:
     def __init__(self, data: RuleData, runtime: Runtime):
         self.data = data
@@ -237,7 +249,7 @@ class Collector:
                 snapshot.tools.add(tool)
                 record_ran(snapshot, bound, {item.path for item in hits if isinstance(item, Skipped)})
         hits = once_per_gap([item for item in found if not isinstance(item, Skipped)])
-        return hits, [item for item in found if isinstance(item, Skipped)], failures
+        return hits, [item for item in found if isinstance(item, Skipped)], failures + ownruff.failures_of(snapshot)
 
     def run_all(self, tools: list, snapshot) -> list:
         """
@@ -304,7 +316,7 @@ class Collector:
             return [hit for item in bound for hit in run_builtin(item, snapshot, self.runtime.resources)]
         if tool not in REGISTRY:
             raise QualityError(f"tool {tool} is allow-listed without an adapter")
-        binary = self.runtime.resolve(tool)
+        binary = self.runtime.resolve(executable(self.data, tool))
         settings = self.tool_settings(tool, snapshot)
         settings = {**settings, "threads": tool_threads(require(settings, "threads", "runtime"), len(all_files(bound)))}
         hits = []
@@ -351,7 +363,8 @@ class Collector:
         Returns:
             The chunk's findings. A chunk past the tool's timeout runs again
             as two halves with the same timeout, down to single files, so a
-            loaded host costs time but never findings.
+            loaded host costs time but never findings; an adapter with
+            `overdue` answers for a chunk whose process was killed instead.
 
         Raises:
             QualityError: A single file, or a tool that must see its files
@@ -360,7 +373,11 @@ class Collector:
         """
         try:
             return self.staged(tool, binary, command, snapshot)
-        except ToolTimeout as error:
+        except Unfinished as error:
+            if hasattr(REGISTRY[tool], "overdue"):
+                return REGISTRY[tool].overdue(command, snapshot, error)
+            if not isinstance(error, ToolTimeout):
+                raise
             files = command.files
             if len(files) == 1:
                 raise QualityError(f"{error} on {printable(files[0])}") from None
@@ -409,14 +426,14 @@ class Collector:
         """
         settings = self.data.tool(tool)
         threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
-        result = run(
+        adapter = REGISTRY[tool]
+        result = runner_of(adapter)(
             invocation.argv,
             str(invocation.cwd),
             {**self.runtime.env, **thread_environment(threads)},
             require(settings, "timeout", f"tools.yml {tool}"),
         )
         self.runtime.log(f"tool {tool}: exit {result.code}, files: {' '.join(command.files)}")
-        adapter = REGISTRY[tool]
         gaps = adapter.unparsed(result, command, settings, snapshot) if hasattr(adapter, "unparsed") else []
         if gaps:
             return self.around(tool, command, gaps, snapshot)
@@ -459,7 +476,7 @@ class Collector:
         rest = [path for path in command.files if path not in gaps]
         if not rest:
             return hits
-        return hits + self.run_chunk(tool, self.runtime.resolve(tool), replace(command, files=rest), snapshot)
+        return hits + self.run_chunk(tool, self.runtime.resolve(executable(self.data, tool)), replace(command, files=rest), snapshot)
 
 
 def once_per_gap(hits: list) -> list:
@@ -479,21 +496,3 @@ def record_ran(snapshot, bound: list, skipped: set) -> None:
         for path in item.files:
             if path not in skipped:
                 snapshot.ran.setdefault(path, set()).add(item.binding.rule.id)
-
-
-def one_per_line(hits: list) -> list:
-    """
-    Args:
-        hits: Findings of a tool that reports matching lines, not matches.
-
-    Returns:
-        The findings with one per rule, path and line.
-    """
-    seen = set()
-    kept = []
-    for hit in hits:
-        key = (hit.rule.id, hit.path, hit.line)
-        if key not in seen:
-            seen.add(key)
-            kept.append(hit)
-    return kept

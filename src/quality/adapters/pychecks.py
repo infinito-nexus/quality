@@ -7,14 +7,17 @@ from quality.adapters.pylabels import (
     CROSS,
     EMPTY,
     ENUMERATED,
+    EVALUATOR_NAME,
     FORMS,
     HANDLE,
-    LACKS,
+    KEYED,
     MARKED,
     MUTATORS,
+    NAMED,
+    NOTHING,
     ORDERED,
-    ORIGINS,
     OTHER,
+    PARSE_NAME,
     PATH,
     PLAIN_CONTEXTS,
     PLANTED,
@@ -22,12 +25,16 @@ from quality.adapters.pylabels import (
     QUIET,
     QUIET_RECEIVERS,
     RAISES,
+    READER_NAME,
+    REAL,
     RUN,
+    RUN_NAME,
     SELF,
     SHAPED,
     STRUCT,
     TAGS,
     TEMP,
+    Conditions,
     call_name,
     comparing,
     contained,
@@ -39,7 +46,7 @@ from quality.adapters.pylabels import (
     texts,
     waived,
 )
-from quality.adapters.pytaint import Expressions
+from quality.adapters.pytaint import Expressions, Names, Undo
 
 POSITIVE = "positive"
 NEGATIVE = "negative"
@@ -86,40 +93,7 @@ def quiet(func) -> bool:
     return call_name(func) in QUIET or (isinstance(func, ast.Attribute) and ast.unparse(func.value) in QUIET_RECEIVERS)
 
 
-def producing(condition) -> frozenset:
-    """
-    Args:
-        condition: Taint of an `if` around a finding.
-
-    Returns:
-        Its presence tags, SHAPED where it checks parsed data without one,
-        as a key or a value, else nothing, also for an order of parsed
-        entries, which ranks what holds a text.
-    """
-    if condition & TAGS:
-        return condition & TAGS
-    return frozenset({SHAPED}) if STRUCT in condition and ORDERED not in condition else EMPTY
-
-
-def still_lacking(lacking: bool, condition, tags) -> bool:
-    """
-    Args:
-        lacking: Whether an outer skipped-past condition kept only lines
-            lacking a literal.
-        condition: Taint of the next condition inward.
-        tags: Its presence tags.
-
-    Returns:
-        True where this condition keeps only lines lacking a literal, False
-        where it keeps only lines holding a text after such an exemption,
-        else the outer state.
-    """
-    if LACKS in condition and tags == {ABSENT}:
-        return True
-    return False if tags == {PRESENT} else lacking
-
-
-def skip_condition(kept, waiver: bool) -> tuple:
+def skip_condition(kept, waiver: bool) -> frozenset:
     """
     Args:
         kept: Taint of what an `if ...: continue` lets pass.
@@ -130,13 +104,51 @@ def skip_condition(kept, waiver: bool) -> tuple:
         lines by punctuation such as a comment mark, or drops waived ones,
         neither of which states the checked text.
     """
-    return (kept - TAGS if MARKED in kept or waiver else kept, False)
+    return kept - TAGS if MARKED in kept or waiver else kept
 
 
-def skipped_tag(skipped: list) -> frozenset:
-    if not skipped:
-        return EMPTY
-    return frozenset({PRESENT}) if any(PRESENT in tags for tags in skipped) else skipped[-1]
+def loaded(found, label: str) -> frozenset | None:
+    """
+    Args:
+        found: Taint a production loader returns at the call site.
+        label: Text label for the call.
+
+    Returns:
+        The read text it loads with STRUCT added, the call's own label where
+        it loads a path or what a helper of its own made, or None where it
+        loads neither.
+    """
+    if texts(found):
+        return (found - TAGS - {CROSS, REAL}) | {STRUCT}
+    return (found - TAGS - {CROSS, CODE, REAL}) | {STRUCT, label} if found & {PATH, CODE} else None
+
+
+def returned(found, summary, name: str, label: str) -> frozenset:
+    """
+    Args:
+        found: Taint of the callee's return at the call site.
+        summary: The callee's summary.
+        name: The callee's name.
+        label: Text label for the call.
+
+    Returns:
+        The taint of the call's value: RUN added where a test helper lexes or
+        evaluates a condition or an order, or production code runs, STRUCT
+        where production code loads read text or a file, without the shape
+        of its own conditions, the text replaced by CODE where production
+        code not named for reading made it, since a check on it tests that
+        code.
+    """
+    if summary.test:
+        return found | (OTHER if EVALUATOR_NAME.search(name) else EMPTY)
+    found = found - {NAMED, KEYED, SHAPED, ORDERED}
+    load = loaded(found, label) if PARSE_NAME.search(name) else None
+    if load is not None:
+        return load
+    named = OTHER if RUN_NAME.search(name) else EMPTY
+    if texts(found) and not READER_NAME.search(name):
+        return (found - texts(found) - TAGS - {CROSS}) | {CODE} | named
+    return (found - TAGS - {CROSS}) | (summary.plain if texts(found) else EMPTY) | named
 
 
 class Analyzer(Expressions):
@@ -160,7 +172,7 @@ class Analyzer(Expressions):
         self.checks = []
         self.acts = False
         self.cut = False
-        self.conds = []
+        self.conds = Conditions(NOTHING)
         self.root = None
         self.listed = None
         self.reset = None
@@ -169,6 +181,7 @@ class Analyzer(Expressions):
         self.fills = None
         self.memo = {}
         self.supplied = {}
+        self.undo = Undo()
         self.bound = 0
         self.depth = 0
 
@@ -178,24 +191,11 @@ class Analyzer(Expressions):
     def implicit(self) -> frozenset:
         """
         Returns:
-            The labels of every enclosing condition but what ran in it, and
-            one presence tag: that of the innermost enclosing `if` with one,
-            SHAPED where that `if` checks parsed data instead, else ABSENT
-            when a skipped-past `if ...: continue` kept only lines lacking a
-            literal, else PRESENT when one kept only lines holding a text,
-            else the tag of the innermost skipped-past one.
+            The labels of every condition around a statement and the one
+            presence tag they leave.
         """
-        labels, direct, skipped, lacking = set(), EMPTY, [], False
-        for condition, enclosing in self.conds:
-            labels |= condition - TAGS - ORIGINS - {CODE, MARKED, SHAPED, ORDERED}
-            tags = condition & TAGS
-            lacking = still_lacking(lacking, condition, tags)
-            made = producing(condition) if enclosing else EMPTY
-            if made:
-                direct = made
-            elif tags:
-                skipped.append(tags)
-        return frozenset(labels | (direct or (frozenset({ABSENT}) if lacking else skipped_tag(skipped))))
+        whole = self.conds.stack[-1][0]
+        return whole.labels | whole.tag()
 
     def guarded(self, taint) -> frozenset:
         """
@@ -220,7 +220,7 @@ class Analyzer(Expressions):
             checks.
         """
         found = self.taint(value)
-        if not comparing(value) or any(enclosing and producing(test) for test, enclosing in self.conds):
+        if not comparing(value) or self.conds.stack[-1][0].direct:
             return self.guarded(found)
         return found | (self.implicit() - TAGS)
 
@@ -228,7 +228,11 @@ class Analyzer(Expressions):
         self.memo.clear()
         if isinstance(target, ast.Name):
             self.bound += target.id not in self.env or bool(taint - self.env[target.id])
-            self.env[target.id] = self.env.get(target.id, frozenset()) | taint
+            found = self.env.get(target.id, frozenset()) | taint
+            if self.depth:
+                self.undo.store(self.env, target.id, found)
+            else:
+                self.env[target.id] = found
         elif isinstance(target, (ast.Tuple, ast.List)):
             for element in target.elts:
                 self.bind(element, taint)
@@ -240,14 +244,22 @@ class Analyzer(Expressions):
 
     def block(self, statements: list) -> None:
         self.root = statements if self.root is None else self.root
-        depth = len(self.conds)
+        depth = len(self.conds.stack)
         for statement in statements:
             handler = getattr(self, f"stmt_{type(statement).__name__}", None)
             if handler is not None:
                 handler(statement)
+            self.finished(statement)
             if isinstance(statement, ast.If) and not statement.orelse and exits(statement.body):
-                self.conds.append(skip_condition(flip(self.gating(statement)), waived(statement.test)))
-        del self.conds[depth:]
+                self.conds.push(skip_condition(flip(self.gating(statement)), waived(statement.test)), False)
+        del self.conds.stack[depth:]
+
+    def finished(self, statement) -> None:
+        """
+        Args:
+            statement: Statement of a block whose effects are complete; a
+                subclass notes here what it changed besides names.
+        """
 
     def stmt_Assign(self, node):
         found = self.assigned(node.value)
@@ -259,11 +271,10 @@ class Analyzer(Expressions):
             self.bind(node.target, self.assigned(node.value))
 
     def stmt_AugAssign(self, node):
-        position = self.step_condition() if self.skip_step(node) else None
-        skipped = self.conds.pop(position) if position is not None else None
+        around = self.conds
+        self.conds = around.past_step() if self.skip_step(node) else around
         found = self.guarded(self.taint(node.value))
-        if skipped is not None:
-            self.conds.insert(position, skipped)
+        self.conds = around
         self.bind(node.target, found)
 
     def stmt_For(self, node):
@@ -278,9 +289,9 @@ class Analyzer(Expressions):
     stmt_AsyncFor = stmt_For
 
     def stmt_While(self, node):
-        self.conds.append((self.taint(node.test), True))
+        self.conds.push(self.taint(node.test), True)
         self.block(node.body)
-        self.conds.pop()
+        self.conds.stack.pop()
         self.block(node.orelse)
 
     def gating(self, node) -> frozenset:
@@ -303,22 +314,12 @@ class Analyzer(Expressions):
             self.steps = self.index().steps
         return id(node) in self.steps
 
-    def step_condition(self):
-        """
-        Returns:
-            The position of the innermost enclosing condition, the `if` a
-            skip step stands in, past the skipped-past filters of earlier
-            statements in its body; None without one.
-        """
-        found = [index for index, (_condition, enclosing) in enumerate(self.conds) if enclosing]
-        return found[-1] if found else None
-
     def stmt_If(self, node):
         test = self.gating(node)
         for condition, body in ((test, node.body), (flip(test), node.orelse)):
-            self.conds.append((condition, True))
+            self.conds.push(condition, True)
             self.block(body)
-            self.conds.pop()
+            self.conds.stack.pop()
 
     def stmt_With(self, node):
         for item in node.items:
@@ -365,7 +366,7 @@ class Analyzer(Expressions):
         self.ret |= self.guarded(found)
 
     def stmt_FunctionDef(self, node):
-        inner = Analyzer(self.program, self.scope, dict(self.env), self.attrs)
+        inner = Analyzer(self.program, self.scope, Names(self.env), self.attrs)
         inner.block(node.body)
         self.local[node.name] = inner
 

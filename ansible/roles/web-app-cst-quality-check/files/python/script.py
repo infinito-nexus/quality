@@ -10,12 +10,10 @@ Exit codes:
 import base64
 import concurrent.futures
 import contextlib
-import errno
 import ipaddress
 import json
 import os
 import re
-import shutil
 import signal
 import stat
 import subprocess
@@ -26,10 +24,25 @@ from urllib.parse import urlsplit
 
 import job_storage
 import reports
-from job_storage import CLEAN_ENV, LABEL, JobStorage, touch_beneath, unmount
-from reports import REPORT, REPORT_FILE, REPORT_SHARE, TIERS, fits
+from job_storage import (
+    CLEAN_ENV,
+    LABEL,
+    JobStorage,
+    discard,
+    make_entry,
+    touch_beneath,
+    unmount,
+)
+from reports import (
+    JOB_FILE,
+    REPORT,
+    REPORT_FILE,
+    TIERS,
+    fits,
+    job_file_name,
+    job_id_of,
+)
 
-JOB_FILE = re.compile(r"^([0-2])-([0-9a-f]{32})\.json$")
 JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 HOST_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 TOP_LABEL = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -94,10 +107,6 @@ def safe_name(name):
     return UNSAFE_NAME.sub("_", base).lstrip(".-")[:100] or "upload"  # nocheck: clean.default-value -- the specified name of an upload whose name strips to nothing
 
 
-def job_file_name(tier, job_id):
-    return f"{TIERS.index(tier)}-{job_id}.json"
-
-
 def queued(spool, tier):
     return [name[0] for name in os.listdir(spool) if JOB_FILE.match(name)].count(str(TIERS.index(tier)))
 
@@ -150,21 +159,11 @@ def feed(process, stdin):
             process.stdin.close()
 
 
-def discard(directory, name):
-    target = os.path.join(directory, name)
-    if os.path.isdir(target) and not os.path.islink(target):
-        shutil.rmtree(target)
-    elif os.path.lexists(target):
-        os.unlink(target)
-
-
 class Launcher:
     def __init__(self, config):
         self.config, self.limits = config, config["limits"]
         self.state, self.database = config["state_dir"], config["database"]
         self.unstored = self.stopping = False
-        for tier in TIERS:
-            os.makedirs(self.path("ledger", tier), exist_ok=True)
         self.writer = threading.Lock()
         reserve = start_reserve(self.limits["timeouts"])
         if self.limits["run_seconds"] <= reserve:
@@ -173,6 +172,9 @@ class Launcher:
 
     def path(self, *parts):
         return os.path.join(self.state, *parts)
+
+    def marker(self, name):
+        return self.path("reports", f"{job_id_of(name)}.running")
 
     def cli(self, *args, timeout):
         argv = [*self.config["container"], *args]
@@ -206,32 +208,55 @@ class Launcher:
         finally:
             os._exit(143)
 
+    def adopt_ledger(self):
+        discard(self.state, "unstored")
+        kept = {job_id_of(name) for name in os.listdir(self.path("claimed"))}
+        for tier in TIERS:
+            with contextlib.suppress(FileNotFoundError):
+                for name in os.listdir(self.path("ledger", tier)):
+                    if name[:32] not in kept and os.path.lexists(self.path("reports", name)):
+                        touch_beneath(self.path("claimed"), job_file_name(tier, name[:32], name[:32]))
+                    os.unlink(self.path("ledger", tier, name))
+        discard(self.state, "ledger")
+
+    def sort_leftovers(self):
+        published = self.path("reports")
+        claimed, waiting = ({job_id_of(name) for name in os.listdir(self.path(directory))} for directory in ("claimed", "spool"))
+        for name in os.listdir(published):
+            if name.startswith(".") or (name.endswith(".running") and name[:32] in waiting):
+                os.unlink(os.path.join(published, name))
+            elif name.endswith(".running") and name[:32] not in claimed:
+                self.write_report(job_file_name("anonymous", name[:32], name[:32]), failed("interrupted"))
+                discard(published, name)
+
+    def unfinished(self, name):
+        return os.lstat(self.path("claimed", name)).st_size > 0 or os.path.lexists(self.marker(name))
+
     def recover(self):
+        self.sort_leftovers()
         claimed = self.path("claimed")
         for name in os.listdir(claimed):
-            if match := JOB_FILE.match(name):
-                self.write_report(match.group(2), failed("interrupted"), TIERS[int(match.group(1))])
-            discard(claimed, name)
-        for entry in os.scandir(self.path("reports")):
-            if (match := REPORT_FILE.match(entry.name)) and match.group(2) == "running":
-                if not any(os.path.lexists(self.path("spool", job_file_name(tier, match.group(1)))) for tier in TIERS):
-                    self.write_report(match.group(1), failed("interrupted"), "anonymous")
-                discard(self.path("reports"), entry.name)
-            elif entry.name.startswith("."):
-                os.unlink(entry.path)
+            if not JOB_FILE.match(name):
+                discard(claimed, name)
+            elif self.unfinished(name):
+                self.write_report(name, failed("interrupted"))
+                self.settle(name)
+
+    def settle(self, name):
+        make_entry(self.path("claimed"), name)
+        if not self.stopping:
+            discard(*os.path.split(self.marker(name)))
 
     def expire(self):
         cutoff = time.time() - self.limits["retention_hours"] * 3600
         for entry in os.scandir(self.path("reports")):
             if REPORT_FILE.match(entry.name) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
                 os.unlink(entry.path)
-        reports.drop_unlinked_unstored(self.state)
-        for tier in TIERS:
-            for entry in reports.ledger(self.state, tier):
-                if entry.stat(follow_symlinks=False).st_nlink < 2:
-                    os.unlink(entry.path)
+        for name in os.listdir(self.path("claimed")):
+            if not os.path.lexists(self.path("reports", f"{job_id_of(name)}.json")) and not self.unfinished(name):
+                discard(self.path("claimed"), name)
 
-    def claim(self):
+    def waiting(self):
         spool = self.path("spool")
         candidates = []
         for entry in os.scandir(spool):
@@ -239,19 +264,25 @@ class Launcher:
             if entry.name.startswith("."):
                 if modified < time.time() - STALE_TEMPORARY_SECONDS:
                     discard(spool, entry.name)
-            elif JOB_FILE.match(entry.name):
+            elif JOB_FILE.match(entry.name) and not os.path.lexists(self.path("claimed", entry.name)):
                 candidates.append((entry.name[0], modified, entry.name))
             else:
                 discard(spool, entry.name)
-        names = [name for _tier, _modified, name in sorted(candidates)[: self.limits["jobs_per_run"]]]
-        claimed = []
-        for name in names:
-            marker = self.path("reports", f"{name[2:34]}.running")
+        return [name for _tier, _modified, name in sorted(candidates)[: self.limits["jobs_per_run"]]]
+
+    def claim(self):
+        spool, claimed = self.path("spool"), []
+        for name in self.waiting():
+            if not reports.has_room(self.state, self.limits, name, reports.charge(self.limits, 0)):
+                print(f"launcher: job {job_id_of(name)} dropped, its submitter's share is full until a report expires; to give everybody more, set a higher limits.principal_percent", file=sys.stderr)
+                discard(spool, name)
+                continue
+            marker = self.marker(name)
             try:
                 with open(marker, "w", encoding="utf-8"):
                     os.chmod(marker, 0o644)
             except OSError as error:
-                print(f"launcher: job {name[2:34]} not claimed, no room for its marker ({error.strerror}); it stays queued", file=sys.stderr)
+                print(f"launcher: job {job_id_of(name)} not claimed, no room for its marker ({error.strerror}); it stays queued until a report expires, or set a higher limits.state_inodes", file=sys.stderr)
                 self.unstored = True
                 break
             os.rename(os.path.join(spool, name), self.path("claimed", name))
@@ -276,34 +307,30 @@ class Launcher:
     def run_job(self, name):
         if time.monotonic() > self.start_by:
             return self.defer(name)
-        tier, job_id = TIERS[int(name[0])], name[2:34]
         try:
-            if not os.path.lexists(self.path("reports", f"{job_id}.json")):
-                self.write_report(job_id, self.outcome(name, tier, job_id), tier)
+            if not os.path.lexists(self.path("reports", f"{job_id_of(name)}.json")):
+                self.write_report(name, self.outcome(name))
         except Exception:
-            self.write_report(job_id, failed("not checked"), tier)
+            self.write_report(name, failed("not checked"))
         finally:
-            discard(self.path("claimed"), name)
-            if not self.stopping:
-                discard(self.path("reports"), f"{job_id}.running")
+            self.settle(name)
 
     def defer(self, name):
-        job_id = name[2:34]
         with self.writer:
             requeued = name[0] != ANONYMOUS or queued(self.path("spool"), "anonymous") < self.limits["anonymous_queue"]
             if requeued:
                 os.rename(self.path("claimed", name), self.path("spool", name))
-        if not requeued:
-            self.write_report(job_id, failed("queue full"), "anonymous")
-            discard(self.path("claimed"), name)
-        discard(self.path("reports"), f"{job_id}.running")
+        if requeued:
+            return discard(*os.path.split(self.marker(name)))
+        self.write_report(name, failed("queue full"))
+        self.settle(name)
 
-    def outcome(self, name, tier, job_id):
+    def outcome(self, name):
         try:
             job = parse_job(self.read_claimed(name), self.limits["upload_bytes"])
-            discard(self.path("claimed"), name)
+            make_entry(self.path("claimed"), name)
             self.require_fresh_database()
-            with JobStorage(self, job_id, tier) as storage:
+            with JobStorage(self, job_id_of(name), TIERS[int(name[0])]) as storage:
                 commit = self.fetch(storage, job) if job["kind"] == "url" else self.prepare(storage, job)
                 return self.scan(storage, job, commit)
         except JobFailed as error:
@@ -409,51 +436,32 @@ class Launcher:
                 return {"updated": manifest["date"], "digest": manifest["digest"]}
         raise JobFailed("not checked")
 
-    def write_report(self, job_id, document, tier):
-        if not JOB_ID.match(job_id) or self.stopping:
+    def write_report(self, name, document):
+        if self.stopping:
             return
         size = len(json.dumps(document, sort_keys=True))
-        if size > self.limits["state_bytes"] // REPORT_SHARE:
-            document = failed("too large")
-            size = len(json.dumps(document, sort_keys=True))
         with self.writer:
-            self.publish(job_id, document, size, tier)
+            refusal = reports.refusal(self.state, self.limits, name, size)
+            self.publish(job_id_of(name), failed(refusal) if refusal else document)
 
-    def publish(self, job_id, document, size, tier):
+    def publish(self, job_id, document):
         final = self.path("reports", f"{job_id}.json")
         if os.path.lexists(final):
             return
         temporary = self.path("reports", f".{job_id}.{threading.get_ident()}.tmp")
         try:
-            if not self.has_room(size, tier):
-                document = failed("report storage full")
-                if not reports.has_inode(self.state, self.limits, tier):
-                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
             with open(temporary, "x", encoding="utf-8") as handle:
                 json.dump(document, handle, sort_keys=True)
             os.chmod(temporary, 0o644)
             with contextlib.suppress(FileExistsError):
                 os.link(temporary, final)
-            os.link(final, self.path("ledger", tier, f"{job_id}.json"))
         except OSError as error:
             print(f"launcher: job {job_id} report not stored ({error.strerror}), shown as not checked", file=sys.stderr)
             self.unstored = True
             with contextlib.suppress(OSError):
-                marker = self.path("reports", f"{job_id}.running")
-                try:
-                    if not os.path.lexists(final):
-                        reports.link_unstored(self.state, final)
-                except OSError:
-                    os.rename(marker, final)
-                else:
-                    os.unlink(marker)
-                if os.stat(final, follow_symlinks=False).st_ino != reports.unstored_inode(self.state):
-                    os.link(final, self.path("ledger", tier, f"{job_id}.json"))
+                os.rename(self.path("reports", f"{job_id}.running"), final)
         finally:
             discard(*os.path.split(temporary))
-
-    def has_room(self, size, tier):
-        return reports.has_room(self.state, self.limits, size, tier)
 
     def update_database(self):
         age = self.database_age()
@@ -471,7 +479,7 @@ def main(argv):
     with open(argv[1], encoding="utf-8") as handle:
         launcher = Launcher(json.load(handle))
     signal.signal(signal.SIGTERM, launcher.stop)
-    for startup in (launcher.reap, launcher.recover, launcher.require_runtime, launcher.expire):
+    for startup in (launcher.expire, launcher.reap, launcher.adopt_ledger, launcher.recover, launcher.require_runtime):
         startup()
     names = launcher.claim()
     with concurrent.futures.ThreadPoolExecutor(launcher.limits["concurrency"]) as pool:

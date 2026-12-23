@@ -30,6 +30,7 @@ def limits(**values):
         "per_host_hour": 100,
         "registered_per_user_hour": 100,
         "login_per_ip_hour": 100,
+        "logout_per_ip_hour": 100,
         "report_views_per_ip_hour": 100,
     }
     return {"rate_limits": {**base, **values}}

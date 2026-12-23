@@ -75,27 +75,41 @@ def written(function) -> set:
         receiver of `write_text` or `write_bytes` and the first argument of
         an `open` in a writing mode.
     """
-    return {target for node in ast.walk(function) if isinstance(node, ast.Call) for target in [write_target(node)] if target is not None}
+    return {ast.unparse(target) for target in write_targets(ast.walk(function), write_mode)}
 
 
-def write_target(call):
+def write_targets(nodes, writes) -> list:
+    """
+    Args:
+        nodes: Syntax nodes.
+        writes: The modes of an `open` that count, write_mode() or
+            replace_mode().
+
+    Returns:
+        The write_target() of every call among them that writes a path.
+    """
+    return [target for node in nodes if isinstance(node, ast.Call) for target in [write_target(node, writes)] if target is not None]
+
+
+def write_target(call, writes):
     """
     Args:
         call: A call node.
+        writes: As for write_targets().
 
     Returns:
-        The source text of the path it writes, or None for a call that
-        writes no path.
+        The expression of the path it writes, or None for a call that writes
+        no path.
     """
     func = call.func
     if isinstance(func, ast.Name):
-        return ast.unparse(call.args[0]) if func.id == "open" and call.args and write_mode(call) else None
+        return call.args[0] if func.id == "open" and call.args and writes(call) else None
     if not isinstance(func, ast.Attribute):
         return None
     if func.attr in WRITERS:
-        return ast.unparse(func.value)
-    if func.attr == "open" and write_mode(ast.Call(func, [func.value, *call.args], call.keywords)):
-        return ast.unparse(func.value)
+        return func.value
+    if func.attr == "open" and writes(ast.Call(func, [func.value, *call.args], call.keywords)):
+        return func.value
     return None
 
 

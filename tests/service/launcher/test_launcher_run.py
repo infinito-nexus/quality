@@ -2,6 +2,7 @@ import base64
 import errno
 import json
 import os
+import stat
 import sys
 import time
 
@@ -122,7 +123,8 @@ def test_image_not_from_job(harness):
 
 def test_spool_hostile_file(harness, tmp_path):
     target = tmp_path / "target"
-    target.write_text("canary-target", encoding="utf-8")
+    planted = json.dumps(text_job("canary-target"))
+    target.write_text(planted, encoding="utf-8")
     spool = harness.state / "spool"
     (spool / f"2-{ident(1)}.json").symlink_to(target)
     os.mkfifo(spool / f"2-{ident(2)}.json")
@@ -131,9 +133,11 @@ def test_spool_hostile_file(harness, tmp_path):
     harness.submit(5, text_job())
     harness.run()
     assert [harness.report(number)["status"] for number in range(1, 6)] == ["failed"] * 4 + ["done"]
-    assert target.read_text(encoding="utf-8") == "canary-target"
+    assert target.read_text(encoding="utf-8") == planted
     assert not any("canary" in (call["stdin"] or "") for call in harness.calls_made())
-    assert list(spool.iterdir()) == [] and list((harness.state / "claimed").iterdir()) == []
+    assert list(spool.iterdir()) == []
+    kept = [path.lstat() for path in (harness.state / "claimed").iterdir()]
+    assert [(stat.S_ISREG(info.st_mode), info.st_size, info.st_nlink) for info in kept] == [(True, 0, 1)] * 5
 
 
 @pytest.mark.parametrize("name", [f"2-{'A' * 32}.json", f"-2-{'a' * 32}.json", f"2-..{'a' * 30}.json", f"3-{'a' * 32}.json"])
@@ -152,6 +156,26 @@ def test_report_no_overwrite(harness):
     harness.run()
     assert harness.report(1) == {"status": "done", "sentinel": True}
     assert harness.runs() == []
+
+
+def test_a_job_file_named_like_a_kept_entry_stops_no_other_job(harness):
+    harness.submit(1, text_job())
+    harness.run()
+    (harness.state / "spool" / f"2-{ident(1)}.json").mkdir()
+    harness.submit(2, text_job())
+    assert harness.run() == 0
+    assert harness.report(1)["status"] == "done" and harness.report(2)["status"] == "done"
+    assert list((harness.state / "spool").iterdir()) == []
+
+
+def test_reports_expire_while_no_job_may_run(harness):
+    harness.config.update(runtime="runsc")
+    old = harness.state / "reports" / f"{ident(1)}.json"
+    old.write_text("{}", encoding="utf-8")
+    os.utime(old, (0, 0))
+    with pytest.raises(SystemExit):
+        harness.run()
+    assert not old.exists()
 
 
 def test_poison_job_isolated(harness):
@@ -198,6 +222,19 @@ def test_claimed_jobs_show_as_running(harness):
     assert len(launcher.Launcher(harness.config).claim()) == 3
     assert list((harness.state / "spool").iterdir()) == []
     assert sorted(path.name for path in (harness.state / "reports").iterdir()) == [f"{ident(n)}.running" for n in (1, 2, 3)]
+
+
+def test_a_submission_is_gone_from_the_claimed_file_before_its_first_step(harness, monkeypatch):
+    sizes, storage = [], launcher.JobStorage
+
+    def watched(*details):
+        sizes.extend(path.stat().st_size for path in (harness.state / "claimed").iterdir())
+        return storage(*details)
+
+    monkeypatch.setattr(launcher, "JobStorage", watched)
+    harness.submit(1, text_job())
+    harness.run()
+    assert sizes == [0] and harness.report(1)["status"] == "done"
 
 
 def test_launcher_recovers(harness):

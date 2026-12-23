@@ -125,6 +125,9 @@ settings:
     private: opt-in
     read: {path: /private-vulnerability-reporting, field: [enabled], value: true}
     enable: {method: PUT, path: /private-vulnerability-reporting}
+auto_merge:
+  label: operator-approved
+  operator: kevinveenbirkenbach
 pull_request:
   branch: chore/quality-bot-baseline
   title: "chore(github): add the quality bot baseline"

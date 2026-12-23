@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -191,6 +192,10 @@ class Repo:
     def head(self) -> str | None:
         result = self._capture("rev-parse", "--quiet", "--verify", "HEAD^{commit}")
         return result.stdout.decode("ascii").strip() if result.code == 0 else None
+
+    def branch(self) -> str | None:
+        result = self._capture("symbolic-ref", "--quiet", "HEAD")
+        return result.stdout.decode("utf-8", "replace").strip().removeprefix("refs/heads/") if result.code == 0 else None
 
     def merge_head(self) -> str | None:
         result = self._capture("rev-parse", "--quiet", "--verify", "MERGE_HEAD^{commit}")
@@ -442,22 +447,32 @@ class Repo:
 
 
 def copy_one_blob(stream, oid: str, destinations: list) -> None:
+    """
+    Args:
+        stream: The output of `git cat-file --batch` at the start of a blob.
+        oid: Object ID of that blob.
+        destinations: Paths to write it to. The first is written from the
+            stream and copied to the others one by one, so many equal files
+            never exhaust the open file limit.
+
+    Raises:
+        QualityError: The stream holds another object or ends early.
+    """
     fields = stream.readline().decode("ascii", "replace").split(" ")
     if len(fields) != 3 or fields[0] != oid:
         raise QualityError("git cat-file ended before delivering every blob")
-    outputs = [create_exclusive(path) for path in destinations]
-    try:
+    first, *others = destinations
+    with create_exclusive(first) as output:
         remaining = int(fields[2])
         while remaining:
             chunk = stream.read(min(remaining, COPY_CHUNK))
             if not chunk:
                 raise QualityError("git cat-file ended inside a blob")
             remaining -= len(chunk)
-            for output in outputs:
-                output.write(chunk)
-    finally:
-        for output in outputs:
-            output.close()
+            output.write(chunk)
+    for path in others:
+        with first.open("rb") as source, create_exclusive(path) as output:
+            shutil.copyfileobj(source, output, COPY_CHUNK)
     stream.read(1)
 
 

@@ -4,36 +4,113 @@ from re import _constants as sre
 
 CHARACTERS = (sre.LITERAL, sre.NOT_LITERAL, sre.ANY, sre.IN)
 REPEATS = (sre.MAX_REPEAT, sre.MIN_REPEAT)
+STARTS = (sre.AT_BEGINNING, sre.AT_BEGINNING_STRING)
+KEPT_PROGRAMS = 256
 
 
 class Unsupported(ValueError):
     pass
 
 
-def searches(pattern: str, text: str, cap: int) -> bool:
+class Overworked(ValueError):
+    pass
+
+
+class Automaton:
     """
     Args:
-        pattern: A regex program() accepts under the cap.
+        patterns: Regexes program() accepts under the cap, searched for in one
+            pass.
+        cap: Most steps one pattern may expand to, as program() takes it.
+        work: Most steps the automaton may compute in its life.
+
+    Raises:
+        Overworked: The patterns alone expand to more steps than `work`.
+    """
+
+    def __init__(self, patterns: tuple, cap: int, work: int):
+        self.steps = []
+        self.starts = []
+        self.owners = {}
+        self.moves = {}
+        self.states = {}
+        self.left = work
+        for number, pattern in enumerate(patterns):
+            steps = program(pattern, cap)
+            self.spend(len(steps))
+            self.starts.append(len(self.steps))
+            self.steps += shifted(steps, len(self.steps))
+            self.owners[len(self.steps) - 1] = number
+        self.loose = [start for start in self.starts if self.steps[start][0] != "start"]
+
+    def spend(self, steps: int) -> None:
+        self.left -= steps
+        if self.left < 0:
+            raise Overworked
+
+    def matches(self, text: str) -> frozenset:
+        """
+        Args:
+            text: The text searched.
+
+        Returns:
+            The position of each pattern re.search() finds in the text,
+            decided by stepping every thread of every pattern at once. A step
+            taken before from the same threads over the same character is
+            looked up, so what counts against `work` is what is new.
+
+        Raises:
+            Overworked: The automaton computed more than `work` steps.
+        """
+        threads = frozenset()
+        found = frozenset()
+        for index in range(len(text) + 1):
+            if len(found) == len(self.starts) or (index and not threads and not self.loose):
+                break
+            key = (threads, *surroundings(text, index))
+            if key not in self.moves:
+                self.moves[key] = self.moved(threads, text, index)
+            threads, closed = self.moves[key]
+            found |= closed
+        return found
+
+    def moved(self, threads: frozenset, text: str, index: int) -> tuple:
+        reached, visited = closure(self.steps, [*threads, *(self.loose if index else self.starts)], text, index)
+        self.spend(visited)
+        closed = frozenset(self.owners[step] for step in reached if step in self.owners)
+        passed = frozenset(step + 1 for step in reached if step not in self.owners and self.steps[step][1].match(text, index))
+        return self.states.setdefault(passed, passed), closed
+
+
+def surroundings(text: str, index: int) -> tuple:
+    """
+    Args:
         text: The text searched.
-        cap: Most steps the pattern may expand to, as program() takes it.
+        index: A position in it, its end included.
 
     Returns:
-        Whether re.search(pattern, text) finds a match, decided by stepping
-        every thread at once, so the time is linear in the text's length
-        whatever the pattern's nesting.
+        All that decides an anchor or a character test there: the kind of the
+        character before it, the character itself, and whether that is the
+        line break ending the text.
     """
-    steps = program(pattern, cap)
-    final = len(steps) - 1
-    threads = []
-    for index in range(len(text) + 1):
-        reached = closure(steps, [*threads, 0], text, index)
-        if final in reached:
-            return True
-        threads = [step + 1 for step in reached if step != final and steps[step][1].match(text, index)]
-    return False
+    before = text[index - 1] if index else None
+    kind = before if before in (None, "\n") else (before.isalnum() or before == "_", before.isascii())
+    here = text[index] if index < len(text) else None
+    return kind, here, here == "\n" and index == len(text) - 1
 
 
-def closure(steps: tuple, starts: list, text: str, index: int) -> set:
+def closure(steps: list, starts: list, text: str, index: int) -> tuple:
+    """
+    Args:
+        steps: The steps of an Automaton.
+        starts: The steps its threads stand on.
+        text: The text searched.
+        index: The position in it.
+
+    Returns:
+        The character and match steps they reach without consuming anything,
+        and how many steps that took.
+    """
     seen = set()
     reached = set()
     pending = list(starts)
@@ -43,19 +120,29 @@ def closure(steps: tuple, starts: list, text: str, index: int) -> set:
             continue
         seen.add(step)
         kind, *operands = steps[step]
-        if kind == "fork":
+        if kind in ("fork", "jump"):
             pending.extend(operands)
-        elif kind == "jump":
-            pending.append(operands[0])
-        elif kind == "assert":
+        elif kind in ("start", "assert"):
             if operands[0].match(text, index) is not None:
                 pending.append(step + 1)
         else:
             reached.add(step)
-    return reached
+    return reached, len(seen)
 
 
-@functools.cache
+def shifted(steps, offset: int) -> list:
+    """
+    Args:
+        steps: Steps whose fork and jump targets count from their first.
+        offset: Where they are placed.
+
+    Returns:
+        The steps with those targets moved by the offset.
+    """
+    return [(step[0], *(target + offset for target in step[1:])) if step[0] in ("fork", "jump") else step for step in steps]
+
+
+@functools.lru_cache(maxsize=KEPT_PROGRAMS)
 def program(pattern: str, cap: int) -> tuple:
     """
     Args:
@@ -64,8 +151,9 @@ def program(pattern: str, cap: int) -> tuple:
             comments.yml.
 
     Returns:
-        Its steps: `char` and `assert` steps holding a one-item compiled
-        regex, `fork` and `jump` steps, and a closing `match` step.
+        Its steps: `char`, `start` and `assert` steps holding a one-item
+        compiled regex, a `start` one matching nowhere but at the start of
+        the text, `fork` and `jump` steps, and a closing `match` step.
 
     Raises:
         Unsupported: The pattern does not compile, uses a construct Rust's
@@ -105,7 +193,8 @@ def emit(items, state, flags: int, steps: list) -> None:
         if op in CHARACTERS:
             steps.append(("char", single(op, operand, state, flags)))
         elif op == sre.AT:
-            steps.append(("assert", single(op, operand, state, flags)))
+            start = operand in STARTS and (operand == sre.AT_BEGINNING_STRING or not flags & sre.SRE_FLAG_MULTILINE)
+            steps.append(("start" if start else "assert", single(op, operand, state, flags)))
         elif op == sre.SUBPATTERN:
             emit(operand[3], state, (flags | operand[1]) & ~operand[2], steps)
         elif op == sre.BRANCH:
@@ -138,19 +227,17 @@ def branch(alternatives: list, state, flags: int, steps: list) -> None:
 
 def repeat(operand: tuple, state, flags: int, steps: list) -> None:
     low, high, item = operand
+    body = []
+    emit(item, state, flags, body)
     for _ in range(low):
-        emit(item, state, flags, steps)
+        steps.extend(shifted(body, len(steps)))
     if high == sre.MAXREPEAT:
         fork = len(steps)
-        steps.append(None)
-        emit(item, state, flags, steps)
+        steps.append(("fork", fork + 1, fork + len(body) + 2))
+        steps.extend(shifted(body, fork + 1))
         steps.append(("jump", fork))
-        steps[fork] = ("fork", fork + 1, len(steps))
         return
-    forks = []
+    end = len(steps) + (high - low) * (len(body) + 1)
     for _ in range(high - low):
-        forks.append(len(steps))
-        steps.append(None)
-        emit(item, state, flags, steps)
-    for fork in forks:
-        steps[fork] = ("fork", fork + 1, len(steps))
+        steps.append(("fork", len(steps) + 1, end))
+        steps.extend(shifted(body, len(steps)))

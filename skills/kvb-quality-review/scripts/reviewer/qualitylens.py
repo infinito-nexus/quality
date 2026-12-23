@@ -1,15 +1,17 @@
 import hashlib
+import os
 from dataclasses import replace
 from pathlib import Path
 
 from quality import QualityError, __version__
 from quality.agent.scratch import Scratch
 from quality.modes import FAST, Options, check, check_base, open_session, tier_of
-from quality.optout import TOOL_OFF
-from quality.report import architecture_of, legal_of, public_finding
+from quality.online.outcome import online_outcome, prepared
+from quality.optout import ONLINE, TOOL_OFF
+from quality.report import architecture_of, legal_of, public_finding, ux_of
 from quality.ruledata import RuleData
 
-from . import ledger
+from . import judgement, ledger
 from .document import Result, failed, skipped
 from .options import ALL, BASE, RANGE, STAGED, Request
 from .target import HEAD, Change, PinnedRepo, blob_text, finding_blobs
@@ -18,14 +20,18 @@ QUALITY = "quality"
 DEEP = "quality-deep"
 LEGAL = "legal"
 ARCHITECTURE = "architecture"
-LENSES = (QUALITY, LEGAL, ARCHITECTURE)
-LEDGER_LENSES = (LEGAL, ARCHITECTURE)
+UX = judgement.UX
+UX_JUDGEMENT = "ux-judgement"
+LENSES = (QUALITY, LEGAL, ARCHITECTURE, UX)
+LEDGER_LENSES = (LEGAL, ARCHITECTURE, UX)
 CHECK_MODES = {STAGED: "staged", ALL: "all", BASE: "base", RANGE: "base"}
 DATABASE_NOTE = "vulnerability database:"
 NOT_COVERED = "not_covered: "
 UNCHECKED_MARK = "~"
 DIGEST_LENGTH = 16
 STAGED_DEEP = "quality check --staged runs the fast tier only"
+OUTSIDE_UX = "the change touches no page and no line that speaks to a person"
+NOT_JUDGED = "a judgement, not a measurement: judge by ux.md beside SKILL.md and pass the answer with --ux-judgement"
 NO_DATABASE = "the deep tier needs a vulnerability database: pass --db <dir>"
 
 
@@ -60,10 +66,10 @@ def options_of(request: Request, change: Change, data: RuleData, deep: bool) -> 
 
     Returns:
         The options of `quality check`: --base and --range check from the
-        merge base, and without the deep tier a diff or --all run selects the
-        fast tier's rules, so it needs no database.
+        merge base, and without the deep tier a diff or --all run leaves its
+        rules out, so it needs no database.
     """
-    fast = None if deep or request.mode == STAGED else [rule.id for rule in data.rules if tier_of(rule) == FAST]
+    fast = None if deep or request.mode == STAGED else [rule.id for rule in data.rules if tier_of(rule) in (FAST, ONLINE)]
     return Options(CHECK_MODES[request.mode], change.base, None, request.db, False, change.repo.root, None, fast, False)
 
 
@@ -74,8 +80,21 @@ def outcome_of(options: Options, pin: str | None):
         pin: The end of a --range, or None.
 
     Returns:
-        The outcome of `quality check`, for a --range that of `--base` with
-        HEAD pinned to the range end.
+        The outcome of `quality check` without --online: no request leaves,
+        and each rule that needs one is noted as not_covered.
+    """
+    return online_outcome(checked(options, pin), prepared(False, options, os.environ))
+
+
+def checked(options: Options, pin: str | None):
+    """
+    Args:
+        options: The options of `quality check`.
+        pin: The end of a --range, or None.
+
+    Returns:
+        The outcome of `check()`, for a --range that of `--base` with HEAD
+        pinned to the range end.
     """
     if pin is None:
         return check(options)
@@ -86,10 +105,22 @@ def outcome_of(options: Options, pin: str | None):
         return replace(outcome, notes=[*outcome.notes, *moved.notes])
 
 
-def lens_of(rule) -> str:
-    if rule.legal:
+def lens_of(hit, interface: frozenset | None) -> str:
+    """
+    Args:
+        hit: Internal finding of quality check.
+        interface: The changed files inside the scope of the UX score, None
+            for --all.
+
+    Returns:
+        The lens of the weight its rule carries; a UX finding outside the
+        scope, as in a test, belongs to quality.
+    """
+    if hit.rule.legal:
         return LEGAL
-    return ARCHITECTURE if rule.architecture else QUALITY
+    if hit.rule.ux and (interface is None or hit.path in interface):
+        return UX
+    return ARCHITECTURE if hit.rule.architecture else QUALITY
 
 
 def message_of(item: dict) -> str:
@@ -98,11 +129,12 @@ def message_of(item: dict) -> str:
     return f"{item['summary']}{value}{principle}"
 
 
-def finding_of(hit, blobs: dict) -> dict:
+def finding_of(hit, blobs: dict, interface: frozenset | None) -> dict:
     """
     Args:
         hit: Internal finding of quality check.
         blobs: (path, commit) to blob hash.
+        interface: As lens_of() takes it.
 
     Returns:
         The review finding; its message is the rule's summary, never the
@@ -110,7 +142,7 @@ def finding_of(hit, blobs: dict) -> dict:
     """
     item = public_finding(hit)
     return {
-        "lens": lens_of(hit.rule),
+        "lens": lens_of(hit, interface),
         "rule": item["rule"],
         "severity": item["severity"],
         "path": item["path"],
@@ -122,17 +154,18 @@ def finding_of(hit, blobs: dict) -> dict:
     }
 
 
-def accepted_out(change: Change, pairs: list) -> list:
+def accepted_out(change: Change, pairs: list, revision: str) -> list:
     """
     Args:
         change: The reviewed change.
         pairs: (hit, review finding) of every finding.
+        revision: The commit the findings come from.
 
     Returns:
-        The pairs without the legal and architecture findings a row of the
+        The pairs without the legal, architecture and UX findings a row of the
         shared accepted-findings ledger accepts.
     """
-    reviewed = ledger.rows(change.repo.root, HEAD if change.pin is None else change.pin)
+    reviewed = ledger.rows(change.repo.root, revision)
     bound = [index for index, (_hit, item) in enumerate(pairs) if item["lens"] in LEDGER_LENSES]
     items = [pairs[index][1] for index in bound]
     flags = ledger.kept(items, ledger_texts(change, items, reviewed), reviewed)
@@ -192,27 +225,30 @@ def quality_results(request: Request, change: Change, data: RuleData, rules: Pat
 
     Returns:
         The results of the lenses quality check fills: quality, its deep
-        tier, legal and architecture. A failing check is a tool error of
+        tier, legal, architecture and UX. A failing check is a tool error of
         each; rules it left pending are one of the quality lens.
     """
     reason = deep_reason(request)
     deep = reason is None
     tier = [] if deep else [skipped(DEEP, reason)]
     try:
+        revision = change.repo.head() or HEAD
         outcome = outcome_of(options_of(request, change, data, deep), change.pin)
-        pairs = reviewed_pairs(request, change, outcome)
+        pairs = reviewed_pairs(request, change, outcome, revision)
     except QualityError as error:
         return [failed(lens, f"quality check: {error}") for lens in LENSES + ((DEEP,) if deep else ())] + tier
     version = version_of(rules_digest(rules), outcome, deep)
-    return lens_results(outcome, pairs, version) + ([Result(DEEP, version, [], {}, None, None)] if deep else tier)
+    checked = lens_results(outcome, pairs, version) + ux_results(request, change, outcome, pairs, version)
+    return checked + ([Result(DEEP, version, [], {}, None, None)] if deep else tier)
 
 
-def reviewed_pairs(request: Request, change: Change, outcome) -> list:
+def reviewed_pairs(request: Request, change: Change, outcome, revision: str) -> list:
     """
     Args:
         request: The parsed command line.
         change: The reviewed change.
         outcome: The outcome of `quality check`.
+        revision: The commit its findings come from, read before it ran.
 
     Returns:
         (hit, review finding) of every finding inside --path that no row of
@@ -220,7 +256,7 @@ def reviewed_pairs(request: Request, change: Change, outcome) -> list:
     """
     hits = [hit for hit in outcome.findings if request.covers(hit.path)]
     blobs = finding_blobs(change, hits)
-    return accepted_out(change, [(hit, finding_of(hit, blobs)) for hit in hits])
+    return accepted_out(change, [(hit, finding_of(hit, blobs, outcome.interface)) for hit in hits], revision)
 
 
 def lens_results(outcome, pairs: list, version: str) -> list:
@@ -244,6 +280,37 @@ def lens_results(outcome, pairs: list, version: str) -> list:
         Result(ARCHITECTURE, version, grouped[ARCHITECTURE], {ARCHITECTURE: scores[ARCHITECTURE]}, None, None),
         *uncovered_rules(outcome.notes),
     ]
+
+
+def ux_results(request: Request, change: Change, outcome, pairs: list, version: str) -> list:
+    """
+    Args:
+        request: The parsed command line.
+        change: The reviewed change.
+        outcome: The outcome of `quality check`.
+        pairs: Its (hit, review finding) pairs left after --path and the ledger.
+        version: Version of quality and its rule set.
+
+    Returns:
+        The result of the UX lens, skipped for a change outside the scope of
+        the UX score. An answer to ux.md joins its findings and marks the
+        value, past the ledger: a judged rule is a category, so an accepted
+        row would hide another fault of the same line. An answer that is
+        refused is a tool error of this lens, and a missing one is named.
+    """
+    found = [item for _hit, item in pairs if item["lens"] == UX]
+    if outcome.interface is None:
+        return [Result(UX, version, found, {UX: None}, None, None)]
+    scope = frozenset(filter(request.covers, outcome.interface))
+    try:
+        judged = judgement.read(request.judgement, change, scope)
+    except QualityError as error:
+        return [replace(failed(UX, f"--ux-judgement: {error}"), findings=found)]
+    if not scope:
+        return [skipped(UX, OUTSIDE_UX)]
+    measured = ux_of([hit for hit, _item in pairs], scope)
+    unjudged = [skipped(UX_JUDGEMENT, NOT_JUDGED)] if request.judgement is None else []
+    return [Result(UX, version, found + judged, {UX: judgement.value_of(measured, judged)}, None, None), *unjudged]
 
 
 def uncovered_rules(notes: list) -> list:

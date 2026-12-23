@@ -1,0 +1,16 @@
+{
+	"permissions": {
+		"allow": ["Bash(ls)", "Read"],
+		"deny": [
+			"Read(b)",
+			"Read(c)",
+			"Read(a)",
+			"Edit"
+		]
+	},
+	"sandbox": {"network": {"allowedDomains": [
+		"pypi.org",
+		"github.com"
+	]}},
+	"hooks": ["b", "a"]
+}

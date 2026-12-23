@@ -1,0 +1,32 @@
+name: Build
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build
+      good:
+        description: 🏷️ Tag to build
+  workflow_call:
+    inputs:
+      wired:
+        description: Read by no person
+jobs:
+  build:
+    name: 🔧 Build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 1️⃣ First
+        run: make first
+      - name: 2 Second
+        run: make second
+      - name: "🧪 This name takes exactly eighty characters, which is what a line of a log holds"
+        run: make third
+      - name: "🧪 This name takes eighty-one characters, which is one more than a log line allows"
+        run: make fourth
+      - uses: actions/checkout@v5
+        with:
+          name: artifact
+  "test":
+    name: test
+    runs-on: ubuntu-24.04
+    steps: []

@@ -61,10 +61,13 @@ def vulnerability_database():
 
 @pytest.fixture
 def target(tmp_path, request):
-    deep = request.node.get_closest_marker("deep") is not None
-    if deep:
-        request.getfixturevalue("vulnerability_database")
-    return Target.create(tmp_path / "repo", deep)
+    deep = request.node.get_closest_marker("deep")
+    if deep is None:
+        return Target.create(tmp_path / "repo")
+    request.getfixturevalue("vulnerability_database")
+    created = Target.create(tmp_path / "repo", True)
+    created.deep_tools = deep.args
+    return created
 
 
 @pytest.fixture(params=["staged", "base"])

@@ -1,0 +1,98 @@
+### output at the end
+x="$HEAD"
+echo "sha=$x" >> "$GITHUB_OUTPUT"
+### output of a stage
+{
+  echo "sha=$HEAD"
+} | tee -a "$GITHUB_OUTPUT"
+### output of a stage in front of others
+echo "sha=$HEAD" | tee -a "$GITHUB_OUTPUT" | cat
+### output in one branch
+if maybe 2; then
+  echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+fi
+### output in a second test
+if maybe 2; then
+  true
+elif echo "sha=$HEAD" >> "$GITHUB_OUTPUT"; then
+  true
+fi
+### output at the end of a chain
+maybe 2 && echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+true
+### output behind a quiet exit
+maybe 2 || exit 0
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+### output behind a loud exit
+maybe 2 || exit 1
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+### output behind a return
+f() {
+  maybe 2 || return 0
+  echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+}
+f
+### output behind a function that returns
+f() { maybe 2 || return 0; }
+f
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+### output of a function that may run
+f() { echo "sha=$HEAD" >> "$GITHUB_OUTPUT"; }
+maybe 2 && f
+true
+### output of a function that a trap calls
+f() { echo "sha=other" >> "$GITHUB_OUTPUT"; }
+trap f ERR
+maybe 2
+true
+### output of a function whose caller redirects it
+f() {
+  echo "looking for it" >&2
+  echo "sha=$HEAD"
+}
+f >> "$GITHUB_OUTPUT"
+### output of a file under two numbers
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT" 2>&1
+### output that goes elsewhere
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT" > /dev/null
+### output of a block that prints elsewhere
+{
+  echo "sha=other" > /dev/null
+  echo "sha=$HEAD" >&1
+} >> "$GITHUB_OUTPUT"
+### output of a block that keeps what a substitution prints
+{
+  x=$(echo "sha=other")
+  echo "sha=$HEAD"
+} >> "$GITHUB_OUTPUT"
+### output in a default
+y=
+if maybe 2; then y=a; fi
+echo "${y:-$(echo "sha=$HEAD" >> "$GITHUB_OUTPUT")}"
+### output that a tee adds nothing to
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+true | tee -a "$GITHUB_OUTPUT"
+### output of a here-document
+tee -a "$GITHUB_OUTPUT" << END
+sha=$HEAD
+END
+### output over another one
+echo "sha=other" >> "$GITHUB_OUTPUT"
+if maybe 2; then
+  echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+fi
+### output over an emptied one
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+if maybe 2; then
+  : > "$GITHUB_OUTPUT"
+fi
+### output emptied by a tee
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+if maybe 2; then
+  : | tee "$GITHUB_OUTPUT"
+fi
+### output that empties nothing
+echo "sha=$HEAD" | tee "$GITHUB_OUTPUT"
+### output that is read again
+echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+cat "$GITHUB_OUTPUT"

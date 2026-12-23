@@ -7,6 +7,15 @@ ruff:
     - pyproject.toml
     - ruff.toml
     - .ruff.toml
+own-ruff:
+  binary: ruff
+  timeout: 120
+  memory_mib: [50, 5]
+  exit_codes: [0, 1, 2]
+  loads:
+    - pyproject.toml
+    - ruff.toml
+    - .ruff.toml
 rg:
   timeout: 60
   memory_mib: [60, 5]
@@ -115,7 +124,7 @@ osv-scanner:
   memory_mib: [250, 10]
   exit_codes: [0, 1]
   database: true
-  ecosystems: [PyPI, npm, Go, crates.io, RubyGems, Packagist, Debian, Alpine, Ubuntu]
+  ecosystems: [PyPI, npm, Go, crates.io, RubyGems, Packagist, Maven, Debian, Alpine, Ubuntu]
   offline_url: https://osv-vulnerabilities.storage.googleapis.com/{ecosystem}/all.zip
   offline_path: osv-scalibr/{ecosystem}/all.zip
   update_timeout: 1800

@@ -20,6 +20,7 @@ class Request:
         paths: The --path files, relative to the repository root; empty
             for every file.
         db: The --db directory, or None.
+        judgement: The --ux-judgement file, or None.
         measure: True with --measure.
         command: The command the performance lens measures, given after
             `--`; empty without --measure.
@@ -31,6 +32,7 @@ class Request:
     end: str | None
     paths: tuple
     db: str | None
+    judgement: str | None
     measure: bool
     command: tuple
 
@@ -59,6 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--all", action="store_true", dest="whole")
     parser.add_argument("--path", action="append", metavar="FILE", dest="paths")
     parser.add_argument("--db", metavar="DIR")
+    parser.add_argument("--ux-judgement", metavar="FILE", dest="judgement")
     parser.add_argument("--measure", action="store_true")
     parser.add_argument("--json", action="store_true", dest="as_json")
     parser.add_argument("command", nargs="*", metavar="-- COMMAND")
@@ -105,6 +108,17 @@ def repository_path(parser: argparse.ArgumentParser, text: str) -> str:
     return path.as_posix()
 
 
+def refuse_combinations(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if not args.as_json:
+        parser.error("--json is required: review.py prints JSON only")
+    if args.whole and args.judgement is not None:
+        parser.error("--ux-judgement judges a change: use --staged, --base or --range instead of --all")
+    if args.measure and not args.command:
+        parser.error("--measure needs the command to measure after --")
+    if args.command and not args.measure:
+        parser.error("a command after -- needs --measure")
+
+
 def parse(argv: list) -> Request:
     """
     Args:
@@ -112,17 +126,12 @@ def parse(argv: list) -> Request:
 
     Returns:
         The request. Usage errors exit 2: no mode or two, an unknown option,
-        a missing --json, --measure without a command after `--` or a
+        a missing --json, --ux-judgement with --all, --measure without a command after `--` or a
         command without --measure.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
-    if not args.as_json:
-        parser.error("--json is required: review.py prints JSON only")
-    if args.measure and not args.command:
-        parser.error("--measure needs the command to measure after --")
-    if args.command and not args.measure:
-        parser.error("a command after -- needs --measure")
+    refuse_combinations(parser, args)
     ref, end = (args.base, None) if args.span is None else split_range(parser, args.span)
     paths = tuple(dict.fromkeys(repository_path(parser, text) for text in args.paths or ()))
-    return Request(args.repo, mode_of(args), ref, end, paths, args.db, args.measure, tuple(args.command))
+    return Request(args.repo, mode_of(args), ref, end, paths, args.db, args.judgement, args.measure, tuple(args.command))

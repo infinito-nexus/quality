@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import importlib.util
 import os
 import shutil
@@ -17,6 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-quality-security" / "scripts"
 SECURITY = SCRIPTS / "security.py"
 SOURCE = REPO_ROOT / "src"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+CACHE = "__pycache__"
 GIT_DIR = os.path.dirname(shutil.which("git"))
 PLACEHOLDER = "placeholder-value-never-shown"
 BASE = "class RuleBasedScanner:\n    MAX_RULE_SCAN_LINES = {lines}\n"
@@ -88,6 +91,14 @@ def launch() -> ModuleType:
     return module
 
 
+def headline(result: subprocess.CompletedProcess) -> str:
+    """
+    Returns:
+        The first line a scan printed, above those of its open findings.
+    """
+    return result.stdout.partition("\n")[0] + "\n"
+
+
 class SecurityCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -97,13 +108,15 @@ class SecurityCase(unittest.TestCase):
         self.bin = venv / "bin"
         self.bin.mkdir(parents=True)
         real = Path(sys.executable).resolve()
-        (self.bin / "python").symlink_to(real)
+        for name in ("python", "python3"):
+            (self.bin / name).symlink_to(real)
         (venv / "pyvenv.cfg").write_text(f"home = {real.parent}\ninclude-system-site-packages = false\n", encoding="utf-8")
         version = f"python{sys.version_info.major}.{sys.version_info.minor}"
         self.package = venv / "lib" / version / "site-packages" / "medusa"
         self.limits(SIZE, LINES, KNOB_TIMEOUT)
         (self.package / "__init__.py").write_text("", encoding="utf-8")
         (self.package / "config.py").write_text(CONFIG, encoding="utf-8")
+        shutil.copyfile(FIXTURES / "entry.py", self.package / "__main__.py")
         self.medusa = self.bin / "medusa"
         self.install_medusa(str(self.bin / "python"))
         self.repo = self.base / "repo"
@@ -147,6 +160,31 @@ class SecurityCase(unittest.TestCase):
         source = (STUBS / "python" / "medusa.py").read_text(encoding="utf-8")
         self.medusa.write_text(f"#!{interpreter} -E\n" + source, encoding="utf-8")
         self.medusa.chmod(0o755)
+
+    def sealed(self) -> str:
+        """
+        Returns:
+            The sha256 of what sha256sum prints for every file of the fake
+            medusa's package, sorted by name, the interpreter's caches left
+            out.
+        """
+        files = {path.relative_to(self.package).as_posix(): path for path in self.package.rglob("*") if path.is_file() and CACHE not in path.parts}
+        lines = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {name}\n" for name, path in sorted(files.items()))
+        return hashlib.sha256(lines.encode()).hexdigest()
+
+    def planted(self, name: str) -> Path:
+        """
+        Args:
+            name: the fixture to install as a medusa script.
+
+        Returns:
+            A folder of its own that holds it, for the front of PATH.
+        """
+        folder = self.base / "planted"
+        folder.mkdir()
+        shutil.copyfile(FIXTURES / name, folder / "medusa")
+        (folder / "medusa").chmod(0o755)
+        return folder
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", *args], cwd=self.repo, env=self.env, capture_output=True, check=True)

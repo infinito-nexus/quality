@@ -8,6 +8,7 @@ import stat
 import sys
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -263,14 +264,17 @@ def tree_digest(root: Path) -> str:
 
     Returns:
         One sha256 over the path and content digest of every file below the
-        content directories.
+        content directories. The files are hashed side by side and joined in
+        their order.
 
     Raises:
         QualityError: The bundle holds a link or a special file.
     """
+    files = content_files(root)
     outer = hashlib.sha256()
-    for path in content_files(root):
-        outer.update(f"{file_digest(path)}  {path.relative_to(root).as_posix()}\n".encode())
+    with ThreadPoolExecutor() as pool:
+        for path, content in zip(files, pool.map(file_digest, files), strict=True):
+            outer.update(f"{content}  {path.relative_to(root).as_posix()}\n".encode())
     return f"sha256:{outer.hexdigest()}"
 
 

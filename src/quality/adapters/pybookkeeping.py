@@ -119,6 +119,7 @@ class Body:
         self.enclosing = {}
         self.inside = {}
         self.inner = {}
+        self.refills = {}
 
     @cached_property
     def loads(self) -> list:
@@ -190,6 +191,19 @@ class Body:
             Those of them the body reads below that line.
         """
         return {name for name in names if read_below(self.last, name, line)}
+
+    def refilled(self, body: list) -> frozenset:
+        """
+        Args:
+            body: Body of an `if` in the function body.
+
+        Returns:
+            See refills(), computed once however many comparisons the test
+            of the `if` holds.
+        """
+        if id(body) not in self.refills:
+            self.refills[id(body)] = refills(body, self)
+        return self.refills[id(body)]
 
 
 def last_lines(nodes) -> dict:
@@ -281,69 +295,71 @@ def own_nodes(statements: list) -> list:
     return found
 
 
-def refills(body: list, name: str, index: Body) -> bool:
+def refills(body: list, index: Body) -> frozenset:
     """
     Args:
         body: Body of an `if`.
-        name: A sentinel its test checks for None.
         index: The function body holding the `if`.
 
     Returns:
-        True where the body, through nested `if`s, fills the sentinel and
-        otherwise only fresh helpers a nested `if` test reads and nothing
-        below reads, and below the body the sentinel is read only against
-        None and its labels only in message f-strings, so the test only
-        decides whether a later alternative may fill it.
+        The sentinels a None test of that `if` may check without stating
+        what a text holds: names the body, through nested `if`s, fills, while
+        it otherwise fills only fresh helpers a nested `if` test reads and
+        nothing below reads, and which quiet_below() keeps, so the test only
+        decides whether a later alternative may fill them.
     """
     nodes = [node for statement in body for node in ast.walk(statement) if isinstance(node, ast.stmt)]
     if not all(isinstance(node, (ast.Assign, ast.If, ast.Pass)) for node in nodes):
-        return False
+        return frozenset()
     line = body[-1].end_lineno
-    filled = [node for node in nodes if isinstance(node, ast.Assign)]
-    if not assigns_only(filled, name, tested_names(nodes) - index.read_after(line, tested_names(nodes))):
-        return False
-    return quiet_below(index, line, name, labels_of(filled, name))
+    assigned = [node for node in nodes if isinstance(node, ast.Assign)]
+    tested = tested_names(nodes)
+    return quiet_below(index, line, refilled_names(assigned, tested - index.read_after(line, tested)), labels_of(assigned))
+
+
+def quiet_below(index: Body, line: int, names: set, labels: set) -> frozenset:
+    """
+    Args:
+        index: The function body.
+        line: The last line of a refill body in it.
+        names: The sentinels it fills.
+        labels: Names the refill packs beside one.
+
+    Returns:
+        The sentinels read below that line only in a None test or as the
+        value `(x if x is not None else y) + 1` picks for arithmetic, while
+        each label beside it is read only inside a message f-string passed to
+        a call, as `found.append(f"{rel}: {shape}")`, so neither decides a
+        finding.
+    """
+    read = {label for label in labels if read_below(index.unmessaged, label, line)}
+    return frozenset(name for name in names if not read_below(index.unguarded, name, line) and read <= {name})
 
 
 def tested_names(nodes: list) -> set:
     return {item for node in nodes if isinstance(node, ast.If) for item in names_in(node.test)}
 
 
-def assigns_only(filled: list, name: str, tested: set) -> bool:
+def refilled_names(assigned: list, tested: set) -> set:
     """
     Args:
-        filled: The assignments of a refill body.
-        name: The sentinel.
+        assigned: The assignments of a refill body.
         tested: Helper names a nested `if` test reads and nothing below.
 
     Returns:
-        True where one of them fills the sentinel and each fills it or a
-        fresh helper.
+        The names one of them fills while each of the others fills that name
+        or a fresh helper.
     """
-    refilled = any(fills(node, name) for node in filled)
-    return refilled and all(fills(node, name) or helps(node, tested) for node in filled)
+    filled = [filled_names(node) for node in assigned]
+    names = set().union(*filled)
+    for node, held in zip(assigned, filled):
+        if not helps(node, tested):
+            names &= held
+    return names
 
 
-def labels_of(filled: list, name: str) -> set:
-    return {item.id for node in filled for target in node.targets if isinstance(target, ast.Tuple) for item in target.elts if not is_name(item, (name,))}
-
-
-def quiet_below(index: Body, line: int, name: str, labels: set) -> bool:
-    """
-    Args:
-        index: The function body.
-        line: The last line of a refill body in it.
-        name: The sentinel.
-        labels: Names the refill packs beside it.
-
-    Returns:
-        True where below that line the sentinel is read only in a None
-        test or as the value `(x if x is not None else y) + 1` picks for
-        arithmetic, and each label only inside a message f-string passed
-        to a call, as `found.append(f"{rel}: {shape}")`, so neither decides
-        a finding.
-    """
-    return not read_below(index.unguarded, name, line) and not any(read_below(index.unmessaged, label, line) for label in labels)
+def labels_of(assigned: list) -> set:
+    return {item.id for node in assigned for target in node.targets if isinstance(target, ast.Tuple) for item in target.elts if isinstance(item, ast.Name)}
 
 
 def parent_map(statements: list) -> dict:
@@ -366,17 +382,19 @@ def messaged(parents: dict, node) -> bool:
     return worded and isinstance(parents.get(id(text)), ast.Call)
 
 
-def fills(node, name: str) -> bool:
+def filled_names(node) -> set:
     """
     Args:
         node: An assignment.
-        name: A plain name.
 
     Returns:
-        True where every target is that name, or a tuple holding it whose
+        The names it fills: those every target is, or packs in a tuple whose
         other names take a text label, as `end, shape = index, "-c"` does.
     """
-    return all(is_name(target, (name,)) or packs(target, node.value, name) for target in node.targets)
+    found = packed_names(node.targets[0], node.value)
+    for target in node.targets[1:]:
+        found &= packed_names(target, node.value)
+    return found
 
 
 def helps(node, tested: set) -> bool:
@@ -389,20 +407,32 @@ def helps(node, tested: set) -> bool:
         True where every target is one of those names and the value reads
         none of them, as `close` before `if close is not None` is.
     """
-    names = tuple(target.id for target in node.targets if is_name(target, tuple(tested)))
-    fresh = not any(is_name(item, names) for item in ast.walk(node.value))
-    return len(names) == len(node.targets) and fresh
+    names = {target.id for target in node.targets if isinstance(target, ast.Name)}
+    plain = all(isinstance(target, ast.Name) for target in node.targets)
+    return plain and names <= tested and not names & names_in(node.value)
 
 
-def packs(target, value, name: str) -> bool:
+def packed_names(target, value) -> set:
+    """
+    Args:
+        target: One target of an assignment.
+        value: What it stores.
+
+    Returns:
+        The target's own name, or each name of a tuple target all of whose
+        other items are names given a text label.
+    """
+    if isinstance(target, ast.Name):
+        return {target.id}
     if not isinstance(target, ast.Tuple) or not isinstance(value, ast.Tuple) or len(target.elts) != len(value.elts):
-        return False
-    pairs = list(zip(target.elts, value.elts))
-    return any(is_name(item, (name,)) for item, _ in pairs) and all(packed(item, given, name) for item, given in pairs)
-
-
-def packed(item, given, name: str) -> bool:
-    return is_name(item, (name,)) or (isinstance(item, ast.Name) and label(given))
+        return set()
+    names = {item.id for item in target.elts if isinstance(item, ast.Name)}
+    for item, given in zip(target.elts, value.elts):
+        if not isinstance(item, ast.Name):
+            return set()
+        if not label(given):
+            names &= {item.id}
+    return names
 
 
 def label(node) -> bool:

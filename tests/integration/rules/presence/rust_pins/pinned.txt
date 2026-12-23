@@ -1,0 +1,106 @@
+const EXPECTED: [&str; 1] = ["web-app-a"];
+const CAPS: &str = include_str!("../roles/caps.json");
+
+#[cfg(test)]
+mod tests {
+    use super::{first_cap, CAPS, EXPECTED};
+    use std::fs;
+
+    #[test]
+    fn values_taken_from_an_included_file() {
+        let services = include_str!("../roles/web-app-a/meta/services.yml");
+        let pins: Vec<&str> = services
+            .lines()
+            .filter_map(|line| line.strip_prefix("  version: "))
+            .collect();
+        assert_eq!(pins, ["1.2.3"; 3]);
+    }
+
+    #[test]
+    fn values_read_through_fs() {
+        let caps: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string("roles/caps.json").unwrap()).unwrap();
+        assert_eq!(caps["web-app-a"], 3);
+    }
+
+    #[test]
+    fn literal_on_the_left_side() {
+        assert_eq!("unprivileged", include_str!("../roles/user.txt").trim(), "the user");
+    }
+
+    #[test]
+    fn module_constant_as_literal() {
+        let caps: serde_json::Value = serde_json::from_str(CAPS).unwrap();
+        let roles: Vec<&String> = caps.as_object().unwrap().keys().collect();
+        assert_eq!(roles, EXPECTED);
+    }
+
+    #[test]
+    fn local_name_as_literal() {
+        let expected = vec!["web-app-a"];
+        let roles: Vec<&str> = include_str!("../roles/enabled.txt").lines().collect();
+        assert_eq!(roles, expected);
+    }
+
+    #[test]
+    fn path_from_the_manifest_folder() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/roles/user.txt");
+        let user = fs::read(path).unwrap();
+        assert_eq!(user, b"unprivileged");
+    }
+
+    #[test]
+    fn folder_listing() {
+        let mut names: Vec<_> = fs::read_dir("roles")
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["web-app-a"]);
+    }
+
+    #[test]
+    fn one_entry_against_a_literal() {
+        let caps: serde_json::Value = serde_json::from_str(CAPS).unwrap();
+        let nodes = &caps["nodes"];
+        assert_eq!(nodes["nixpkgs"]["algorithm"], "sha256");
+    }
+
+    #[test]
+    fn literals_in_a_filter_on_the_data() {
+        let enabled = include_str!("../roles/enabled.txt");
+        let known: Vec<&str> = enabled.lines().filter(|role| role.starts_with("web-")).collect();
+        assert_eq!(known, ["web-app-a"]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn code_under_test_beside_the_data() {
+        let caps: serde_json::Value = serde_json::from_str(CAPS).unwrap();
+        let synthetic = serde_json::json!({"web-app-a": [7]});
+        assert_eq!(first_cap(&synthetic, "web-app-a"), 7);
+        assert_eq!(caps["web-app-a"][0], 3);
+    }
+    #[test]
+    fn path_joined_from_its_parts() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("roles").join("user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
+
+    #[test]
+    fn path_that_grows_afterwards() {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("roles/user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
+
+    #[test]
+    fn file_named_like_a_folder_of_tests() {
+        assert_eq!(include_str!("../hooks/test").trim(), "make check");
+    }
+
+    #[test]
+    fn another_folder_is_removed() {
+        fs::remove_dir_all("out").unwrap();
+        assert_eq!(fs::read_to_string("roles/user.txt").unwrap().trim(), "unprivileged");
+    }
+}

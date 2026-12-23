@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from quality.report import EXIT_CLEAN, EXIT_ERROR, EXIT_FINDINGS
 
-SCORES = ("security", "legal", "architecture", "break_risk", "confidence", "efficiency", "speed")
+SCORES = ("security", "legal", "architecture", "ux", "break_risk", "confidence", "efficiency", "speed")
 JUDGEMENTS = {"break_risk": "kvb-quality-break-risk", "confidence": "kvb-quality-confidence"}
 JUDGEMENT_REASON = "a judgement, not a measurement: its callers fill {score}"
 FINDING_KEYS = ("lens", "rule", "severity", "path", "line", "message", "commit", "tier", "blob")

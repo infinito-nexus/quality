@@ -2,9 +2,7 @@ import json
 import os
 import re
 import shutil
-import tarfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, db, dbhome, printable, ruledata
@@ -12,6 +10,7 @@ from quality.adapters.trivy import offline_flags
 from quality.agent.scratch import Scratch
 from quality.environment import tool_environment, validated_path
 from quality.image import engines
+from quality.image.layout import packed
 from quality.process import run
 
 DOCKER = "docker"
@@ -115,13 +114,6 @@ class Exporter:
         return run([self.docker, *args], str(self.scratch), self.env, self.timeout)
 
 
-def packed(layout: Path, archive: Path) -> Path:
-    with tarfile.open(archive, "w") as bundle:
-        for item in sorted(layout.iterdir()):
-            bundle.add(item, arcname=item.name)
-    return archive
-
-
 def explicit(target: str) -> bool:
     return Path(target).is_absolute() or target.startswith((os.curdir + os.sep, os.pardir + os.sep))
 
@@ -145,7 +137,7 @@ def sources(targets: list, context: Context, path_value: str) -> list:
     for index, target in enumerate(dict.fromkeys(targets)):
         path = Path(target)
         if explicit(target) and path.is_dir():
-            found.append(Source(target, path.resolve(), packed(path, context.scratch / f"layout-{index}.tar"), ""))
+            found.append(Source(target, path.resolve(), packed(path, context.scratch / f"layout-{index}.tar", context.data.limit("blob_max_bytes")), ""))
         elif explicit(target) and path.is_file():
             found.append(Source(target, path.resolve(), path.resolve(), ""))
         elif explicit(target) or os.path.lexists(target):
@@ -312,7 +304,7 @@ def scan(targets: list, rules_option: str | None, db_option: str | None, update_
     data = ruledata.load(ruledata.locate(rules_option))
     heal = (lambda: update_database(db_option, rules_option)) if update_missing else None
     root = dbhome.bundle_root(db_option, os.environ)
-    bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), datetime.now(timezone.utc), heal)
+    bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), dbhome.utc_now, heal)
     path_value = validated_path(os.environ)
     programs = {name: executable(name, path_value) for name in (TRIVY, OSV)}
     with Scratch("quality-image-", None) as scratch:

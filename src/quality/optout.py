@@ -4,6 +4,7 @@ from quality.ruledata import RuleData
 from quality.scanning import from_snapshot
 
 TOOL_OFF = "not_covered: tool "
+ONLINE = "online"
 
 
 def disabled_tools(scanning, known: dict) -> dict:
@@ -83,12 +84,12 @@ def checked_entries(data: RuleData, entries: list, disabled: dict) -> list:
     Returns:
         The entries whose rules all ran: --rule kept them and none of them
         is enforced by switched-off or missing tools only, so an unused one
-        is stale. A group with one such member is left out, since the
-        finding it waives may be that member's. An entry naming a rule that
-        refuses waivers is left out: the refused-waiver check reports it
-        instead; a group name stays in.
+        is stale. A group with one such member, or with an online rule among
+        its members, is left out, since the finding it waives may be that
+        member's. An entry naming a rule that refuses waivers is left out:
+        the refused-waiver check reports it instead; a group name stays in.
     """
-    quiet = silenced(data, disabled)
+    quiet = silenced(data, disabled) | {rule.id for rule in data.rules if rule.tier == ONLINE}
     refused = data.unwaivable_ids()
     checked = []
     for entry in entries:

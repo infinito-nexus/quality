@@ -1,8 +1,6 @@
 import json
 import shlex
 import shutil
-import subprocess
-import sys
 import urllib.parse
 from pathlib import Path
 
@@ -10,17 +8,19 @@ import pytest
 
 from quality.agent import ledger as shared
 from tests.skills.audit.support import (
+    BUDGET,
     HIGH,
     SEEDED,
     SHA1,
     SKILL,
+    SPENT,
     archived,
     audited,
     ledger,
     needs_node,
-    prepare_with_report,
     prepared,
     record,
+    recorded,
     rejected_high,
     rejected_seed_audit,
     seed_print,
@@ -30,12 +30,13 @@ from tests.skills.audit.support import (
 def test_the_vendored_upstream_matches_its_lock_file_byte_for_byte(target, tmp_path):
     lock = json.loads((SKILL / "lock.json").read_text(encoding="utf-8"))
     assert sorted(path.name for path in (SKILL / "upstream").iterdir()) == sorted(item["name"] for item in lock["files"])
-    copy = tmp_path / "skills" / "kvb-quality-audit"
-    shutil.copytree(SKILL, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    (copy / "upstream" / "HUNTING.md").write_bytes((copy / "upstream" / "HUNTING.md").read_bytes() + b" ")
-    result = subprocess.run([sys.executable, str(copy / "scripts" / "audit.py"), "prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(target.medusa([]))], env=target.env, capture_output=True, text=True, check=False)
+    copy = tmp_path / "copy"
+    shutil.copytree(target.skills, copy)
+    hunting = copy / SKILL.name / "upstream" / "HUNTING.md"
+    hunting.write_bytes(hunting.read_bytes() + b" ")
+    result = target.run_from(copy, *target.shared("prepare", []))
     assert result.returncode == 2
-    assert "HUNTING.md differs from lock.json" in result.stderr
+    assert f"{hunting} differs from lock.json" in result.stderr
 
 
 def test_a_docs_only_range_is_skipped_without_a_plan(target):
@@ -44,15 +45,13 @@ def test_a_docs_only_range_is_skipped_without_a_plan(target):
     assert result.returncode == 0
     document = json.loads(result.stdout)
     assert document["verdict"] == "skipped: docs-only"
-    assert [path.name for path in target.out.iterdir()] == [f"attestation-{document['tree']}.json"]
+    assert sorted(path.name for path in target.out.iterdir()) == [f"attestation-{document['tree']}.json", f"medusa-{document['tree']}.json"]
 
 
 @pytest.mark.parametrize("inside", ["tracked", "missing"])
 def test_out_must_lie_outside_the_tracked_tree(target, inside):
-    if inside == "missing":
-        result = target.run("prepare", "--repo", str(target.repo), "--budget", "1", "--medusa", str(target.medusa([])))
-    else:
-        result = target.run("prepare", "--repo", str(target.repo), "--out", str(target.repo / "audit"), "--budget", "1", "--medusa", str(target.medusa([])))
+    named = [] if inside == "missing" else ["--out", str(target.repo / "audit")]
+    result = target.run("prepare", "--repo", str(target.repo), "--budget", BUDGET, *named)
     assert result.returncode == 2
     assert not (target.repo / "audit").exists()
 
@@ -81,26 +80,21 @@ def test_a_crlf_file_seeds_with_the_digest_of_its_raw_text(target):
 
 
 @needs_node
-def test_a_rejected_seed_is_left_to_the_operator_and_a_low_finding_passes(target):
+def test_a_rejected_seed_waits_for_the_operator_and_a_low_finding_never_blocks(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = audited(target, [rejected_high(), record("confirmed", "audit:echo", "low")], ledger(["app.py"]), findings=[HIGH])
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1, result.stderr
     document = json.loads(result.stdout)
-    assert (document["verdict"], document["verdicts"], document["severities"]["low"]) == ("pass", {"confirmed": 1, "needs_validation": 0, "rejected": 1}, 1)
+    assert (document["verdict"], document["verdicts"], document["severities"]["low"]) == ("partial", {"confirmed": 1, "needs_validation": 0, "rejected": 1}, 1)
     assert document["accepted"] == [{"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1}]
     council = Path(target.env["AGENTS_COUNCIL_ROOT"])
     assert not (council / "security-accepted.jsonl").exists()
     printed = [line for line in result.stderr.splitlines() if " accept " in line]
     assert (target.out / f"accept-{document['tree']}.txt").read_text(encoding="utf-8").splitlines() == printed
     [command] = [shlex.split(line) for line in printed]
-    assert command[:2] == ["env", f"AGENTS_COUNCIL_ROOT={council}"]
-    elsewhere = {key: value for key, value in target.env.items() if key != "AGENTS_COUNCIL_ROOT"}
-    proposed = subprocess.run(["env", command[1], sys.executable, *command[2:]], env=elsewhere, capture_output=True, text=True, check=False)
-    assert proposed.returncode == 0, proposed.stderr
-    rows = (council / "security-accepted.jsonl").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(row)["reason"] for row in rows] == ["audit: Only a test constant reaches it."]
+    assert command[:3] == ["env", f"AGENTS_COUNCIL_ROOT={council}", str(target.scripts / "security.py")]
     again = target.prepare(findings=[HIGH])
-    assert (again.returncode, json.loads(again.stdout)) == (0, document)
+    assert (again.returncode, json.loads(again.stdout)) == (1, document)
 
 
 @needs_node
@@ -109,7 +103,7 @@ def test_reuse_refuses_a_planted_accepted_row_and_rewrites_the_accept_commands(t
     issued = commands.read_text(encoding="utf-8")
     commands.write_text(f"{issued}touch planted\n", encoding="utf-8")
     again = target.prepare(findings=[HIGH])
-    assert (again.returncode, json.loads(again.stdout)) == (0, document)
+    assert (again.returncode, json.loads(again.stdout)) == (1, document)
     assert commands.read_text(encoding="utf-8") == issued
     planted = {"rule": "FAKE-HIGH", "path": "lib.py", "line": 1, "sha1": "d" * 40}
     stored = target.out / f"attestation-{document['tree']}.json"
@@ -147,7 +141,7 @@ def test_a_docs_only_reuse_refuses_a_planted_accepted_row_and_empties_the_accept
 def test_unprintable_characters_of_a_reason_never_reach_the_accept_command(target, reason, shown):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = audited(target, [rejected_high() | {"reason": reason}], ledger(["app.py"]), findings=[HIGH])
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1, result.stderr
     [line] = (target.out / f"accept-{json.loads(result.stdout)['tree']}.txt").read_text(encoding="utf-8").splitlines()
     assert line.isprintable()
     command = shlex.split(line)
@@ -159,7 +153,7 @@ def test_a_rejected_seed_the_work_tree_no_longer_holds_refuses_the_attestation(t
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     prepared(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
     (target.repo / "app.py").write_text("print(1)\ntoken = 'changed'\n", encoding="utf-8")
-    result = target.attest("3", findings=[HIGH])
+    result = target.attest(SPENT, findings=[HIGH])
     assert result.returncode == 2
     assert "security.py accept would refuse" in result.stderr
     assert not list(target.out.glob("attestation-*.json"))
@@ -194,15 +188,6 @@ def test_a_hostile_changed_file_name_reaches_the_terminal_escaped(target):
 
 
 @needs_node
-def test_more_invocations_than_the_budget_are_refused(target):
-    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    prepared(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
-    result = target.attest("5")
-    assert result.returncode == 2
-    assert "exceed the budget of 4" in result.stderr
-
-
-@needs_node
 def test_findings_the_upstream_validator_refuses_stop_the_attestation(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     broken = record("confirmed", "audit:echo", "low")
@@ -218,11 +203,8 @@ def test_attest_derives_the_plan_and_never_trusts_the_plan_file(target):
     plan = json.loads(target.prepare().stdout)
     forged = target.out / f"plan-{plan['tree']}.json"
     forged.write_text(json.dumps(plan | {"files": ["app.py"]}), encoding="utf-8")
-    run = target.out / f"run-{plan['tree']}"
-    run.mkdir(exist_ok=True)
-    (run / "findings.json").write_text("[]", encoding="utf-8")
-    (run / "coverage-ledger.json").write_text(json.dumps(ledger(["app.py"])), encoding="utf-8")
-    result = target.attest("3")
+    recorded(target.out / f"run-{plan['tree']}", plan["profile"], [], ledger(["app.py"]))
+    result = target.attest(SPENT)
     assert result.returncode == 2
     assert "lib.py" in result.stderr
 
@@ -275,13 +257,6 @@ def test_an_out_dir_others_can_write_is_refused(target):
     result = target.prepare()
     assert result.returncode == 2
     assert "writable by no one else" in result.stderr
-
-
-def test_a_medusa_report_the_agents_can_write_is_refused(target):
-    target.out.mkdir(mode=0o700)
-    result = prepare_with_report(target, target.out / "medusa.json")
-    assert result.returncode == 2
-    assert "lies in --out" in result.stderr
 
 
 def test_an_out_dir_under_a_directory_others_can_change_is_refused(target):
@@ -391,13 +366,13 @@ def test_a_blocked_audit_records_no_acceptance(target):
 def test_a_blocked_re_attest_empties_the_earlier_accept_commands(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     run = prepared(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
-    first = target.attest("3", findings=[HIGH])
-    assert first.returncode == 0, first.stderr
+    first = target.attest(SPENT, findings=[HIGH])
+    assert first.returncode == 1, first.stderr
     commands = target.out / f"accept-{json.loads(first.stdout)['tree']}.txt"
     assert commands.read_text(encoding="utf-8")
     records = [rejected_high(), record("needs_validation", "audit:token")]
     (run / "findings.json").write_text(json.dumps(sorted(records, key=lambda item: item["fingerprint"])), encoding="utf-8")
-    again = target.attest("3", findings=[HIGH])
+    again = target.attest(SPENT, findings=[HIGH])
     assert again.returncode == 1, again.stderr
     assert commands.read_text(encoding="utf-8") == ""
 

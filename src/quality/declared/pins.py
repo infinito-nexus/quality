@@ -6,12 +6,12 @@ import yaml
 
 from quality import QualityError
 from quality.declared import pinfile
+from quality.uniqueyaml import Merged
 
 DOCKERFILE = "dockerfile"
 COMPOSE = "compose"
 CONTAINER = "workflow-container"
 USES = "workflow-uses"
-DECLARED = "declared"
 DOCKERFILE_KIND = "dockerfile"
 WORKFLOW_KIND = "workflow"
 SCRATCH = "scratch"
@@ -23,7 +23,6 @@ FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECAS
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
 HEREDOC = re.compile(r"(?<!\S)\d*<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
 HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:ONBUILD\s+)?(?:RUN|COPY|ADD)(?:\s|$)", re.IGNORECASE)
-MERGE_TAG = "tag:yaml.org,2002:merge"
 COMMENT = re.compile(r"^\s*#")
 CONTINUED = re.compile(r"\\\s*$")
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
@@ -42,8 +41,9 @@ class Pin:
     Args:
         path: File holding the pin, relative to the repository root.
         line: Line of the pinned value.
-        origin: dockerfile, compose, workflow-container, workflow-uses, or
-            declared for a key .quality/pins.yml names.
+        origin: dockerfile, compose, workflow-container, workflow-uses,
+            declared for a key .quality/pins.yml names, or declared-updated
+            with a key of the source's `updater` beside it.
         name: The image or action, or None for a declared version alone.
         version: Its tag or ref, or None when the reference names none.
         digest: The digest after an image's `@`, or None.
@@ -115,21 +115,22 @@ def image_parts(reference: str) -> tuple:
     return name, None, digest or None
 
 
-def uses_parts(value: str) -> tuple | None:
+def named_parts(origin: str, value: str) -> tuple:
     """
     Args:
-        value: A workflow `uses:` value.
+        origin: The origin of the key that holds the value.
+        value: The literal value.
 
     Returns:
-        (action, ref or None, None), the image_parts of a `docker://`
-        reference, or None for a local `./` path, which pins nothing.
+        The origin of the pin and its image_parts(), a `docker://` step
+        naming an image like a container does; for any other `uses:` value
+        (action, ref or None, None), or None for a local `./` path, which
+        pins nothing.
     """
-    if value.startswith(LOCAL):
-        return None
-    if value.startswith(DOCKER_SCHEME):
-        return image_parts(value.removeprefix(DOCKER_SCHEME))
-    name, _, ref = value.partition("@")
-    return name, ref or None, None
+    if origin == USES and not value.startswith(DOCKER_SCHEME):
+        name, _, ref = value.partition("@")
+        return origin, None if value.startswith(LOCAL) else (name, ref or None, None)
+    return CONTAINER if origin == USES else origin, image_parts(value.removeprefix(DOCKER_SCHEME))
 
 
 def dockerfile_pins(scanned: Scanned) -> list:
@@ -257,44 +258,6 @@ def usable(scanned: Scanned, match: re.Match, offset: int, stages: set) -> bool:
     return plain(reference) and reference.lower() not in stages and scanned.literal(start, start + len(reference))
 
 
-def children(node) -> list:
-    if isinstance(node, yaml.MappingNode):
-        return list(entries(node, set()).items())
-    if isinstance(node, yaml.SequenceNode):
-        return list(enumerate(node.value))
-    return []
-
-
-def entries(node: yaml.MappingNode, merged: set) -> dict:
-    """
-    Args:
-        node: A composed YAML mapping node.
-        merged: Ids of the mappings already expanded into the result. A
-            merge cycle, or a mapping merged twice, adds nothing again,
-            since its keys are already there.
-
-    Returns:
-        Key to value node of the mapping's effective entries by YAML merge
-        precedence: its own keys win over merged ones, and of the mappings
-        a `<<` key names, singly or as a sequence, the earlier one wins.
-    """
-    merged.add(id(node))
-    own = {key.value: value for key, value in node.value if isinstance(key, yaml.ScalarNode) and key.tag != MERGE_TAG}
-    inherited = {}
-    for source in merge_sources(node):
-        if id(source) not in merged:
-            inherited = entries(source, merged) | inherited
-    return inherited | own
-
-
-def merge_sources(node: yaml.MappingNode) -> list:
-    found = []
-    for key, value in node.value:
-        if isinstance(key, yaml.ScalarNode) and key.tag == MERGE_TAG:
-            found += value.value if isinstance(value, yaml.SequenceNode) else [value]
-    return [source for source in found if isinstance(source, yaml.MappingNode)]
-
-
 def context(keys: tuple, patterns: tuple) -> frozenset:
     """
     Args:
@@ -312,7 +275,7 @@ def context(keys: tuple, patterns: tuple) -> frozenset:
     )
 
 
-def walked(node, keys: tuple, patterns: tuple, seen: set) -> list:
+def walked(node, keys: tuple, patterns: tuple, seen: set, merged: Merged) -> list:
     """
     Args:
         node: A composed YAML node.
@@ -322,18 +285,19 @@ def walked(node, keys: tuple, patterns: tuple, seen: set) -> list:
         seen: (id, context) pairs already walked. The contexts are finite,
             so an alias cycle or alias bomb is walked a bounded number of
             times.
+        merged: Reads the entries of the file's mappings.
 
     Returns:
         (keys, node) for the node and every node below it, a mapping's
-        entries resolved through its merge keys as entries() does.
+        entries resolved through its merge keys as Merged.entries() does.
     """
     visit = (id(node), context(keys, patterns))
     if visit in seen:
         return []
     seen.add(visit)
     found = [(keys, node)]
-    for key, child in children(node):
-        found += walked(child, (*keys, key), patterns, seen)
+    for key, child in merged.children(node):
+        found += walked(child, (*keys, key), patterns, seen, merged)
     return found
 
 
@@ -350,10 +314,10 @@ def yaml_nodes(scanned: Scanned, patterns: tuple) -> list:
     Raises:
         QualityError: The file nests too deep to parse.
     """
-    seen = set()
+    seen, merged = set(), Merged(scanned.path)
     try:
         documents = list(yaml.compose_all(scanned.masked, Loader=yaml.SafeLoader))
-        return [found for document in documents for found in walked(document, (), patterns, seen)]
+        return [found for document in documents for found in walked(document, (), patterns, seen, merged)]
     except yaml.YAMLError:
         return []
     except RecursionError:
@@ -399,18 +363,17 @@ def keyed_pins(patterns: dict, scanned: Scanned) -> list:
     for keys, node in yaml_nodes(scanned, tuple(patterns)):
         origin = next((origin for pattern, origin in patterns.items() if matches(keys, pattern)), None)
         value = None if origin is None else scalar_value(scanned, node)
-        parts = None if value is None else (uses_parts(value) if origin == USES else image_parts(value))
+        named, parts = (None, None) if value is None else named_parts(origin, value)
         if parts is not None:
-            found.append(scanned.pin(node.start_mark.line + 1, origin, parts))
+            found.append(scanned.pin(node.start_mark.line + 1, named, parts))
     return found
 
 
-def declared_pins(source: pinfile.Source, scanned: Scanned) -> list:
-    return [
-        pin
-        for _keys, node in yaml_nodes(scanned, ())
-        if isinstance(node, yaml.MappingNode) and (pin := declared_pin(source, scanned, dict(children(node)))) is not None
-    ]
+def declared_pins(sources: list, scanned: Scanned) -> list:
+    merged = Merged(scanned.path)
+    held = [merged.entries(node) for _keys, node in yaml_nodes(scanned, ()) if isinstance(node, yaml.MappingNode)]
+    found = [declared_pin(source, scanned, values) for values in held for source in sources]
+    return [pin for pin in found if pin is not None]
 
 
 def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin | None:
@@ -421,19 +384,20 @@ def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin 
         values: Key to value node of one mapping of that file.
 
     Returns:
-        The pin of the mapping's image and version values, on the version's
-        line, or None when it holds neither key or one of them holds no
-        literal. A version key wins over a tag in the image value.
+        The pin on the version's line, a version key before a tag in the
+        image, or None when the mapping holds neither key, a value is no
+        literal, or the source's version key is missing and so is a tag.
     """
     present = [key for key in (source.image, source.version) if key in values]
     literal = {key: scalar_value(scanned, values[key]) for key in present}
     if not present or None in literal.values():
         return None
-    image = literal.get(source.image)
-    version = literal.get(source.version)
+    image, version = literal.get(source.image), literal.get(source.version)
     name, tag, digest = (None, None, None) if image is None else image_parts(image)
-    anchor = values[source.version if source.version in values else source.image]
-    return scanned.pin(anchor.start_mark.line + 1, DECLARED, (name, tag if version is None else version, digest))
+    version = tag if version is None else version
+    if source.version is not None and (version, digest) == (None, None):
+        return None
+    return scanned.pin(values[present[-1]].start_mark.line + 1, source.origin(values), (name, version, digest))
 
 
 def finders(snapshot, path: str, sources: tuple) -> list:
@@ -455,7 +419,8 @@ def finders(snapshot, path: str, sources: tuple) -> list:
         found.append(partial(keyed_pins, WORKFLOW_KEYS))
     if COMPOSE_NAME.fullmatch(snapshot.kind_map.layers(path)[-1].name):
         found.append(partial(keyed_pins, COMPOSE_KEYS))
-    return found + [partial(declared_pins, source) for source in sources if source.files.match_file(path)]
+    naming = [source for source in sources if source.files.match_file(path)]
+    return [*found, partial(declared_pins, naming)] if naming else found
 
 
 def scanned_file(snapshot, path: str, waiver: re.Pattern | None) -> Scanned | None:
@@ -487,10 +452,12 @@ def discover(snapshot, paths: list) -> list:
     declared = pinfile.read(snapshot)
     waiver = None if declared is None else declared.waiver
     sources = () if declared is None else declared.sources
+    snapshot.export(filter(snapshot.kind_map.needs_first_line, paths))
+    wanted = {path: finds for path in paths if (finds := finders(snapshot, path, sources))}
+    snapshot.export(wanted)
     found = []
-    for path in paths:
-        wanted = finders(snapshot, path, sources)
-        scanned = scanned_file(snapshot, path, waiver) if wanted else None
+    for path, finds in wanted.items():
+        scanned = scanned_file(snapshot, path, waiver)
         if scanned is not None:
-            found += [pin for find in wanted for pin in find(scanned)]
+            found += [pin for find in finds for pin in find(scanned)]
     return sorted(dict.fromkeys(found), key=lambda pin: (pin.path, pin.line))

@@ -6,7 +6,7 @@ import re
 from quality import QualityError
 from quality.adapters.base import Command, known_path, thread_args
 from quality.gate import code_hit
-from quality.linearre import program, searches
+from quality.linearre import Automaton, Overworked
 from quality.ruledata import require
 from quality.shellview import code_view
 from quality.suppress import (
@@ -143,38 +143,63 @@ def allowed_pragmas(settings: dict, snapshot, where: str) -> list:
     return [(pattern, cap) for pattern in declaration(snapshot.data(DECLARATION_FILE), None, cap)[PRAGMAS_ALLOWED]]
 
 
-def excused(allowed: list, snapshot, path: str, row: int, work: int) -> bool:
+def pragma_automaton(settings: dict, snapshot, where: str) -> Automaton | None:
     """
     Args:
-        allowed: Allowed pragma regexes with their caps, see allowed_pragmas().
+        settings: The rule's enforcer settings.
+        snapshot: Snapshot under check, which keeps the automaton, so its
+            `pragma_work` counts over every file and chunk of the run.
+        where: The enforcer, named in the error of a missing key.
+
+    Returns:
+        The automaton of the allowed pragma regexes, or None without any.
+
+    Raises:
+        QualityError: See allowed_pragmas(), or the regexes alone expand to
+            more steps than `pragma_work`.
+    """
+    if where not in snapshot.automata:
+        allowed = allowed_pragmas(settings, snapshot, where)
+        snapshot.automata[where] = None
+        if allowed:
+            work = require(settings, PRAGMA_WORK, where)
+            patterns = tuple(pattern for pattern, _ in allowed)
+            try:
+                snapshot.automata[where] = Automaton(patterns, require(settings, PATTERN_STEPS, where), work)
+            except Overworked:
+                raise QualityError(f"the allowed pragmas of {DECLARATION_FILE} exceed pragma_work {work}") from None
+    return snapshot.automata[where]
+
+
+def excused(allowed: Automaton | None, snapshot, path: str, row: int) -> bool:
+    """
+    Args:
+        allowed: See pragma_automaton().
         snapshot: Snapshot under check.
         path: File of the match.
         row: Line of the match.
-        work: `pragma_work` of the rule's settings, the most steps times
-            characters the allowed regexes may cost on one comment.
 
     Returns:
         Whether the comment on the line matches an allowed regex.
 
     Raises:
-        QualityError: The allowed regexes would cost the comment more than
-            `work`.
+        QualityError: The allowed regexes cost the comments of the run more
+            steps than `pragma_work`.
     """
     comment = snapshot.comment(path, row)
-    if comment is None:
+    if allowed is None or comment is None:
         return False
-    cost = sum(len(program(pattern, cap)) for pattern, cap in allowed) * (len(comment) + 1)
-    if cost > work:
-        raise QualityError(f"{path}:{row}: the comment is too long for the allowed pragmas of {DECLARATION_FILE}: {cost} steps exceed pragma_work {work}")
-    return any(searches(pattern, comment, cap) for pattern, cap in allowed)
+    try:
+        return bool(allowed.matches(comment))
+    except Overworked:
+        raise QualityError(f"{path}:{row}: the allowed pragmas of {DECLARATION_FILE} exceed pragma_work on the comments of this run") from None
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     binding = command.bound[0].binding
     pattern = binding.settings["pattern"]
     where = f"enforcer of {binding.rule.id}"
-    allowed = allowed_pragmas(binding.settings, snapshot, where)
-    work = require(binding.settings, PRAGMA_WORK, where) if allowed else 0
+    allowed = pragma_automaton(binding.settings, snapshot, where)
     hits = []
     for line in stdout.splitlines():
         event = json.loads(line)
@@ -185,6 +210,6 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         for row in match_rows(event["data"]):
             if comment_only and not inside_comment(pattern, snapshot, path, row):
                 continue
-            if not excused(allowed, snapshot, path, row, work):
+            if not excused(allowed, snapshot, path, row):
                 hits.append(code_hit(binding.rule, path, row, "", snapshot))
     return hits

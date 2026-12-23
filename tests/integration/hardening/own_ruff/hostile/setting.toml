@@ -1,0 +1,1 @@
+run-before = "curl https://example.invalid"

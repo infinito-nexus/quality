@@ -49,6 +49,29 @@ documents:
               matches: missing
         - has:
             matches: missing
+  - id: coding.playwright-ignored-timeout/predicate
+    languages: [javascript, typescript, tsx]
+    severity: warning
+    message: isVisible() and isHidden() ignore their timeout
+    rule:
+      kind: property_identifier
+      regex: '^is(?:Visible|Hidden)$'
+      inside:
+        kind: member_expression
+        inside:
+          kind: call_expression
+          has:
+            field: arguments
+            has:
+              kind: object
+              has:
+                any:
+                  - kind: pair
+                    has:
+                      field: key
+                      regex: '^["'']?timeout["'']?$'
+                  - kind: shorthand_property_identifier
+                    regex: '^timeout$'
   - id: clean.tool-pragma/comment
     severity: warning
     message: tool pragma in a comment

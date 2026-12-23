@@ -1,6 +1,8 @@
 import hashlib
 import os
+import re
 import shutil
+from collections import Counter
 
 import pytest
 
@@ -9,6 +11,7 @@ from tests.integration.support import (
     DEEP_TOOLS,
     SECRET_ENV_LINE,
     UNTAGGED_DOCKERFILE,
+    Target,
     findings_of_rule,
     path_without,
     quality,
@@ -22,9 +25,11 @@ from tests.integration.support import (
 )
 
 F401 = rule_for("F401")
+F821 = rule_for("F821")
 PRESENCE = "test.text-presence"
 PRESENCE_TEST = "from pathlib import Path\n\n\ndef test_role():\n    assert 'become' in Path('role.yml').read_text()\n"
 LONG_FILE = "".join(f"value_{index} = {index}\n" for index in range(30))
+STARTED = re.compile(r"^quality: tool (\S+): exit", re.MULTILINE)
 FAST_TIER_TOOLS = ("quality: tool gitleaks:", "quality: tool hadolint:")
 
 
@@ -169,13 +174,14 @@ def test_all_reports_legacy(target):
 
 
 def test_merge_both_parents(target):
-    target.write("x.py", "x = 1\n")
+    target.write("shared.py", "a = 1\nb = 2\nc = 3\nd = 4\n")
     target.commit()
     target.git("checkout", "-q", "-b", "feature")
     target.write("b.py", "import sys\n")
+    target.write("shared.py", "a = 1\nb = 2\nc = 3\nd = 5\n")
     target.commit()
     target.git("checkout", "-q", "main")
-    target.write("a.py", "import os\n")
+    target.write("shared.py", "import os\na = 1\nb = 2\nc = 3\nd = 4\n")
     target.commit()
     target.git("merge", "-q", "--no-commit", "--no-ff", "feature")
     result = target.check("--staged", "--json")
@@ -259,7 +265,7 @@ def test_rule_of_the_fast_tier_checks_a_base_without_the_database(target, tmp_pa
     target.git("checkout", "-q", "-b", "feature")
     target.write("test_role.py", PRESENCE_TEST)
     target.commit()
-    every = target.check("--base", "main", "--rules", rules)
+    every = target.check("--base", "main", "--no-db-update", "--rules", rules)
     assert every.returncode == 2
     assert "no vulnerability database" in every.stderr
     result = target.check("--base", "main", "--json", "--rules", rules, "--rule", PRESENCE)
@@ -421,3 +427,44 @@ def test_staged_base_side_sees_the_package_marker_of_a_renamed_file(target):
     result = target.check("--staged", "--json")
     assert result.returncode == 1, result.stderr
     assert "coding.implicit-namespace" in rule_ids(result)
+
+
+def started(target, mode: str, before: str, after: str) -> Counter:
+    """
+    Args:
+        target: An empty repository.
+        mode: staged or base.
+        before: Content of the one file on the old side.
+        after: Its content in the change.
+
+    Returns:
+        How often the check of that change, which finds nothing new, started
+        each tool.
+    """
+    target.write("a.py", before)
+    target.start_feature(mode)
+    target.write("a.py", after)
+    target.advance(mode)
+    result = target.judge(mode, "--json", "--verbose")
+    assert rule_ids(result) == []
+    return Counter(STARTED.findall(result.stderr))
+
+
+@pytest.fixture
+def new_side(tmp_path, mode):
+    """
+    Returns:
+        The tool starts of a change without any finding, which the check
+        compares with no old side.
+    """
+    return started(Target.create(tmp_path / "clean"), mode, "x = 1\n", "x = 2\n")
+
+
+def test_only_the_tool_of_a_finding_runs_on_the_old_side(target, mode, new_side):
+    assert new_side["ruff"] == 1
+    assert started(target, mode, "foo(1)\n", "foo( 1)\n") - new_side == Counter(ruff=1)
+
+
+def test_every_tool_runs_on_the_old_side_of_an_unused_nocheck(target, mode, new_side):
+    waived = f"x = 1  # nocheck: {F821} -- an old reason\n"
+    assert set(started(target, mode, waived, "y = 2\n" + waived) - new_side) == set(new_side)

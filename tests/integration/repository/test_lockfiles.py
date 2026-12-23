@@ -21,7 +21,7 @@ from tests.unit.stubs import install_stub
 SECRET_RULE = "security.secret"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("enforcer", "tool", "line"),
     [("manifest", "trivy", 1), ("lockfile", "osv-scanner", None)],
@@ -58,7 +58,7 @@ URLLIB3 = ("urllib3", "1.24.1")
 SIX = ("six", "1.16.0")
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("enforcer", ["manifest", "lockfile"], ids=["trivy", "osv-scanner"])
 def test_swapped_vulnerable_package_is_new(target, tmp_path, enforcer):
     rules = str(rules_with_enforcers(tmp_path / "rules", VULNERABLE, {enforcer}))
@@ -137,7 +137,7 @@ SWAPS = {
 }
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("enforcer", ["manifest", "lockfile"], ids=["trivy", "osv-scanner"])
 def test_swap_or_downgrade_of_a_vulnerable_package_is_new(target, tmp_path, enforcer):
     before = {name: texts[0] for name, texts in SWAPS.items()}
@@ -153,7 +153,7 @@ RESPELLED = {
 }
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("enforcer", ["manifest", "lockfile"], ids=["trivy", "osv-scanner"])
 def test_a_package_spelled_another_way_is_not_new(target, tmp_path, enforcer):
     before = {name: texts[0] for name, texts in RESPELLED.items()}
@@ -166,7 +166,7 @@ def test_a_package_spelled_another_way_is_not_new(target, tmp_path, enforcer):
 PYLOCK = 'lock-version = "1.0"\ncreated-by = "x"\n\n[[packages]]\nname = "requests"\nversion = "2.19.0"\n'
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("enforcer", "name", "text"),
     [
@@ -182,7 +182,7 @@ def test_every_lockfile_name_a_tool_parses_is_read(target, tmp_path, enforcer, n
     assert paths == {name}
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("enforcer", ["manifest", "lockfile"], ids=["trivy", "osv-scanner"])
 def test_a_lockfile_broken_on_the_base_side_counts_every_head_finding_as_new(target, tmp_path, enforcer):
     fixed = {"package-lock.json": npm_lock(("lodash", "4.17.15"))}
@@ -216,7 +216,7 @@ def test_oversized_lockfile_is_a_hard_finding_while_the_deep_tier_runs(target, t
     ]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 def test_osv_scanner_reads_every_requirements_file(target, tmp_path):
     rules = rules_with_enforcers(tmp_path / "rules", VULNERABLE, {"lockfile"})
     target.write("seed.py", "x = 1\n")
@@ -230,7 +230,7 @@ def test_osv_scanner_reads_every_requirements_file(target, tmp_path):
     assert findings_of(result, VULNERABLE) == [(name, None) for name in names]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize("name", ["package-lock.json", "Cargo.lock", "poetry.lock", "composer.lock", "npm-shrinkwrap.json"])
 def test_a_lockfile_no_scanner_can_parse_is_one_partial_scan_finding(target, name):
     target.write("seed.py", "x = 1\n")
@@ -250,7 +250,7 @@ def test_a_lockfile_no_scanner_can_parse_is_one_partial_scan_finding(target, nam
     assert findings_of(whole, SECRET_RULE) == secrets
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 def test_a_broken_lockfile_next_to_a_vulnerable_one_is_still_a_partial_scan(target):
     target.write("seed.py", "x = 1\n")
     target.commit()
@@ -264,7 +264,7 @@ def test_a_broken_lockfile_next_to_a_vulnerable_one_is_still_a_partial_scan(targ
     assert findings_of(result, VULNERABLE) == [("requirements-dev.txt", None)]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("printed", "message"),
     [
@@ -282,7 +282,7 @@ def test_a_lockfile_scanner_failing_without_naming_a_file_still_stops_the_check(
     assert message in result.stderr
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 def test_a_lockfile_osv_scanner_does_not_confirm_is_a_partial_scan(target):
     target.write("seed.py", "x = 1\n")
     target.write("test-requirements.txt", VULNERABLE_PIN)
@@ -296,7 +296,7 @@ def test_a_lockfile_osv_scanner_does_not_confirm_is_a_partial_scan(target):
     assert findings_of(result, PARTIAL_SCAN) == [("requirements-b.txt", None)]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 @pytest.mark.parametrize(
     ("files", "silent"),
     [

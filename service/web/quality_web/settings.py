@@ -17,6 +17,11 @@ CONTROLLER_FIELDS = ("name", "street", "postal_code", "city", "country", "email"
 MINIMUM_SECRET_BYTES = 32
 
 
+def require_logout_address(path, oidc):
+    if oidc is not None and "end_session_endpoint" not in oidc:
+        raise SystemExit(f"web: {path} misses oidc.end_session_endpoint; set it to the logout address of the identity provider")
+
+
 def load(path):
     """
     Args:
@@ -34,6 +39,7 @@ def load(path):
     blank = [field for field in CONTROLLER_FIELDS if not str(controller.get(field) or "").strip()]
     if blank:
         raise SystemExit(f"web: {path} leaves controller {', '.join(blank)} empty")
+    require_logout_address(path, settings["oidc"])
     with open(settings["secret_file"], "rb") as handle:
         secret = handle.read().strip()
     if len(secret) < MINIMUM_SECRET_BYTES:

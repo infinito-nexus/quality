@@ -19,7 +19,7 @@ from quality.ruledata import Rule
 
 
 def make_rule(rule_id: str, metric: dict | None) -> Rule:
-    return Rule(rule_id, "low", "summary", {}, False, metric, False, False, False, None, None, False, None, None, None, False, False)
+    return Rule(rule_id, "low", "summary", {}, False, metric, False, False, False, None, None, False, None, None, None, False, False, None)
 
 
 PLAIN = make_rule("coding.fixture", None)
@@ -141,15 +141,22 @@ def test_gate_fills_added_lines_before_the_rest_of_a_class():
 
 
 def test_gate_drops_a_changed_lines_finding_on_a_line_the_change_leaves():
-    rule = Rule("ux.fixture", "low", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, True)
+    rule = Rule("ux.fixture", "low", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, True, None)
     untouched = Hit(rule, "a.css", 2, "m", "color: #fff;", None, "", None, False, frozenset(), ())
     edited = Hit(rule, "a.css", 7, "m", "color: #000;", None, "", None, False, frozenset(), ())
     assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {"a.css": {7}}) == [edited]
     assert new_hits([untouched, edited], merge_baselines([baseline_of([], {})]), {}) == []
 
 
+def test_gate_keeps_a_changed_lines_finding_whose_range_the_change_enters():
+    rule = Rule("ux.fixture", "low", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, True, None)
+    ranged = Hit(rule, "a.py", 2, "m", "with a:", None, "", None, False, frozenset(), (), side=("a.py", 2, 4))
+    for line, kept in ((1, []), (2, [ranged]), (4, [ranged]), (5, [])):
+        assert gate_of([], [ranged], {"a.py": {line}}) == kept
+
+
 def test_gate_keeps_a_changed_only_finding_on_a_line_the_change_leaves():
-    rule = Rule("coding.fixture-gap", "high", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, False)
+    rule = Rule("coding.fixture-gap", "high", "summary", {}, False, None, False, False, False, None, None, True, None, None, None, False, False, None)
     gap = Hit(rule, "a.css", 1, "m", "svg .a { fill: url(#hatch); }", None, "", None, False, frozenset(), ())
     assert new_hits([gap], merge_baselines([baseline_of([], {})]), {"a.css": {3}}) == [gap]
 

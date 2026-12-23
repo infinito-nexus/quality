@@ -7,6 +7,19 @@ Added:
 - Rules: *test.presence-assertion* flags each assertion that only finds text in a repository file
 - Rules: *ux.\** flags raw px or colours, unlabelled icon buttons, word buttons, missing button states, off-token control heights and vague CLI errors
 - Score: `--ux` and the ✨ UX field, weighted like architecture
+- Score: `--legal -` and `--architecture -` for a caller that measures neither
+- Score: *quality check* measures the UX value of a change people see
+- Review: lens *ux* takes the agent's judgement and refuses a wrong answer
+- Release: `make rendered` compares pages by picture, axe-core and layout
+
+Fixed:
+
+- DB: the run that fetches a missing bundle no longer refuses it as future
+- Image: osv-scanner reads OCI layout directories and images with JAR files
+- Rules: *test.value-pinning* passes a file the test wrote through `open` or a path expression
+- Audit: `prepare` creates its run folder through the output directory it checked
+- Rules: a comment mark inside a string hides no line of an inline script or style
+- Rules: a regex of `.quality/comments.yml` that only Rust refuses is named with its key
 
 ## [1.7.0] - 2026-12-21
 

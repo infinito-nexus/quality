@@ -292,7 +292,7 @@ CLONED_JS = (
 CLONE_FRAGMENTS = [("clean.clones", "DRY"), ("clean.clones", "DRY")]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_architecture_counts_a_javascript_clone_the_change_adds(target):
     target.write("web/a.js", CLONED_JS)
     target.start_feature("base")
@@ -301,7 +301,7 @@ def test_architecture_counts_a_javascript_clone_the_change_adds(target):
     assert architecture(target.judge("base", "--json")) == (90, CLONE_FRAGMENTS)
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_architecture_skips_a_javascript_clone_at_the_base(target):
     target.write("web/a.js", CLONED_JS)
     target.write("web/b.js", CLONED_JS)
@@ -328,6 +328,11 @@ def test_architecture_skips_a_javascript_clone_at_the_base(target):
             [("c.py", 1)],
         ),
         (
+            {"a.py": f"{TEMP}C = 1\n"},
+            {IGNORE: ignored_temp("b.py"), "a.py": None, "b.py": f"{TEMP}C = 1\n", "c.py": TEMP},
+            [("c.py", 1)],
+        ),
+        (
             {COMMENTS: "directive: []\n", "a.py": WAIVED_TEMP},
             {COMMENTS: "directives: []\n", "a.py": WAIVED_TEMP + OTHER_TEMP},
             [("a.py", 2)],
@@ -344,6 +349,7 @@ def test_architecture_skips_a_javascript_clone_at_the_base(target):
         "waiver moved from the folder to the line",
         "file moved out of its waived folder",
         "file moved with its waiver, its line copied",
+        "file moved to a path a new entry waives, its line copied",
         "directives of the old side unreadable",
         "one waived and one added",
         "one waived and two added",

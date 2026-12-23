@@ -63,6 +63,13 @@ def test_an_allowed_pragma_without_a_linear_time_match_is_refused(pattern):
         declaration(f"pragmas_allowed: ['{pattern}']\n".encode(), None, CAP)
 
 
+@pytest.mark.parametrize("pattern", ["x(?=:)", f"x{{{CAP + 1}}}"], ids=["look-ahead", "too many steps"])
+@pytest.mark.parametrize(("key", "group"), [("spellings", "spellings: [x, '{}']"), ("marker", "{{spellings: [x], marker: '{}'}}")])
+def test_a_directive_group_without_a_linear_time_match_is_refused(pattern, key, group):
+    with pytest.raises(QualityError, match=rf"^\.quality/comments\.yml: directives\[1\] {key} holds a regex without a linear-time match"):
+        declaration(f"directives:\n  - spellings: ['(?i)x']\n  - {group.format(pattern)}\n".encode(), None, CAP)
+
+
 def test_the_documented_allowed_pragma_is_accepted():
     pattern = "noqa:\\s*[A-Z]+\\d+(?:,\\s*[A-Z]+\\d+)*"
     assert declaration(f"pragmas_allowed: ['{pattern}']\n".encode(), None, CAP)["pragmas_allowed"] == [pattern]

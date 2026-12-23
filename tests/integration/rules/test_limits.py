@@ -134,7 +134,7 @@ def workflow(*steps: tuple) -> str:
     body = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n"
     for name, script in steps:
         indented = "".join(f"          {line}\n" for line in script)
-        body += f"      - name: {name}\n        run: |\n{indented}"
+        body += f"      - name: 🔧 {name}\n        run: |\n{indented}"
     return body
 
 
@@ -146,10 +146,10 @@ TWELVE = [f"echo {index}" for index in range(12)]
 def test_inline_script_limit(target, mode):
     target.write("seed.py", "x = 1\n")
     target.start_feature(mode)
-    target.write(".github/workflows/w.yml", workflow(("short", ELEVEN)))
+    target.write(".github/workflows/entry-w.yml", workflow(("short", ELEVEN)))
     target.advance(mode)
     assert findings(target.judge(mode, "--json")) == []
-    target.write(".github/workflows/w.yml", workflow(("short", ELEVEN), ("long", TWELVE)))
+    target.write(".github/workflows/entry-w.yml", workflow(("short", ELEVEN), ("long", TWELVE)))
     target.advance(mode)
     result = target.judge(mode, "--json")
     assert result.returncode == 1, result.stderr
@@ -165,7 +165,7 @@ def test_inline_script_nocheck(target):
     text = workflow(("long", TWELVE)).replace(
         "run: |", "run: |  # nocheck: clean.inline-script -- vendored step"
     )
-    target.write(".github/workflows/w.yml", text)
+    target.write(".github/workflows/entry-w.yml", text)
     target.stage()
     document = report(target.check("--staged", "--json"))
     assert document["findings"] == []
@@ -178,10 +178,10 @@ def test_inline_script_aliases_counted_once(target):
     script = "".join(f"          echo {index}\n" for index in range(12))
     text = (
         "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps: &steps\n"
-        f"      - name: long\n        run: |\n{script}"
+        f"      - name: 🔧 long\n        run: |\n{script}"
         "  b:\n    runs-on: ubuntu-24.04\n    steps: *steps\n"
     )
-    target.write(".github/workflows/w.yml", text)
+    target.write(".github/workflows/entry-w.yml", text)
     target.stage()
     assert [item["rule"] for item in report(target.check("--staged", "--json"))["findings"]] == [
         "clean.inline-script"
@@ -192,13 +192,13 @@ def test_shell_logic_in_a_workflow_run_is_a_finding_on_its_line(target):
     target.write("seed.py", "x = 1\n")
     target.commit()
     plain = ("plain", ["make build", "make test"])
-    target.write(".github/workflows/w.yml", workflow(plain))
+    target.write(".github/workflows/entry-w.yml", workflow(plain))
     target.stage()
     assert rule_findings(target.check("--staged", "--json"), SHELL_LOGIC) == []
     logic = ("logic", ["set -e", 'if [ -f x ]; then make; fi'])
-    target.write(".github/workflows/w.yml", workflow(plain, logic))
+    target.write(".github/workflows/entry-w.yml", workflow(plain, logic))
     target.stage()
-    assert rule_findings(target.check("--staged", "--json"), SHELL_LOGIC) == [(".github/workflows/w.yml", 13, None)]
+    assert rule_findings(target.check("--staged", "--json"), SHELL_LOGIC) == [(".github/workflows/entry-w.yml", 13, None)]
 
 
 WAIVED_TEXTS = {
@@ -213,7 +213,7 @@ WAIVED_TEXTS = {
 def test_shell_logic_nocheck_waives_it(target, name):
     target.write("seed.py", "x = 1\n")
     target.commit()
-    target.write(".github/workflows/w.yml", WAIVED_TEXTS[name])
+    target.write(".github/workflows/entry-w.yml", WAIVED_TEXTS[name])
     target.stage()
     document = report(target.check("--staged", "--json"))
     assert [item["rule"] for item in document["findings"]] == []
@@ -253,9 +253,9 @@ def test_inline_script_limit_beyond_workflows(target, path):
 def test_embedded_code_in_a_workflow_run(target):
     target.write("seed.py", "x = 1\n")
     target.commit()
-    target.write(".github/workflows/w.yml", workflow(("one", ["bash -lc '", "  a'"]), ("two", ["bash -lc '", "  a", "  b'"])))
+    target.write(".github/workflows/entry-w.yml", workflow(("one", ["bash -lc '", "  a'"]), ("two", ["bash -lc '", "  a", "  b'"])))
     target.stage()
-    assert rule_findings(target.check("--staged", "--json"), EMBEDDED) == [(".github/workflows/w.yml", 12, 2)]
+    assert rule_findings(target.check("--staged", "--json"), EMBEDDED) == [(".github/workflows/entry-w.yml", 12, 2)]
 
 
 def test_embedded_code_nocheck_above_the_call_waives_that_call_only(target):
@@ -314,7 +314,7 @@ def sum_function(name: str, parameters: str, terms: int) -> str:
     return f"def {name}({parameters}):\n    return a + {total}\n"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_clone_limit(target, tmp_path):
     fifty = sum_function("first", "a", 21)
     forty_nine = sum_function("second", "", 21)
@@ -404,6 +404,14 @@ def test_markup_blocks_and_attributes_alike_in_every_format(target):
 @pytest.mark.parametrize(("lines", "expected"), [(12, [("clean.inline-style", "page.html", 1, 12)]), (11, [])])
 def test_a_html_style_of_twelve_logical_lines_is_one_finding_and_eleven_none(target, lines, expected):
     target.write("page.html", style_block(lines, "<style>"))
+    target.commit()
+    assert markup_check(target) == expected
+
+
+@pytest.mark.parametrize(("lines", "size", "expected"), [(12, 601, [("clean.inline-script", "page.html", 15, 601), ("clean.inline-style", "page.html", 1, 12)]), (11, 600, [])])
+def test_a_comment_mark_in_a_string_hides_neither_a_style_nor_a_script(target, lines, size, expected):
+    script = "const glob = 'src/**';"
+    target.write("page.html", style_block(lines - 1, '<style>\n.a::before { content: "/*"; }') + f"<script>{script}{'x' * (size - len(script))}</script>\n")
     target.commit()
     assert markup_check(target) == expected
 

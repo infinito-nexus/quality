@@ -1,0 +1,4 @@
+src = [".?/.?/etc"]
+
+[lint]
+select = ["SIM"]

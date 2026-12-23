@@ -57,4 +57,4 @@ def test_deferred_anonymous_job_over_the_queue_cap_fails_as_queue_full(harness):
     miss_the_deadline(late, claimed)
     assert names_in(harness, "spool") == [f"0-{ident(2)}.json", f"2-{ident(3)}.json"]
     assert harness.report(1)["reason"] == "queue full"
-    assert names_in(harness, "claimed") == [] and names_in(harness, "reports") == [f"{ident(1)}.json"]
+    assert names_in(harness, "claimed") == [f"2-{ident(1)}.json"] and names_in(harness, "reports") == [f"{ident(1)}.json"]

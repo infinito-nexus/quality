@@ -16,6 +16,7 @@ from tests.integration.support import (
     bundled_tools,
     edit_yaml,
     git,
+    keep_deep_tools,
     launcher_argv,
     path_with,
     raw_tool,
@@ -28,12 +29,11 @@ from tests.integration.support import (
 from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
-CLONES = "clean.clones"
 SYNTAX = "coding.syntax-error"
 OVERSIZED = "security.oversized-code"
 UNVERIFIED = "security.unverified-download"
 TOOL_NAMES = [
-    pytest.param(tool, marks=pytest.mark.deep) if tool in DEEP_TOOLS else tool
+    pytest.param(tool, marks=pytest.mark.deep(tool)) if tool in DEEP_TOOLS else tool
     for tool in sorted(bundled_tools())
 ]
 CANARY = "QUALITYSHIMCANARY"
@@ -97,10 +97,6 @@ def test_undecodable_python_is_a_finding(target):
     assert rule_ids(result) == [SYNTAX]
 
 
-def drop_clones(entries: list) -> None:
-    entries.remove(next(entry for entry in entries if entry["id"] == CLONES))
-
-
 def test_undecodable_file_is_a_finding_where_ast_grep_reads_it(target, tmp_path):
     target.write("seed.py", "x = 1\n")
     target.commit()
@@ -131,18 +127,22 @@ def test_undecodable_file_is_a_finding_where_ast_grep_reads_it(target, tmp_path)
     assert sorted(rule_ids(target.check("--staged", "--json", "--rules", str(split)))) == [SYNTAX] * 3 + [UNVERIFIED] * 2
 
 
-@pytest.mark.deep
-def test_argv_limit_splits_commands(target, tmp_path):
+@pytest.mark.deep("jscpd")
+def test_argv_limit_refuses_a_tool_that_must_see_its_files_in_one_command(target, tmp_path):
     every_kind_target(target)
-    rules = rules_copy(tmp_path / "rules", True)
+    rules = keep_deep_tools(rules_copy(tmp_path / "rules", True), target.deep_tools)
     edit_yaml(rules / "limits.yml", lambda document: document.update(argv_max_bytes=1))
     refused = target.check("--all", "--json", "--rules", str(rules))
     assert refused.returncode == 2
     assert "jscpd must see its files in one command" in refused.stderr
-    whole = sorted(
-        rule_id for rule_id in rule_ids(target.check("--all", "--json")) if rule_id != CLONES
-    )
-    edit_yaml(rules / "clean.yml", drop_clones)
+
+
+@pytest.mark.deep("semgrep", "trivy", "osv-scanner", "scancode")
+def test_argv_limit_splits_commands(target, tmp_path):
+    every_kind_target(target)
+    rules = keep_deep_tools(rules_copy(tmp_path / "rules", True), target.deep_tools)
+    edit_yaml(rules / "limits.yml", lambda document: document.update(argv_max_bytes=1))
+    whole = sorted(rule_ids(target.check("--all", "--json")))
     result = target.check("--all", "--json", "--verbose", "--rules", str(rules))
     assert sorted(rule_ids(result)) == whole
     lines = [line for line in result.stderr.splitlines() if "tool rg:" in line]
@@ -161,7 +161,7 @@ def test_tool_stderr_on_clean_exit_fails_closed_for_lizard(target, tmp_path):
 @pytest.mark.parametrize("tool", TOOL_NAMES)
 def test_tool_timeout_exits_2(target, tmp_path, tool):
     every_kind_target(target)
-    rules = rules_copy(tmp_path / "rules", target.deep)
+    rules = keep_deep_tools(rules_copy(tmp_path / "rules", True), target.deep_tools)
     edit_yaml(rules / "tools.yml", lambda document: document[tool].update(timeout=1))
     pid_file = tmp_path / "child.pid"
     shims = tmp_path / "shims"
@@ -387,7 +387,7 @@ def test_large_code_file_is_a_hard_finding(target, tmp_path):
     edit_yaml(rules / "limits.yml", lambda document: document.update(blob_max_bytes=128))
     target.write("seed.py", "x = 1\n")
     target.commit()
-    target.git("checkout", "-q", "-b", "feature")
+    target.git("checkout", "-q", "-b", "feature/x")
     padded = "# pad\n" * 30 + "X = eval(input())\n"
     for name in ("big.py", "tool", ".bashrc"):
         target.write(name, padded)

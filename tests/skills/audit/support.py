@@ -13,8 +13,14 @@ from quality.agent import ledger as shared
 from tests.skills.gitcase import GitCase
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SKILL = REPO_ROOT / "skills" / "kvb-quality-audit"
-AUDIT = SKILL / "scripts" / "audit.py"
+SKILLS = REPO_ROOT / "skills"
+SKILL = SKILLS / "kvb-quality-audit"
+SCANNER = SKILLS / "kvb-quality-security"
+FAKE_SCANNER = Path(__file__).resolve().parent / "fixtures" / "security.py"
+INSTALL = Path(".agents") / "skills"
+CACHES = shutil.ignore_patterns("__pycache__")
+BUDGET = "12"
+SPENT = "8"
 SEEDED = "token = request.args['t']  # MARK-HIGH"
 SHA1 = shared.digest(SEEDED)
 HIGH = {"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1, "severity": "high"}
@@ -23,6 +29,8 @@ HIGH = {"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1, "severit
 def seed_print(item: dict) -> str:
     place = hashlib.sha256(f"{item['path']}\0{item['line']}\0{item['sha1']}".encode()).hexdigest()
     return f"medusa:{item['rule']}:{place}"
+
+
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node runs the upstream validators")
 
 
@@ -30,8 +38,19 @@ class Target(GitCase):
     def __init__(self, base: Path):
         """
         Args:
-            base: Directory for the fixture repository, the council and the output.
+            base: Directory for the fixture repository, the council, the
+                output and, as HOME, the installed skills; the installed
+                security.py is the fixture that prints the findings a test
+                names and the files in missed as not covered.
         """
+        self.home = base
+        self.skills = base / INSTALL
+        shutil.copytree(SKILL, self.skills / SKILL.name, ignore=CACHES)
+        self.scripts = self.skills / SCANNER.name / "scripts"
+        self.scripts.mkdir(parents=True)
+        shutil.copyfile(FAKE_SCANNER, self.scripts / "security.py")
+        self.missed: list[str] = []
+        self.budget = BUDGET
         self.repo = base / "repo"
         self.repo.mkdir()
         self.out = base / "out"
@@ -64,17 +83,20 @@ class Target(GitCase):
     def release(self, name: str) -> None:
         self.git("tag", "-s", "-m", name, name)
 
-    def medusa(self, findings: list) -> Path:
-        report = self.repo.parent / "medusa.json"
-        report.write_text(json.dumps({"security": 100, "findings": findings}), encoding="utf-8")
-        return report
+    def report(self, findings: list) -> None:
+        document = {"security": 100, "findings": findings, "accepted": [], "not_covered": self.missed, "exit": 0}
+        (self.scripts / "report.json").write_text(json.dumps(document), encoding="utf-8")
+
+    def run_from(self, skills: Path, *args: str) -> subprocess.CompletedProcess:
+        script = skills / SKILL.name / "scripts" / "audit.py"
+        return subprocess.run([sys.executable, str(script), *args], env=self.env, capture_output=True, text=True, check=False)
 
     def run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(AUDIT), *args], env=self.env, capture_output=True, text=True, check=False)
+        return self.run_from(self.skills, *args)
 
     def shared(self, command: str, findings: list | None) -> list:
-        report = self.medusa([] if findings is None else findings)
-        return [command, "--repo", str(self.repo), "--out", str(self.out), "--budget", "4", "--medusa", str(report)]
+        self.report([] if findings is None else findings)
+        return [command, "--repo", str(self.repo), "--out", str(self.out), "--budget", self.budget]
 
     def prepare(self, *extra: str, findings: list | None = None) -> subprocess.CompletedProcess:
         return self.run(*self.shared("prepare", findings), *extra)
@@ -162,18 +184,33 @@ def archived(status: str, fingerprints: list | None = None) -> dict:
     }
 
 
+def recorded(run: Path, profile: str, records: list, units: list) -> None:
+    """
+    Args:
+        run: The run directory prepare created.
+        profile: The profile the coordinator records as run to completion.
+        records: The findings records.
+        units: The coverage ledger's units.
+    """
+    documents = {
+        "findings.json": sorted(records, key=lambda item: item["fingerprint"]),
+        "coverage-ledger.json": sorted(units, key=lambda unit: unit["coverage_id"]),
+        "run-metadata.json": {"source_ref": run.name.removeprefix("run-"), "run_status": "complete", "profile": profile},
+    }
+    for name, document in documents.items():
+        (run / name).write_text(json.dumps(document), encoding="utf-8")
+
+
 def prepared(target: Target, records: list, units: list, findings: list | None = None) -> Path:
     plan = json.loads(target.prepare(findings=findings).stdout)
     run = target.out / f"run-{plan['tree']}"
-    run.mkdir(exist_ok=True)
-    (run / "findings.json").write_text(json.dumps(sorted(records, key=lambda item: item["fingerprint"])), encoding="utf-8")
-    (run / "coverage-ledger.json").write_text(json.dumps(sorted(units, key=lambda unit: unit["coverage_id"])), encoding="utf-8")
+    recorded(run, plan["profile"], records, units)
     return run
 
 
 def audited(target: Target, records: list, units: list, findings: list | None = None) -> subprocess.CompletedProcess:
     prepared(target, records, units, findings)
-    return target.attest("3", findings=findings)
+    return target.attest(SPENT, findings=findings)
 
 
 def rejected_high() -> dict:
@@ -183,16 +220,12 @@ def rejected_high() -> dict:
 def rejected_seed_audit(target: Target) -> tuple[dict, Path]:
     """
     Returns:
-        The attestation of a passing audit whose one high seed was rejected,
-        and the file holding its accept commands.
+        The attestation of an audit whose one high seed was rejected, partial
+        until the operator accepts it, and the file holding its accept
+        commands.
     """
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = audited(target, [rejected_high()], ledger(["app.py"]), findings=[HIGH])
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1, result.stderr
     document = json.loads(result.stdout)
     return document, target.out / f"accept-{document['tree']}.txt"
-
-
-def prepare_with_report(target: Target, report: Path) -> subprocess.CompletedProcess:
-    report.write_text(json.dumps({"security": 100, "findings": []}), encoding="utf-8")
-    return target.run("prepare", "--repo", str(target.repo), "--out", str(target.out), "--budget", "1", "--medusa", str(report))

@@ -67,12 +67,13 @@ def test_a_skip_step_after_an_exiting_if_drops_the_tag_of_its_own_if():
     analyzer.root = statements
     outer = statements[1].body[0]
     step = outer.body[1]
-    conditions = [(frozenset(), True), (frozenset({PRESENT}), True), (frozenset(), False)]
-    analyzer.conds = list(conditions)
+    for condition, enclosing in ((frozenset(), True), (frozenset({PRESENT}), True), (frozenset(), False)):
+        analyzer.conds.push(condition, enclosing)
+    around = list(analyzer.conds.stack)
     analyzer.stmt_AugAssign(step)
     assert analyzer.env["index"] & TAGS == frozenset()
-    assert analyzer.conds == conditions
-    analyzer.conds = conditions[:2]
+    assert analyzer.conds.stack == around
+    analyzer.conds.stack.pop()
     analyzer.stmt_AugAssign(step)
     assert analyzer.env["index"] & TAGS == frozenset()
     analyzer.stmt_AugAssign(statements[1].body[1])

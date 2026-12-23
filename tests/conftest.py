@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.speed.sharding import shard, split
+
 PROBE = os.environ.get("QUALITY_TEST_PROBE")
 INTERVAL = 0.25
 TICKS = os.sysconf("SC_CLK_TCK")
@@ -123,6 +125,15 @@ def spent() -> tuple:
     children = resource.getrusage(resource.RUSAGE_CHILDREN)
     own = resource.getrusage(resource.RUSAGE_SELF)
     return children.ru_utime + children.ru_stime, own.ru_utime + own.ru_stime, children.ru_maxrss
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", type=shard, default=(1, 1), help="run one of <count> equal parts of the tests: <index>/<count>")
+
+
+def pytest_collection_modifyitems(config, items):
+    items[:], rest = split(items, config.getoption("shard"))
+    config.hook.pytest_deselected(items=rest)
 
 
 def pytest_configure():

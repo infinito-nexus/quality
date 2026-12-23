@@ -22,6 +22,10 @@ CLEAN = [
     "Metrics:", "🎯 Fix: 95 %", "💥 Break: 2 %", "💸 Tokens: 100 %", "⏱️ Velocity: 100 %", "🛡️ Security: 100 %",
     "⚖️ Legal: 100 %", "🏛️ Architecture: 100 %", "✨ UX: –", "🌿 Branch: –", "📜 History: –", "🏆 Score: 93", "", PASS,
 ]
+UNMEASURED = [
+    *CLEAN[:6], "⚖️ Legal: –", "🏛️ Architecture: –", *CLEAN[8:-1],
+    "🚦 Gate: ✅ 90/5, tokens and velocity <= 100, security 100 %",
+]
 DECISION_1 = {"fix": "95", "break": "3", "efficiency": "-", "speed": "-", "architecture": "90"}
 DECISION_1_BLOCK = [
     "Metrics:", "🎯 Fix: 95 %", "💥 Break: 3 %", "💸 Tokens: –", "⏱️ Velocity: –", "🛡️ Security: 100 %",
@@ -85,6 +89,24 @@ class TestScore(ScoreCase):
     def test_architecture_multiplies_and_asks_below_100(self):
         lines, code = self._score(architecture="80")
         self.assertEqual((row(lines, "🏛️"), row(lines, "🏆"), lines[-1], code), ("🏛️ Architecture: 80 %", "🏆 Score: 74", "🚦 Gate: ⚠️ ask: architecture 80 % < 100", 3))
+
+    def test_unmeasured_legal_and_architecture_print_a_dash_and_leave_the_gate_line(self):
+        lines, code = self._score(legal="-", architecture="-")
+        self.assertEqual((lines, code), (UNMEASURED, 0))
+        for unmeasured, left in (("legal", "security and architecture"), ("architecture", "security and legal")):
+            with self.subTest(unmeasured=unmeasured):
+                lines, code = self._score(**{unmeasured: "-"})
+                self.assertEqual((lines[-1], code), (f"🚦 Gate: ✅ 90/5, tokens and velocity <= 100, {left} 100 %", 0))
+
+    def test_an_unmeasured_value_hides_no_blocker_and_no_other_cause(self):
+        for values, verdict, stop in (
+            ({"critical": "1"}, "⛔ do not commit: 1 critical security finding", 4),
+            ({"legal-blockers": "1"}, "⛔ do not commit: 1 legal blocker", 4),
+            ({"security": "75"}, "⚠️ ask: security 75 % < 100", 3),
+        ):
+            with self.subTest(values=values):
+                lines, code = self._score(**{"legal": "-", "architecture": "-", **values})
+                self.assertEqual((lines[-1], code), (f"🚦 Gate: {verdict}", stop))
 
     def test_score_rounds_half_up(self):
         for values, total in (
@@ -157,8 +179,8 @@ class TestGate(ScoreCase):
             ("efficiency", "0"), ("efficiency", "-5"), ("efficiency", "abc"), ("speed", "inf"),
             ("security", "101"), ("security", "~"), ("security", "~x"), ("security", "-"),
             ("critical", "-1"), ("critical", "a"), ("critical", "1.5"),
-            ("legal", "101"), ("legal", "~x"), ("legal", "-"), ("legal-blockers", "-1"), ("legal-blockers", "a"),
-            ("architecture", "101"), ("architecture", "~90"), ("architecture", "-"),
+            ("legal", "101"), ("legal", "~x"), ("legal", "~-"), ("legal-blockers", "-1"), ("legal-blockers", "a"),
+            ("architecture", "101"), ("architecture", "~90"), ("architecture", "x"),
         )
         for key, value in bad:
             with self.subTest(flag=key, value=value):

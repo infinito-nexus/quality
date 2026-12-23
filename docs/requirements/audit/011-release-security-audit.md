@@ -53,14 +53,14 @@ flowchart TD
 
 ### Scope
 
-- [x] Without `--range`, the range is the newest `vX.Y.Z` tag reachable from HEAD to HEAD; with none, the run exits 2 naming `--range`.
+- [ ] Without `--range`, the range is the newest `vX.Y.Z` tag reachable from HEAD to HEAD; with none, the run exits 2 naming `--range`. Open: a tag counts only when `git verify-tag` accepts it (`c6edcf8`), so an unsigned newest tag is passed over.
 - [x] A docs-only range writes the verdict `skipped: docs-only` and starts no agent.
 - [x] A second run on the same tree id returns the stored attestation and starts no agent.
 - [x] `--out` on a tracked path, or missing, exits 2.
 
 ### Audit
 
-- [x] MEDUSA findings of the range appear as validation candidates; a `rejected` one with a source trace produces exactly one `security.py accept` row.
+- [ ] MEDUSA findings of the range appear as validation candidates; a `rejected` one with a source trace produces exactly one `security.py accept` row. Open: attest prints one `security.py accept` command and leaves the row to the operator who runs it (`64ab470`).
 - [x] A `confirmed` critical or high finding makes the attestation `blocked` and the command exit 1; only lower ones give `pass` and exit 0.
 - [x] One `needs_validation` record, of any origin, makes the attestation `blocked` and the command exit 1.
 - [x] An attestation is written only after `validate-findings.cjs` and `validate-coverage-ledger.cjs` exit 0.
@@ -72,18 +72,18 @@ flowchart TD
 - [x] A seed or a ledger candidate without a findings record, or a unit still planned or in progress, leaves the audit unfinished (exit 2): `test_a_seed_without_a_record_leaves_the_audit_unfinished`, `test_a_ledger_candidate_without_a_record_leaves_the_audit_unfinished`.
 - [x] The seed fingerprint binds rule, path, line and line digest, and a rejection must name the seed's path and line before it becomes an accept row: `test_identical_lines_in_two_files_are_two_seeds`, `test_a_rejection_that_never_names_the_seed_is_refused`.
 - [x] A stored attestation is reused only for the same tree, range, upstream and profile, and a range without changes is refused: `test_a_stored_attestation_answers_only_the_same_request`, `test_a_range_without_changes_is_refused`.
-- [x] `--out` is created private; an existing one others can write, or a `--medusa` report inside it, is refused: `test_an_out_dir_others_can_write_is_refused`, `test_a_medusa_report_the_agents_can_write_is_refused`.
+- [x] `--out` is created private; an existing one others can write is refused, and so is a MEDUSA report handed in, wherever it lies (requirement 012, evidence): `test_an_out_dir_others_can_write_is_refused`, `test_a_report_handed_in_is_refused`.
 - [x] `quality image` treats only an absolute or `./`-relative target as a path and refuses a bare target that names a file, so a planted file cannot replace the daemon image (requirement 010 scope, found by the same audit): `test_a_file_named_like_a_ref_never_replaces_the_daemon_image`.
 - [x] Agent invocations never exceed `--budget`; the attestation reports the budget used, tokens and minutes.
 
 ### Audit hardening, round 2 (operator pick "Fix the 9, then run 3": the second real audit of v1.1.0..HEAD found these)
 
-- [x] Without `--range` the start is the newest `vX.Y.Z` tag on the first-parent line of HEAD, so a tag on a merged side commit never shrinks the range: `test_a_tag_on_a_merged_side_commit_never_moves_the_start`.
-- [x] Build inputs, agent instructions, paths under agent directories and deleted files never count as documentation: `test_build_inputs_and_agent_instructions_are_never_docs`, `test_a_deleted_file_is_never_docs`.
+- [ ] Without `--range` the start is the newest `vX.Y.Z` tag on the first-parent line of HEAD, so a tag on a merged side commit never shrinks the range: `test_a_tag_on_a_merged_side_commit_never_moves_the_start`. Open: a tag counts only when `git verify-tag` accepts it (`c6edcf8`), so an unsigned newest tag is passed over.
+- [ ] Build inputs, agent instructions, paths under agent directories and deleted files never count as documentation: `test_build_inputs_and_agent_instructions_are_never_docs`, `test_a_deleted_file_is_never_docs`. Open: a range that only deletes a file under `docs/` is still skipped as docs-only, and the named test deletes a code file.
 - [x] A blocked archived attempt blocks, a candidate of an archived attempt without a record leaves the audit unfinished, and the attestation counts the live unit statuses under `coverage`: `test_an_archived_blocked_attempt_blocks`, `test_an_archived_candidate_without_a_record_leaves_the_audit_unfinished`.
 - [x] A blocked audit records no `security.py accept` row: `test_a_blocked_audit_records_no_acceptance`.
-- [x] A stored attestation is reused only for the same budget too and only while its run supports its verdict and counts; a planted one is refused: `test_a_planted_pass_attestation_is_refused_on_reuse`, `test_a_planted_docs_only_attestation_is_refused_on_reuse`.
-- [x] attest reads `<out>/run-<tree>` and takes no `--run`; every directory above `--out` must belong to root or the caller and be sticky or writable by no one else, where a user namespace that maps no root counts its overflow uid as root: `test_an_out_dir_under_a_directory_others_can_change_is_refused`, `test_only_a_namespace_without_root_trusts_the_overflow_uid`.
+- [x] A stored attestation is reused only for the same budget too and only while its run supports its verdict and counts; a planted one is refused: `test_a_planted_pass_attestation_is_refused_on_reuse`, `test_a_skip_the_range_no_longer_earns_is_refused_and_a_new_prepare_plans_the_full_audit`.
+- [ ] attest reads `<out>/run-<tree>` and takes no `--run`; every directory above `--out` must belong to root or the caller and be sticky or writable by no one else, where a user namespace that maps no root counts its overflow uid as root: `test_an_out_dir_under_a_directory_others_can_change_is_refused`, `test_only_a_namespace_without_root_has_an_unmapped_owner`. Open: requirement 012 decision 5 replaced the last clause: the overflow uid no longer counts as root.
 - [x] `security.py accept` without `--line` refuses a sha1 that names no line of the file and is not the whole file's: `test_a_sha1_of_no_line_and_not_of_the_file_is_never_accepted`.
 - [x] `quality image` leaves an image unscanned when trivy exits 0 after a parse error (requirement 010 scope): `test_a_trivy_parse_error_on_exit_0_leaves_the_image_unscanned`.
 - [x] `quality db update` refuses a bundle root that turned into a link or file during the update and never changes the link's target (requirement 010 scope): `test_update_never_opens_a_tree_swapped_in_for_the_bundle`.

@@ -4,7 +4,7 @@ from multiprocessing.connection import Listener
 from pathlib import PurePosixPath
 
 from quality import QualityError
-from quality.adapters.base import Command, all_files, thread_args
+from quality.adapters.base import Command, all_files
 from quality.legal.origin import Scan, licence_files, origin_hits
 from quality.ruledata import require
 
@@ -17,6 +17,7 @@ ORIGIN_KINDS = ("is_license_text", "is_license_notice")
 TIMEOUT = "ERROR: Processing interrupted: timeout after "
 ERROR_PATH = "Path: "
 IN_PROCESS = ["--processes", "0"]
+FILES_PER_PROCESS = 8
 
 
 def unix_sockets() -> bool:
@@ -27,17 +28,22 @@ def unix_sockets() -> bool:
     return True
 
 
-def processes(settings: dict) -> list:
+def processes(threads: int, files: int) -> list:
     """
     Args:
-        settings: The tool's entry in tools.yml with the values of this run.
+        threads: The run's thread cap.
+        files: How many files the run scans.
 
     Returns:
-        --processes with the run's thread cap. Where no AF_UNIX listener
-        opens, as in a sandbox, scancode runs in-process: its pool starts
-        through multiprocessing's forkserver, which listens on one.
+        --processes with one worker per FILES_PER_PROCESS files, at most the
+        cap. Below two workers scancode runs in-process: each worker loads
+        the licence index once more, which takes as long as scanning that
+        many files. So it does where no AF_UNIX listener opens, as in a
+        sandbox: its pool starts through multiprocessing's forkserver, which
+        listens on one.
     """
-    return thread_args(settings, "--processes") if unix_sockets() else IN_PROCESS
+    workers = min(threads, files // FILES_PER_PROCESS)
+    return ["--processes", str(workers)] if workers > 1 and unix_sockets() else IN_PROCESS
 
 
 def last_line(log: bytes) -> str:
@@ -58,20 +64,21 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         matched, and copyright holders as JSON on stdout, with the
         --processes of processes().
     """
+    files = all_files(bound)
     prefix = [
         "--license",
         "--copyright",
         "--license-references",
         "--strip-root",
         "--quiet",
-        *processes(settings),
+        *processes(require(settings, "threads", "runtime"), len(files)),
         "--license-score",
         str(require(settings, "license_score", "tools.yml scancode")),
         "--json",
         "-",
         "--",
     ]
-    return [Command(prefix, all_files(bound), bound)]
+    return [Command(prefix, files, bound)]
 
 
 def staged(command: Command, snapshot) -> list:

@@ -1,6 +1,12 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from quality.bots.automerge.offline import (
+    OFFLINE_CHECKS,
+    automerge_hits,
+    offline_rules,
+    workflows_of,
+)
 from quality.bots.catalogue import (
     CONFIG_DRIFT,
     MISSING_CONFIG,
@@ -105,7 +111,7 @@ def off_github(data) -> list:
         One not_covered note per running offline bot rule of a repository
         without a github.com remote.
     """
-    rules = (rule_of(data, check) for check in (MISSING_CONFIG, CONFIG_DRIFT))
+    rules = (rule_of(data, check) for check in (MISSING_CONFIG, CONFIG_DRIFT, *OFFLINE_CHECKS))
     return [rule_note(rule.id, NOT_ON_GITHUB) for rule in rules if rule is not None]
 
 
@@ -120,13 +126,14 @@ def snapshot_hits(data, rules_dir: Path, snapshot, visibility: str | None, head_
             .quality/scanning.yml stops the check.
 
     Returns:
-        (hits, notes): the repo.bots.missing-config and config-drift
-        findings of the side, gated like any soft finding, and one
-        not_covered note per bot check the repository switched off or whose
-        requirement depends on an unknown visibility.
+        (hits, notes): the findings of the offline repo.bots rules on the
+        side, gated like any soft finding, and one not_covered note per bot
+        check the repository switched off or whose requirement depends on an
+        unknown visibility.
     """
     rules = {check: rule_of(data, check) for check in (MISSING_CONFIG, CONFIG_DRIFT)}
-    if not any(rules.values()):
+    merging = offline_rules(data)
+    if not any(rules.values()) and not merging:
         return [], []
     scanning = from_snapshot(snapshot, head_side)
     catalogue = load_catalogue(rules_dir)
@@ -136,6 +143,7 @@ def snapshot_hits(data, rules_dir: Path, snapshot, visibility: str | None, head_
         for record in records
         if rules[record.check] is not None
     ]
+    hits += automerge_hits(merging, catalogue.auto_merge, snapshot)
     notes = [not_covered(rules[check].id, bot, reason) for check, bot, reason in uncovered if rules[check] is not None]
     return hits, notes
 
@@ -147,10 +155,10 @@ def bot_hits(session, snapshot, head_side: bool) -> list:
             rules_dir resource, visibility and notes.
         snapshot: Snapshot of a whole tree or index.
         head_side: True for the checked side, whose not_covered notes the
-            report carries.
+            report carries and whose workflows the online rules judge.
 
     Returns:
-        The repo.bots.missing-config and config-drift findings of the side.
+        The findings of the offline repo.bots rules on the side.
     """
     rules_dir = session.collector.runtime.resources["rules_dir"]
     if hosted(session.repo):
@@ -159,4 +167,6 @@ def bot_hits(session, snapshot, head_side: bool) -> list:
         hits, notes = [], off_github(session.data)
     if head_side:
         session.notes.extend(note for note in notes if note not in session.notes)
+    if head_side and session.visibility is not None:
+        session.workflows.append(workflows_of(load_catalogue(rules_dir).auto_merge, snapshot))
     return hits

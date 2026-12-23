@@ -1,5 +1,7 @@
 import json
 
+from tests.integration.support import findings_of_rule
+
 SOURCE = "1.65.1"
 STALE = "1.64.1"
 LOCKFILE = "apps/web/package-lock.json"
@@ -20,6 +22,23 @@ DUPLICATE_DOCUMENTS = {
     "CHANGELOG.md": f"NODE_VERSION: {NODE}\n",
     "package-lock.json": json.dumps({"NODE_VERSION": NODE}) + "\n",
 }
+
+
+def assert_hit_and_control(target, case: tuple) -> None:
+    """
+    Args:
+        target: The fixture repository.
+        case: (rule, path, hit, control, line): two contents of the file,
+            the rule reporting that line of the first and nothing in the
+            second.
+    """
+    rule, path, hit, control, line = case
+    target.write(path, hit)
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), rule) == [(path, line)]
+    target.write(path, control)
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), rule) == []
 
 
 def lockfile(version: str) -> str:

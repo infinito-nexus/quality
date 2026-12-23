@@ -3,7 +3,9 @@
 {% block title %}{{ t("report.title") }}{% endblock %}
 {% block main %}
 <h1>{{ t("report.title") }}</h1>
-{% if report.status != "done" %}
+{% if report.reason == "report storage full" %}
+<p class="failed">{{ t("report.storage_full", hours=hours) }}</p>
+{% elif report.status != "done" %}
 <p class="failed">{{ t("report.failed", reason=report.reason) }}</p>
 <p>{{ t("report.not_scanned") }}</p>
 {% else %}

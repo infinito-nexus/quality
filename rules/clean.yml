@@ -302,7 +302,21 @@
     markdown:
       tool: rg
       pcre2: true
-      pattern: '\]\((?:[^)\s]*#L[0-9]+|(?![A-Za-z][A-Za-z0-9+.-]*://)[^)\s]*:[0-9]+)\)'
+      pattern: '\]\((?:(?:[^)\s#]|#(?!L[0-9]++\)))*+#|(?:[A-Za-z][A-Za-z0-9+.-]*+://(?:[^)\s\]]|\](?!\())*+\]\()*+(?![A-Za-z][A-Za-z0-9+.-]*+://)(?:[^)\s:]|:(?![0-9]++\)))*+:|[^)\s]*+(*SKIP)(*F))'
+- id: clean.self-path-reference
+  severity: low
+  summary: File names its own path, which goes stale when the file moves; drop it, or derive it at run time
+  enforcer:
+    any:
+      builtin: self-path-reference
+- id: clean.static-template
+  severity: low
+  summary: Role template holds no Jinja tag; move it to files/ and copy it
+  file_level: true
+  enforcer:
+    jinja:
+      builtin: static-template
+      files: ["**/roles/*/templates/**/*.j2"]
 - id: clean.todo-without-link
   severity: low
   summary: TODO without a link to its issue; link the issue or do it now
@@ -353,13 +367,13 @@
     make:
       tool: rg
       pcre2: true
-      pattern: '^(?:[ \t]*(?:override[ \t]+|export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*\?=[ \t]*(?!(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?[ \t]*(?:#|$))|(?:[^#\n]|(?<=[^ \t])#)*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F)))'
+      pattern: '^(?:[ \t]*(?:override[ \t]+|export[ \t]+)?[A-Za-z_][\w.-]*[ \t]*\?=(?:[ \t]++(?!#|$)|(?!(?:[ \t]|""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?+[ \t]*+(?:#|$)|[ \t]))|(?:[^#\n]|(?<=[^ \t])#)*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F)))'
     dockerfile:
       tool: rg
       pcre2: true
       pattern:
         - &expansion '^(?![ \t]*#).*?\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F))'
-        - '(?i)^[ \t]*ARG[ \t]+\w+=(?![ \t]*(?:""|''''|false|none|null|nil|undefined)?[ \t]*$)'
+        - '(?i)^[ \t]*ARG[ \t]+\w+=(?![ \t]*+(?:""|''''|false|none|null|nil|undefined)?+[ \t]*+$)'
     env:
       tool: rg
       pcre2: true
@@ -367,18 +381,18 @@
     yaml:
       tool: rg
       pcre2: true
-      pattern: '^(?:---[ \t]++)?+[ \t]*+(?:[-?][ \t]++)*+(?:(?:[!&]\S*+[ \t]++)*+(?:(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+:(?:[ \t]++|(?=["'']))|(?![\s"''\[{!&#])(?:[^#\n:]|(?<=[^ \t])#|:(?![ \t]))*+:[ \t]++))*(?:[!&]\S*+[ \t]++)*+(?:[\[{][ \t]*+(?:[!&]\S*+[ \t]++)*+(?:[\[\]{},:?][ \t]*+(?:[!&]\S*+[ \t]++)*+|(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))++)*(?:(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))*?)|(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?:[^#\n]|(?<=[^ \t])#)*?)(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})(?:[^}\n#]|(?<=[^ \t])#)*+(?:\}|(*PRUNE)(*F))|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}|[ \t]#).)*?\|\s*(?:default|d)\s*\()'
+      pattern: '(?(DEFINE)(?<hit>\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}|[ \t]#|\|\s*(?:default|d)\s*\(|\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})|lookup\(\s*[''"]env[''"]).)*+(?:(?=\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\}))(?:(?!\}\}|%\}|[ \t]#|\|\s*(?:default|d)\s*\().)*+)?+\|\s*(?:default|d)\s*\())^(?:---[ \t]++)?+[ \t]*+(?:[-?][ \t]++)*+(?:(?:[!&]\S*+[ \t]++)*+(?:(?:"(?:(?!(?&hit))[^"\\\n#]|(?<=[^ \t])#|\\(?!(?&hit)).)*+(?:#(?:(?!(?&hit))[^"\\\n]|\\.)*+)?+"|''(?:(?!(?&hit))[^''\n]|'''')*+'')[ \t]*+:(?:[ \t]++|(?=["'']))|(?![\s"''\[{!&#])(?:(?!(?&hit))[^#\n:]|(?<=[^ \t])#|:(?![ \t]))*+:[ \t]++))*+(?:[!&]\S*+[ \t]++)*+(?:[\[{][ \t]*+(?:[!&]\S*+[ \t]++)*+(?:[\[\]{},:?][ \t]*+(?:[!&]\S*+[ \t]++)*+|(?:"(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')[ \t]*+|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))++)*(?:(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?![\s"''\[\]{},:?#!&])(?:[^,\[\]{}#:\n]|(?<=[^ \t])#|:(?![ \t,\[\]{}]|$))*?)|(?:"(?:[^"\\\n]|\\.)*?|''(?:[^''\n]|'''')*?)|(?:[^#\n]|(?<=[^ \t])#)*?)(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})(?:[^}\n#]|(?<=[^ \t])#)*+(?:\}|(*PRUNE)(*F))|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}|[ \t]#|\|\s*(?:default|d)\s*\(|\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})|lookup\(\s*[''"]env[''"]).)*+(?:(?=\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|''''''''|\\"\\"|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\}))(?:(?!\}\}|%\}|[ \t]#|\|\s*(?:default|d)\s*\().)*+)?+\|\s*(?:default|d)\s*\()'
     jinja:
       tool: rg
       pcre2: true
-      pattern: '^(?:(?!\{#).)*?(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F))|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}).)*?\|\s*(?:default|d)\s*\()'
+      pattern: '^(?:(?!\{#).)*?(?:\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})[^}\n]*+(?:\}|(*PRUNE)(*F))|\|\s*(?:default|d)\s*\((?!\s*(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))\s*[,)])|lookup\(\s*[''"]env[''"](?:(?!\}\}|%\}|\|\s*(?:default|d)\s*\(|\{#|\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\})|lookup\(\s*[''"]env[''"]).)*+(?:(?=\{#|\$\{(?:[A-Za-z_]\w*|\d+):?[-=](?!\s*+(?:""|''''|``|(?i:false|none|null|nil|undefined)|\[\s*\]|\{\s*\}|\(\s*\))?\s*+\}))(?:(?!\}\}|%\}|\|\s*(?:default|d)\s*\().)*+)?+\|\s*(?:default|d)\s*\()'
     sql:
       tool: rg
       pcre2: true
       pattern: '(?i)^(?:[^\-''\n]|-(?!-)|''(?:''''|[^''\n])*+'')*?(?<!drop\s)(?<!delete\sset\s)(?<!update\sset\s)\bdefault\s+(?!(?:values|charset|character|collate|privileges)\b)(?!(?:null|false|none|nil|undefined|''''|""|``|\[\]|\{\}|\(\))(?:[\s,;)]|$))'
 - id: clean.markdown-broken-link
   severity: medium
-  summary: Markdown link or image points at no file of the repository and at no folder with an index page
+  summary: Markdown link or image points at no file of the repository, at no folder with an index page, or at a heading its Markdown file does not hold
   enforcer:
     markdown:
       builtin: markdown-broken-link
@@ -392,6 +406,26 @@
       builtin: markdown-unlinked-path
       files: ["*.md"]
       index_pages: [index.rst, index.md, README.md, README.rst]
+- id: clean.unreachable-url
+  severity: medium
+  summary: Link leads nowhere, since its server answers 404 or 410 or its host has no DNS entry; correct or remove it (asked only with --online)
+  tier: online
+  enforcer:
+    any:
+      builtin: unreachable-url
+      files: ["**"]
+      reserved: [domain-example.com, example, example.com, example.net, example.org, home.arpa, internal, invalid, local, localdomain, localhost, onion, test, tld]
+      secrets: [accesstoken, apikey, auth, credential, jwt, key, passwd, password, pwd, secret, sig, signature, token]
+      online:
+        canaries: ["https://github.com/", "https://pypi.org/", "https://registry.npmjs.org/"]
+        workers: 16
+        timeout: 10
+        seconds: 1800
+        requests: 20000
+        redirects: 5
+        head_bytes: 65536
+        body_bytes: 0
+        patience: 3
 - id: clean.clones
   severity: medium
   summary: Duplicated code block

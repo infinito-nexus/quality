@@ -29,7 +29,8 @@ CAPS = {
 def prefixes(tool: str, threads, tmp_path: Path) -> list:
     path, kind, _cap = CAPS[tool]
     binding = next(item for item in DATA.bindings()[tool] if kind in item.kinds)
-    bound = [Bound(binding, [path], {path: frozenset({kind})})]
+    files = [f"{index}/{path}" for index in range(2 * scancode.FILES_PER_PROCESS)]
+    bound = [Bound(binding, files, {name: frozenset({kind}) for name in files})]
     empty_json = tmp_path / "empty.json"
     empty_json.write_text("{}\n", encoding="utf-8")
     values = {"rules_dir": RULES, "database": None, "work_dir": tmp_path, "empty_json": empty_json, "threads": threads}
@@ -93,7 +94,11 @@ def test_the_budget_is_a_share_of_the_tightest_cgroup_room_or_the_host(tmp_path,
     assert memory.memory_budget(0.25) == 2048
 
 
-def test_scancode_on_three_files_of_a_64_gb_host_starts_three_processes(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [(1, "0"), (2 * scancode.FILES_PER_PROCESS - 1, "0"), (2 * scancode.FILES_PER_PROCESS, "2"), (3 * scancode.FILES_PER_PROCESS, "3")],
+)
+def test_scancode_starts_only_processes_that_get_enough_files_on_a_64_gb_host(tmp_path, monkeypatch, count, expected):
     meminfo = tmp_path / "meminfo"
     meminfo.write_text(f"MemTotal: {64 << 20} kB\nMemAvailable: {60 << 20} kB\n", encoding="ascii")
     monkeypatch.setattr(memory, "MEMINFO", meminfo)
@@ -103,7 +108,7 @@ def test_scancode_on_three_files_of_a_64_gb_host_starts_three_processes(tmp_path
     threads = memory.sized(None, DATA.tools, 0.5)
     assert threads > 3
     binding = next(item for item in DATA.bindings()["scancode"] if "any" in item.kinds)
-    files = ["a.py", "b.py", "c.py"]
+    files = [f"{index}.py" for index in range(count)]
     bound = [Bound(binding, files, {path: frozenset({"any"}) for path in files})]
     empty_json = tmp_path / "empty.json"
     empty_json.write_text("{}\n", encoding="utf-8")
@@ -113,7 +118,7 @@ def test_scancode_on_three_files_of_a_64_gb_host_starts_three_processes(tmp_path
     prefixes = []
     collector.run_chunk = lambda _tool, _binary, command, _snapshot: prefixes.append(command.prefix) or []
     collector.run_tool("scancode", bound, None)
-    assert prefixes and all(holds(prefix, ["--processes", "3"]) for prefix in prefixes)
+    assert prefixes and all(holds(prefix, ["--processes", expected]) for prefix in prefixes)
 
 
 class Ran(Exception):

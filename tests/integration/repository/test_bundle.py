@@ -17,6 +17,7 @@ from tests.integration.support import (
     TEST_DB,
     TOOL_THREADS,
     VULNERABLE_PIN,
+    keep_deep_tools,
     path_with,
     quality,
     report,
@@ -147,7 +148,7 @@ def test_db_update_refuses_a_bundle_it_cannot_swap_whole(target, tmp_path):
     assert list(mount.iterdir()) == []
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 def test_report_names_db(target, tmp_path):
     note = open_bundle(TEST_DB, max_age_days(), datetime.now(timezone.utc)).note()
     target.write("a.py", "x = 1\n")
@@ -155,7 +156,7 @@ def test_report_names_db(target, tmp_path):
     target.git("checkout", "-q", "-b", "feature")
     target.write("b.py", "import os\n")
     target.commit()
-    reduced = rules_without_pending(tmp_path / "rules", True)
+    reduced = keep_deep_tools(rules_without_pending(tmp_path / "rules", True), target.deep_tools)
     for flags in (("--base", "main"), ("--all", "--rules", str(reduced))):
         assert note in target.check(*flags).stdout.splitlines()
         assert note in report(target.check(*flags, "--json"))["notes"]

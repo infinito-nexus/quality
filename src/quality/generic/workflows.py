@@ -31,7 +31,7 @@ def text_of(node) -> str:
 def composed(data: bytes):
     try:
         return yaml.compose(data.decode("utf-8", "replace"), Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError, ValueError, OverflowError):
         return None
 
 

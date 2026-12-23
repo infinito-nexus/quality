@@ -258,8 +258,12 @@ def message_text(node) -> str | None:
     return None
 
 
+def is_stderr(node) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr == "stderr" and isinstance(node.value, ast.Name) and node.value.id == "sys"
+
+
 def to_stderr(call) -> bool:
-    return any(item.arg == "file" and ast.unparse(item.value) == "sys.stderr" for item in call.keywords)
+    return any(item.arg == "file" and is_stderr(item.value) for item in call.keywords)
 
 
 def vague_messages(text: str) -> list:

@@ -12,3 +12,5 @@ come from its source.
   or out of its scan.
 - On exit 4 keep the quotes of the hand value (zsh expands a bare `~100`) and
   pass the criticals you found as `--critical`.
+- shellcheck's `SC1091` never counts: it only says that a sourced file was not
+  followed. Read a file the change starts to source by hand.

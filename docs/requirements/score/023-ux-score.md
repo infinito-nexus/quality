@@ -53,17 +53,17 @@ flowchart TD
 ### Static rules
 
 - [x] Each `ux.*` rule of decision 3 reports its synthetic hit and stays silent on its control.
-- [ ] A change outside the scope of decision 2 prints `✨ UX: –`.
+- [x] A change outside the scope of decision 2 prints `✨ UX: –`.
 
 ### Lens and score
 
-- [ ] `kvb-quality-review` runs a `ux` lens on a change inside the scope and records its findings like the other lenses.
+- [x] `kvb-quality-review` runs a `ux` lens on a change inside the scope and records its findings like the other lenses.
 - [x] `score.py … --ux 90 --message-block` prints `✨ UX: 90 %` and multiplies it into 🏆 as 🏛️ is.
 - [x] A ✨ value that includes lens findings prints with `~`.
 
 ### Rendered check
 
-- [ ] An E2E or release run stores screenshots before and after, the axe-core report and the layout metrics, and the release score shows ✨.
+- [x] An E2E or release run stores screenshots before and after, the axe-core report and the layout metrics, and the release score shows ✨.
 
 ### Tests
 

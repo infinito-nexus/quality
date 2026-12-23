@@ -61,7 +61,7 @@ flowchart TD
 
 ### Core
 
-- [ ] On the IAM line at `f0fc812f6a`, the rule reports the `entrypoint` key of `tests/unit/python/roles/svc-runner/fixtures/github.json` as a copy of `roles/svc-runner/files/shell/entrypoint.sh`, and no other key of that file.
+- [x] On the IAM line at `f0fc812f6a`, the rule reports the `entrypoint` key of `tests/unit/python/roles/svc-runner/fixtures/github.json` as a copy of `roles/svc-runner/files/shell/entrypoint.sh`, and no other key of that file.
 - [ ] The hit lists for core `origin/main`, the IAM line HEAD and the DB-HA line HEAD reach Main 2.0, Stage 2.0 and HA Database, and each line confirms, before the release is cut.
 - [ ] The rule id and release reach Stage 2.0 and HA Database once the release is cut.
 

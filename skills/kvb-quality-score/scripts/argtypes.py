@@ -60,6 +60,28 @@ def estimate(text: str) -> tuple[float, str]:
     return percent(text.removeprefix(ESTIMATE)), mark
 
 
+def legal(text: str) -> tuple[float, str] | None:
+    """
+    Args:
+        text: `<n>`, `~<n>` or `-` from the command line.
+
+    Returns:
+        estimate() of it, None for `-`: not measured.
+    """
+    return None if text == DASH else estimate(text)
+
+
+def architecture(text: str) -> tuple[float, str] | None:
+    """
+    Args:
+        text: `<n>` or `-` from the command line.
+
+    Returns:
+        The percentage without a mark, None for `-`: not measured.
+    """
+    return None if text == DASH else (percent(text), "")
+
+
 def worth(text: str) -> str:
     if text == UNKNOWN or QUOTIENT.fullmatch(text):
         return text

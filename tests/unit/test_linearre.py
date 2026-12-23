@@ -10,6 +10,7 @@ from tests.unit.deep.support import DATA, snapshot_of
 
 SETTINGS = next(rule for rule in DATA.rules if rule.id == "clean.tool-pragma").enforcer["dockerfile"]
 CAP = SETTINGS[PATTERN_STEPS]
+WORK = SETTINGS[rg.PRAGMA_WORK]
 WHERE = "enforcer of clean.tool-pragma"
 BACKTRACKING = "(a|a)+$"
 PATTERNS = [
@@ -34,7 +35,8 @@ TEXTS = ["", "a", "ab", "abc", "aab", "a\nb", "foo bar", "xfoo", "NoQa: E501, W1
 
 @pytest.mark.parametrize(("pattern", "text"), list(itertools.product(PATTERNS, TEXTS)))
 def test_the_linear_search_finds_what_re_search_finds(pattern, text):
-    assert linearre.searches(pattern, text, CAP) is (re.search(pattern, text) is not None)
+    found = linearre.Automaton((pattern,), CAP, WORK).matches(text)
+    assert found == (frozenset({0}) if re.search(pattern, text) else frozenset())
 
 
 def declared(root, pattern: str):
@@ -80,8 +82,8 @@ def excuse_tests(root, monkeypatch, count: int) -> int:
     linearre.program.cache_clear()
     files = {"Dockerfile": f"FROM scratch\n# @pragma {'a' * count}!\n", DECLARATION_FILE: f"pragmas_allowed: ['{BACKTRACKING}']\n"}
     snapshot = snapshot_of(root / str(count), files)
-    allowed = rg.allowed_pragmas(SETTINGS, snapshot, WHERE)
-    assert rg.excused(allowed, snapshot, "Dockerfile", 2, SETTINGS["pragma_work"]) is False
+    allowed = rg.pragma_automaton(SETTINGS, snapshot, WHERE)
+    assert rg.excused(allowed, snapshot, "Dockerfile", 2) is False
     linearre.program.cache_clear()
     return len(calls)
 
@@ -121,17 +123,20 @@ def test_match_rows_names_each_line_a_match_starts_on():
     assert rg.match_rows({"lines": {"text": "a"}, "line_number": 3, "submatches": []}) == [3]
 
 
-def test_a_comment_too_long_for_the_allowed_pragmas_is_refused_before_any_step_runs(tmp_path, monkeypatch):
-    calls = []
-    real = linearre.single
-    monkeypatch.setattr(linearre, "single", lambda *args: Counted(real(*args), calls))
-    linearre.program.cache_clear()
-    optional = "(" + "a?" * 300 + ")"
-    files = {"Dockerfile": f"FROM scratch\n# @pragma {'a' * 4000}!\n", DECLARATION_FILE: f"pragmas_allowed: {[optional] * 10}\n"}
+def test_the_steps_of_the_allowed_pragmas_are_counted_over_the_comments_of_a_run(tmp_path):
+    never_twice_the_same = "a[ab]{450}c"
+    rows = [f"# @pragma {3 ** (300 + number):b}".replace("0", "a").replace("1", "b") for number in range(100)]
+    files = {"Dockerfile": "\n".join(rows), DECLARATION_FILE: f"pragmas_allowed: ['{never_twice_the_same}']\n"}
     snapshot = snapshot_of(tmp_path, files)
-    allowed = rg.allowed_pragmas(SETTINGS, snapshot, WHERE)
-    calls.clear()
+    allowed = rg.pragma_automaton(SETTINGS, snapshot, WHERE)
+    assert rg.excused(allowed, snapshot, "Dockerfile", 1) is False
     with pytest.raises(QualityError, match="exceed pragma_work"):
-        rg.excused(allowed, snapshot, "Dockerfile", 2, SETTINGS["pragma_work"])
-    assert calls == []
-    linearre.program.cache_clear()
+        for row in range(1, len(rows) + 1):
+            rg.excused(rg.pragma_automaton(SETTINGS, snapshot, WHERE), snapshot, "Dockerfile", row)
+
+
+def test_allowed_pragmas_that_alone_expand_past_the_work_are_refused(tmp_path):
+    many = [f"a{{{CAP // 3}}}{number}" for number in range(3 * WORK // CAP + 1)]
+    snapshot = snapshot_of(tmp_path, {"Dockerfile": "FROM scratch\n", DECLARATION_FILE: f"pragmas_allowed: {many}\n"})
+    with pytest.raises(QualityError, match="exceed pragma_work"):
+        rg.pragma_automaton(SETTINGS, snapshot, WHERE)

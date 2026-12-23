@@ -1,8 +1,10 @@
 import re
 from itertools import pairwise
+from string import Template
 
 import pytest
 
+from tests.unit.speed.sharding import shard
 from tests.workflows.pins import commit_pinned, runs_unless_cancelled, version_commented
 from tests.workflows.support import (
     CALLER_CONTEXTS,
@@ -79,6 +81,7 @@ from tests.workflows.support import (
     uploads_sarif,
     uses,
     verifier_of,
+    versioned,
     volumes,
     words,
     writer_of,
@@ -341,10 +344,31 @@ def test_the_release_notes_carry_the_digest_of_the_image_index():
     assert index_job in ancestors(jobs, "release")
 
 
+def started_suites(job: dict) -> dict:
+    """
+    Returns:
+        Each make target the jobs of the matrix start to its shards, read
+        from the command with the values of that job filled in.
+    """
+    [step] = [step for step in job["steps"] if calls(run_of(step), "make")]
+    found = {}
+    for part in job["strategy"]["matrix"]["include"]:
+        known = {f"matrix.{name}": value for name, value in part.items()}
+        env = {name: resolved(value, known) for name, value in step["env"].items()}
+        [[*run, suite, part_of_tests]] = commands(Template(run_of(step)).substitute(env))
+        assert run == words(SUITE)[:4]
+        found.setdefault(suite, []).append(shard(part_of_tests.removeprefix("TEST_SHARD=")))
+    return found
+
+
 def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
-    assert all(starts(script_of(job), *words(SUITE)) and "permissions" not in job for job in workflow["jobs"].values())
+    assert not any("permissions" in job for job in workflow["jobs"].values())
+    [job] = [job for name, job in workflow["jobs"].items() if name not in versioned(workflow["jobs"])]
+    suites = started_suites(job)
+    assert set(suites) == set(words(SUITE)[4:])
+    assert all(sorted(found) == [(index, len(found)) for index in range(1, len(found) + 1)] for found in suites.values())
 
 
 def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():

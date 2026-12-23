@@ -26,6 +26,14 @@
     url = "https://github.com/sverweij/dependency-cruiser/archive/refs/tags/v18.8.0.tar.gz";
     flake = false;
   };
+  inputs.axe-core = {
+    url = "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz";
+    flake = false;
+  };
+  inputs.prospector = {
+    url = "https://files.pythonhosted.org/packages/1b/17/7c3da315f13115d74baf7e15dc92f4a8370ff69e95afa03437b4cd0480f7/prospector-1.21.0-py3-none-any.whl";
+    flake = false;
+  };
   outputs = { self, nixpkgs, nixpkgs-stable, ... }@inputs:
   let
     lib = nixpkgs.lib;
@@ -42,6 +50,8 @@
       else if type == "plus" then "${licenceName licence.license}+"
       else throw "licence type ${type} has no name rule";
     licences = pkg: map licenceName (lib.toList pkg.meta.license);
+    shipped = lib.mapAttrs' (_: pkg: lib.nameValuePair (pkg.pname or pkg.name) pkg) self.packages.x86_64-linux;
+    licencesOf = names: lib.genAttrs names (name: licences (shipped.${name} or (lib.getAttrFromPath (lib.splitString "." name) nixpkgs.legacyPackages.x86_64-linux)));
     pinOf = name: pkg: {
       package = pkg.pname;
       inherit (pkg) version;
@@ -103,6 +113,17 @@
         nativeInstallCheckInputs = [ pkgs.versionCheckHook ];
         meta.license = lib.licenses.mit;
         meta.mainProgram = "depcruise";
+      };
+      prospector = python.pkgs.buildPythonApplication {
+        pname = "prospector";
+        version = wheelVersion "prospector";
+        format = "wheel";
+        src = wheelOf "prospector";
+        pythonRelaxDeps = [ "pep8-naming" ];
+        dependencies = [ (python.pkgs.callPackage "${nixpkgs}/pkgs/development/tools/prospector/setoptconf.nix" { }) ] ++ (with python.pkgs; [
+          dodgy mccabe packaging pep8-naming pycodestyle pydocstyle pyflakes pylint pylint-celery pylint-django pyyaml requirements-detector toml
+        ]);
+        pythonImportsCheck = [ "prospector.run" ];
       };
       toolPackages = {
         actionlint = pkgs.actionlint;
@@ -184,14 +205,25 @@
         proxy = proxyFor pkgs;
       };
       devShell = pkgs.mkShell {
-        packages = [ (pkgs.python3.withPackages (ps: [ ps.build ps.jsonschema ps.pathspec ps.pytest ps.pytest-xdist ps.pyyaml ps.setuptools ps.wheel ])) ] ++ tools;
+        packages = [ (pkgs.python3.withPackages (ps: [ ps.build ps.jsonschema ps.pathspec ps.pytest ps.pytest-xdist ps.pyyaml ps.setuptools ps.wheel ])) ] ++ tools ++ [ pkgs.bandit prospector ];
+        shellHook = "unset PYTHONPATH";
+      };
+      renderedShell = pkgs.mkShell {
+        packages = [ (pkgs.python3.withPackages (ps: [ ps.playwright ps.pytest ps.pyyaml ])) ];
+        PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers.override {
+          withChromium = false;
+          withFfmpeg = false;
+          withFirefox = false;
+          withWebkit = false;
+        };
+        QUALITY_AXE = "${inputs.axe-core}/axe.min.js";
         shellHook = "unset PYTHONPATH";
       };
     };
     bySystem = lib.genAttrs systems perSystem;
   in {
-    lib = { inherit proxyFor; };
+    lib = { inherit proxyFor licencesOf; };
     packages = lib.mapAttrs (_: outputs: outputs.packages) bySystem;
-    devShells = lib.mapAttrs (_: outputs: { default = outputs.devShell; }) bySystem;
+    devShells = lib.mapAttrs (_: outputs: { default = outputs.devShell; rendered = outputs.renderedShell; }) bySystem;
   };
 }

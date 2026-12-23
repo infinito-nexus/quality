@@ -3,5 +3,6 @@ RUN apk add --no-cache python3  # nocheck: coding.dockerfile -- DL3018: the dock
 COPY ansible/roles/web-app-cst-quality-check/files/python/script.py /launcher.py
 COPY ansible/roles/web-app-cst-quality-check/files/python/job_storage.py /job_storage.py
 COPY ansible/roles/web-app-cst-quality-check/files/python/reports.py /reports.py
+ENV PYTHONDONTWRITEBYTECODE=1
 HEALTHCHECK NONE
 ENTRYPOINT ["sh", "-c", "while true; do python3 /launcher.py /etc/quality-check/config.json; sleep 3; done"]

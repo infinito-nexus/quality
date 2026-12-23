@@ -8,6 +8,7 @@ import yaml
 
 from quality import QualityError
 from quality.linearre import Unsupported, program
+from quality.uniqueyaml import load_yaml
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -17,7 +18,7 @@ DECLARATION_FILE = ".quality/comments.yml"
 DIRECTIVES = "directives"
 PRAGMAS_ALLOWED = "pragmas_allowed"
 PATTERN_STEPS = "pattern_steps"
-STEPS = "steps"
+PATTERN_WORK = "pattern_work"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
 LEADING_FLAGS = re.compile(r"\(\?(?P<flags>[aiLmsux]+)\)")
@@ -51,7 +52,7 @@ def regex_list(value: object, key: str) -> list:
     return [compiled(pattern, key) for pattern in value]
 
 
-def declared_group(group: object, position: int, languages: set | None) -> dict:
+def declared_group(group: object, position: int, languages: set | None, cap: int) -> dict:
     key = f"{DIRECTIVES}[{position}]"
     if not isinstance(group, dict):
         refuse(key, "must be a mapping")
@@ -61,12 +62,17 @@ def declared_group(group: object, position: int, languages: set | None) -> dict:
     named = group.get("languages", [])
     if not isinstance(named, list) or (languages is not None and not set(named) <= languages):
         refuse(f"{key} languages", f"must be a list of {sorted(languages or [])}")
-    return {**group, "spellings": regex_list(group.get("spellings"), f"{key} spellings")}
+    if "marker" in group:
+        linear(compiled(group["marker"], f"{key} marker"), f"{key} marker", cap)
+    declared = regex_list(group.get("spellings"), f"{key} spellings")
+    for spelling in declared:
+        linear(scoped(spelling), f"{key} spellings", cap)
+    return {**group, "spellings": declared}
 
 
 def top_level(data: bytes) -> dict:
     try:
-        raw = yaml.safe_load(data)
+        raw = load_yaml(data)
     except yaml.YAMLError:
         refuse("content", "is not valid YAML")
     if not isinstance(raw, dict):
@@ -85,7 +91,7 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
         languages: ast-grep languages a directive group may name, or None
             for a caller that reads only the allowed pragmas.
         cap: `pattern_steps` of the catalogue's comments.yml, the most
-            steps an allowed pragma regex may expand to.
+            steps a regex of the file may expand to.
 
     Returns:
         The declared directive groups and allowed pragma regexes under
@@ -93,10 +99,9 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
 
     Raises:
         QualityError: The file is not YAML, has an unknown key, a group
-            without spellings or with an unknown language, a regex that
-            does not compile, or an allowed pragma regex that
-            linearre.program() refuses under the cap, since
-            linearre.searches() matches those on the comments themselves.
+            without spellings or with an unknown language, or a regex that
+            does not compile or that linearre.program() refuses under the
+            cap.
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}
@@ -107,9 +112,25 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
     declared = regex_list(raw[PRAGMAS_ALLOWED], PRAGMAS_ALLOWED) if PRAGMAS_ALLOWED in raw else []
     allowed = [linear(pattern, PRAGMAS_ALLOWED, cap) for pattern in declared]
     return {
-        DIRECTIVES: [declared_group(group, position, languages) for position, group in enumerate(groups)],
+        DIRECTIVES: [declared_group(group, position, languages, cap) for position, group in enumerate(groups)],
         PRAGMAS_ALLOWED: allowed,
     }
+
+
+def declared_regexes(declared: dict) -> tuple:
+    """
+    Args:
+        declared: A repository's declaration, as `declaration` returns it.
+
+    Returns:
+        The key and text of each of its regexes, as a composed pattern
+        holds it.
+    """
+    found = [(PRAGMAS_ALLOWED, pattern) for pattern in declared[PRAGMAS_ALLOWED]]
+    for position, group in enumerate(declared[DIRECTIVES]):
+        found += [(f"{DIRECTIVES}[{position}] spellings", scoped(pattern)) for pattern in group["spellings"]]
+        found += [(f"{DIRECTIVES}[{position}] marker", group["marker"])] if "marker" in group else []
+    return tuple(found)
 
 
 def with_declaration(comments: dict, declared: dict) -> dict:
@@ -120,10 +141,7 @@ def with_declaration(comments: dict, declared: dict) -> dict:
 
     Returns:
         comments.yml with the declared directive groups after the
-        catalogue's and the declared allowed pragmas. A declared group with
-        a `position` carries the `pattern_steps` cap as `steps`, so
-        astgrep.placed() matches it with linearre instead of Python's
-        backtracking engine.
+        catalogue's and the declared allowed pragmas.
 
     Raises:
         QualityError: A declared group with a `position` whose directive
@@ -131,17 +149,15 @@ def with_declaration(comments: dict, declared: dict) -> dict:
     """
     return {
         **comments,
-        DIRECTIVES: [*spellings(comments, DIRECTIVES), *(stepped(comments, group) for group in declared[DIRECTIVES])],
+        DIRECTIVES: [*spellings(comments, DIRECTIVES), *(accepted(comments, group) for group in declared[DIRECTIVES])],
         PRAGMAS_ALLOWED: declared[PRAGMAS_ALLOWED],
     }
 
 
-def stepped(comments: dict, group: dict) -> dict:
-    if "position" not in group:
-        return group
-    cap = spellings(comments, PATTERN_STEPS)
-    linear(f"^{directive_form(spellings(comments, 'marker'), group)}$", f"{DIRECTIVES} spellings", cap)
-    return {**group, STEPS: cap}
+def accepted(comments: dict, group: dict) -> dict:
+    if "position" in group:
+        linear(f"^{directive_form(spellings(comments, 'marker'), group)}$", f"{DIRECTIVES} spellings", spellings(comments, PATTERN_STEPS))
+    return group
 
 
 def spellings(raw: dict, key: str):
@@ -190,15 +206,7 @@ def directive_form(marker: str, group: dict) -> str:
 
 
 def positional_patterns(marker: str, groups: list) -> list:
-    return [
-        {
-            "pattern": f"^{directive_form(marker, group)}$",
-            "position": group["position"],
-            **({STEPS: group[STEPS]} if STEPS in group else {}),
-        }
-        for group in groups
-        if "position" in group
-    ]
+    return [{"pattern": f"^{directive_form(marker, group)}$", "position": group["position"]} for group in groups if "position" in group]
 
 
 def allowed_pattern(raw: dict) -> str:
@@ -305,7 +313,7 @@ def line_comment(text: str, marker: str) -> str | None:
 def starts_comment(text: str, index: int, marker: str) -> bool:
     if not text.startswith(marker, index):
         return False
-    return marker != "#" or text[:index] in ("", BOM) or text[index - 1].isspace()
+    return marker != "#" or index == 0 or text[index - 1].isspace() or (index == 1 and text[0] == BOM)
 
 
 def marker_comments(lines: list, marker: str) -> dict:
@@ -405,8 +413,7 @@ def head_side(hits: list, names: dict, added) -> set:
 
 
 def suppressor(hit, snapshot) -> str | None:
-    comment = snapshot.comment(hit.path, hit.line)
-    name = nocheck_rule(comment) if comment is not None else None
+    name, _ = snapshot.nocheck(hit.path, hit.line)
     return name if name is not None and rule_matches(hit.rule.id, name) else None
 
 
@@ -426,13 +433,8 @@ def waived_row(snapshot, path: str, row: int, rule_id: str, taken: set) -> int:
         line; else the finding's line.
     """
     above = row - 1
-    if above < 1 or above in taken or names_rule(snapshot.comment(path, row), rule_id):
+    own, _ = snapshot.nocheck(path, row)
+    if above < 1 or above in taken or (own is not None and rule_matches(rule_id, own)):
         return row
-    comment = snapshot.comment(path, above)
-    alone = comment is not None and snapshot.lines(path)[above - 1].strip() == comment.strip()
-    return above if alone and names_rule(comment, rule_id) else row
-
-
-def names_rule(comment: str | None, rule_id: str) -> bool:
-    name = None if comment is None else nocheck_rule(comment)
-    return name is not None and rule_matches(rule_id, name)
+    name, alone = snapshot.nocheck(path, above)
+    return above if alone and name is not None and rule_matches(rule_id, name) else row
