@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.stubs import STUBS
+
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = Path("scripts") / "install.sh"
 LOCK = Path("scripts") / "requirements.txt"
@@ -61,7 +63,7 @@ def fixture_skills(base: Path, names: tuple) -> Path:
         scripts = skills / name / "scripts"
         (scripts / "__pycache__").mkdir(parents=True)
         (skills / name / "SKILL.md").write_text(SKILL.format(name=name), encoding="utf-8")
-        (scripts / "tool.py").write_text("#!/usr/bin/env kvb-quality-python\n", encoding="utf-8")
+        shutil.copy2(STUBS / "python" / "kvb-tool.py", scripts / "tool.py")
         (scripts / "tool.py").chmod(0o755)
         (scripts / "__pycache__" / "tool.cpython-312.pyc").write_bytes(b"\x00cache")
     return skills
@@ -218,13 +220,7 @@ def test_the_python_step_installs_the_package_behind_kvb_quality_python(tmp_path
         pytest.skip("pip needs the network for the build backend of pyproject.toml; PIP_FIND_LINKS naming a wheel folder runs it offline")
     assert first.returncode == 0, first.stderr
     probe = tmp_path / "probe.py"
-    probe.write_text(
-        "#!/usr/bin/env kvb-quality-python\n"
-        "import sys\n"
-        "import quality.agent.diff, quality.agent.nofollow, quality.agent.state, quality.ruledata\n"
-        "print(sys.prefix)\n",
-        encoding="utf-8",
-    )
+    shutil.copy2(STUBS / "python" / "probe.py", probe)
     probe.chmod(0o755)
     env = {"PATH": f"{home / LAUNCHER.parent}{os.pathsep}{os.environ['PATH']}", "HOME": str(home)}
     ran = subprocess.run([str(probe)], env=env, capture_output=True, text=True, check=False, timeout=60)

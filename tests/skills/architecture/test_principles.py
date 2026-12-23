@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from tests.skills.gitcase import GitCase
+from tests.unit.stubs import install_stub
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "skills" / "kvb-quality-architecture" / "scripts" / "principles.py"
@@ -66,28 +67,6 @@ JSCPD_REPORT = {
 }
 LINES = "".join(f"x{n} = {n}\n" for n in range(1, 31))
 OTHER = "".join(f"y{n} = {n}\n" for n in range(1, 11))
-FAKE_LIZARD = """#!{python}
-import json
-import sys
-from pathlib import Path
-
-Path({log!r}).write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
-for path in [arg for arg in sys.argv[1:] if arg.endswith(".py")]:
-    print(path + ":1: warning: before has 4 NLOC, 12 CCN, 40 token, 1 PARAM, 4 length, 1 ND")
-    print(path + ":3: warning: around has 5 NLOC, 12 CCN, 40 token, 1 PARAM, 5 length, 1 ND")
-    print(path + ":5: warning: single has 1 NLOC, 12 CCN, 9 token, 1 PARAM, 1 length, 1 ND")
-    print(path + ":6: warning: after has 5 NLOC, 12 CCN, 40 token, 1 PARAM, 5 length, 1 ND")
-sys.exit(1)
-"""
-FAKE_JSCPD = """#!{python}
-import json
-import sys
-from pathlib import Path
-
-args = sys.argv[1:]
-Path({log!r}).write_text(json.dumps(args), encoding="utf-8")
-Path(args[args.index("--output") + 1], "jscpd-report.json").write_text({report!r}, encoding="utf-8")
-"""
 
 
 def clone(first: tuple[str, int, int], second: tuple[str, int, int], tokens: int) -> dict:
@@ -144,11 +123,12 @@ class TestPrinciples(GitCase, unittest.TestCase):
         }
         self.git("init", "-q", "-b", "main")
 
-    def _fake(self, name: str, template: str, **values: str) -> Path:
+    def _fake(self, name: str, behaviour: dict) -> Path:
         log = self.tmp / f"{name}.argv"
-        script = self.bin / name
-        script.write_text(template.format(python=sys.executable, log=str(log), **values), encoding="utf-8")
-        script.chmod(0o755)
+        python = self.bin / "python3"
+        if not python.exists():
+            python.symlink_to(sys.executable)
+        install_stub(self.bin, name, f"python/{name}.py", {"log": log, **behaviour})
         return log
 
     def _run(self, *args: str) -> subprocess.CompletedProcess:
@@ -176,8 +156,8 @@ class TestPrinciples(GitCase, unittest.TestCase):
                 clone((other, 1, 3), (other, 5, 7), 80),
             ]
         }
-        lizard_log = self._fake("lizard", FAKE_LIZARD)
-        jscpd_log = self._fake("jscpd", FAKE_JSCPD, report=json.dumps(report))
+        lizard_log = self._fake("lizard", {})
+        jscpd_log = self._fake("jscpd", {"report": json.dumps(report)})
         result = self._run("--repo", str(self.repo), *LIMITS)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stderr, "skip: ruff missing\n")

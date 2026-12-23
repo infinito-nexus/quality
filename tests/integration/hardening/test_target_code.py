@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from tests.integration.hardening.support import F401, canary_script, python_canary
+from tests.integration.hardening.support import F401, plant_canary, python_canary
 from tests.integration.support import (
     DEEP_KIND_RULES,
     EVERY_KIND_RULES,
@@ -18,8 +18,8 @@ from tests.integration.support import (
     rules_copy,
     tools,
     write_every_kind,
-    write_shim,
 )
+from tests.unit.stubs import install_stub
 
 
 def test_symlink_not_followed(target, tmp_path):
@@ -138,8 +138,7 @@ def test_no_target_code_per_tool(target, tmp_path):
     universal_canaries(target, markers)
     adapter_named_canaries(target, markers)
     for tool in tools():
-        target.write(tool, canary_script(markers / f"target-binary-{tool}"))
-        (target.path / tool).chmod(0o755)
+        plant_canary(target.path, tool, markers / f"target-binary-{tool}")
     target.commit()
 
     control = tmp_path / "control"
@@ -174,7 +173,7 @@ def test_tool_inside_target_refused(target):
     write_every_kind(target)
     target.commit()
     planted = target.path / "bin"
-    write_shim(planted, "ruff", 'echo "[]"')
+    install_stub(planted, "ruff", "shell/tool.sh", {"stdout": "[]\n"})
     result = target.check("--all", path_value=path_with(planted))
     assert result.returncode == 2
     assert "ruff" in result.stderr
@@ -185,7 +184,7 @@ def test_git_inside_target_refused(target, tmp_path):
     target.commit()
     canary = tmp_path / "git-ran"
     planted = target.path / "bin"
-    write_shim(planted, "git", f'touch "{canary}"\nexit 1')
+    install_stub(planted, "git", "shell/tool.sh", {"touch": canary, "exit": 1})
     for cwd in (target.path, target.path / "sub"):
         result = quality(cwd, "check", "--all", path_value=path_with(planted))
         assert result.returncode == 2
@@ -199,7 +198,7 @@ def test_relative_path_entry_ignored(target):
     target.write("a.py", "import os\n")
     target.commit()
     planted = target.path / "bin"
-    write_shim(planted, "ruff", 'echo "[]"')
+    install_stub(planted, "ruff", "shell/tool.sh", {"stdout": "[]\n"})
     result = target.check("--all", "--json", path_value=f"bin{os.pathsep}{os.environ['PATH']}")
     assert result.returncode == 1
     assert rule_ids(result) == [F401]

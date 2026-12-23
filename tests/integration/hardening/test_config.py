@@ -6,7 +6,7 @@ import tempfile
 
 import pytest
 
-from tests.integration.hardening.support import F401, canary_script
+from tests.integration.hardening.support import F401, plant_canary
 from tests.integration.support import (
     EVERY_KIND_RULES,
     RAW_GITLEAKS,
@@ -239,11 +239,8 @@ def test_export_ignore_checked(target):
 
 def plant_git_canaries(target, canaries) -> dict:
     scripts = {}
-    for name in ("fsmonitor", "smudge", "clean", "process", "external", "textconv", "hook"):
-        script = canaries / f"{name}.sh"
-        script.write_text(canary_script(canaries / f"fired-{name}"), encoding="utf-8")
-        script.chmod(0o755)
-        scripts[name] = str(script)
+    for name in ("fsmonitor", "smudge", "clean", "process", "external", "textconv"):
+        scripts[name] = str(plant_canary(canaries, f"{name}.sh", canaries / f"fired-{name}"))
     target.git("config", "core.fsmonitor", scripts["fsmonitor"])
     target.git("config", "filter.x.smudge", scripts["smudge"])
     target.git("config", "filter.x.clean", scripts["clean"])
@@ -251,8 +248,7 @@ def plant_git_canaries(target, canaries) -> dict:
     target.git("config", "diff.external", scripts["external"])
     target.git("config", "diff.z.textconv", scripts["textconv"])
     hooks = canaries / "hooks"
-    hooks.mkdir()
-    shutil.copy2(scripts["hook"], hooks / "post-index-change")
+    scripts["hook"] = str(plant_canary(hooks, "post-index-change", canaries / "fired-hook"))
     target.git("config", "core.hooksPath", str(hooks))
     return scripts
 

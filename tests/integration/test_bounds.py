@@ -24,8 +24,8 @@ from tests.integration.support import (
     rule_ids,
     rules_copy,
     write_every_kind,
-    write_shim,
 )
+from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
 CLONES = "clean.clones"
@@ -47,17 +47,17 @@ def every_kind_target(target: Target) -> Target:
 
 @pytest.mark.parametrize("tool", TOOL_NAMES)
 @pytest.mark.parametrize(
-    "body",
+    "behaviour",
     [
-        f"echo {CANARY} >&2\nkill -KILL $$",
-        f"echo {CANARY}\necho {CANARY} >&2\nexit 77",
+        {"stderr": f"{CANARY}\n", "signal": "KILL"},
+        {"stdout": f"{CANARY}\n", "stderr": f"{CANARY}\n", "exit": 77},
     ],
     ids=["signal", "undocumented_exit"],
 )
-def test_tool_crash_exits_2(target, tmp_path, tool, body):
+def test_tool_crash_exits_2(target, tmp_path, tool, behaviour):
     every_kind_target(target)
     shims = tmp_path / "shims"
-    write_shim(shims, tool, body)
+    install_stub(shims, tool, "shell/tool.sh", behaviour)
     result = target.check("--all", path_value=path_with(shims))
     assert result.returncode == 2
     assert tool in result.stderr
@@ -68,7 +68,7 @@ def test_tool_crash_exits_2(target, tmp_path, tool, body):
 def test_undocumented_output_exits_2(target, tmp_path, tool):
     every_kind_target(target)
     shims = tmp_path / "shims"
-    write_shim(shims, tool, f"echo {CANARY}\nexit 0")
+    install_stub(shims, tool, "shell/tool.sh", {"stdout": f"{CANARY}\n"})
     result = target.check("--all", path_value=path_with(shims))
     assert result.returncode == 2
     assert tool in result.stderr
@@ -78,7 +78,7 @@ def test_undocumented_output_exits_2(target, tmp_path, tool):
 def test_git_failure_exits_2(target, tmp_path):
     every_kind_target(target)
     shims = tmp_path / "shims"
-    write_shim(shims, "git", f"echo {CANARY} >&2\nexit 77")
+    install_stub(shims, "git", "shell/tool.sh", {"stderr": f"{CANARY}\n", "exit": 77})
     result = target.check("--all", path_value=path_with(shims))
     assert result.returncode == 2
     assert CANARY not in result.stdout + result.stderr
@@ -152,7 +152,7 @@ def test_argv_limit_splits_commands(target, tmp_path):
 def test_tool_stderr_on_clean_exit_fails_closed_for_lizard(target, tmp_path):
     every_kind_target(target)
     shims = tmp_path / "shims"
-    write_shim(shims, "lizard", f"echo {CANARY} >&2\nexit 0")
+    install_stub(shims, "lizard", "shell/tool.sh", {"stderr": f"{CANARY}\n"})
     result = target.check("--all", path_value=path_with(shims))
     assert result.returncode == 2
     assert CANARY not in result.stdout + result.stderr
@@ -165,7 +165,7 @@ def test_tool_timeout_exits_2(target, tmp_path, tool):
     edit_yaml(rules / "tools.yml", lambda document: document[tool].update(timeout=1))
     pid_file = tmp_path / "child.pid"
     shims = tmp_path / "shims"
-    write_shim(shims, tool, f'sleep 600 &\necho $! > "{pid_file}"\nwait')
+    install_stub(shims, tool, "shell/tool.sh", {"background": pid_file})
     started = time.monotonic()
     result = target.check("--all", "--rules", str(rules), path_value=path_with(shims))
     assert time.monotonic() - started < 300
@@ -180,28 +180,21 @@ def test_tool_timeout_exits_2(target, tmp_path, tool):
 
 
 SCRIPTS = ("a.sh", "b.sh", "c.sh")
-SLOW_CHUNK = """n=0
-for arg in "$@"; do
-  case "$arg" in {match}) n=$((n + 1)) ;; esac
-done
-[ "$n" -gt {limit} ] && exec sleep 600
-exec '{real}' "$@"
-"""
 
 
-def shellcheck_slow_on(target, tmp_path, match: str, limit: int):
+def shellcheck_slow_on(target, tmp_path, suffix: str, limit: int):
     for name in SCRIPTS:
         target.write(name, "#!/bin/sh\necho $1\n")
     target.commit()
     rules = rules_copy(tmp_path / "rules", target.deep)
     edit_yaml(rules / "tools.yml", lambda document: document["shellcheck"].update(timeout=5))
     shims = tmp_path / "shims"
-    write_shim(shims, "shellcheck", SLOW_CHUNK.format(match=match, limit=limit, real=shutil.which("shellcheck")))
+    install_stub(shims, "shellcheck", "shell/slow-chunk.sh", {"suffix": suffix, "limit": limit, "real": shutil.which("shellcheck")})
     return target.check("--all", "--json", "--rules", str(rules), path_value=path_with(shims))
 
 
 def test_a_chunk_past_its_timeout_runs_again_in_halves_and_keeps_every_finding(target, tmp_path):
-    result = shellcheck_slow_on(target, tmp_path, "*.sh", 1)
+    result = shellcheck_slow_on(target, tmp_path, ".sh", 1)
     assert result.returncode == 1, result.stderr
     unhindered = target.check("--all", "--json")
     assert sorted((item["rule"], item["path"]) for item in report(result)["findings"]) == sorted(

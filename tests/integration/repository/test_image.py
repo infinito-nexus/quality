@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from quality import db
-from tests.integration.support import path_with, quality, write_shim
+from tests.integration.support import path_with, quality
+from tests.unit.stubs import install_stub
 
 REGISTRY_REF = "registry.example/x/nginx:1.27"
 MIRROR_REF = "mirror.example/nginx:1.27"
@@ -24,7 +25,7 @@ TRIVY_REPORT = {
     ]
 }
 DEBIAN = "Debian:12"
-ENGINE_ERROR = 'echo "Scanning local image tarball" >&2\necho "FATAL  unable to open archive" >&2\necho "second line" >&2\nexit 2'
+ENGINE_ERROR = {"stderr": "Scanning local image tarball\nFATAL  unable to open archive\nsecond line\n", "exit": 2}
 
 
 def osv_affected(ecosystem: str, fixed: str) -> dict:
@@ -62,32 +63,20 @@ class Fakes:
         shims = root / "bin"
         (root / "trivy.json").write_text(json.dumps(TRIVY_REPORT), encoding="utf-8")
         (root / "osv.json").write_text(json.dumps(OSV_REPORT), encoding="utf-8")
-        write_shim(shims, "docker", self.docker_body())
-        reports = {
-            "trivy": f'cat "{root}/trivy.json"',
-            "osv-scanner": f'eval last=\\${{$#}}\ntar -tf "$last" >> "{self.log}" 2>/dev/null\ncat "{root}/osv.json"\nexit 1',
-        }
-        for name, report in reports.items():
-            body = ENGINE_ERROR if name == failing else report
-            write_shim(shims, name, f'echo "{name} $*" >> "{self.log}"\n{body}')
+        install_stub(shims, "docker", "shell/docker.sh", {"log": self.log, "refs": f"{REGISTRY_REF}\n{MIRROR_REF}\n", "id": f"{NGINX_ID}\n"})
+        logged = {"log": self.log, "log_format": "name"}
+        if failing == "trivy":
+            install_stub(shims, "trivy", "shell/tool.sh", {**logged, **ENGINE_ERROR})
+        else:
+            install_stub(shims, "trivy", "shell/tool.sh", {**logged, "cat": root / "trivy.json"})
+        if failing == "osv-scanner":
+            install_stub(shims, "osv-scanner", "shell/tool.sh", {**logged, **ENGINE_ERROR})
+        else:
+            install_stub(shims, "osv-scanner", "shell/osv-image.sh", {"log": self.log, "report": root / "osv.json"})
         self.path = path_with(shims)
         self.db = root / "db"
         self.db.mkdir()
         db.write_manifest(self.db, datetime.now(timezone.utc), db.tree_digest(self.db))
-
-    def docker_body(self) -> str:
-        return "\n".join(
-            [
-                f'echo "docker $*" >> "{self.log}"',
-                'if [ "$1" = image ] && [ "$2" = inspect ]; then',
-                f'  case "$6" in "{REGISTRY_REF}"|"{MIRROR_REF}") echo {NGINX_ID}; exit 0;; esac',
-                '  echo "Error: No such image: $6" >&2',
-                "  exit 1",
-                "fi",
-                'if [ "$1" = save ]; then printf docker-archive > "$3"; exit 0; fi',
-                "exit 3",
-            ]
-        )
 
     def run(self, *args: str, db_dir: Path | None = None):
         location = self.db if db_dir is None else db_dir
@@ -191,7 +180,7 @@ def test_an_engine_error_is_an_unscanned_entry_with_its_first_line(tmp_path, fai
 
 
 def test_a_trivy_parse_error_on_exit_0_leaves_the_image_unscanned(fakes):
-    write_shim(fakes.root / "bin", "trivy", f'cat "{fakes.root}/trivy.json"\necho "DEBUG Analysis error: failed to parse app.jar" >&2')
+    install_stub(fakes.root / "bin", "trivy", "shell/tool.sh", {"cat": fakes.root / "trivy.json", "stderr": "DEBUG Analysis error: failed to parse app.jar\n"})
     result = fakes.run(REGISTRY_REF, "--json")
     assert result.returncode == 1
     document = json.loads(result.stdout)
