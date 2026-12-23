@@ -7,12 +7,12 @@ from tests.unit.support import def_lines, flagged_by
 PATH = "tests/test_config.py"
 HEAD = (
     "import json\nimport subprocess\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\n\n"
-    "from app.caps import row_cap\nfrom app.expected import CAPS as EXPECTED\n"
-    "from app.plan import Planner, build_payload, command, first_cap, jsonLoader, JSONLoader, output, parse_caps, read_caps\n\n"
+    "from app import tool\nfrom app.caps import row_cap\nfrom app.expected import CAPS as EXPECTED\n"
+    "from app.plan import Planner, build_payload, command, first_cap, jsonLoader, JSONLoader, main, output, parse_caps, read_caps\n\n"
     "ROOT = Path(__file__).resolve().parents[1]\nROLES = ['web-app-a']\n\n\n"
 )
 PLAN = (
-    "import json\n\n\n"
+    "import json\nfrom pathlib import Path\n\n\n"
     "def read_caps(root):\n    return json.loads((root / 'caps.json').read_text())\n\n\n"
     "def first_cap(caps, role):\n    return caps[role][0]\n\n\n"
     "def command(rules):\n    return ['scan', '--config', str(rules / 'scan.yml')]\n\n\n"
@@ -21,6 +21,7 @@ PLAN = (
     "def jsonLoader(text):\n    return json.loads(text)\n\n\n"
     "def JSONLoader(text):\n    return json.loads(text)\n\n\n"
     "def build_payload(caps):\n    return {'a': caps['a']}\n\n\n"
+    "def main(argv):\n    return 1 if read_caps(Path(argv[1])) else 0\n\n\n"
     "class Planner:\n    def __init__(self, caps):\n        self.caps = caps\n\n"
     "    def first(self, role):\n        return self.caps[role][0]\n"
 )
@@ -117,6 +118,21 @@ CASES = {
             "def test_the_tool_exits_three():\n"
             "    result = subprocess.run([sys.executable, str(ROOT / 'tool.py')], cwd=ROOT, check=False)\n"
             "    assert result.returncode == 3\n"
+        ),
+    ),
+    "a number that main returns is the exit status of the program": (
+        (
+            "def test_the_check_names_the_role():\n    assert main(['--root', str(ROOT)]) == ['web-app-a']\n\n\n"
+            "def test_the_check_caps_the_role():\n    assert main(['--root', str(ROOT)])['web-app-a'] == 3\n\n\n"
+            "def test_the_tool_names_the_role():\n    assert tool.main(['--root', str(ROOT)]) == ROLES\n\n\n"
+            "def test_the_tool_finds_three():\n    assert len(tool.main(['--root', str(ROOT)])) == 3\n\n\n"
+            "def test_the_tool_counts_three():\n    assert tool.main(['--root', str(ROOT)]).count == 3\n"
+        ),
+        (
+            "def run(root):\n    return main(['--root', str(root)])\n\n\n"
+            "def test_the_check_exits_with_findings():\n    assert main(['--root', str(ROOT)]) == 1\n\n\n"
+            "def test_the_helper_exits_with_findings():\n    assert run(ROOT) == 1\n\n\n"
+            "def test_the_tool_exits_with_findings():\n    status = tool.main(['--root', str(ROOT)])\n    assert status == 1\n"
         ),
     ),
     "data a test hands to code under test proves that code": (

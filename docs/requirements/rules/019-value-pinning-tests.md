@@ -46,6 +46,7 @@ flowchart TD
 - [x] The same test reading a temporary directory, or a file the test wrote, is not reported.
 - [x] An assertion comparing two computed values, such as two lengths, is not reported.
 - [x] A test calling the code under test with literal inputs and no read of a real repository path is not reported.
+- [x] A test comparing the exit status that `main()` of the code under test returns is not reported, also when `main()` got a repository path. Only a number is an exit status: a list or a text that `main()` returns, or an entry or the length of it, is reported.
 - [x] `# nocheck: test.value-pinning -- <reason>` above the test waives the finding.
 
 ### Core

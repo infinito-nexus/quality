@@ -22,6 +22,7 @@ from quality.adapters.pylabels import (
     SELF,
     SEQUENCE_NODES,
     SET_OPERATORS,
+    STATUS_ONLY,
     STRUCT,
     TAGS,
     TEMP,
@@ -124,7 +125,7 @@ class Expressions(Calls):
         base = self.taint(node.value)
         if node.attr in PATH_ATTRS and base & {PATH, TEMP}:
             return PATHS | climbed(base & CARRIED, node.attr)
-        return base
+        return base - STATUS_ONLY
 
     def expr_BinOp(self, node):
         left, right = self.taint(node.left), self.taint(node.right)
@@ -169,7 +170,7 @@ class Expressions(Calls):
         return self.taint(node.value)
 
     def expr_Subscript(self, node):
-        return self.taint(node.value) - TAGS
+        return self.taint(node.value) - TAGS - STATUS_ONLY
 
     def expr_Starred(self, node):
         return self.taint(node.value)

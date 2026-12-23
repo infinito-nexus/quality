@@ -11,6 +11,7 @@ from quality.adapters.pylabels import (
     DATA,
     DATA_ONLY,
     EMPTY,
+    ENTRY_POINT,
     EVALUATOR_NAME,
     HANDLE,
     KEYED,
@@ -27,6 +28,7 @@ from quality.adapters.pylabels import (
     SELF,
     SHAPED,
     SHAPER_NAME,
+    STATUS_ONLY,
     STRUCT,
     TAGS,
     TEMP,
@@ -222,11 +224,11 @@ def tested(found, name: str, actual: dict, parsed: str | None) -> frozenset:
     Returns:
         What code under test returns to a test: DATA only where it parsed
         data read from the repository, or read it and an argument is a path
-        of the repository, without that path.
+        of the repository, without that path; STATUS from a program's main().
     """
     parses = parsed in actual and DATA in actual[parsed]
     read = DATA in found and (parses or consumed(name, frozenset().union(*actual.values())))
-    return found - (REAL_ONLY if read else DATA_ONLY)
+    return found - (REAL_ONLY if read else DATA_ONLY) | (STATUS_ONLY if name == ENTRY_POINT else EMPTY)
 
 
 class Program:

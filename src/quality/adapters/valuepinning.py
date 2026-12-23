@@ -2,7 +2,16 @@ import ast
 from collections import Counter
 
 from quality.adapters.pychecks import Analyzer
-from quality.adapters.pylabels import DATA, MUTATORS, ORIGINS, SELF, TEMP_ONLY, is_name
+from quality.adapters.pylabels import (
+    DATA,
+    MUTATORS,
+    ORIGINS,
+    SELF,
+    STATUS,
+    TEMP_ONLY,
+    is_name,
+    numeric,
+)
 from quality.adapters.pymodules import Module, assigned_names
 from quality.adapters.pyprogram import parameters
 from quality.adapters.textpresence import Tests, judged
@@ -186,11 +195,28 @@ class Pinning(Analyzer):
         """
         if self.every:
             return False
-        return any(self.constant(written) and DATA in self.taint(read) for read, written in ((left, right), (right, left)))
+        return any(self.constant(written) and self.stored(read, written) for read, written in ((left, right), (right, left)))
+
+    def value(self, node):
+        return self.resolved(node) if isinstance(node, (ast.Name, ast.Attribute)) else node
 
     def constant(self, node) -> bool:
-        value = self.resolved(node) if isinstance(node, (ast.Name, ast.Attribute)) else node
+        value = self.value(node)
         return value is not None and literal(value, self.known) and filled(value)
+
+    def stored(self, read, written) -> bool:
+        """
+        Args:
+            read: One side of an equality assertion.
+            written: The constant on the other side.
+
+        Returns:
+            Whether the side holds data read from the repository. What a
+            program's main() returns is its exit status where the constant is
+            a number, and data otherwise.
+        """
+        found = self.taint(read)
+        return DATA in found and not (STATUS in found and numeric(self.value(written)))
 
     def known(self, node) -> bool:
         return self.resolved(node) is not None
