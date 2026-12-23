@@ -2,6 +2,7 @@ import pytest
 
 from tests.integration.support import findings_of_rule
 
+DEFAULT_VALUE = "clean.default-value"
 SHELL_LINT = "coding.shell-lint"
 LIBRARY = "#!/bin/bash\n# greet and colour stand in this comment alone\ninstall() {\n  fetch\n  echo \"${MODE}\"\n}\n"
 SOURCING = "#!/bin/bash\n. {source}\nfetch() {{ echo canned; }}\nMODE=fast\ninstall\nexit 0\n"
@@ -69,3 +70,27 @@ def test_a_message_that_misses_its_expansion_is_reported(target, name):
     script = "#!/bin/bash\n" + FORGOTTEN[name]
     line = 1 + next(row for row, text in enumerate(script.split("\n")) if "echo '" in text)
     assert ("run.sh", line) in hits(target, SHELL_LINT, {"run.sh": script})
+
+
+CONDITIONS = [
+    "port.open || 'tls' in port || 'quic' in port",
+    "job.stopped || 3 === job.state",
+    "size.free || 1 < size.used",
+    "user.admin || ['owner', 'editor'].includes(user.role)",
+    "box.closed || 'lid' in box && box.locked",
+]
+FALLBACKS = [
+    "options.edge || 'top'",
+    "options.wait || 3 * 60000",
+    "options.label || ['a', 'b'].join(',')",
+    "options.label || `size ${options.size === 1}`",
+    "options.edge || 'top' || 'left' === edge",
+]
+
+
+@pytest.mark.parametrize("suffix", ["js", "ts", "tsx"])
+def test_a_condition_behind_or_is_no_default_value(target, suffix):
+    rows = [f"export const row{index} = {text};\n" for index, text in enumerate([*CONDITIONS, *FALLBACKS])]
+    path = f"web.{suffix}"
+    expected = [(path, len(CONDITIONS) + index) for index in range(1, len(FALLBACKS) + 1)]
+    assert hits(target, DEFAULT_VALUE, {path: "".join(rows)}) == expected
