@@ -145,10 +145,10 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Wave 2: online
 
-- [ ] `external/repository/test_urls_reachable.py` with `_host_gate.py` → `clean.unreachable-url --online`, one concurrency gate per host.
-- [ ] `external/update/docker/test_image_reachable.py` → `version.image-missing --online`.
-- [ ] The digest half of `external/update/docker/test_image_pin_policy.py` → `version.image-pin-class --online` (a digest only where the registry publishes no semver tag).
-- [ ] Without `--online`, network or token each of them reports `not_covered`.
+- [ ] `external/repository/test_urls_reachable.py` with `_host_gate.py` → `clean.unreachable-url --online`, one concurrency gate per host. Built; open until a machine without a proxy has asked all links of core main, because the parity run could ask 219 of 2505.
+- [x] `external/update/docker/test_image_reachable.py` → `version.image-missing --online`.
+- [x] The digest half of `external/update/docker/test_image_pin_policy.py` → `version.image-pin-class --online` (a digest only where the registry publishes no semver tag).
+- [x] Without `--online`, network or token each of them reports `not_covered`.
 
 ### Stays in core
 
