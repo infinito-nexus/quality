@@ -1,10 +1,9 @@
 import hashlib
-import shutil
-import tempfile
 from dataclasses import replace
 from pathlib import Path
 
 from quality import QualityError, __version__
+from quality.agent.scratch import Scratch
 from quality.modes import FAST, Options, check, check_base, open_session, tier_of
 from quality.optout import TOOL_OFF
 from quality.report import architecture_of, legal_of, public_finding
@@ -80,14 +79,11 @@ def outcome_of(options: Options, pin: str | None):
     """
     if pin is None:
         return check(options)
-    scratch = Path(tempfile.mkdtemp(prefix="quality-review-")).resolve()
-    try:
+    with Scratch("quality-review-", None) as scratch:
         session = open_session(options, scratch)
         moved = replace(session, repo=PinnedRepo(session.repo, pin))
         outcome = check_base(moved, options)
         return replace(outcome, notes=[*outcome.notes, *moved.notes])
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def lens_of(rule) -> str:

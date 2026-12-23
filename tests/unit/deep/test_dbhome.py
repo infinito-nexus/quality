@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from quality import QualityError, db, dbhome
+from quality.agent.scratch import writable
 from tests.unit.deep.support import NOW, bundle_at
 
 
@@ -77,7 +78,7 @@ def test_read_only_legacy_bundle_is_copied_without_leaving_staging_behind(tmp_pa
     root = dbhome.bundle_root(None, environ)
     assert db.open_bundle(root, 7, NOW).digest == db.tree_digest(old)
     assert sorted(path.name for path in root.parent.iterdir()) == ["db"]
-    db.writable(old)
+    writable(old, None)
 
 
 def test_unwritable_state_directory_leaves_the_bundle_missing_without_crashing(tmp_path):

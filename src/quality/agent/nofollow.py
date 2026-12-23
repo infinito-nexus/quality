@@ -74,12 +74,26 @@ def open_below(root: Path, path: Path, flags: int, mode: int) -> int:
         The file descriptor of a regular file with a single link; the caller
         closes it.
     """
-    *dirs, name = parts_below(root, path)
+    *dirs, _ = parts_below(root, path)
     fd = directory(root, tuple(dirs), bool(flags & os.O_CREAT))
     try:
-        file = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, mode, dir_fd=fd)
+        return open_in(fd, path, flags, mode)
     finally:
         os.close(fd)
+
+
+def open_in(folder: int, path: Path, flags: int, mode: int) -> int:
+    """
+    Args:
+        folder: The descriptor of the file's directory.
+        path: The file; only its name is opened, the whole path is for errors.
+        flags: As in open_below().
+        mode: As in open_below().
+
+    Returns:
+        As open_below().
+    """
+    file = os.open(path.name, flags | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, mode, dir_fd=folder)
     info = os.fstat(file)
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         os.close(file)

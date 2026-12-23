@@ -12,23 +12,21 @@ import quality
 
 SCRIPT = textwrap.dedent(
     """
-    import shutil, sys, tempfile
+    import sys
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
     from quality import cli, process
+    from quality.agent.scratch import Scratch
 
     TOOL = (["sh", "-c", 'echo $$ > "$1"; exec sleep 60', "sh", sys.argv[2]], sys.argv[1], {"PATH": "/usr/bin:/bin"}, 60)
 
     def body(args):
-        scratch = Path(tempfile.mkdtemp(prefix="quality-", dir=sys.argv[1]))
-        try:
+        with Scratch("quality-", Path(sys.argv[1])):
             if sys.argv[3] == "worker":
                 with ThreadPoolExecutor(1) as pool:
                     pool.submit(process.run, *TOOL).result()
             else:
                 process.run(*TOOL)
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
         return 0
 
     cli.execute = body

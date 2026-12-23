@@ -3,12 +3,12 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from quality import QualityError, __version__, db, dbhome, printable
+from quality.agent.scratch import Scratch
 from quality.environment import tool_environment, validated_path
 from quality.process import run
 from quality.ruledata import RuleData, load, locate
@@ -197,15 +197,12 @@ def diagnose(rules: str | None, option: str | None, environ: dict, pins_path: Pa
     timeouts = {GIT: data.limit("git_timeout")}
     timeouts.update({name: data.tool(name)["timeout"] for name in data.tools})
     lines = [f"quality {__version__}"]
-    scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
-    try:
+    with Scratch("quality-", None) as scratch:
         context = Context(pins, path_value, scratch, gaps)
         lines += [
             (unbundled_line if name != GIT and data.tool(name).get("unbundled") else tool_line)(name, timeouts[name], context)
             for name in sorted(timeouts)
         ]
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
     lines.append(database_line(option, environ, data, gaps))
     return lines, gaps
 

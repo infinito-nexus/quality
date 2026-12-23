@@ -1,13 +1,12 @@
 import http.client
 import json
-import shutil
 import ssl
-import tempfile
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
 from quality import QualityError
+from quality.agent.scratch import Scratch
 from quality.db import network_variables
 from quality.environment import open_repository
 from quality.legal.checks import DEPENDENCY_LICENSE
@@ -76,13 +75,10 @@ def licence_packages(data, path_value: str, repositories: list, environ: dict) -
     """
     settings = dependency_settings(data)
     registries = require(settings, "registries", SETTINGS_WHERE)
-    scratch = Path(tempfile.mkdtemp(prefix="quality-")).resolve()
     pins = []
-    try:
+    with Scratch("quality-", None) as scratch:
         for number, path in enumerate(repositories):
             pins += repository_pins(path, data, settings, scratch / str(number), path_value)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
     return lookup(pins, registries, fetcher(registries, environ))
 
 
