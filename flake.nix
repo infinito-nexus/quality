@@ -22,10 +22,6 @@
     url = "https://files.pythonhosted.org/packages/b6/45/baf897d969b4e19d9e063ffb13bc12346b1af6b36e1774841d16d84cf3cc/import_linter-2.17-py3-none-any.whl";
     flake = false;
   };
-  inputs.prospector = {
-    url = "https://files.pythonhosted.org/packages/1b/17/7c3da315f13115d74baf7e15dc92f4a8370ff69e95afa03437b4cd0480f7/prospector-1.21.0-py3-none-any.whl";
-    flake = false;
-  };
   inputs.dependency-cruiser = {
     url = "https://github.com/sverweij/dependency-cruiser/archive/refs/tags/v18.8.0.tar.gz";
     flake = false;
@@ -110,9 +106,12 @@
       };
       prospector = python.pkgs.buildPythonApplication {
         pname = "prospector";
-        version = wheelVersion "prospector";
+        version = "1.21.0";
         format = "wheel";
-        src = wheelOf "prospector";
+        src = pkgs.fetchurl {
+          url = "https://files.pythonhosted.org/packages/1b/17/7c3da315f13115d74baf7e15dc92f4a8370ff69e95afa03437b4cd0480f7/prospector-1.21.0-py3-none-any.whl";
+          hash = "sha256-Nk0wXQbKiTTGR20WY8bwqAMyivr+ULplpLvXiaiFEV8=";
+        };
         pythonRelaxDeps = [ "pep8-naming" ];
         dependencies = [ (python.pkgs.callPackage "${nixpkgs}/pkgs/development/tools/prospector/setoptconf.nix" { }) ] ++ (with python.pkgs; [
           dodgy mccabe packaging pep8-naming pycodestyle pydocstyle pyflakes pylint pylint-celery pylint-django pyyaml requirements-detector toml

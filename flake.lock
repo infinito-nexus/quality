@@ -107,18 +107,6 @@
         "type": "github"
       }
     },
-    "prospector": {
-      "flake": false,
-      "locked": {
-        "narHash": "sha256-gYR5jxRM4AeBtA0hlaZh8PYEYs+X8doNexz4CjZ2hFc=",
-        "type": "file",
-        "url": "https://files.pythonhosted.org/packages/1b/17/7c3da315f13115d74baf7e15dc92f4a8370ff69e95afa03437b4cd0480f7/prospector-1.21.0-py3-none-any.whl"
-      },
-      "original": {
-        "type": "file",
-        "url": "https://files.pythonhosted.org/packages/1b/17/7c3da315f13115d74baf7e15dc92f4a8370ff69e95afa03437b4cd0480f7/prospector-1.21.0-py3-none-any.whl"
-      }
-    },
     "root": {
       "inputs": {
         "dependency-cruiser": "dependency-cruiser",
@@ -128,8 +116,7 @@
         "jscpd-aarch64-linux": "jscpd-aarch64-linux",
         "jscpd-x86_64-linux": "jscpd-x86_64-linux",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-stable": "nixpkgs-stable",
-        "prospector": "prospector"
+        "nixpkgs-stable": "nixpkgs-stable"
       }
     }
   },
