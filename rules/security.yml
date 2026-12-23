@@ -263,6 +263,80 @@
   severity: low
   summary: Bot configuration differs from `quality export <bot>`; regenerate it
   enforcer: bots-config-drift
+- id: repo.bots.dependabot-coverage
+  severity: low
+  summary: No update of .github/dependabot.yml reads this manifest, or a directory of it reads none, so its versions never move; add the ecosystem or correct the directory
+  enforcer:
+    any:
+      builtin: dependabot-coverage
+      size_guard: false
+      files: ["**"]
+      skip: ["/.*/", "!/.github/", "!/.devcontainer/", /build/, /dist/, /venv/, /node_modules/, "*.j2"]
+      own_folder:
+        pip: ["*requirements*.txt", "*requirements*.in"]
+      instead:
+        pip: [uv]
+        npm: [bun]
+        terraform: [opentofu]
+        opentofu: [terraform]
+      ecosystems:
+        pip: [pyproject.toml, "requirements*.txt", "requirements*.in", setup.py, setup.cfg, Pipfile]
+        uv: [uv.lock]
+        npm: [package.json]
+        bun: [bun.lockb]
+        cargo: [Cargo.toml]
+        rust-toolchain: [rust-toolchain.toml, rust-toolchain]
+        composer: [composer.json]
+        gomod: [go.mod]
+        maven: [pom.xml]
+        gradle: [build.gradle, build.gradle.kts]
+        nuget: ["*.csproj", "*.fsproj", "*.vbproj"]
+        dotnet-sdk: [global.json]
+        mix: [mix.exs]
+        swift: [Package.swift]
+        pub: [pubspec.yaml]
+        conda: [environment.yml]
+        julia: [Project.toml, JuliaProject.toml]
+        elm: [elm.json]
+        bazel: [MODULE.bazel, WORKSPACE, WORKSPACE.bazel]
+        vcpkg: [vcpkg.json]
+        gitsubmodule: [.gitmodules]
+        bundler: [Gemfile, gems.rb]
+        terraform: ["*.tf"]
+        helm: [Chart.yaml]
+        pre-commit: [.pre-commit-config.yaml]
+        docker: [Dockerfile, "*.dockerfile", "Dockerfile.*", "!*.dockerignore"]
+        docker-compose: [compose.yml, compose.yaml, docker-compose.yml, docker-compose.yaml]
+        github-actions: ["/.github/workflows/*.yml", "/.github/workflows/*.yaml", /action.yml, /action.yaml]
+        devcontainers: [/.devcontainer/devcontainer.json, "/.devcontainer/*/devcontainer.json"]
+- id: repo.bots.codeql-languages
+  severity: medium
+  summary: CodeQL workflow leaves out a language of the repository or scans one no file is written in; list exactly the languages the repository holds
+  enforcer:
+    workflow:
+      builtin: codeql-languages
+      parses: true
+      size_guard: false
+      action: github/codeql-action/init
+      skip: ["/.*/", "!/.github/"]
+      aliases:
+        c: c-cpp
+        cpp: c-cpp
+        java: java-kotlin
+        kotlin: java-kotlin
+        javascript: javascript-typescript
+        typescript: javascript-typescript
+      languages:
+        actions: ["/.github/workflows/*.yml", "/.github/workflows/*.yaml", /action.yml, /action.yaml]
+        c-cpp: ["*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp", "*.hxx"]
+        csharp: ["*.cs"]
+        go: ["*.go"]
+        java-kotlin: ["*.java", "*.kt", "*.kts"]
+        javascript-typescript: ["*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.cjs"]
+        python: ["*.py"]
+        ruby: ["*.rb"]
+        rust: ["*.rs"]
+        swift: ["*.swift"]
 - id: repo.bots.missing-evidence
   severity: medium
   summary: Required bot of rules/bots.yml left no check run on the newest pull request or, for Scorecard, the default branch

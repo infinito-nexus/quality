@@ -4,6 +4,7 @@ import re
 from quality.declared.pins import COMPOSE_NAME
 from quality.gate import code_hit
 from quality.generic.delivery import compose, inputs, references
+from quality.generic.delivery.coverage import BUILTINS as COVERAGE_BUILTINS
 from quality.generic.delivery.mounts import missing_sources, variables
 from quality.generic.delivery.tree import Tree
 from quality.kinds import TEMPLATE_KIND, lower_suffix
@@ -169,6 +170,7 @@ def input_undocumented(item, snapshot) -> list:
 
 
 BUILTINS = {
+    **COVERAGE_BUILTINS,
     "workflow-input-undocumented": input_undocumented,
     "workflow-missing-file": workflow_missing_file,
     "compose-build-host-network": per_text(compose.host_network_builds),

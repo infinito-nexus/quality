@@ -2,6 +2,7 @@ from tests.integration.support import quality, report
 
 MISSING = "repo.bots.missing-config"
 DRIFT = "repo.bots.config-drift"
+COVERAGE = "repo.bots.dependabot-coverage"
 VISIBILITY_NOTE = (
     "not_covered: repo.bots.missing-config: coderabbit: "
     "the visibility is unknown without `quality check --github` and a token"
@@ -56,7 +57,7 @@ def test_exported_files_are_clean_and_an_edit_drifts(target):
     target.git("checkout", "-q", "-b", "feature")
     target.write(".github/dependabot.yml", "version: 2\nupdates: []\n")
     target.commit()
-    assert bot_findings(target.check("--base", "main", "--json")) == [(DRIFT, ".github/dependabot.yml")]
+    assert bot_findings(target.check("--base", "main", "--json")) == [(DRIFT, ".github/dependabot.yml"), (COVERAGE, "pyproject.toml")]
 
 
 def test_export_write_puts_the_file_at_its_path(target):
@@ -108,3 +109,30 @@ def test_github_without_token_reports_every_online_rule_not_covered(target):
     assert "not_covered: repo.bots.missing-evidence: no GITHUB_TOKEN or GH_TOKEN in the environment" in notes
     assert "not_covered: repo.bots.setting-off: no GITHUB_TOKEN or GH_TOKEN in the environment" in notes
     assert VISIBILITY_NOTE in notes
+
+
+def test_an_update_taken_out_leaves_its_manifest_uncovered(target):
+    held = "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /web\n"
+    target.write("web/package.json", "{}\n")
+    target.write("old/go.mod", "module a\n")
+    target.write(".github/dependabot.yml", held)
+    target.commit()
+    assert bot_findings(target.check("--all", "--json")) == [(COVERAGE, "old/go.mod")]
+    target.git("checkout", "-q", "-b", "feature")
+    target.write(".github/dependabot.yml", held.replace("/web", "/gone"))
+    target.commit()
+    assert bot_findings(target.check("--base", "main", "--json")) == [(COVERAGE, "web/package.json")]
+
+
+def test_a_language_codeql_leaves_out_is_found_at_its_step(target):
+    steps = "    steps:\n      - uses: github/codeql-action/init@v4\n        with:\n          languages: "
+    text = f"on: push\njobs:\n  scan:\n    runs-on: ubuntu-24.04\n{steps}"
+    target.write("app.py", "x = 1\n")
+    target.write("run.go", "package main\n")
+    target.write(".github/workflows/codeql.yml", f"{text}python,actions\n")
+    target.commit()
+    found = report(target.check("--all", "--json"))["findings"]
+    assert [(item["path"], item["line"]) for item in found if item["rule"] == "repo.bots.codeql-languages"] == [(".github/workflows/codeql.yml", 6)]
+    target.write(".github/workflows/codeql.yml", f"{text}python,actions,go\n")
+    target.commit()
+    assert bot_findings(target.check("--all", "--json")) == []

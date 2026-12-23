@@ -70,8 +70,8 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [ ] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
 - [ ] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
 - [ ] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
-- [ ] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
-- [ ] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
+- [x] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
+- [x] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
 - [x] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
 - [ ] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
 
