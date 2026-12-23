@@ -114,7 +114,7 @@ def link_of(text: str, emphasised: bool, reserved: list) -> tuple | None:
     except ValueError:
         return None
     except Unanswered:
-        return ("", url) if "." in parts.hostname.strip(".") else None
+        return ("", url) if "." in (parts.hostname or "").strip(".") else None
     return (host, url) if public_name(host, reserved) else None
 
 

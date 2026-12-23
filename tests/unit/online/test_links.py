@@ -62,6 +62,9 @@ def test_literal_url_is_read_without_what_surrounds_it(tmp_path, text: str, url:
         f"https://{HOST}/\N{HORIZONTAL ELLIPSIS}",
         "https://1.2.3/a",
         "https://.../b",
+        "https:///b",
+        "https://:443/b",
+        "https://reader@/b",
         f"ftp://{HOST}/a",
     ],
 )
