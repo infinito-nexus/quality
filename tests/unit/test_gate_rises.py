@@ -33,11 +33,12 @@ def drawn(draw: random.Random) -> tuple:
 
     Returns:
         The old and the new side as side() reads them, and the lines the
-        change adds. What the change removes stands in a file and on a source
-        line of its own, so it limits a rise and no single pair.
+        change adds. The old side also holds a file and a source line of its
+        own, so a rise has limits no single pair shows.
     """
     new = Counter({pair: draw.choice((0, 0, 1, 3)) for pair in product(SOURCES, FILES)})
-    old = Counter({(source, GONE): draw.randrange(6) for source in SOURCES})
+    old = Counter({pair: draw.choice((0, 0, 1)) for pair in product(SOURCES, FILES)})
+    old.update({(source, GONE): draw.randrange(6) for source in SOURCES})
     old.update({(GONE, file): draw.randrange(6) for file in FILES})
     added = {}
     for hit in side(new):
@@ -71,16 +72,12 @@ def most_new(pairs: Counter, sources: dict, files: dict) -> int:
     )
 
 
-def per_source(counts: Counter) -> dict:
-    return {source: sum(counts[source, file] for file in FILES) for source in SOURCES}
+def per_source(counts: Counter) -> Counter:
+    return sum((Counter({source: count}) for (source, _), count in counts.items()), Counter())
 
 
-def per_file(counts: Counter) -> dict:
-    return {file: sum(counts[source, file] for source in SOURCES) for file in FILES}
-
-
-def within(found: dict, allowed: dict) -> bool:
-    return all(found[key] <= allowed[key] for key in allowed)
+def per_file(counts: Counter) -> Counter:
+    return sum((Counter({file: count}) for (_, file), count in counts.items()), Counter())
 
 
 def on_added(hit: Hit, added: dict) -> bool:
@@ -107,13 +104,10 @@ def test_the_gate_reports_as_many_findings_as_the_rises_allow_and_added_lines_fi
     draw = random.Random(20261223)
     for _ in range(300):
         old, new, added = drawn(draw)
-        sources = {source: max(0, count - old[source, GONE]) for source, count in per_source(new).items()}
-        files = {file: max(0, count - old[GONE, file]) for file, count in per_file(new).items()}
+        rises = new - old, per_source(new) - per_source(old), per_file(new) - per_file(old)
         head = side(new)
         found = new_hits(head, baseline_of(side(old), {}), added)
         reported = Counter((int(hit.source.removeprefix("line ")), int(hit.path.removesuffix(".py"))) for hit in found)
-        assert len(found) == most_new(new, sources, files)
-        assert within(reported, new)
-        assert within(per_source(reported), sources)
-        assert within(per_file(reported), files)
+        assert len(found) == most_new(*rises)
+        assert (reported <= rises[0], per_source(reported) <= rises[1], per_file(reported) <= rises[2]) == (True, True, True)
         assert added_lines_first(head, found, added)
