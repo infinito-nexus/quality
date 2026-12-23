@@ -66,7 +66,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Sub-wave 1a: pins, SPOT, security
 
-- [ ] `lint/docker/dockerfile/test_pip_no_version_pins.py` → `version.dockerfile-pip-pin`, scope widened beyond `roles/`.
+- [x] `lint/docker/dockerfile/test_pip_no_version_pins.py` → `version.dockerfile-pip-pin`, scope widened beyond `roles/`.
 - [ ] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
 - [ ] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
 - [ ] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.

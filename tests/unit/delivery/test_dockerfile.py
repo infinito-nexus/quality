@@ -4,6 +4,7 @@ import pytest
 
 from quality.generic.dockerfile import (
     apt_without_retries,
+    inline_pip_pins,
     stale_apt_lists,
     undeclared_from_args,
 )
@@ -51,8 +52,49 @@ def test_a_from_reads_only_args_declared_before_the_first_stage(text, expected):
     assert undeclared_from_args(text) == expected
 
 
-@pytest.mark.parametrize("rows_of", [apt_without_retries, stale_apt_lists, undeclared_from_args])
-@pytest.mark.parametrize("piece", ["{%", "apt-get -x ", "FROM ${a:?", "ARG \"'", "FROM <<a\n"], ids=["tags", "options", "variables", "quotes", "heredocs"])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("RUN pip install a==1\n", [1]),
+        ("RUN pip install \\\n  a==1 \\\n  b \\\n  'c[d]==2'\n", [2, 4]),
+        ("RUN pip install \\\n  # a==1 is there\n\n  b==2\n", [4]),
+        ("RUN pip install \\\n{% if x %}\n  a==1 \\\n{% endif %}\n  b==2\n", [3, 5]),
+        ("RUN pip install -r r.txt \\\n  && echo a==1\n", []),
+        ("RUN pip install a==1; pip install b; pip install c==2\n", [1]),
+        ("RUN apt-get update && /v/bin/pip --quiet install \\\n  a==1\n", [2]),
+        ("RUN pip install -r r.txt # a==1\n", []),
+        ("RUN pip install a\nRUN echo b==1\n", []),
+        ("RUN pip install -r - <<EOF\na==1\nEOF\n", []),
+        ("RUN <<EOF\npip install a==1\nEOF\n", [2]),
+        ("RUN pip install a=={{ version }} b==$B 'c>=1,<2' d===x\n", []),
+        ("RUN pip download a==1\n", []),
+    ],
+    ids=[
+        "one-line",
+        "every-line",
+        "comment-inside",
+        "template",
+        "next-command",
+        "several-commands",
+        "options",
+        "comment-behind",
+        "next-instruction",
+        "requirements-heredoc",
+        "script-heredoc",
+        "no-literal",
+        "no-install",
+    ],
+)
+def test_every_pin_of_a_pip_install_is_named_on_its_line(text, expected):
+    assert inline_pip_pins(text) == expected
+
+
+@pytest.mark.parametrize("rows_of", [apt_without_retries, inline_pip_pins, stale_apt_lists, undeclared_from_args])
+@pytest.mark.parametrize(
+    "piece",
+    ["{%", "apt-get -x ", "FROM ${a:?", "ARG \"'", "FROM <<a\n", " -pip", "pip install a[", "pip install \\\n#\n"],
+    ids=["tags", "options", "variables", "quotes", "heredocs", "pip-options", "extras", "continuations"],
+)
 def test_a_hostile_dockerfile_takes_linear_time(rows_of, piece):
     started = time.monotonic()
     rows_of("RUN apt-get update; " + piece * (SIZE // len(piece)))

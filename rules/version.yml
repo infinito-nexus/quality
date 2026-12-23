@@ -3,10 +3,7 @@
   summary: Dockerfile pins a pip package inline with ==, where Dependabot cannot see it; pin it in a requirements file and install that
   enforcer:
     dockerfile:
-      tool: rg
-      pcre2: true
-      multiline: true
-      pattern: '^(?![ \t]*#)[^\n]*?\bpip3?(?:\s+-[\w.=/-]+)*\s+install\b(?:[^&|;\n\\]|\\\n)*?\K(?<![A-Za-z0-9._/-])[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?==[0-9]'
+      builtin: dockerfile-pip-pin
 - id: version.image-pin-class
   severity: medium
   summary: Image reference names no release, being untagged, on a floating tag such as latest or on a tag without a version number; pin a version tag or a digest

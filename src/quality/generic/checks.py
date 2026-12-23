@@ -126,6 +126,7 @@ BUILTINS = {
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
     "dockerfile-arg-scope": per_file(dockerfile.undeclared_from_args),
+    "dockerfile-pip-pin": per_file(dockerfile.inline_pip_pins),
     "download-no-retry": per_file(shell.download_no_retry),
     "import-both-forms": per_path(python.import_both_forms),
     "all-imported-name": outside_trees(python.all_imported_name),

@@ -1,6 +1,11 @@
 import re
 
-from quality.embedded.recipes import instructions, run_bodies
+from quality.embedded.recipes import (
+    CONTINUATION,
+    dropped_line,
+    instructions,
+    run_bodies,
+)
 from quality.kinds import mask_jinja
 
 APT_OPTIONS = r"\bapt-get\b(?:\s+-\S+(?:\s+[^-\s]\S*)?){0,16}\s+"
@@ -8,6 +13,9 @@ APT = re.compile(APT_OPTIONS + r"(?:update|install)\b", re.IGNORECASE)
 RETRIES = re.compile(r"Acquire::Retries", re.IGNORECASE)
 APT_UPDATE = re.compile(APT_OPTIONS + r"update\b", re.IGNORECASE)
 RM_LISTS = re.compile(r"\brm\s+-[Rfv]*r[rRfv]*\s+/var/lib/apt/lists/\*")
+COMMAND_END = re.compile(r"&&|\|\||[;|]|\s#")
+PIP_INSTALL = re.compile(r"\bpip3?(?:\s+-[\w.=/-]+){0,16}\s+install\b")
+PIP_PIN = re.compile(r"(?<![A-Za-z0-9._/-])[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?==[0-9]")
 FROM = re.compile(r"\s*FROM\s", re.IGNORECASE)
 ARG = re.compile(r"\s*ARG\s", re.IGNORECASE)
 ARG_WORD = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^\s\"'])+")
@@ -75,4 +83,30 @@ def undeclared_from_args(text: str) -> list:
             rows += [row] if used - declared else []
         elif not stages and ARG.match(opening):
             declared |= {word.partition("=")[0] for word in ARG_WORD.findall(script)}
+    return rows
+
+
+def inline_pip_pins(text: str) -> list:
+    """
+    Args:
+        text: A Dockerfile or a Dockerfile template.
+
+    Returns:
+        Each line on which a `pip install` pins a package with `==`, over
+        its continuation lines up to the end of the command. Comment and
+        empty lines inside it are passed over as Docker drops them, and
+        Jinja tags are blanked first.
+    """
+    rows = []
+    installing = False
+    for row, line in enumerate(mask_jinja(text).split("\n"), start=1):
+        if dropped_line(line):
+            continue
+        pinned = False
+        for index, command in enumerate(COMMAND_END.split(line)):
+            opening = PIP_INSTALL.search(command)
+            installing = opening is not None or (installing and not index)
+            pinned |= installing and PIP_PIN.search(command, opening.end() if opening else 0) is not None
+        rows += [row] if pinned else []
+        installing = installing and line.rstrip().endswith(CONTINUATION)
     return rows
