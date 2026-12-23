@@ -21,6 +21,9 @@ LONG = "def long():\n    value = 0\n" + "".join(f"    value += {index}\n" for in
 LEDGER = "security-accepted.jsonl"
 JUDGED = {"kvb-quality-break-risk", "kvb-quality-confidence"}
 DEEP = "quality-deep"
+LINK_RULE = "clean.unreachable-url"
+IMAGE_RULE = "version.image-missing"
+ONLINE = {LINK_RULE, IMAGE_RULE, "version.image-pin-class"}
 
 
 def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.CompletedProcess:
@@ -204,6 +207,17 @@ def test_all_reports_findings_without_a_ratchet_score(target, tmp_path):
     assert rows(document, "quality") == [(UNUSED_RULE, "legacy.py")]
     assert (document["scores"]["legal"], document["scores"]["architecture"]) == (None, None)
     assert "security" in skipped(document)
+
+
+@pytest.mark.parametrize("deep", [False, pytest.param(True, marks=pytest.mark.deep)])
+def test_waivers_of_the_rules_that_need_the_network_are_not_judged_and_those_rules_skipped(target, tmp_path, deep):
+    target.write("a.py", f"x = 1  # nocheck: {LINK_RULE} -- fixture\n")
+    target.write(".qualityignore.yml", f"- rule: {IMAGE_RULE}\n  paths: [a.py]\n  reason: fixture\n")
+    target.commit()
+    database = ["--db", str(TEST_DB)] if deep else []
+    document = parsed(review(target, tmp_path, "--all", *database, "--json", deep=deep))
+    assert document["findings"] == []
+    assert ONLINE <= skipped(document)
 
 
 @pytest.mark.deep

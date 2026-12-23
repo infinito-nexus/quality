@@ -47,11 +47,12 @@ def test_the_deep_tier_needs_a_database_and_a_base():
     assert qualitylens.deep_reason(request("--base", "main", "--db", "/db")) is None
 
 
-def test_without_the_deep_tier_a_diff_selects_the_fast_rules_only(tmp_path):
+def test_without_the_deep_tier_a_diff_leaves_only_its_rules_out(tmp_path):
     fast = qualitylens.options_of(request("--base", "main"), change(tmp_path), DATA, False)
     assert fast.mode == "base"
     assert fast.ref == "b" * 40
     assert "coding.unused-import" in fast.selected
+    assert "clean.unreachable-url" in fast.selected
     assert "clean.clones" not in fast.selected
     assert qualitylens.options_of(request("--base", "main"), change(tmp_path), DATA, True).selected is None
     assert qualitylens.options_of(request("--staged"), change(tmp_path), DATA, False).selected is None

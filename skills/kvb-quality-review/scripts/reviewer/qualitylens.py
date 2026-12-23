@@ -1,10 +1,13 @@
 import hashlib
+import os
 from dataclasses import replace
 from pathlib import Path
 
 from quality import QualityError, __version__
 from quality.agent.scratch import Scratch
 from quality.modes import FAST, Options, check, check_base, open_session, tier_of
+from quality.online.outcome import NOT_ASKED, online_outcome, online_rules
+from quality.online.outcome import TIER as ONLINE
 from quality.optout import TOOL_OFF
 from quality.report import architecture_of, legal_of, public_finding
 from quality.ruledata import RuleData
@@ -60,14 +63,29 @@ def options_of(request: Request, change: Change, data: RuleData, deep: bool) -> 
 
     Returns:
         The options of `quality check`: --base and --range check from the
-        merge base, and without the deep tier a diff or --all run selects the
-        fast tier's rules, so it needs no database.
+        merge base, and without the deep tier a diff or --all run leaves its
+        rules out, so it needs no database.
     """
-    fast = None if deep or request.mode == STAGED else [rule.id for rule in data.rules if tier_of(rule) == FAST]
+    fast = None if deep or request.mode == STAGED else [rule.id for rule in data.rules if tier_of(rule) in (FAST, ONLINE)]
     return Options(CHECK_MODES[request.mode], change.base, None, request.db, False, change.repo.root, None, fast, False)
 
 
 def outcome_of(options: Options, pin: str | None):
+    """
+    Args:
+        options: The options of `quality check`.
+        pin: The end of a --range, or None.
+
+    Returns:
+        The outcome of `quality check` without --online: it sends no
+        request, notes each rule that needs one as not_covered and leaves
+        the waivers of those rules unjudged.
+    """
+    rules = online_rules(None, options.selected)
+    return online_outcome(checked(rules.offline(options, os.environ), pin), rules, options, NOT_ASKED, os.environ)
+
+
+def checked(options: Options, pin: str | None):
     """
     Args:
         options: The options of `quality check`.

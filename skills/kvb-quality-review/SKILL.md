@@ -41,7 +41,8 @@ base and keeps findings in the files the change adds or modifies; a scan
 `skipped` names `kvb-quality-break-risk` and `kvb-quality-confidence`.
 A rule `quality check` reports `not_covered`, such as `test.declares-inputs`
 while `passledger` is not on PATH, is skipped under its rule id with the
-note's reason, so a clean check stays apart from one that never ran.
+note's reason, so a clean check stays apart from one that never ran. So
+are the rules that need `quality check --online`: a review sends no request.
 `--all` has no base, so `legal` and `architecture` report findings but no
 score, and `security` is skipped; so are `security` and `performance` for a
 `--range` whose end is not `HEAD`.
