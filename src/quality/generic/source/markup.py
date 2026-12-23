@@ -3,11 +3,14 @@ import re
 from quality.gate import code_hit
 from quality.kinds import mask_jinja
 
-STYLE_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)", re.S)
+STYLE_TEXT = r"/\*.*?(?:\*/|\Z)|\"[^\"\n]*\"|'[^'\n]*'"
+STYLE_BLANKS = re.compile(STYLE_TEXT, re.S)
+SCSS_BLANKS = re.compile(rf"{STYLE_TEXT}|(?<![:(/])//[^\n]*", re.S)
+SCSS = (".scss", ".scss.j2")
 LINE_CONTENT = re.compile(r"[^\n]+")
 STYLE_MARK = re.compile(r"[{};]")
-VENDOR_PSEUDO = re.compile(r"::?-(webkit|moz|ms|o)-")
-SELECTOR_MARK = re.compile(r"[(),]|::?-(?:webkit|moz|ms|o)-")
+VENDOR_PSEUDO = re.compile(r"(?<!:):-webkit-|::?-(?:moz|ms|o)-")
+SELECTOR_MARK = re.compile(rf"[(),]|{VENDOR_PSEUDO.pattern}")
 AT_RULE = "@"
 JOIN_BEHIND = re.compile(r"'[ \t]*(~)[ \t]*[\w(]")
 JOIN_BEFORE = re.compile(r"[\w)\]][ \t]*(~)[ \t]*'")
@@ -19,16 +22,18 @@ OWN_DELIMITERS = "#jinja2:"
 PYTHON = "python"
 
 
-def masked_style(text: str) -> str:
+def masked_style(text: str, path: str) -> str:
     """
     Args:
         text: Source of a style sheet or of its template.
+        path: Its path.
 
     Returns:
-        The text with every Jinja tag and comment blanked, each character
-        left at its line and column.
+        The text with every Jinja tag, comment and quoted text blanked, each
+        character left at its line and column; `//` starts a comment in SCSS
+        alone.
     """
-    return STYLE_COMMENT.sub(lambda found: LINE_CONTENT.sub(lambda line: " " * len(line[0]), found[0]), mask_jinja(text))
+    return (SCSS_BLANKS if path.endswith(SCSS) else STYLE_BLANKS).sub(lambda found: LINE_CONTENT.sub(lambda line: " " * len(line[0]), found[0]), mask_jinja(text))
 
 
 def vendors(prelude: str) -> set:
@@ -54,16 +59,18 @@ def vendors(prelude: str) -> set:
     return found
 
 
-def mixed_vendor_lists(text: str) -> list:
+def mixed_vendor_lists(text: str, path: str) -> list:
     """
     Args:
         text: Source of a style sheet or of its template.
+        path: Its path.
 
     Returns:
         The line of each selector list that holds the prefixed pseudo of one
-        vendor beside a selector without it.
+        vendor beside a selector without it. Every browser accepts a
+        `::-webkit-` element it does not know, so that one drops no rule.
     """
-    source, rows, start, line = masked_style(text), [], 0, 1
+    source, rows, start, line = masked_style(text, path), [], 0, 1
     for mark in STYLE_MARK.finditer(source):
         prelude, first = source[start : mark.start()], line
         line, start = line + prelude.count("\n"), mark.end()

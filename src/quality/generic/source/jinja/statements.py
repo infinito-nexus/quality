@@ -21,11 +21,18 @@ NEARNESS = 0.75
 
 
 class UnknownTag(Exception):
-    """A tag of an extension this reader does not know, so the template cannot be judged."""
+    pass
 
 
 class Template(Expressions):
-    """Reads the statements of a template, see Expressions."""
+    """
+    Args:
+        source: Source of a template, its line breaks as `\\n`.
+    """
+
+    def __init__(self, source: str):
+        self.source = source
+        super().__init__(tokens(source))
 
     def parse_body(self, ends: tuple) -> None:
         """
@@ -64,11 +71,23 @@ class Template(Expressions):
         tag = self.current.value
         if tag not in STATEMENTS:
             known = {*STATEMENTS, *ENDINGS}
-            if tag in known or get_close_matches(tag, known, n=1, cutoff=NEARNESS):
+            if tag in known or self.mistyped(tag, known):
                 self.fail()
             raise UnknownTag(tag)
         self.advance()
         STATEMENTS[tag](self)
+
+    def mistyped(self, tag: str, known: set) -> bool:
+        """
+        Args:
+            tag: The name of an unknown tag.
+            known: The names of the known ones.
+
+        Returns:
+            Whether it reads like one of them, and the template closes no
+            block of that name as it does for an extension.
+        """
+        return f"end{tag}" not in self.source and bool(get_close_matches(tag, known, n=1, cutoff=NEARNESS))
 
     def parse_for(self) -> None:
         self.parse_target(("in",), False)
@@ -209,7 +228,7 @@ class Template(Expressions):
             self.parse_block("endtrans")
 
     def parse_word(self) -> None:
-        """Reads nothing: `break`, `continue` and `debug` stand alone."""
+        pass
 
 
 STATEMENTS = {
@@ -250,7 +269,7 @@ def broken_template(text: str) -> list:
     if header.startswith(OWN_OPTIONS) and OWN_DELIMITER in header:
         return []
     try:
-        Template(tokens(NEWLINE.sub("\n", text))).parse_body(())
+        Template(NEWLINE.sub("\n", text)).parse_body(())
     except JinjaError as error:
         return [error.line]
     except (UnknownTag, RecursionError):

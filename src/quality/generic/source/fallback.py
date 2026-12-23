@@ -9,7 +9,7 @@ EMPTY_FALLBACK = re.compile(rf"{EITHER}[ \t]*{EMPTY}")
 HANDLED = re.compile(
     rf"{EITHER}[ \t]*{EMPTY}[ \t]*\)?[ \t]*{EITHER}"
     rf"|{EITHER}[ \t]*(?:\"[^\"\n]+\"|'[^'\n]+'|\{{\}}|\[\]|0|false|null)"
-    r"|[=!]==?|\.filter\("
+    r"|[=!]==?|\.(?:filter|includes|startsWith|endsWith|test)\(|\b(?:parseInt|parseFloat|Number|Boolean)\("
 )
 TESTS = (
     re.compile(rf"\b(?:expect|assert|assert\.ok|invariant|if)[ \t]*\(\s*!?\s*{NAME}"),
@@ -37,8 +37,8 @@ def unhandled_empty(text: str) -> list:
 
     Returns:
         The line of each `const x = process.env.X || ""` whose empty value
-        nothing handles: the statement has no second fallback, compares
-        nothing and filters nothing, and the file never asks whether the
+        nothing handles: the statement has no second fallback, compares,
+        filters, searches and converts nothing, and the file never asks whether the
         name is empty.
     """
     if ENVIRONMENT not in text:

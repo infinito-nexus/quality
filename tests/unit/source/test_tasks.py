@@ -23,8 +23,15 @@ from quality.generic.source.tasks import unanswered
         ("a: &x\n  shell: dnf upgrade\nb: *x\n", [2]),
         ("- shell: [dnf\n", []),
         ("- shell: dnf\n- command:\n- command: {}\n- args: dnf\n", []),
+        ("- shell: yes | sudo dnf install a\n", []),
+        ("- shell: true || dnf install a\n", [1]),
+        ('- command: dnf install a\n  args:\n    stdin: "y"\n', []),
+        ("- shell: dnf download a && dnf environment list && dnf copr list && dnf group summary\n", []),
+        ("- shell: dnf install --assumeno a && dnf install --help && dnf -h\n", []),
+        ("- shell: dnf -c a.conf --installroot /a --releasever 9 list\n", []),
+        ("- shell: dnf install a\n  deep: " + "[" * 5000 + "\n", []),
     ],
-    ids=["argv", "answered", "read-only", "shell", "cmd", "other-program", "script-answered", "script", "jinja-answered", "jinja", "group-read", "group-write", "unclosed-quote", "alias", "broken-yaml", "bare"],
+    ids=["argv", "answered", "read-only", "shell", "cmd", "other-program", "script-answered", "script", "jinja-answered", "jinja", "group-read", "group-write", "unclosed-quote", "alias", "broken-yaml", "bare", "fed", "either", "input", "reading", "help", "option-values", "deep"],
 )
 def test_unanswered_dnf_calls(text, expected):
     assert unanswered(text.encode()) == expected
@@ -50,8 +57,10 @@ def test_unanswered_dnf_calls(text, expected):
         ("- command: [sh, -c, '{% if a %}set -o pipefail;{% endif %} a | b']\n", [1]),
         ("- command: [sh, -c]  # pipefail\n", []),
         ("- command: [sh, -c, 'set -o pipefail'\n", []),
+        ("a:\n  image: python:3-alpine\n  command: [sh, -c, 'set -o pipefail; a | b']\n", []),
+        ("a:\n  image: debian:12\n  command: [sh, -c, 'set -o pipefail; a | b']\n", [3]),
     ],
-    ids=["argv", "container", "bash", "text", "nested-bash", "option", "entrypoint", "shell-text", "executable", "executable-inside", "executable-bash", "no-pipefail", "default-shell", "guarded", "jinja", "no-body", "broken-yaml"],
+    ids=["argv", "container", "bash", "text", "nested-bash", "option", "entrypoint", "shell-text", "executable", "executable-inside", "executable-bash", "no-pipefail", "default-shell", "guarded", "jinja", "no-body", "broken-yaml", "alpine", "debian"],
 )
 def test_yaml_pipefail_under_sh(text, expected):
     assert task_rows(text.encode()) == expected

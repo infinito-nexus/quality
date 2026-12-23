@@ -154,7 +154,7 @@ BUILTINS = {
     "apt-no-retries": per_file(dockerfile.apt_without_retries),
     "apt-stale-lists": per_file(dockerfile.stale_apt_lists),
     "download-no-retry": per_file(shell.download_no_retry),
-    "css-vendor-pseudo-list": per_file(markup.mixed_vendor_lists),
+    "css-vendor-pseudo-list": per_path(markup.mixed_vendor_lists),
     "jinja-syntax": per_file(broken_template),
     "jinja-leaked-expression": markup.leaked_expressions,
     "static-template": per_data(markup.without_tags),
@@ -176,7 +176,7 @@ BUILTINS = {
     "shell-not-executable": scripts.not_executable,
     "self-path-reference": scripts.self_reference,
     "empty-test-file": per_file(testfile.empty_test_file),
-    "unused-global": unused.unread_everywhere(unused.unread_globals),
-    "unused-alias": unused.unread_everywhere(unused.unread_aliases),
+    "unused-global": unused.unread_everywhere(unused.unread_globals, unused.no_folders),
+    "unused-alias": unused.unread_everywhere(unused.unread_aliases, unused.typed_packages),
     "unused-hidden-local": per_file(unused.unread_hidden_locals),
 }

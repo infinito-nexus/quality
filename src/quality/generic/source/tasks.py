@@ -15,13 +15,14 @@ from quality.generic.source.commands import Word, called_values, commands_of
 from quality.kinds import mask_jinja
 
 COMMAND_KEYS = frozenset({"command", "shell", "raw", "entrypoint"})
-ARGV, SCRIPT, ARGUMENTS, EXECUTABLE = "argv", "cmd", "args", "executable"
+ARGV, SCRIPT, ARGUMENTS, EXECUTABLE, INPUT, IMAGE = "argv", "cmd", "args", "executable", "stdin", "image"
 MANAGERS = frozenset({"dnf", "dnf5", "microdnf", "yum"})
 MANAGER = re.compile(rb"\b(?:dnf5?|microdnf|yum)\b")
+FED = re.compile(r"(?<!\|)\|[ \t]*(?:sudo[ \t]+)?(?:/\S*/)?(?:dnf5?|microdnf|yum)\b")
 ANSWER = re.compile(r"-[a-zA-Z]*y[a-zA-Z]*|--assumeyes|--assumeno|--setopt=assumeyes=.*|--help|--version|-h")
 VALUE_OPTIONS = frozenset({"-c", "--config", "-x", "--exclude", "--enablerepo", "--disablerepo", "--repo", "--repoid", "--installroot", "--releasever", "--setopt"})
-READING = frozenset({"check", "check-update", "clean", "config-manager", "deplist", "grouplist", "help", "info", "leaves", "list", "mark", "needs-restarting", "provides", "repoinfo", "repolist", "repoquery", "search", "updateinfo", "versionlock", "whatprovides"})
-READING_GROUPS = frozenset({"advisory", "copr", "group", "groups", "history", "module", "repo"})
+READING = frozenset({"check", "check-update", "clean", "changelog", "check-upgrade", "config-manager", "deplist", "download", "grouplist", "help", "info", "leaves", "list", "ls", "mark", "needs-restarting", "provides", "repoinfo", "repolist", "repoquery", "rq", "se", "search", "summary", "updateinfo", "versionlock", "whatprovides"})
+READING_GROUPS = frozenset({"advisory", "copr", "environment", "group", "groups", "history", "module", "repo"})
 
 
 @dataclass(frozen=True)
@@ -32,12 +33,16 @@ class Task:
         words: The Word list of the command, or None for a shell text.
         script: The shell text, or None for a word list.
         executable: Node of the shell it asks for, or None.
+        fed: Whether its standard input brings an answer.
+        image: The container image it runs in, or None.
     """
 
     line: int
     words: list | None
     script: str | None
     executable: yaml.Node | None
+    fed: bool
+    image: str | None
 
 
 def tasks(data: bytes) -> list:
@@ -69,17 +74,18 @@ def tasks(data: bytes) -> list:
 
 
 def mapping_tasks(node: yaml.MappingNode) -> list:
-    asked = dict(mapping_items(mapping_value(node, ARGUMENTS))).get(EXECUTABLE)
+    asked, image = dict(mapping_items(mapping_value(node, ARGUMENTS))), scalar(mapping_value(node, IMAGE))
     keys = [(name, value) for name, value in node.value if isinstance(name, yaml.ScalarNode) and script_key(name.value) in COMMAND_KEYS]
-    return [task_at(name.start_mark.line + 1, value, asked) for name, value in keys]
+    return [task_at(name.start_mark.line + 1, value, asked, image) for name, value in keys]
 
 
-def task_at(line: int, value: yaml.Node, asked: yaml.Node | None) -> Task:
+def task_at(line: int, value: yaml.Node, asked: dict, image: str | None) -> Task:
     """
     Args:
         line: Line of the key.
         value: Its value.
-        asked: The shell the `args:` beside the key ask for, or None.
+        asked: The options the `args:` beside the key name.
+        image: The container image beside the key, or None.
 
     Returns:
         Its Task.
@@ -87,7 +93,8 @@ def task_at(line: int, value: yaml.Node, asked: yaml.Node | None) -> Task:
     inner = dict(mapping_items(value))
     command = next((inner[key] for key in (ARGV, SCRIPT) if key in inner), None) if inner else value
     words = [Word(scalar(item) or "", item.start_mark.line + 1, 0) for item in sequence_items(command)]
-    return Task(line, words or None, scalar(command), inner[EXECUTABLE] if EXECUTABLE in inner else asked)
+    options, script = {**asked, **inner}, scalar(command)
+    return Task(line, words or None, script, options.get(EXECUTABLE), INPUT in options or FED.search(script or "") is not None, image)
 
 
 def task_commands(task: Task) -> list:
@@ -127,7 +134,7 @@ def unanswered(data: bytes) -> list:
 
     Returns:
         The line of each key whose command waits for an answer nobody
-        gives, see asks().
+        gives, neither an option, see asks(), nor its standard input.
     """
     found = tasks(data) if MANAGER.search(data) else []
-    return [task.line for task in found if any(map(asks, task_commands(task)))]
+    return [task.line for task in found if not task.fed and any(map(asks, task_commands(task)))]

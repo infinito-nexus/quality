@@ -26,8 +26,11 @@ from quality.generic.source.unused import (
         ('__all__ = ["f"]\n_ = setup()\n__version__ = "1"\nunused_token = 2\n', "m.py", []),
         ('__all__ = ["f"]\ndef f():\n    value = 1\nclass C:\n    value = 1\n', "m.py", []),
         ('__all__ = ["f"\nLIMIT = 1\n', "m.py", []),
+        ("app = create_app()\n", "p/__init__.py", []),
+        ('__all__ = ["f"]\nfirst, *rest = g()\nprint(rest)\n', "m.py", []),
+        ('__all__ = ["f"]\nfirst, (left, right) = g()\n', "m.py", [("first", 2), ("left", 2), ("right", 2)]),
     ],
-    ids=["missing", "block", "package", "package-listed", "plain-value", "no-all", "computed-all", "extended-all", "read", "tuple-read", "tuple", "quoted-annotation", "type-comment", "marked", "other-scope", "syntax-error"],
+    ids=["missing", "block", "package", "package-listed", "plain-value", "no-all", "computed-all", "extended-all", "read", "tuple-read", "tuple", "quoted-annotation", "type-comment", "marked", "other-scope", "syntax-error", "package-object", "starred", "nested"],
 )
 def test_unread_globals(text, path, expected):
     assert unread_globals(text, path) == expected
@@ -70,8 +73,11 @@ def test_unread_aliases(text, path, expected):
         ("def f():\n    _a = 1\ndef g():\n    return _a\n", [2]),
         ("_a = 1\nclass C:\n    _b = 2\n    def f(self):\n        class D:\n            _c = 3\n        return D\n", []),
         ("def f():\n    _a = 1\n    broken(:\n", []),
+        ("def f():\n    _head, (left, right) = g()\n    return left\n", []),
+        ("def f():\n    _head, *rest = g()\n    return rest\n", []),
+        ("def f():\n    _rich_traceback_guard = True\n", []),
     ],
-    ids=["tuple", "with", "walrus", "annotated", "inner", "bare", "tuple-read", "left-to-ruff", "closure", "global", "marked", "locals", "sibling-reads", "other-scope", "syntax-error"],
+    ids=["tuple", "with", "walrus", "annotated", "inner", "bare", "tuple-read", "left-to-ruff", "closure", "global", "marked", "locals", "sibling-reads", "other-scope", "syntax-error", "nested-read", "starred-read", "read-from-the-frame"],
 )
 def test_unread_hidden_locals(text, expected):
     assert unread_hidden_locals(text) == expected

@@ -7,7 +7,10 @@ from itertools import count
 from quality.gate import code_hit
 from quality.generic.python import from_module, parsed, statements
 
-ACCEPTED = re.compile(r"_+|__.*|.*unused.*|.*dummy.*|empty")
+ACCEPTED = re.compile(r"_+|__.*|.*unused.*|.*dummy.*|empty|_rich_traceback_(?:guard|omit)")
+CONSTANT = re.compile(r"_*[A-Z][A-Z0-9_]*")
+REFERENCE_MARK = re.compile(r"[.:]")
+TYPED = "py.typed"
 HIDDEN = re.compile(r"_[A-Za-z0-9_]*[A-Za-z0-9]")
 WORD = re.compile(r"[A-Za-z_]\w*")
 REDUNDANT_ALIAS = re.compile(r"\b(\w+)[ \t]+as[ \t]+\1\b")
@@ -114,12 +117,21 @@ def name_groups(targets: list) -> list:
         targets: The targets of a binding.
 
     Returns:
-        The names each binds, those of a tuple or list as one group.
+        The names each binds, those of a tuple or list, also inside another
+        and behind a star, as one group.
     """
     groups = []
     for target in targets:
-        members = target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]
-        groups.append([member for member in members if isinstance(member, ast.Name)])
+        group, pending = [], [target]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, ast.Name):
+                group.append(node)
+            elif isinstance(node, (ast.Tuple, ast.List)):
+                pending += reversed(node.elts)
+            elif isinstance(node, ast.Starred):
+                pending.append(node.value)
+        groups.append(group)
     return [group for group in groups if group]
 
 
@@ -195,14 +207,23 @@ def unread_globals(text: str, path: str) -> list:
     Returns:
         (name, line) of each module-level variable the module neither reads
         nor lists in `__all__`. Only a module with a literal `__all__` tells
-        what it hands on, and of a package without one only a computed value
-        counts; a tuple counts when nothing reads any part of it.
+        what it hands on. Of a package without one only a computed constant
+        such as `ROOT` counts, as programs look objects such as `app` up by
+        name; a tuple counts when nothing reads any part of it.
     """
     package = posixpath.basename(path) == PACKAGE
     module = read_module(text) if package or EXPORTS in text else None
     if module is None or not (module.exported or package):
         return []
-    return [pair for group, value in global_bindings(module.nodes) if module.exported or not plain(value) for pair in module.unread(group)]
+    return [pair for group in judged_groups(module) for pair in module.unread(group)]
+
+
+def judged_groups(module: Module) -> list:
+    return [group for group, value in global_bindings(module.nodes) if module.exported or computed_constant(group, value)]
+
+
+def computed_constant(group: list, value: ast.expr) -> bool:
+    return not plain(value) and all(CONSTANT.fullmatch(name.id) for name in group)
 
 
 def unread_aliases(text: str, path: str) -> list:
@@ -326,7 +347,7 @@ def names_taken(tree: ast.Module, path: str, wanted: set) -> set:
     Returns:
         (module, name) per wanted name it imports from that module, and
         (ATTRIBUTE, name) per one it reads as an attribute or names in a
-        string, as `patch("pkg.mod.NAME")` does.
+        string, as `patch("pkg.mod.NAME")` and `run("pkg:NAME")` do.
     """
     found = set()
     for node in ast.walk(tree):
@@ -335,8 +356,8 @@ def names_taken(tree: ast.Module, path: str, wanted: set) -> set:
             found.update((module, alias.name) for alias in node.names if alias.name in wanted)
         elif isinstance(node, ast.Attribute) and node.attr in wanted:
             found.add((ATTRIBUTE, node.attr))
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.rpartition(".")[2] in wanted:
-            found.add((ATTRIBUTE, node.value.rpartition(".")[2]))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and (name := REFERENCE_MARK.split(node.value)[-1]) in wanted:
+            found.add((ATTRIBUTE, name))
     return found
 
 
@@ -364,20 +385,39 @@ def taken_elsewhere(snapshot, unread: dict) -> set:
     return found
 
 
-def unread_everywhere(pairs_of):
+def no_folders(_snapshot) -> tuple:
+    return ()
+
+
+def typed_packages(snapshot) -> tuple:
+    """
+    Args:
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        Each folder with a `py.typed`, a slash behind it. To the users of
+        such a package `import x as x` says that it hands the name on.
+    """
+    folders = (posixpath.dirname(path) for path in snapshot.files if posixpath.basename(path) == TYPED)
+    return tuple(f"{folder}/" if folder else "" for folder in folders)
+
+
+def unread_everywhere(pairs_of, left_out):
     """
     Args:
         pairs_of: Function from the text and path of a module to the (name,
             line) pairs it does not read itself.
+        left_out: Function from the snapshot to the folders whose modules
+            are not judged.
 
     Returns:
         The builtin that reports each pair no other module takes either.
     """
 
     def check(item, snapshot) -> list:
-        unread = {}
+        unread, folders = {}, left_out(snapshot)
         for path in item.files:
-            pairs = pairs_of(snapshot.data(path).decode("utf-8", "replace"), path)
+            pairs = [] if path.startswith(folders) else pairs_of(snapshot.data(path).decode("utf-8", "replace"), path)
             if pairs:
                 unread[path] = pairs
         taken = taken_elsewhere(snapshot, unread)

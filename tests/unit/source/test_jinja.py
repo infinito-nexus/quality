@@ -75,6 +75,7 @@ def test_broken_template(text, line):
 
 def test_unknown_tag_is_not_judged():
     assert broken_template("{% cache 'a' %}{% endcache %}{{ a | }}") == []
+    assert broken_template("{% switch a %}{% endswitch %}{{ a | }}") == []
 
 
 def test_own_delimiters_are_not_judged():

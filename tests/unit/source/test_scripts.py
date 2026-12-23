@@ -61,8 +61,12 @@ def test_own_path_lines(text, expected):
         "from shared import register\nregister(globals(), 'A')\n",
         "def load_tests(loader, tests, pattern):\n    return tests\n",
         "def test_a(:\n",
+        f"{SUITE}    def runTest(self):\n        pass\n",
+        "from pytest_bdd import scenarios\nscenarios('cart.feature')\n",
+        "test_a: object = build()\n",
+        "import sys\nsetattr(sys.modules[__name__], 'test_a', build())\n",
     ],
-    ids=["function", "async", "block", "unittest", "class", "imported-base", "inherited", "star", "imported-class", "built-class", "built-function", "namespace", "loader", "syntax-error"],
+    ids=["function", "async", "block", "unittest", "class", "imported-base", "inherited", "star", "imported-class", "built-class", "built-function", "namespace", "loader", "syntax-error", "whole-test", "features", "annotated", "set-by-name"],
 )
 def test_a_file_with_tests_is_not_empty(text):
     assert empty_test_file(text) == []

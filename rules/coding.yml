@@ -169,7 +169,7 @@
   enforcer:
     any:
       tool: rg
-      pattern: 'var\(--[\w-]+,[^()\n]*[ \t]\)'
+      pattern: 'var\(--[\w-]+,[^()\n]*[ \t]\)[ \t]*(?:[\w#{]|\.\d|-[\d.a-zA-Z-])'
       size_guard: false
       files: &style-files ["*.css", "*.css.j2", "*.scss", "*.scss.j2"]
 - id: coding.css-vendor-pseudo-list
@@ -303,7 +303,7 @@
     env:
       builtin: env-file-syntax
       size_guard: false
-      files: ["*.env", ".env.*", "*env.j2", "*.env.*.j2"]
+      files: ["*.env", ".env.*", env.j2, "*[._-]env.j2", "*.env.*.j2"]
 - id: coding.env-value-whitespace
   severity: low
   summary: Env template pads KEY=value with whitespace around the = or at the line end, which an env file takes literally into the value
@@ -329,7 +329,7 @@
     python: {builtin: import-both-forms}
 - id: coding.python-shebang
   severity: low
-  summary: Python script names its interpreter in another way than `#!/usr/bin/env python3`, an Ansible module than `#!/usr/bin/python`, so it runs under another Python than the PATH or the host names
+  summary: Python script starts with another line than `#!/usr/bin/env python3`, or an Ansible module than `#!/usr/bin/python`; write that line, so every host and tool finds the Python it means to use
   enforcer:
     python:
       builtin: python-shebang

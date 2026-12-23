@@ -6,7 +6,9 @@ from quality.generic.source.unused import FUNCTIONS, read_names
 FUNCTION_PREFIX = "test"
 CLASS_PREFIX = "Test"
 LOADER = "load_tests"
-NAMESPACE = "globals"
+NAMESPACES = frozenset({"globals", "locals", "vars", "setattr"})
+WHOLE_TEST = "runTest"
+FEATURES = "scenarios"
 STAR = "*"
 BARE_BASES = {"TestCase", "IsolatedAsyncioTestCase", "AsyncTestCase", "object", "ABC", "Protocol"}
 
@@ -18,8 +20,9 @@ def empty_test_file(text: str) -> list:
 
     Returns:
         [1] where no test runner finds a test in it, else nothing. A file
-        that hands its `globals()` on may receive its tests there, and one
-        that does not parse is another rule's finding.
+        that hands its `globals()` on, or calls the `scenarios()` of
+        pytest-bdd, may receive its tests there, and one that does not parse
+        is another rule's finding.
     """
     tree = parsed(text)
     if tree is None:
@@ -58,9 +61,21 @@ def names_test(node: ast.stmt) -> bool:
         assignment.
     """
     if isinstance(node, FUNCTIONS):
-        return node.name.startswith(FUNCTION_PREFIX)
-    targets = node.targets if isinstance(node, ast.Assign) else []
-    return any(isinstance(target, ast.Name) and target.id.startswith(FUNCTION_PREFIX) for target in targets)
+        return node.name.startswith(FUNCTION_PREFIX) or node.name == WHOLE_TEST
+    return any(name.startswith(FUNCTION_PREFIX) for name in assigned(node))
+
+
+def assigned(node: ast.stmt) -> list:
+    """
+    Args:
+        node: A statement.
+
+    Returns:
+        The names an assignment binds to its whole value, none for another
+        statement.
+    """
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) and node.value else []
+    return [target.id for target in targets if isinstance(target, ast.Name)]
 
 
 def declares_test(node: ast.stmt, empty: set) -> bool:
@@ -77,8 +92,7 @@ def declares_test(node: ast.stmt, empty: set) -> bool:
         return node.name not in empty and (node.name.startswith(CLASS_PREFIX) or bool(node.bases))
     if isinstance(node, FUNCTIONS) and node.name == LOADER:
         return True
-    targets = node.targets if isinstance(node, ast.Assign) else []
-    return names_test(node) or any(isinstance(target, ast.Name) and target.id.startswith(CLASS_PREFIX) for target in targets)
+    return names_test(node) or any(name.startswith(CLASS_PREFIX) for name in assigned(node))
 
 
 def takes_tests(tree: ast.Module, nodes: list, text: str) -> bool:
@@ -99,5 +113,5 @@ def takes_tests(tree: ast.Module, nodes: list, text: str) -> bool:
 
 
 def hands_namespace_on(tree: ast.Module) -> bool:
-    calls = (node.func for node in ast.walk(tree) if isinstance(node, ast.Call))
-    return any(isinstance(function, ast.Name) and function.id == NAMESPACE for function in calls)
+    names = (last_name(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call))
+    return any(name in NAMESPACES or name == FEATURES for name in names)

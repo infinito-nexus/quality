@@ -1,5 +1,6 @@
 import ast
 import posixpath
+import re
 from collections import Counter
 
 from quality.embedded.program import literal
@@ -12,6 +13,7 @@ from quality.generic.source.unused import FUNCTIONS
 from quality.kinds import mask_jinja
 
 OPTION = "pipefail"
+ASH_IMAGE = re.compile(r"alpine|busybox")
 SET = "set"
 SHELLS = frozenset({"sh", "dash"})
 QUOTES = "\"'"
@@ -92,10 +94,13 @@ def task_rows(data: bytes) -> list:
 
     Returns:
         The line of each key that hands a text setting pipefail to `sh`: as
-        the argument of `sh -c`, or through `executable: /bin/sh`.
+        the argument of `sh -c`, or through `executable: /bin/sh`. The `sh`
+        of an alpine or busybox image knows the option.
     """
     rows = []
     for task in tasks(data) if OPTION.encode() in data else []:
+        if ASH_IMAGE.search(task.image or ""):
+            continue
         shell = posixpath.basename(scalar(task.executable) or "")
         if any(map(hands_pipefail, task_commands(task))) or (shell in SHELLS and starts(mask_jinja(task.script or ""))[0]):
             rows.append(task.line)

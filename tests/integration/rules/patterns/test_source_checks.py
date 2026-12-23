@@ -21,6 +21,7 @@ CASES = [
     ("coding.python-shebang", "tools/run", "#!/usr/bin/python3\nx = 1\n", "#!/usr/bin/env python3\nx = 1\n", 1),
     ("coding.python-shebang", "library/ping.py", "#!/usr/bin/env python3\nimport ansible\n", "#!/usr/bin/python\nimport ansible\n", 1),
     ("coding.css-split-var-fallback", "app.css", "a {\n  color: var(--a, 0 0 ) red;\n}\n", "a {\n  color: var(--a, 0 0 red);\n  left: var(--b,);\n}\n", 2),
+    ("coding.css-split-var-fallback", "wide.css", "a { width: calc(var(--a, 1px ) 2px); }\n", "a { width: calc(var(--a, 1px ) + 2px); color: var(--a, red ); }\n", 1),
     ("coding.css-split-var-fallback", "app.scss", "a { color: var(--a, ) red; }\n", "a { color: var(--a, rgba(var(--b), 0.3)); }\n", 1),
     ("coding.css-vendor-pseudo-list", "app.css.j2", "a {}\n.b, ::-moz-selection { color: {{ c }}; }\n", "a {}\n.b { color: {{ c }}; }\n", 2),
     ("coding.jinja-leaked-expression", "app.css.j2", "{{ a }}\n:where(' ~ scope ~ ') {}\n", "{{ a }}\n:where({{ '.' ~ scope ~ '-x' }}) {}\n", 2),
@@ -55,16 +56,18 @@ def test_make_goals_of_scripts_and_workflows_are_looked_up_in_the_makefile(targe
     target.write("run.sh", "#!/bin/bash\nmake build\nmake gone\nmake gone # nocheck: coding.make-missing-target -- made by the next release\n")
     target.write(".github/workflows/ci.yml", "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: make build\n      - run: make gone\n")
     target.write("tools/makefile/helper.py", "def b():\n    return 1\n")
+    target.write("tools/makefile/Makefile", "loose:\n\techo\n")
     target.write("Makefile.j2", "{{ name }}:\n\t$(MAKE) gone\n")
     target.stage()
     result = target.check("--staged", "--json")
     assert findings_of_rule(result, "coding.make-missing-target") == [(".github/workflows/ci.yml", 7), ("run.sh", 3)]
-    assert findings_of_rule(result, "coding.make-phony") == []
+    assert findings_of_rule(result, "coding.make-phony") == [("tools/makefile/Makefile", 1)]
 
 
 def test_a_file_of_another_format_is_no_env_file(target):
     target.write(".env.json", '{"a": 1}\n')
     target.write("env.md", "# Env\n")
+    target.write("roles/a/templates/virtualenv.j2", "pip install {{ name }}\n")
     target.stage()
     assert findings_of_rule(target.check("--staged", "--json"), "coding.env-file-syntax") == []
 
@@ -80,6 +83,29 @@ def test_a_name_another_module_takes_is_used(target):
     assert findings_of_rule(result, "coding.unused-import") == []
 
 
+def test_a_typed_package_hands_a_repeated_name_on(target):
+    target.write("lib/typed/py.typed", "")
+    target.write("lib/typed/api.py", "from ._impl import run as run\n")
+    target.write("lib/plain/api.py", "from ._impl import run as run\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.unused-import") == [("lib/plain/api.py", 1)]
+
+
+def test_an_object_a_program_looks_up_by_name_is_used(target):
+    target.write("pkg/web.py", "__all__ = ['build']\napp = build()\nother = build()\n")
+    target.write("run.py", "import uvicorn\n\nuvicorn.run('pkg.web:app')\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.unused-global") == [("pkg/web.py", 3)]
+
+
+def test_python_names_its_interpreter_in_one_way(target):
+    target.write("tools/unbuffered", "#!/usr/bin/env -S python3 -u\nx = 1\n")
+    target.write("library/ping.py", "#!/usr/bin/python\nimport ansible\n")
+    target.write("library/plain.py", "#!/usr/bin/python\nx = 1\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.python-shebang") == [("library/plain.py", 1)]
+
+
 def test_only_a_script_in_a_program_folder_needs_the_execute_bit(target):
     for path in ("scripts/run.sh", "lib/run.sh", "scripts/ready.sh"):
         target.write(path, "#!/bin/sh\necho\n")
@@ -90,13 +116,14 @@ def test_only_a_script_in_a_program_folder_needs_the_execute_bit(target):
 
 
 def test_a_file_may_name_itself_where_it_has_to(target):
-    target.write(".github/workflows/ci.yml", "# .github/workflows/ci.yml\non:\n  push:\n    paths:\n      - .github/workflows/ci.yml\n  pull_request:\n    paths: ['.github/workflows/ci.yml']\n")
+    target.write(".github/workflows/ci.yml", "# .github/workflows/ci.yml\non:\n  push:\n    paths:\n      - .github/workflows/ci.yml\n  pull_request:\n    paths: ['.github/workflows/ci.yml']\nenv:\n  KEY: ${{ hashFiles('.github/workflows/ci.yml') }}\n")
+    target.write("docs/plan.yml", "paths:\n  - docs/plan.yml\n")
+    target.write("docs/log.md", f"https://host/a/b/blob/{'0a' * 20}/docs/log.md\n")
     target.write(".github/CODEOWNERS", "* @owner\n.github/CODEOWNERS @owner\n")
     target.write("root.md", "See root.md.\n")
-    (target.path / "docs").mkdir()
     (target.path / "docs/link.md").symlink_to("../docs/link.md")
     target.stage()
-    assert findings_of_rule(target.check("--staged", "--json"), "clean.self-path-reference") == [(".github/workflows/ci.yml", 1)]
+    assert findings_of_rule(target.check("--staged", "--json"), "clean.self-path-reference") == [(".github/workflows/ci.yml", 1), ("docs/plan.yml", 2)]
 
 
 def test_python_templates_and_own_delimiters_leak_nothing(target):

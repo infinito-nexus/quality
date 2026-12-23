@@ -19,7 +19,9 @@ NAME_BEHIND = re.compile(rb"[\w/-]|\.\w")
 PATH_CHARACTERS = (string.ascii_letters + string.digits + "._-/").encode()
 FOLDERS_WIDTH = 256
 WORKFLOW = "workflow"
-PATH_FILTER = re.compile(rb"[ \t]*(?:-[ \t]+['\"]?[^\s'\"]+['\"]?|paths(?:-ignore)?:[ \t]*\[.*)[ \t]*(?:#.*)?\r?")
+PATH_FILTER = re.compile(rb"[ \t]*(?:-[ \t]+['\"]?[^\s'\"]+['\"]?|paths(?:-ignore)?:[ \t]*\[.*)[ \t]*(?:#.*)?\r?|.*\bhashFiles\(.*")
+COMMIT = re.compile(rb"[0-9a-f]{40}/")
+COMMIT_WIDTH = 41
 OWNERS = "CODEOWNERS"
 
 
@@ -124,9 +126,10 @@ def other_file(data: bytes, start: int, end: int, path: str, others) -> bool:
 
     Returns:
         Whether it is part of a longer name there, such as `xa/b.py` or
-        `a/b.pyc` for `a/b.py`, or of the path of another file.
+        `a/b.pyc` for `a/b.py`, of the path of another file, or of a link to
+        the file at one commit, which stays true.
     """
-    if NAME_BEFORE.match(data, start - 1, start) or NAME_BEHIND.match(data, end):
+    if NAME_BEFORE.match(data, start - 1, start) or NAME_BEHIND.match(data, end) or COMMIT.match(data, start - COMMIT_WIDTH, start):
         return True
     before = data[max(start - FOLDERS_WIDTH, 0) : start]
     folders = before[len(before.rstrip(PATH_CHARACTERS)) :].decode().split("/")[:-1]
@@ -142,8 +145,8 @@ def self_reference(item, snapshot) -> list:
     Returns:
         One finding per line with the file's own path, see own_path_lines().
         The name of a file in the root is no path, a link holds the path of
-        another file, and a workflow's `paths:` list and CODEOWNERS have to
-        name themselves.
+        another file, and a workflow's `paths:` list, its `hashFiles()` and
+        CODEOWNERS have to name themselves.
     """
     hits = []
     for path in item.files:
@@ -161,7 +164,7 @@ def outside_filters(rows: list, path: str, snapshot) -> list:
         snapshot: Snapshot holding it.
 
     Returns:
-        Those that are no path filter of a workflow.
+        Those that are no path filter and no `hashFiles()` of a workflow.
     """
     if not rows or WORKFLOW not in snapshot.kinds_of(path):
         return rows

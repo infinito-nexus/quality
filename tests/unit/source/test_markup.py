@@ -12,6 +12,9 @@ from quality.generic.source.markup import leaks, mixed_vendor_lists, without_tag
         ("a::-moz-selection, b::-webkit-selection { x: y }", [1]),
         (".a { color: red; }\n::-moz-selection { color: red; }", []),
         ("a::-moz-selection, b::-moz-selection { color: {{ c }}; }", []),
+        (".a, .a::-webkit-scrollbar { x: y }", []),
+        (".a, .a:-webkit-autofill { x: y }", [1]),
+        ('[data-x="a,::-moz-b"] { x: y }', []),
         ("a::-webkit-scrollbar, a::-webkit-scrollbar-thumb { x: y }", []),
         (":is(.a, ::-moz-x) { x: y; }", []),
         ("@supports selector(::-moz-x), (a: b) { a { x: y } }", []),
@@ -21,10 +24,10 @@ from quality.generic.source.markup import leaks, mixed_vendor_lists, without_tag
         (".a, ::-moz-x", []),
         ("a { x: y } /* .a, ::-moz-x {", []),
     ],
-    ids=["mixed", "second-rule", "two-vendors", "split", "same-vendor", "same-prefix", "is", "at-rule", "comment", "jinja-comment", "property", "no-rule", "unclosed-comment"],
+    ids=["mixed", "second-rule", "two-vendors", "split", "same-vendor", "webkit-element", "webkit-class", "quoted", "same-prefix", "is", "at-rule", "comment", "jinja-comment", "property", "no-rule", "unclosed-comment"],
 )
 def test_mixed_vendor_lists(text, expected):
-    assert mixed_vendor_lists(text) == expected
+    assert mixed_vendor_lists(text, "app.css") == expected
 
 
 @pytest.mark.parametrize(
@@ -61,6 +64,12 @@ def test_without_tags(data, expected):
     assert without_tags(data) == expected
 
 
+def test_a_line_comment_is_no_selector_in_scss():
+    text = "// .a, .b\n::-moz-x { background: url(//a/b); }\n.c, ::-moz-x { x: y }\n"
+    assert mixed_vendor_lists(text, "app.scss") == [3]
+    assert mixed_vendor_lists(text, "app.scss.j2") == [3]
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -78,8 +87,10 @@ def test_without_tags(data, expected):
         ('const base = process.env.BASE || "http://localhost";\n', []),
         ('const base = settings.base || "";\n', []),
         ('export const base = process.env.BASE || "";\n', []),
+        ("const on = (process.env.DEBUG || '').includes('x');\n", []),
+        ("const count = parseInt(process.env.COUNT || '', 10);\n", []),
     ],
-    ids=["unhandled", "typed", "next-line", "guard", "expect", "ternary", "optional-chain", "other-owner", "second-fallback", "compared", "filtered", "real-fallback", "no-env", "export"],
+    ids=["unhandled", "typed", "next-line", "guard", "expect", "ternary", "optional-chain", "other-owner", "second-fallback", "compared", "filtered", "real-fallback", "no-env", "export", "searched", "converted"],
 )
 def test_unhandled_empty(text, expected):
     assert unhandled_empty(text) == expected
