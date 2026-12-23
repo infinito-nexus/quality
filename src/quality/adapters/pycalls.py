@@ -28,6 +28,8 @@ from quality.adapters.pylabels import (
     RUN_MODULES,
     RUN_NAME,
     SHAPER_NAME,
+    STATUS,
+    STATUS_ONLY,
     STRUCT,
     TAGS,
     TEMP,
@@ -101,7 +103,7 @@ class Calls:
         read = consumed(call_name(node.func), arguments)
         found = ((receiver | self.handed(node, receiver, arguments)) - (REAL_ONLY if read else EMPTY)) | read
         stringified = {STRUCT} if is_name(node.func, ("str",)) else set()
-        return (found if call_name(node.func) in KEEPS_NAMED else found - {NAMED, KEYED}) - {PUNCTUATION} - stringified
+        return (found if call_name(node.func) in KEEPS_NAMED else found - {NAMED, KEYED}) - {PUNCTUATION, STATUS} - stringified
 
     def handed(self, node, receiver, arguments) -> frozenset:
         """
@@ -203,6 +205,9 @@ class Calls:
             self.bind(target.elts[1], self.taint(source.args[0]) - TAGS)
             return
         self.bind(target, self.taint(source) - TAGS)
+
+    def call_main(self, node):
+        return self.ran(node, call_name(node.func)) | STATUS_ONLY
 
     def call_range(self, node):
         self.arguments(node)
