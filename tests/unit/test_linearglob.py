@@ -77,6 +77,13 @@ def test_the_linear_matcher_agrees_with_pathspec(combo):
     assert [spec.match_file(path) for path in PATHS] == [reference.match_file(path) for path in PATHS]
 
 
+@pytest.mark.parametrize("blank", ["", " ", "/", "!", "!/", "# a.py"])
+def test_a_pattern_without_a_name_matches_nothing_and_leaves_the_others(blank):
+    spec = GlobSpec([blank, "a.py", blank])
+    assert spec.match_file("a.py")
+    assert not spec.match_file("b.py")
+
+
 def test_many_recursive_segments_match_a_long_path_without_backtracking():
     spec = GlobSpec(["**/" + "a/**/" * 7 + "b"])
     path = "/".join(["a"] * 40) + "/c"

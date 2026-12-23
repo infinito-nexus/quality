@@ -111,10 +111,10 @@ def compile_glob(raw: str):
         raw: One gitignore pattern.
 
     Returns:
-        A Glob, or None for a blank line, a comment or a lone `/`.
+        A Glob, or None for a blank line, a comment or a lone `/` or `!`.
     """
     line = trimmed(raw)
-    if not line or line.startswith("#") or line == "/":
+    if line in ("", "/", "!") or line.startswith("#"):
         return None
     negate = line.startswith("!")
     parts = (line[1:] if negate else line).split("/")
