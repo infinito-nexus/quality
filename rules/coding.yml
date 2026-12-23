@@ -250,6 +250,18 @@
     workflow: &missing-file {builtin: workflow-missing-file, size_guard: false}
     shell: *missing-file
     make: *missing-file
+- id: coding.workflow-input-undocumented
+  severity: low
+  summary: Workflow reads a secret or a variable its page of the documentation does not name; an unset one is an empty string, so nobody learns that it is missing
+  enforcer:
+    workflow:
+      builtin: workflow-input-undocumented
+      parses: true
+      size_guard: false
+      provided: [GITHUB_TOKEN]
+      pages:
+        secrets: docs/contributing/tools/github/actions/secrets.md
+        vars: docs/contributing/tools/github/actions/configuration.md
 - id: coding.env-value-whitespace
   severity: low
   summary: Env template pads KEY=value with whitespace around the = or at the line end, which an env file takes literally into the value

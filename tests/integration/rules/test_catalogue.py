@@ -224,6 +224,7 @@ def test_coverage_lists_only_rules_that_run(target):
         "coding.conflict-marker",
         "coding.download-no-retry",
         "coding.shell-or-true",
+        "coding.workflow-missing-file",
         "legal.external-request",
         "security.sudo-preserve-env",
         "security.uncounted-line-break",

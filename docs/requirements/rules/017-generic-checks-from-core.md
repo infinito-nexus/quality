@@ -77,9 +77,9 @@ Every moved row is proved by one parity test that runs the old core test and the
 
 ### Sub-wave 1b: workflows, compose, Dockerfile
 
-- [ ] `lint/repository/test_workflow_references.py` and the class `TestCancelHelperReferences` of `integration/meta/workflows/test_cancel_superseded_workflow.py` → `coding.workflow-missing-file` (every repository-local path a `run:` or `uses: ./` names exists).
+- [x] `lint/repository/test_workflow_references.py` and the class `TestCancelHelperReferences` of `integration/meta/workflows/test_cancel_superseded_workflow.py` → `coding.workflow-missing-file` (every repository-local path a `run:` or `uses: ./` names exists).
 - [x] `lint/repository/test_workflow_cancellable_jobs_no_always.py` → `coding.workflow-cancel-always`.
-- [ ] `integration/meta/workflows/test_ci_inputs_documented.py` → `coding.workflow-input-undocumented`; the docs pages are a setting.
+- [x] `integration/meta/workflows/test_ci_inputs_documented.py` → `coding.workflow-input-undocumented`; the docs pages are a setting.
 - [x] `lint/repository/test_compose_bind_sources_exist.py` → `coding.compose-bind-missing`.
 - [x] `lint/repository/test_compose_build_needs_no_host_network.py` → `coding.compose-build-host-network`.
 - [x] `lint/repository/test_compose_override_services_defined.py` → `coding.compose-override-undefined`.

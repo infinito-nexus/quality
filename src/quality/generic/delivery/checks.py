@@ -3,7 +3,7 @@ import re
 
 from quality.declared.pins import COMPOSE_NAME
 from quality.gate import code_hit
-from quality.generic.delivery import compose, references
+from quality.generic.delivery import compose, inputs, references
 from quality.generic.delivery.mounts import missing_sources, variables
 from quality.generic.delivery.tree import Tree
 from quality.kinds import TEMPLATE_KIND, lower_suffix
@@ -145,7 +145,31 @@ def workflow_missing_file(item, snapshot) -> list:
     return hits
 
 
+def input_undocumented(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule whose `pages` setting maps `secrets` and `vars` to
+            the page that documents them, and whose `provided` setting lists
+            the secrets GitHub sets itself.
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        One finding per line of inputs.undocumented() in each workflow. A
+        repository without a page is not judged for its kind.
+    """
+    where = f"enforcer of {item.binding.rule.id}"
+    named = require(item.binding.settings, "pages", where)
+    provided = frozenset(require(item.binding.settings, "provided", where))
+    pages = {kind: inputs.documented(parsed_text(snapshot, page)) for kind, page in named.items() if page in snapshot.files}
+    return [
+        code_hit(item.binding.rule, path, row, "", snapshot)
+        for path in item.files
+        for row in inputs.undocumented(parsed_text(snapshot, path), pages, provided)
+    ]
+
+
 BUILTINS = {
+    "workflow-input-undocumented": input_undocumented,
     "workflow-missing-file": workflow_missing_file,
     "compose-build-host-network": per_text(compose.host_network_builds),
     "compose-bare-dollar": bare_dollar,

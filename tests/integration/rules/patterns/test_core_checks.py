@@ -20,6 +20,14 @@ CASES = [
         3,
     ),
     (
+        "coding.workflow-missing-file",
+        WORKFLOW,
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: bash base/gone.sh\n",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: bash base/held.sh\n",
+        6,
+    ),
+    ("coding.workflow-missing-file", "Makefile", "show:\n\tcat .github/workflows/gone.yml\n", "show:\n\tcat fixtures/.github/workflows/gone.yml\n", 2),
+    (
         "coding.compose-build-host-network",
         "compose.yml",
         "services:\n  a:\n    build:\n      context: .\n      network: host\n",
@@ -171,6 +179,20 @@ def test_deprecated_headers_are_found_only_in_header_directives(target):
     assert found == [("nginx.conf", 3), ("site.conf.j2", 1)]
 
 
+def test_a_workflow_input_is_named_on_the_page_of_its_kind(target):
+    folder = "docs/contributing/tools/github/actions"
+    text = "on: push\nenv:\n  A: ${{ secrets.GITHUB_TOKEN }}\n  B: ${{ secrets.HELD || secrets.LOST }}\n  C: ${{ vars.LOST }}\njobs: {}\n"
+    target.write(WORKFLOW, text)
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.workflow-input-undocumented") == []
+    target.write(f"{folder}/secrets.md", "# Secrets\n\n`HELD` signs.\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.workflow-input-undocumented") == [(WORKFLOW, 4)]
+    target.write(f"{folder}/configuration.md", "# Variables\n\nNone.\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.workflow-input-undocumented") == [(WORKFLOW, 4), (WORKFLOW, 5)]
+
+
 def test_a_repository_turns_the_readme_convention_off(target):
     target.write("Readme.md", "# a\n")
     target.write(".quality/conventions.yml", "disabled: [convention.upper-case-readme]\n")
@@ -181,6 +203,7 @@ def test_a_repository_turns_the_readme_convention_off(target):
 @pytest.mark.parametrize("case", CASES, ids=[f"{case[0]}-{index}" for index, case in enumerate(CASES)])
 def test_a_core_rule_hits_its_line_and_not_the_control(target, case):
     rule, path, hit, clean, line = case
+    target.write("base/held.sh", "#!/bin/bash\ntrue\n")
     target.write("base/compose.yml", "services:\n  base:\n    image: base:1\n")
     target.write(path, hit)
     target.stage()
@@ -203,6 +226,7 @@ def test_a_core_rule_hits_its_line_and_not_the_control(target, case):
 )
 def test_a_folder_waives_a_core_rule(target, rule):
     _, path, hit, _, line = next(case for case in CASES if case[0] == rule)
+    target.write("base/held.sh", "#!/bin/bash\ntrue\n")
     target.write("base/compose.yml", "services:\n  base:\n    image: base:1\n")
     target.write(path, hit)
     target.write(f"waived/{path}", hit)
