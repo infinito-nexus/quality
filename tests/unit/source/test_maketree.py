@@ -31,8 +31,14 @@ def phony_rows(files: dict) -> tuple:
         (".PHONY: $(ALL)\nALL = a b\na b:\n\techo\n", []),
         (".PHONY: $(shell list)\na:\n\techo\n", []),
         ("a: CFLAGS = -g\n", []),
+        ("OBJS = prog.o util.o\nprog: $(OBJS)\n", []),
+        ("prog: deps\n\tcc -o ${@} x.c\n", []),
+        ("prog: deps\n\tcc -o $(@F) x.c\n", []),
+        ("NAME = prog\nprog: deps\n\tcc -o $(NAME) x.c\n", []),
+        ("NAMES = b c\na: $(NAMES)\n\techo\n", [2]),
+        ("FORCE:\ntags: deps\n\tctags -R .\n", []),
     ],
-    ids=["declared", "bare", "several", "automatic", "path-needs", "implicit", "named", "path", "variable", "computed", "target-variable"],
+    ids=["declared", "bare", "several", "automatic", "path-needs", "implicit", "named", "path", "variable", "computed", "target-variable", "variable-needs", "braced-automatic", "automatic-part", "named-by-variable", "variable-goals", "conventional"],
 )
 def test_undeclared_targets(text, expected):
     assert phony_rows({"Makefile": text})[0] == expected
@@ -80,6 +86,42 @@ def test_a_repository_without_a_makefile_misses_no_target():
 def test_a_variable_with_a_dash_is_no_target():
     tree = tree_of({"Makefile": "run:\n\techo $(dry-run)\n"})
     assert Calls(tree, "", tree.above("")).gaps("make run dry-run=1\nmake run wet-run=1\n") == [2]
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        ('make -C "$project" gone\n', []),
+        ("for p in a b; do make -C projects/$p gone; done\n", []),
+        ('cd "$repo_dir" && make gone\n', []),
+        ('make -C "$ROOTFS" gone\n', []),
+        ('make -C "$REPO_ROOT" gone\n', [1]),
+        ("cd ${PROJECT_ROOT} && make gone\n", [1]),
+        ("cd $(git rev-parse --show-toplevel) && make gone\n", [1]),
+        ('cd "$(dirname "$0")/.." && make gone\n', [1]),
+        ("cd .. && make gone\n", [1]),
+        ("cd ../.. && make gone\n", []),
+        ("kubectl exec pod -- make gone\n", []),
+        ("docker compose run --rm app bash run.sh make gone\n", []),
+        ("bash run.sh make gone\n", [1]),
+    ],
+    ids=["variable", "loop", "clone", "other-name", "root", "braced-root", "toplevel", "own-place", "up", "outside", "cluster", "container", "script"],
+)
+def test_a_goal_is_judged_only_where_its_makefile_is_known(script, expected):
+    tree = tree_of({"Makefile": "build:\n", "scripts/run.sh": ""})
+    assert Calls(tree, "scripts", tree.above("scripts")).gaps(script) == expected
+
+
+def test_a_folder_above_without_a_makefile_is_not_judged():
+    tree = tree_of({"ext/Makefile": "build:\n", "ext/build.sh": ""})
+    assert Calls(tree, "ext", tree.above("ext")).gaps("cd ..\nmake check\n") == []
+
+
+def test_an_include_is_looked_up_near_the_file_and_in_the_root():
+    deep = "/".join(["d"] * 1000)
+    words = " ".join(f"x{number}" for number in range(20_000))
+    tree = tree_of({f"{deep}/Makefile": f".PHONY: a gone\ninclude {words} a.mk\n", "a.mk": "a:\n"})
+    assert tree.group("a.mk") == tree.group(f"{deep}/Makefile")
 
 
 def test_a_linked_makefile_is_not_judged():

@@ -18,7 +18,9 @@ OBJECT_RULES = re.compile(r"(?i)dep|\.d\b|\.env\b")
 WILDCARD = re.compile(r"[*?\[]")
 EXPANSION = "$"
 PATTERN = "%"
-OWN_NAME = "$@"
+OWN_NAME = re.compile(r"\$[({]?@")
+STARTS = 16
+CONVENTIONAL = frozenset({"FORCE", "TAGS", "tags"})
 
 
 @dataclass
@@ -137,9 +139,10 @@ class Tree:
         Returns:
             The files it includes, each now in its group.
         """
-        found = []
+        found, above = [], ancestors(posixpath.dirname(path))
+        starts = [*above[:STARTS], *above[STARTS:][-1:]]
         for word in dict.fromkeys(self.files[path].includes):
-            included = self.included(posixpath.dirname(path), word)
+            included = self.included(starts, word)
             found += included
             if not included and not OBJECT_RULES.search(word):
                 unread.add(path)
@@ -149,21 +152,21 @@ class Tree:
                 self.groups[self.group(other)] = root
         return found
 
-    def included(self, folder: str, word: str) -> list:
+    def included(self, starts: list, word: str) -> list:
         """
         Args:
-            folder: Folder of the including file.
+            starts: The folders make may start in: that of the including
+                file, the STARTS nearest above it, and the root.
             word: The path it includes.
 
         Returns:
-            The files of the tree it names, looked up from that folder and
-            from each folder above it, as make starts in one of them; a
+            The files of the tree it names, looked up from each of them; a
             wildcard stands for every fragment of its folder.
         """
         tail = REFERENCE.sub("", word).lstrip("/")
         if EXPANSION in tail:
             return []
-        for start in ancestors(folder):
+        for start in starts:
             place = posixpath.normpath(posixpath.join(start, tail))
             if place in self.snapshot.files:
                 return [place]
@@ -228,27 +231,42 @@ def ancestors(folder: str) -> list:
     return found
 
 
-def built_names(rule) -> set:
+def built_names(makefile: Makefile, rule) -> set:
     """
     Args:
-        rule: Rule of a makefile.
+        makefile: The makefile of the rule.
+        rule: One of its rules.
 
     Returns:
         The words that read as a file the rule builds: those its recipe
-        names, or without a recipe those an implicit rule links from an
-        object such as `name.o`; every target of it where the recipe writes
-        `$@` or every prerequisite is a path.
+        names, also through a variable, or without a recipe those an
+        implicit rule links from an object such as `name.o`; every target of
+        it where the recipe writes `$@` or every prerequisite is a path.
     """
-    from_files = bool(rule.needs) and all(map(is_path, rule.needs))
-    if from_files or any(OWN_NAME in line for line in rule.recipe):
+    recipe = "\n".join(rule.recipe)
+    if OWN_NAME.search(recipe) or needs_files(makefile, rule.needs):
         return {name for name, _ in rule.names}
-    if rule.recipe:
-        return set(COMMAND_NAME.findall("\n".join(rule.recipe)))
-    return {need.partition(".")[0] for need in rule.needs if "." in need}
+    if not rule.recipe:
+        return {need.partition(".")[0] for need in rule.needs if "." in need}
+    return set(COMMAND_NAME.findall(recipe)).union(*(makefile.words(f"$({name})") or [] for name in set(REFERENCE.findall(recipe))))
 
 
-def is_path(word: str) -> bool:
-    return EXPANSION not in word and any(mark in word for mark in PATH_MARKS)
+def needs_files(makefile: Makefile, needs: list) -> bool:
+    return bool(needs) and all(is_path(makefile, need) for need in needs)
+
+
+def is_path(makefile: Makefile, word: str) -> bool:
+    """
+    Args:
+        makefile: A makefile.
+        word: A prerequisite in it.
+
+    Returns:
+        Whether it names files; a variable whose names the file does not
+        tell is taken for a list of them.
+    """
+    names = makefile.words(word)
+    return names is None or (bool(names) and all(any(mark in name for mark in PATH_MARKS) for name in names))
 
 
 def undeclared(makefile: Makefile, known: Known) -> list:
@@ -259,16 +277,17 @@ def undeclared(makefile: Makefile, known: Known) -> list:
 
     Returns:
         The line of each target named like a command that no .PHONY line
-        declares and no rule builds as a file, see built_names().
+        declares and no rule builds as a file, see built_names(). `FORCE`
+        is meant to name no file, and `tags` is what its program writes.
     """
     if known.computed:
         return []
-    first, built = {}, set()
+    first, built, passed = {}, set(), known.declared | CONVENTIONAL
     for rule in makefile.rules:
-        names = [(name, line) for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in known.declared]
+        names = [(name, line) for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in passed]
         for name, line in names:
             first.setdefault(name, line)
-        built |= built_names(rule).intersection(name for name, _ in names)
+        built |= built_names(makefile, rule).intersection(name for name, _ in names)
     return [line for name, line in first.items() if name not in built]
 
 

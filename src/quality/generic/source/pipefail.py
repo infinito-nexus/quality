@@ -5,7 +5,7 @@ from collections import Counter
 from quality.embedded.program import literal
 from quality.embedded.shell import SHELL_FLAG, is_option
 from quality.embedded.workflow import scalar
-from quality.generic.python import parsed
+from quality.generic.python import last_name, parsed
 from quality.generic.source.commands import TOP, called_values, commands_of
 from quality.generic.source.tasks import task_commands, tasks
 from quality.generic.source.unused import FUNCTIONS
@@ -236,8 +236,7 @@ def call_parts(node: ast.Call) -> list:
     """
     if isinstance(node.func, ast.Attribute) and node.func.attr in TEXT_METHODS:
         return [node.func.value]
-    name = ast.unparse(node.func).rpartition(".")[2] if isinstance(node.func, (ast.Attribute, ast.Name)) else None
-    return node.args[:1] if name in TEXT_CALLS else [" "]
+    return node.args[:1] if last_name(node.func) in TEXT_CALLS else [" "]
 
 
 def python_rows(text: str) -> list:

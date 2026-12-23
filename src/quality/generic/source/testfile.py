@@ -1,6 +1,6 @@
 import ast
 
-from quality.generic.python import parsed, statements
+from quality.generic.python import last_name, parsed, statements
 from quality.generic.source.unused import FUNCTIONS, read_names
 
 FUNCTION_PREFIX = "test"
@@ -45,8 +45,7 @@ def holds_tests(node: ast.ClassDef, empty: set) -> bool:
     """
     if any(names_test(item) or isinstance(item, ast.ClassDef) and holds_tests(item, empty) for item in statements(node.body)):
         return True
-    bases = [ast.unparse(base).rpartition(".")[2] for base in node.bases if isinstance(base, (ast.Name, ast.Attribute))]
-    return len(bases) < len(node.bases) or any(base not in BARE_BASES and base not in empty for base in bases)
+    return any(name is None or (name not in BARE_BASES and name not in empty) for name in map(last_name, node.bases))
 
 
 def names_test(node: ast.stmt) -> bool:

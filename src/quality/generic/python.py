@@ -16,6 +16,19 @@ def parsed(text: str) -> ast.Module | None:
         return None
 
 
+def last_name(node: ast.expr) -> str | None:
+    """
+    Args:
+        node: An expression.
+
+    Returns:
+        `c` for `c` and for `a.b.c`, None for any other expression.
+    """
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else None
+
+
 def from_module(node: ast.ImportFrom, path: str) -> str:
     """
     Args:

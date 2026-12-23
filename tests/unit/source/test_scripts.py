@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from quality.generic.source.scripts import interpreter, own_path_lines
@@ -82,6 +84,15 @@ def test_a_file_with_tests_is_not_empty(text):
 )
 def test_a_file_without_tests_is_empty(text):
     assert empty_test_file(text) == [1]
+
+
+def test_a_path_that_is_no_text_is_found():
+    assert own_path_lines(b"x\nbad\xff/x.md\n", os.fsdecode(b"bad\xff/x.md"), set()) == [2]
+
+
+def test_a_base_behind_many_attributes_is_read():
+    assert empty_test_file(f"class TestA({'a.' * 3000}Contract):\n    size = 1\n") == []
+    assert empty_test_file(f"class TestA({'a.' * 3000}TestCase):\n    size = 1\n") == [1]
 
 
 @pytest.mark.parametrize("piece", ["-", "not ", "lambda: ", "("])

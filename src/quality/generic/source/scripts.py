@@ -1,3 +1,4 @@
+import os
 import re
 import string
 
@@ -97,7 +98,7 @@ def own_path_lines(data: bytes, path: str, others) -> list:
         leads to it, but not as part of the path of another file. A
         passledger `covers:` line names what a test reads, and may.
     """
-    own, rows, place = path.encode(), [], 0
+    own, rows, place = os.fsencode(path), [], 0
     line, first = 1, 0
     while (found := data.find(own, place)) >= 0:
         place = found + len(own)

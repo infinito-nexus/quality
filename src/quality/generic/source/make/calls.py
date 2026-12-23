@@ -21,13 +21,13 @@ from quality.generic.source.make.tree import COMMAND_NAME, EXPANSION, MAKEFILES,
 
 MAKES = frozenset({"make", "gmake"})
 MOVES = frozenset({"cd", "pushd"})
-BACK = "-"
 MISSED_SPACE = re.compile(r"([A-Za-z][A-Za-z0-9_]*-[A-Za-z0-9_-]*)=")
 FOLDER_OPTION = re.compile(r"(?:-C|--directory(?:=|$))")
 OTHER_FILE = re.compile(r"-f|--(?:make)?file\b")
 VALUE_OPTIONS = frozenset({"-I", "-j", "-l", "-o", "-W"})
 HANDED_ON = re.compile(r"--|--command|.*\.sh")
-IN_REPOSITORY = re.compile(r"(?i)root|repo|project|workspace|toplevel|pwd|dirname|BASH_SOURCE|\$0|\$\{0")
+KNOWN_PLACE = re.compile(r"(?i)\$[({]?_*(?:(?:(?:repo|repository|project|git|top|workspace)_?)?root(?:_?(?:dir|path|folder))?|(?:github_)?workspace|toplevel|ci_project_dir|pwd)_*(?![A-Za-z0-9_])|--show-toplevel|\bdirname\b|BASH_SOURCE|\$\{?0(?![0-9])")
+OTHER_MACHINES = frozenset({"chroot", "docker", "docker-compose", "incus", "kubectl", "lxc", "machinectl", "nerdctl", "nsenter", "oc", "podman", "podman-compose", "ssh", "vagrant"})
 EXPANDED = re.compile(r"[)}`]|\$\w+")
 RECURSION = re.compile(r"(,\s*)?\"?\$[({]MAKE[)}]\"?")
 RECIPE_PREFIX = re.compile(r"^\t[ \t@+-]*", re.M)
@@ -62,21 +62,31 @@ class Calls:
 
         Returns:
             The makefiles a `make` may read there: for a folder of the tree
-            its own, for an expansion that reads like the repository's root
-            or the script's own place those the calling file started with,
-            else none.
+            its own, for an expansion that names the repository's root or
+            the script's own place those the calling file started with, for
+            `..` those of the folder it leads to, else none.
         """
         text = "" if word is None else word.value.replace('"', "")
         if not text:
             return []
-        if text == BACK or (not text.strip("./") and not text.startswith("/")):
+        if EXPANSION in text or "`" in text:
+            if not KNOWN_PLACE.search(text):
+                return []
+            text = EXPANDED.split(text)[-1].lstrip("/")
+        return self.within(text) if text.strip("./-") or text.startswith("/") else self.climbed(text)
+
+    def climbed(self, path: str) -> list:
+        """
+        Args:
+            path: A folder spelled by dots alone, or nothing.
+
+        Returns:
+            The makefiles a `make` may read there.
+        """
+        if ".." not in path:
             return self.start
-        if EXPANSION not in text and "`" not in text:
-            return self.within(text)
-        if not IN_REPOSITORY.search(text):
-            return []
-        tail = EXPANDED.split(text)[-1]
-        return self.within(tail.lstrip("/")) if tail.strip("./") else self.start
+        place = posixpath.normpath(posixpath.join(self.folder, path))
+        return self.tree.above("" if place == "." else place) if place in self.tree.folders or place == "." else []
 
     def within(self, path: str) -> list:
         for base in (self.folder, ""):
@@ -189,8 +199,11 @@ def make_arguments(words: list) -> list:
 
     Returns:
         The words after `make`, also where a script or `--` hands the rest
-        on as a command; empty where the command calls no make.
+        on as a command; empty where the command calls no make, or a program
+        such as `kubectl exec` runs it on another machine.
     """
+    if words and posixpath.basename(words[0].value) in OTHER_MACHINES:
+        return []
     for place, word in enumerate(words):
         if posixpath.basename(word.value) in MAKES and (not place or HANDED_ON.fullmatch(words[place - 1].value)):
             return words[place + 1 :]
