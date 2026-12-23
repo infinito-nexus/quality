@@ -231,28 +231,39 @@ def ancestors(folder: str) -> list:
     return found
 
 
-def built_names(makefile: Makefile, rule) -> set:
+class Builds:
     """
     Args:
-        makefile: The makefile of the rule.
-        rule: One of its rules.
+        makefile: A makefile.
 
-    Returns:
-        The words that read as a file the rule builds: those its recipe
-        names, also through a variable, or without a recipe those an
-        implicit rule links from an object such as `name.o`; every target of
-        it where the recipe writes `$@` or every prerequisite is a path.
+    Attributes:
+        paths: Per prerequisite in it whether it names files.
+        values: Per variable of it the names it stands for.
     """
-    recipe = "\n".join(rule.recipe)
-    if OWN_NAME.search(recipe) or needs_files(makefile, rule.needs):
-        return {name for name, _ in rule.names}
-    if not rule.recipe:
-        return {need.partition(".")[0] for need in rule.needs if "." in need}
-    return set(COMMAND_NAME.findall(recipe)).union(*(makefile.words(f"$({name})") or [] for name in set(REFERENCE.findall(recipe))))
 
+    def __init__(self, makefile: Makefile):
+        self.paths = {need: is_path(makefile, need) for need in {need for rule in makefile.rules for need in rule.needs}}
+        self.values = {name: frozenset(makefile.words(f"$({name})") or []) for name in makefile.values}
 
-def needs_files(makefile: Makefile, needs: list) -> bool:
-    return bool(needs) and all(is_path(makefile, need) for need in needs)
+    def names(self, rule) -> set:
+        """
+        Args:
+            rule: Rule of the makefile.
+
+        Returns:
+            The words that read as a file the rule builds: the targets its
+            recipe names, also through a variable, or without a recipe those
+            an implicit rule links from an object such as `name.o`; every
+            target of it where the recipe writes `$@` or every prerequisite
+            is a path.
+        """
+        goals, recipe = {name for name, _ in rule.names}, "\n".join(rule.recipe)
+        if OWN_NAME.search(recipe) or (rule.needs and all(map(self.paths.get, rule.needs))):
+            return goals
+        if not rule.recipe:
+            return {need.partition(".")[0] for need in rule.needs if "." in need}
+        used = (self.values[name] for name in self.values.keys() & REFERENCE.findall(recipe))
+        return goals.intersection(COMMAND_NAME.findall(recipe)).union(*map(goals.intersection, used))
 
 
 def is_path(makefile: Makefile, word: str) -> bool:
@@ -277,17 +288,17 @@ def undeclared(makefile: Makefile, known: Known) -> list:
 
     Returns:
         The line of each target named like a command that no .PHONY line
-        declares and no rule builds as a file, see built_names(). `FORCE`
-        is meant to name no file, and `tags` is what its program writes.
+        declares and no rule builds as a file, see Builds. `FORCE` is meant
+        to name no file, and `tags` is what its program writes.
     """
     if known.computed:
         return []
-    first, built, passed = {}, set(), known.declared | CONVENTIONAL
+    first, built, builds = {}, set(CONVENTIONAL), Builds(makefile)
     for rule in makefile.rules:
-        names = [(name, line) for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in passed]
-        for name, line in names:
+        names = {name: line for name, line in rule.names if COMMAND_NAME.fullmatch(name) and name not in known.declared}
+        for name, line in names.items():
             first.setdefault(name, line)
-        built |= built_names(makefile, rule).intersection(name for name, _ in names)
+        built |= builds.names(rule) & names.keys()
     return [line for name, line in first.items() if name not in built]
 
 
@@ -303,8 +314,8 @@ def orphaned(makefile: Makefile, known: Known) -> list:
     """
     if known.generated:
         return []
-    lines, wanted = {word: line for word, line in reversed(makefile.phony)}, known.defined | known.needed
-    return [line for word, line in lines.items() if not wanted.issuperset(makefile.words(word) or [])]
+    lines = {word: line for word, line in reversed(makefile.phony)}
+    return [line for word, line in lines.items() if any(name not in known.defined and name not in known.needed for name in makefile.words(word) or [])]
 
 
 def phony_gaps(item, snapshot) -> list:

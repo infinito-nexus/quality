@@ -18,7 +18,7 @@ COMMAND_KEYS = frozenset({"command", "shell", "raw", "entrypoint"})
 ARGV, SCRIPT, ARGUMENTS, EXECUTABLE, INPUT, IMAGE = "argv", "cmd", "args", "executable", "stdin", "image"
 MANAGERS = frozenset({"dnf", "dnf5", "microdnf", "yum"})
 MANAGER = re.compile(rb"\b(?:dnf5?|microdnf|yum)\b")
-FED = re.compile(r"(?<!\|)\|[ \t]*(?:sudo[ \t]+)?(?:/\S*/)?(?:dnf5?|microdnf|yum)\b")
+FED = re.compile(r"(?<!\|)\|[ \t]*(?:sudo[ \t]+)?(?:/[^\s|]*/)?(?:dnf5?|microdnf|yum)\b")
 ANSWER = re.compile(r"-[a-zA-Z]*y[a-zA-Z]*|--assumeyes|--assumeno|--setopt=assumeyes=.*|--help|--version|-h")
 VALUE_OPTIONS = frozenset({"-c", "--config", "-x", "--exclude", "--enablerepo", "--disablerepo", "--repo", "--repoid", "--installroot", "--releasever", "--setopt"})
 READING = frozenset({"check", "check-update", "clean", "changelog", "check-upgrade", "config-manager", "deplist", "download", "grouplist", "help", "info", "leaves", "list", "ls", "mark", "needs-restarting", "provides", "repoinfo", "repolist", "repoquery", "rq", "se", "search", "summary", "updateinfo", "versionlock", "whatprovides"})

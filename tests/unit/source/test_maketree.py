@@ -124,6 +124,13 @@ def test_an_include_is_looked_up_near_the_file_and_in_the_root():
     assert tree.group("a.mk") == tree.group(f"{deep}/Makefile")
 
 
+def test_a_long_variable_is_spelled_out_once():
+    words = " ".join(f"w{number}" for number in range(20_000))
+    rules = "".join(f"a{number}: $(NAMES)\n\techo $(NAMES)\n" for number in range(20_000))
+    tree = tree_of({"Makefile": f"NAMES = {words}\n{rules}"})
+    assert len(undeclared(tree.files["Makefile"], tree.known[tree.group("Makefile")])) == 20_000
+
+
 def test_a_linked_makefile_is_not_judged():
     tree = Tree(support.Tree({"Makefile": "shared/Makefile"}, {"Makefile"}))
     assert Calls(tree, "", tree.above("")).gaps("make gone\n") == []

@@ -25,13 +25,14 @@ from quality.generic.source.tasks import unanswered
         ("- shell: dnf\n- command:\n- command: {}\n- args: dnf\n", []),
         ("- shell: yes | sudo dnf install a\n", []),
         ("- shell: true || dnf install a\n", [1]),
+        ("- shell: echo y | /usr/bin/dnf install a\n", []),
         ('- command: dnf install a\n  args:\n    stdin: "y"\n', []),
         ("- shell: dnf download a && dnf environment list && dnf copr list && dnf group summary\n", []),
         ("- shell: dnf install --assumeno a && dnf install --help && dnf -h\n", []),
         ("- shell: dnf -c a.conf --installroot /a --releasever 9 list\n", []),
         ("- shell: dnf install a\n  deep: " + "[" * 5000 + "\n", []),
     ],
-    ids=["argv", "answered", "read-only", "shell", "cmd", "other-program", "script-answered", "script", "jinja-answered", "jinja", "group-read", "group-write", "unclosed-quote", "alias", "broken-yaml", "bare", "fed", "either", "input", "reading", "help", "option-values", "deep"],
+    ids=["argv", "answered", "read-only", "shell", "cmd", "other-program", "script-answered", "script", "jinja-answered", "jinja", "group-read", "group-write", "unclosed-quote", "alias", "broken-yaml", "bare", "fed", "either", "fed-by-path", "input", "reading", "help", "option-values", "deep"],
 )
 def test_unanswered_dnf_calls(text, expected):
     assert unanswered(text.encode()) == expected
