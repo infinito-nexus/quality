@@ -2,6 +2,8 @@ import random
 from collections import Counter
 from itertools import chain, combinations, product
 
+import pytest
+
 from quality.gate import Hit, baseline_of, new_hits
 from quality.ruledata import Rule
 
@@ -26,23 +28,25 @@ def side(counts: Counter) -> list:
     ]
 
 
-def drawn(draw: random.Random) -> tuple:
+def drawn(draw: random.Random, held: tuple, share: float) -> tuple:
     """
     Args:
         draw: Source of the numbers.
+        held: How often the old side may hold a pair of the new side.
+        share: How many of the new side's lines the change adds.
 
     Returns:
         The old and the new side as side() reads them, and the lines the
         change adds. The old side also holds a file and a source line of its
         own, so a rise has limits no single pair shows.
     """
-    new = Counter({pair: draw.choice((0, 0, 1, 3)) for pair in product(SOURCES, FILES)})
-    old = Counter({pair: draw.choice((0, 1, 2)) for pair in product(SOURCES, FILES)})
+    new = Counter({pair: draw.choice((0, 0, 0, 2, 5)) for pair in product(SOURCES, FILES)})
+    old = Counter({pair: draw.choice(held) for pair in product(SOURCES, FILES)})
     old.update({(source, GONE): draw.randrange(6) for source in SOURCES})
     old.update({(GONE, file): draw.randrange(6) for file in FILES})
     added = {}
     for hit in side(new):
-        if draw.random() < 0.6:
+        if draw.random() < share:
             added.setdefault(hit.path, set()).add(hit.line)
     return old, new, added
 
@@ -100,10 +104,11 @@ def added_lines_first(head: list, found: list, added: dict) -> bool:
     return not any((hit.source, hit.path) in left_out for hit in found if not on_added(hit, added))
 
 
-def test_the_gate_reports_as_many_findings_as_the_rises_allow_and_added_lines_first():
+@pytest.mark.parametrize(("held", "share"), [((0,), 0.3), ((0, 0, 1), 0.6)], ids=["new places only", "places with old findings"])
+def test_the_gate_reports_as_many_findings_as_the_rises_allow_and_added_lines_first(held, share):
     draw = random.Random(20261223)
     for _ in range(300):
-        old, new, added = drawn(draw)
+        old, new, added = drawn(draw, held, share)
         rises = new - old, per_source(new) - per_source(old), per_file(new) - per_file(old)
         head = side(new)
         found = new_hits(head, baseline_of(side(old), {}), added)
