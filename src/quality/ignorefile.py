@@ -1,3 +1,4 @@
+import itertools
 import posixpath
 import re
 from dataclasses import dataclass
@@ -312,13 +313,26 @@ class Waivers:
             return None
         names = nocheck_names([hit.rule.id])
         if hit.rule.file_gap():
-            found = [self.literals.get((name, hit.path)) for name in names]
+            places = [self.literals[name, hit.path] for name in names if (name, hit.path) in self.literals]
         else:
-            folders = ["", *(hit.path[: cut.end()] for cut in re.finditer("/", hit.path))]
-            found = [self.folders.get((name, folder)) for name in names for folder in folders]
-            found += [next((place for place in self.globs.get(name, []) if self.entries[place].covers(hit.rule.id, hit.path)), None) for name in names]
-        places = [place for place in found if place is not None]
+            places = self.covering(names, hit)
         return self.entries[min(places)] if places else None
+
+    def covering(self, names: list, hit) -> list:
+        """
+        Args:
+            names: The names an entry may waive the finding's rule by.
+            hit: A finding.
+
+        Returns:
+            Positions of entries that cover its path, the first one among them.
+        """
+        folders = ["", *(hit.path[: cut.end()] for cut in re.finditer("/", hit.path))]
+        found = [self.folders[name, folder] for name in names for folder in folders if (name, folder) in self.folders]
+        for name in names:
+            waiving = (place for place in self.globs.get(name, []) if self.entries[place].covers(hit.rule.id, hit.path))
+            found += itertools.islice(waiving, 1)
+        return found
 
 
 def refuse_stale(stale: list) -> None:

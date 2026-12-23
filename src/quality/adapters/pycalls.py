@@ -92,7 +92,7 @@ class Calls:
             return cached[1]
         found = self.union([*node.args, *(keyword.value for keyword in node.keywords)])
         if self.depth:
-            self.supplied[key] = (self.bound, found)
+            self.undo.store(self.supplied, key, (self.bound, found))
         return found
 
     def passthrough(self, node) -> frozenset:

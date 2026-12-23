@@ -39,7 +39,7 @@ from quality.adapters.pylabels import (
     texts,
     waived,
 )
-from quality.adapters.pytaint import Expressions
+from quality.adapters.pytaint import Expressions, Names, Undo
 
 POSITIVE = "positive"
 NEGATIVE = "negative"
@@ -169,6 +169,7 @@ class Analyzer(Expressions):
         self.fills = None
         self.memo = {}
         self.supplied = {}
+        self.undo = Undo()
         self.bound = 0
         self.depth = 0
 
@@ -228,7 +229,11 @@ class Analyzer(Expressions):
         self.memo.clear()
         if isinstance(target, ast.Name):
             self.bound += target.id not in self.env or bool(taint - self.env[target.id])
-            self.env[target.id] = self.env.get(target.id, frozenset()) | taint
+            found = self.env.get(target.id, frozenset()) | taint
+            if self.depth:
+                self.undo.store(self.env, target.id, found)
+            else:
+                self.env[target.id] = found
         elif isinstance(target, (ast.Tuple, ast.List)):
             for element in target.elts:
                 self.bind(element, taint)
@@ -365,7 +370,7 @@ class Analyzer(Expressions):
         self.ret |= self.guarded(found)
 
     def stmt_FunctionDef(self, node):
-        inner = Analyzer(self.program, self.scope, dict(self.env), self.attrs)
+        inner = Analyzer(self.program, self.scope, Names(self.env), self.attrs)
         inner.block(node.body)
         self.local[node.name] = inner
 

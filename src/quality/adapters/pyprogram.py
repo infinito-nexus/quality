@@ -36,6 +36,7 @@ from quality.adapters.pylabels import (
     texts,
 )
 from quality.adapters.pymodules import Index, Module
+from quality.adapters.pytaint import Names
 
 DEPTH = 5
 ABSTRACT = frozenset({PATH, TEMP, HANDLE, RUN, STRUCT}) | CARRIED
@@ -303,7 +304,7 @@ class Program:
         for base_module, base in self.bases(module, cls):
             attrs.update(self.class_attrs(base_module, base))
         scope = Scope(module, cls, 0)
-        body = Analyzer(self, scope, dict(self.module_env(module)), attrs)
+        body = Analyzer(self, scope, Names(self.module_env(module)), attrs)
         body.block([node for node in cls.body if isinstance(node, (ast.Assign, ast.AnnAssign))])
         attrs.update({name: taint for name, taint in body.env.items() if name not in self.module_env(module)})
         for node in cls.body:
@@ -315,7 +316,7 @@ class Program:
         decorators = {call_name(item) for item in node.decorator_list}
         if node.name not in SETUPS and not node.name.startswith("setUp") and not decorators & {"fixture", *PROPERTIES}:
             return
-        analyzer = Analyzer(self, scope, dict(self.module_env(scope.module)), attrs)
+        analyzer = Analyzer(self, scope, Names(self.module_env(scope.module)), attrs)
         analyzer.block(node.body)
         for name, taint in analyzer.own.items():
             attrs[name] = attrs.get(name, frozenset()) | taint
@@ -444,7 +445,7 @@ class Program:
         return summary
 
     def analysed(self, scope: Scope, function, signature: dict) -> Summary:
-        env = dict(self.module_env(scope.module))
+        env = Names(self.module_env(scope.module))
         env.update({name: frozenset({f"{ARG}{name}"}) | signature.get(name, frozenset()) for name in parameters(function)})
         attrs = self.class_attrs(scope.module, scope.cls) if scope.cls is not None else {}
         analyzer = Analyzer(self, scope, env, attrs)

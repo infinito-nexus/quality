@@ -115,23 +115,37 @@ def mutated(function) -> set:
     return {node.id for node in found if isinstance(node, ast.Name)}
 
 
-def rebound(cls, attr: str) -> bool:
+def rebound(cls) -> frozenset:
     """
     Args:
-        cls: Class definition of the test.
-        attr: A class attribute it reads through self or cls.
+        cls: Class definition of a test.
 
     Returns:
-        Whether any method of the class assigns or deletes that attribute
-        through self or cls, so the class literal is not what the test reads.
+        The attributes any of its methods assigns or deletes through self or
+        cls, so the class literal is not what the test reads.
     """
-    return any(
-        isinstance(node, ast.Attribute)
-        and node.attr == attr
-        and isinstance(node.ctx, (ast.Store, ast.Del))
-        and is_name(node.value, SELF)
+    return frozenset(
+        node.attr
         for node in ast.walk(cls)
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)) and is_name(node.value, SELF)
     )
+
+
+def class_literals(cls) -> dict:
+    """
+    Args:
+        cls: Class definition.
+
+    Returns:
+        Each attribute one statement of its body alone assigns, to the
+        literal it holds.
+    """
+    values = {}
+    for node in cls.body:
+        names = assigned_names(node) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None else ()
+        if len(names) == 1:
+            values.setdefault(*names, []).append(node.value)
+    return {name: found[0] for name, found in values.items() if len(found) == 1 and pure(found[0])}
 
 
 class Pinning(Analyzer):
@@ -189,8 +203,10 @@ class Pinning(Analyzer):
         return any(self.constant(written) and DATA in self.taint(read) for read, written in ((left, right), (right, left)))
 
     def constant(self, node) -> bool:
-        value = self.resolved(node) if isinstance(node, (ast.Name, ast.Attribute)) else node
-        return value is not None and literal(value, self.known) and filled(value)
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            value = self.resolved(node)
+            return value is not None and self.program.states(value)
+        return literal(node, self.known) and filled(node)
 
     def known(self, node) -> bool:
         return self.resolved(node) is not None
@@ -220,14 +236,42 @@ class Pinning(Analyzer):
 
     def member_constant(self, owner: str, attr: str):
         if owner in SELF:
-            return None if self.scope.cls is None or rebound(self.scope.cls, attr) else single_value(self.scope.cls.body, attr)
+            cls = self.scope.cls
+            return None if cls is None or attr in self.program.rebound(cls) else self.program.literals(cls).get(attr)
         found = self.program.index.lookup(self.scope.module, owner, 0)
         if found is not None and found[0] == "class":
-            return single_value(found[2].body, attr)
+            return self.program.literals(found[2]).get(attr)
         return self.module_constant(found[1], attr) if found is not None and found[0] == "module" else None
 
 
 class Pins(Tests):
+    def __init__(self, index):
+        super().__init__(index)
+        self.facts = {}
+
+    def fact(self, of, node):
+        """
+        Args:
+            of: Function of a syntax node.
+            node: The node, which the index keeps as long as this program.
+
+        Returns:
+            What the function gives for it, computed once.
+        """
+        key = (of, id(node))
+        if key not in self.facts:
+            self.facts[key] = of(node)
+        return self.facts[key]
+
+    def rebound(self, cls) -> frozenset:
+        return self.fact(rebound, cls)
+
+    def literals(self, cls) -> dict:
+        return self.fact(class_literals, cls)
+
+    def states(self, value) -> bool:
+        return self.fact(filled, value)
+
     def hit(self, module: Module, cls, function) -> bool:
         """
         Returns:
