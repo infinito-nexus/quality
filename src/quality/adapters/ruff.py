@@ -253,12 +253,30 @@ def package_part(item: dict, path: str) -> bool:
         path: Its file.
 
     Returns:
-        Whether a package marker imports from its own package, which offers
-        the name to the outside.
+        Whether a package marker imports by a relative path or from its own
+        package, which offers the name to the outside.
     """
-    package, stem = posixpath.split(path)
-    own = f"`{posixpath.basename(package)}."
-    return posixpath.splitext(stem)[0] == PACKAGE_STEM[1:] and item["message"].startswith(("`.", own))
+    folder, marker = posixpath.split(path)
+    if marker not in PACKAGE_MARKERS:
+        return False
+    parts = folder.split("/")
+    own = [f"`{'.'.join(parts[start:])}." for start in range(len(parts))]
+    return item["message"].startswith(("`.", *own))
+
+
+def offered(item: dict, taken: set, snapshot) -> bool:
+    """
+    Args:
+        item: One F401 violation of ruff.
+        taken: The passed_on() of the snapshot.
+        snapshot: Snapshot ruff ran in.
+
+    Returns:
+        Whether another file imports the name from there or a package marker
+        offers it.
+    """
+    path = known_path(relative(item["filename"], snapshot.root), snapshot)
+    return package_part(item, path) or (module_path(path), bound_name(item, path, snapshot)) in taken
 
 
 def reexported(violations: list, snapshot) -> list:
@@ -268,19 +286,14 @@ def reexported(violations: list, snapshot) -> list:
         snapshot: Snapshot ruff ran in.
 
     Returns:
-        The violations without each unused import whose name another file
-        imports from there or a package marker offers.
+        The violations without each unused import that is offered().
     """
     unused = [item for item in violations if item["code"] == UNUSED_IMPORT and not item["filename"].endswith(NOTEBOOK_SUFFIX)]
     if not unused:
         return violations
     taken = passed_on(snapshot)
-    offered = set()
-    for item in unused:
-        path = known_path(relative(item["filename"], snapshot.root), snapshot)
-        if package_part(item, path) or (module_path(path), bound_name(item, path, snapshot)) in taken:
-            offered.add(id(item))
-    return [item for item in violations if id(item) not in offered]
+    dropped = {id(item) for item in unused if offered(item, taken, snapshot)}
+    return [item for item in violations if id(item) not in dropped]
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:

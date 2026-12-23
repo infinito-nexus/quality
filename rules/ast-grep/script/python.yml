@@ -80,10 +80,10 @@ utils:
           regex: '^(?:get|getenv)$'
   request-base:
     kind: string
-    regex: '^["'']https?://'
+    regex: '^[fFrR]{0,2}["'']https?://'
     follows:
       kind: string
-      regex: '^["'']/'
+      regex: '^[fFrR]{0,2}["'']/'
       stopBy: end
   class-name:
     kind: identifier

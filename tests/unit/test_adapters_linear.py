@@ -40,19 +40,19 @@ def comment(code: int, line: int, message: str) -> dict:
 def sourcing(size: int) -> tuple:
     """
     Args:
-        size: Number of functions the script defines and of lines the sourced
-            library holds.
+        size: Number of functions the script defines, of files it sources and
+            of lines the first of them holds.
 
     Returns:
         The output of shellcheck and the files, every second function used by
-        the library.
+        the first sourced file.
     """
-    contents = {
-        "run.sh": ". ./lib.sh\n" + "".join(f"fake_{row}() {{ :; }}\n" for row in range(size)),
-        "lib.sh": "".join(f"  fake_{row * 2} \"$@\"   \n" for row in range(size)),
-    }
-    found = [comment(1091, 1, "Not following: ./lib.sh was not specified as input (see shellcheck -x).")]
-    found += [comment(2329, row + 2, "This function is never invoked.") for row in range(size)]
+    contents = {f"lib_{row}.sh": "echo\n" for row in range(1, size)}
+    contents["run.sh"] = "".join(f"fake_{row}() {{ :; }}\n" for row in range(size))
+    contents["lib_0.sh"] = "".join(f"  fake_{row * 2} \"$@\"   \n" for row in range(size))
+    notice = "Not following: ./lib_{}.sh was not specified as input (see shellcheck -x)."
+    found = [comment(1091, 1, notice.format(row)) for row in range(size)]
+    found += [comment(2329, row + 1, "This function is never invoked.") for row in range(size)]
     return json.dumps({"comments": found}).encode(), Files(contents)
 
 
@@ -83,8 +83,10 @@ def test_unused_names_beside_a_sourced_script_are_judged_in_linear_time():
         (1500, lambda size: ["'a `name`'", "'to $name'"] * size),
         (20000, lambda size: ["'$name" + "[" + " " * size + "x'"]),
         (20000, lambda size: ["'$name" + "[ ! " * size + "x'"]),
+        (20000, lambda size: ["'$name" + '[ "' * size + "x'"]),
+        (20000, lambda size: ["'$name" + '[ "a"' + " " * size + "x'"]),
     ],
-    ids=["many", "blanks", "brackets"],
+    ids=["many", "blanks", "brackets", "quotes", "operands"],
 )
 def test_single_quoted_texts_are_judged_in_linear_time(size, texts):
     assert len(shellcheck.parse(quoting(texts(1))[0], COMMAND, quoting(texts(1))[1])) == 1

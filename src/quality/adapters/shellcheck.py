@@ -13,12 +13,11 @@ VARIABLE = re.compile(r"\w+")
 FUNCTION = re.compile(r"(?:function[ \t]+)?(\w+)[ \t]*[({]")
 WHOLE_LINE_COMMENT = re.compile(r"(?m)^[ \t]*#.*$")
 USED_NAME = re.compile(r"(?<!function )\b[A-Za-z_]\w*\b(?![ \t]*\([ \t]*\)|\+?=(?!=))")
-
 SINGLE_QUOTED = 2016
 BACKTICK_COMMAND = 2006
 EXPANSION = re.compile(r"\$[\w{(@*#?!$-]")
 SHELL_CODE = re.compile(
-    r"&&|\|\||;;|;[ \t]*(?:then|do|exit)\b|\[[ \t]+(?:![ \t]+)?(?:-[a-z][ \t]|\")"
+    r"&&|\|\||;;|;[ \t]*(?:then|do|exit)\b|\[[ \t]+(?:![ \t]+)?(?:-[a-z][ \t]|\"[^\"\n]*\"[ \t]+(?:[=<>]|!=|-[a-z]{2}[ \t]))"
     r"|(?m:^)[ \t]*(?:export[ \t]+\w+=|(?:echo|eval|exec|exit|printf|\\?\.)[ \t]+[\"$-]|:[ \t]*>)"
 )
 
@@ -47,12 +46,16 @@ class Sourced:
             snapshot: Snapshot the scripts lie in.
         """
         self.snapshot = snapshot
-        self.used = {}
-        self.libraries = {}
+        self.libraries = {item["file"]: set() for item in comments if item["code"] in (UNUSED_VARIABLE, UNUSED_FUNCTION)}
+        self.users = {}
         for item in comments:
             found = SOURCED.match(item["message"]) if item["code"] == NOT_FOLLOWED else None
-            if found:
-                self.libraries.setdefault(item["file"], set()).update(self.places(item["file"], found[1]))
+            if found and item["file"] in self.libraries:
+                self.libraries[item["file"]] |= self.places(item["file"], found[1])
+        for library in set().union(*self.libraries.values()):
+            script = snapshot.data(library).decode("utf-8", "replace")
+            for name in USED_NAME.findall(WHOLE_LINE_COMMENT.sub("", script)):
+                self.users.setdefault(name, set()).add(library)
 
     def places(self, script: str, name: str) -> set:
         """
@@ -76,9 +79,8 @@ class Sourced:
             Whether it calls a name unused that a script the file sources
             uses, which shellcheck did not read.
         """
-        libraries = self.libraries.get(item["file"])
-        name = self.unused_name(item) if libraries else None
-        return name is not None and any(name in self.names(library) for library in libraries)
+        users = self.users.get(self.unused_name(item))
+        return users is not None and not users.isdisjoint(self.libraries[item["file"]])
 
     def unused_name(self, item: dict) -> str | None:
         if item["code"] == UNUSED_VARIABLE:
@@ -89,12 +91,6 @@ class Sourced:
             found = FUNCTION.match(line, item["column"] - 1)
             return found and found[1]
         return None
-
-    def names(self, library: str) -> set:
-        if library not in self.used:
-            script = self.snapshot.data(library).decode("utf-8", "replace")
-            self.used[library] = set(USED_NAME.findall(WHOLE_LINE_COMMENT.sub("", script)))
-        return self.used[library]
 
 
 def quoted_text(item: dict, snapshot) -> str:
