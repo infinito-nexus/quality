@@ -1,0 +1,198 @@
+import json
+import os
+import socket
+
+import pytest
+
+from quality.cli import main
+from tests.integration.support import Target
+from tests.unit.online.support import NO_ENTRY, network_to, refusing_head
+
+LINK = "clean.unreachable-url"
+MISSING = "version.image-missing"
+PIN_CLASS = "version.image-pin-class"
+ONLINE_RULES = (LINK, MISSING, PIN_CLASS)
+HOST = "site.dev"
+REGISTRY = "registry.dev"
+DIGEST = "sha256:" + "a" * 64
+FOUND = (200, {}, b"")
+SERVED = {
+    f"{HOST}/there": FOUND,
+    f"{REGISTRY}/v2/app/manifests/1.2.3": FOUND,
+    f"{REGISTRY}/v2/app/manifests/{DIGEST}": FOUND,
+    f"{REGISTRY}/v2/app/tags/list?n=1000": refusing_head(405, (200, {}, b'{"tags": ["1.2.3"]}')),
+    f"{REGISTRY}/v2/tool/manifests/{DIGEST}": FOUND,
+    f"{REGISTRY}/v2/tool/tags/list?n=1000": refusing_head(405, (200, {}, b'{"tags": ["main"]}')),
+}
+PAGE = f"https://{HOST}/there\nhttps://{HOST}/gone\nhttps://{HOST}/there https://{HOST}/also-gone https://{HOST}/gone\n"
+IMAGES = f"FROM {REGISTRY}/app:1.2.3 AS a\nFROM {REGISTRY}/app:9.9.9 AS b\nFROM {REGISTRY}/app@{DIGEST} AS c\nFROM {REGISTRY}/tool@{DIGEST} AS d\n"
+HITS = [(LINK, "a.md", 2), (LINK, "a.md", 3), (MISSING, "Dockerfile", 2), (PIN_CLASS, "Dockerfile", 3)]
+
+
+@pytest.fixture
+def target(tmp_path, monkeypatch) -> Target:
+    """
+    Returns:
+        An empty repository in the working directory of the test, whose
+        environment names no proxy.
+    """
+    for name in list(os.environ):
+        if name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
+    made = Target.create(tmp_path / "repo")
+    monkeypatch.chdir(made.path)
+    return made
+
+
+@pytest.fixture
+def online(monkeypatch):
+    """
+    Returns:
+        A function that makes a Site and host addresses the network of the
+        machine.
+    """
+
+    def connect(site, addresses: dict):
+        monkeypatch.setattr("quality.online.outcome.system_network", lambda _environ: network_to(site, addresses))
+        return site
+
+    return connect
+
+
+def checked(capsys, *args: str) -> tuple:
+    """
+    Args:
+        capsys: The fixture of that name.
+        args: Arguments of `quality check` beside the rules.
+
+    Returns:
+        The exit code and the JSON report of the online rules.
+    """
+    code = main(["check", *args, "--json", *(part for rule in ONLINE_RULES for part in ("--rule", rule))])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def hits(report: dict) -> list:
+    return sorted((hit["rule"], hit["path"], hit["line"]) for hit in report["findings"])
+
+
+def not_covered(report: dict) -> list:
+    return sorted(note.split(": ")[1] for note in report["notes"] if note.startswith("not_covered: "))
+
+
+def filled(target: Target) -> None:
+    target.write("a.md", PAGE)
+    target.write("Dockerfile", IMAGES)
+    target.commit()
+
+
+def test_flag_finds_what_is_gone_and_leaves_the_rest(target, online, serve, capsys):
+    online(serve(SERVED), {})
+    filled(target)
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), not_covered(report)) == (1, HITS, [])
+
+
+def test_repository_whose_targets_are_all_there_is_clean(target, online, serve, capsys):
+    online(serve(SERVED), {})
+    target.write("a.md", f"https://{HOST}/there\n")
+    target.write("Dockerfile", f"FROM {REGISTRY}/app:1.2.3\n")
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), not_covered(report)) == (0, [], [])
+
+
+def test_without_the_flag_nothing_is_asked_and_every_rule_is_not_covered(target, online, serve, capsys):
+    site = online(serve(SERVED), {})
+    filled(target)
+    code, report = checked(capsys, "--all")
+    assert (code, hits(report), not_covered(report)) == (0, [], sorted(ONLINE_RULES))
+    assert site.asked == []
+
+
+def test_behind_a_proxy_nothing_is_asked_and_every_rule_is_not_covered(target, online, serve, capsys, monkeypatch):
+    site = online(serve(SERVED), {})
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    filled(target)
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), not_covered(report)) == (0, [], sorted(ONLINE_RULES))
+    assert site.asked == []
+
+
+@pytest.mark.parametrize("failure", [NO_ENTRY, socket.gaierror(socket.EAI_AGAIN, "try again"), OSError("unreachable")])
+def test_without_a_network_every_rule_is_not_covered(target, serve, capsys, monkeypatch, failure: OSError):
+    def lookup(_host: str, _port: int) -> list:
+        raise failure
+
+    network = network_to(serve(SERVED), {})
+    monkeypatch.setattr("quality.online.outcome.system_network", lambda _environ: type(network)(lookup, network.public, network.dial, network.tls))
+    filled(target)
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), not_covered(report)) == (0, [], sorted(ONLINE_RULES))
+
+
+def test_host_that_gives_no_verdict_is_not_covered_with_the_count(target, online, serve, capsys):
+    busy = {f"{HOST}/{name}": (429, {}, b"") for name in ("there", "gone")}
+    online(serve({**SERVED, **busy}), {})
+    target.write("a.md", f"https://{HOST}/there https://{HOST}/gone\nhttps://other.dev/gone\n")
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report)) == (1, [(LINK, "a.md", 2)])
+    assert [note for note in report["notes"] if HOST in note] == [f"not_covered: {LINK}: {HOST}: HTTP 429: 2 links"]
+
+
+def test_repository_without_a_target_sends_nothing(target, online, serve, capsys):
+    site = online(serve(SERVED), {})
+    target.write("a.md", "no link\n")
+    target.commit()
+    assert checked(capsys, "--all", "--online")[0] == 0
+    assert site.asked == []
+
+
+@pytest.mark.parametrize("mode", ["staged", "base"])
+def test_change_answers_for_the_targets_it_adds_only(target, online, serve, capsys, mode: str):
+    site = online(serve(SERVED), {})
+    filled(target)
+    target.start_feature(mode)
+    target.write("a.md", f"{PAGE}\nhttps://{HOST}/new-gone\nhttps://{HOST}/there\n")
+    target.write("Dockerfile", f"{IMAGES}FROM {REGISTRY}/app:8.8.8 AS e\nFROM {REGISTRY}/app:1.2.3 AS f\n")
+    target.advance(mode)
+    code, report = checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+    assert (code, hits(report)) == (1, [(LINK, "a.md", 5), (MISSING, "Dockerfile", 5)])
+    assert {line.split(" ")[1] for line in site.beside_canaries()} == {f"{HOST}/new-gone", f"{REGISTRY}/v2/app/manifests/8.8.8"}
+
+
+@pytest.mark.parametrize("mode", ["staged", "base"])
+def test_change_that_moves_a_dead_link_adds_none(target, online, serve, capsys, mode: str):
+    site = online(serve(SERVED), {})
+    filled(target)
+    target.start_feature(mode)
+    target.git("mv", "a.md", "b.md")
+    target.write("b.md", f"one more line\n{PAGE}")
+    target.advance(mode)
+    code, report = checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+    assert (code, hits(report)) == (0, [])
+    assert site.asked == []
+
+
+def test_waived_target_is_never_asked_and_its_waiver_never_stale(target, online, serve, capsys):
+    site = online(serve(SERVED), {})
+    target.write("a.md", f"https://{HOST}/gone <!-- nocheck: {LINK} -- fixture -->\n")
+    target.write("b.md", f"https://{HOST}/gone\n")
+    target.write("Dockerfile", f"FROM {REGISTRY}/app:9.9.9\n")
+    target.write(".qualityignore.yml", f"- rule: {LINK}\n  paths: [b.md]\n  reason: fixture\n- rule: {MISSING}\n  paths: [Dockerfile]\n  reason: fixture\n")
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), len(report["ignored"]), len(report["nocheck"])) == (0, [], 2, 1)
+    assert site.asked == []
+    code, report = checked(capsys, "--all")
+    assert (code, hits(report)) == (0, [])
+
+
+def test_marker_of_the_pin_file_keeps_a_digest(target, online, serve, capsys):
+    online(serve(SERVED), {})
+    target.write(".quality/pins.yml", "sources:\n  - files: [none.yml]\n    image: image\nwaiver: 'keep-pin: \\S+'\n")
+    target.write("Dockerfile", f"# keep-pin: fixture\nFROM {REGISTRY}/app@{DIGEST}\n")
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report)) == (0, [])

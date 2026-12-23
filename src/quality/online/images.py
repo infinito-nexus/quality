@@ -1,0 +1,254 @@
+import json
+import re
+from dataclasses import dataclass
+from urllib.parse import urlencode, urljoin, urlsplit
+
+from quality.declared.pins import COMPOSE
+from quality.online.client import GET, OK, Client, served
+from quality.online.links import Place
+from quality.online.network import Call, Reply, Unanswered
+from quality.ruledata import require
+from quality.version.pinrules import IMAGE_ORIGINS, built_images, run_pins
+
+HUB = "registry-1.docker.io"
+HUB_NAMES = frozenset({"docker.io", "index.docker.io", HUB})
+OFFICIAL = "library/"
+REPOSITORY = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}")
+REFERENCE = re.compile(rf"[A-Za-z0-9_][A-Za-z0-9._-]{{0,127}}|{DIGEST.pattern}")
+MANIFESTS = ", ".join(
+    f"application/vnd.{name}+json"
+    for name in ("oci.image.index.v1", "oci.image.manifest.v1", "docker.distribution.manifest.list.v2", "docker.distribution.manifest.v2")
+)
+PARAMETER = re.compile(r'(\w+)="([^"]*)"')
+BEARER = "bearer "
+NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
+UNAUTHORIZED = 401
+UNREADABLE = "an answer no registry gives"
+
+
+@dataclass(frozen=True)
+class Image:
+    """
+    Args:
+        host: Host of the registry's API.
+        repository: Name below it.
+        reference: The digest a pull asks for, or the tag without one.
+    """
+
+    host: str
+    repository: str
+    reference: str
+
+
+def image_of(pin) -> Image | None:
+    """
+    Args:
+        pin: One Pin.
+
+    Returns:
+        What a pull asks which registry for, the digest where the pin holds
+        one, also in place of the version; None for a pin that names no
+        image or neither a tag nor a digest.
+    """
+    reference = pin.digest or pin.version
+    if pin.name is None or reference is None:
+        return None
+    first, slash, rest = pin.name.partition("/")
+    named = bool(slash) and (any(char in first for char in ".:") or first == "localhost")
+    host, repository = (first, rest) if named else (HUB, pin.name)
+    if host in HUB_NAMES:
+        return Image(HUB, repository if "/" in repository else f"{OFFICIAL}{repository}", reference)
+    return Image(host, repository, reference)
+
+
+def pinned_images(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule, see run_pins().
+        snapshot: Snapshot holding the files of the run.
+
+    Returns:
+        (pin, Image) per unwaived image pin that names a tag or a digest,
+        without the images a compose file builds itself.
+    """
+    built = {}
+    found = []
+    for pin in run_pins(item, snapshot):
+        image = image_of(pin) if pin.origin in IMAGE_ORIGINS else None
+        local = pin.origin == COMPOSE and pin.name in built.setdefault(pin.path, built_images(snapshot.data(pin.path)))
+        if image is not None and not local:
+            found.append((pin, image))
+    return found
+
+
+def image_places(item, snapshot) -> list:
+    return [Place(pin.path, pin.line, image.host, image) for pin, image in pinned_images(item, snapshot)]
+
+
+def digest_places(item, snapshot) -> list:
+    """
+    Returns:
+        One Place per image pinned by a digest without a tag beside it.
+    """
+    return [
+        Place(pin.path, pin.line, image.host, image)
+        for pin, image in pinned_images(item, snapshot)
+        if DIGEST.fullmatch(image.reference) and pin.version in (None, image.reference)
+    ]
+
+
+class Registry:
+    """
+    Args:
+        client: The client of the run.
+    """
+
+    def __init__(self, client: Client):
+        self.client = client
+        self.tokens = {}
+
+    def ask(self, method: str, image: Image, path: str, body_bytes: int) -> Reply:
+        """
+        Args:
+            method: HEAD or GET.
+            image: An image of the registry.
+            path: Path below the image's repository, with its query.
+            body_bytes: The most bytes of the body to read.
+
+        Returns:
+            The registry's answer. Where it asks for a token, the one its
+            token service hands to anybody is sent, never one of the user.
+
+        Raises:
+            Unanswered: The image reference is malformed, or see
+                Client.follow().
+        """
+        if not all(pattern.fullmatch(text) for pattern, text in ((REPOSITORY, image.repository), (REFERENCE, image.reference))):
+            raise Unanswered("a malformed image reference")
+        url = f"https://{image.host}/v2/{image.repository}/{path}"
+        key = (image.host, image.repository)
+        reply = self.client.follow(Call(method, url, self.headers(key), body_bytes))
+        if reply.status == UNAUTHORIZED and key not in self.tokens:
+            token = self.token(reply.headers.get("WWW-Authenticate"), image.repository)
+            if token is not None:
+                self.tokens[key] = token
+                return self.client.follow(Call(method, url, self.headers(key), body_bytes))
+        return reply
+
+    def headers(self, key: tuple) -> dict:
+        accepted = {"Accept": f"{MANIFESTS}, application/json"}
+        return {**accepted, "Authorization": f"Bearer {self.tokens[key]}"} if key in self.tokens else accepted
+
+    def token(self, challenge: str | None, repository: str) -> str | None:
+        """
+        Args:
+            challenge: The registry's WWW-Authenticate header.
+            repository: Name of the image below its registry.
+
+        Returns:
+            The token its token service gives without credentials for pulling
+            that image, or None.
+        """
+        if challenge is None or not challenge.lower().startswith(BEARER):
+            return None
+        named = dict(PARAMETER.findall(challenge))
+        realm = named.get("realm")
+        if realm is None or not realm.startswith("https://"):
+            return None
+        query = {"scope": f"repository:{repository}:pull", **({"service": named["service"]} if "service" in named else {})}
+        reply = self.client.follow(Call(GET, f"{realm}{'&' if '?' in realm else '?'}{urlencode(query)}", {}, self.client.bounds.body_bytes))
+        document = document_of(reply.body) if reply.status == OK else None
+        found = [document[name] for name in ("token", "access_token") if isinstance(document, dict) and document.get(name)]
+        return found[0] if found and isinstance(found[0], str) and found[0].isascii() and found[0].isprintable() else None
+
+    def tag_pages(self, image: Image):
+        """
+        Args:
+            image: An image of the registry.
+
+        Yields:
+            The tags of the image, page by page.
+
+        Raises:
+            Unanswered: The registry lists none, sends no list of tags or
+                names a next page on another host.
+        """
+        path = "tags/list?n=1000"
+        while path is not None:
+            reply = self.ask(GET, image, path, self.client.bounds.body_bytes)
+            document = document_of(reply.body) if reply.status == OK else None
+            if reply.status != OK:
+                raise Unanswered(f"HTTP {reply.status} for the list of tags")
+            if not isinstance(document, dict) or not isinstance(document.get("tags") or [], list):
+                raise Unanswered(UNREADABLE)
+            yield [tag for tag in document.get("tags") or [] if isinstance(tag, str)]
+            path = next_path(reply.headers.get("Link"), image)
+
+
+def document_of(body: bytes):
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+
+
+def next_path(link: str | None, image: Image) -> str | None:
+    """
+    Args:
+        link: The Link header of a page of tags.
+        image: The image.
+
+    Returns:
+        The next page as a path below the image's repository, or None for
+        the last page.
+
+    Raises:
+        Unanswered: The next page lies elsewhere.
+    """
+    match = None if link is None else NEXT_PAGE.search(link)
+    if match is None:
+        return None
+    base = f"https://{image.host}/v2/{image.repository}/"
+    url = urljoin(f"{base}tags/list", match.group(1))
+    if not url.startswith(f"{base}tags/list?"):
+        raise Unanswered(UNREADABLE)
+    parts = urlsplit(url)
+    return f"tags/list?{parts.query}"
+
+
+def image_judge(client: Client, _item):
+    """
+    Args:
+        client: The client of the run.
+        _item: Unused.
+
+    Returns:
+        A function from an Image to whether its registry serves it.
+    """
+    registry = Registry(client)
+
+    def judge(image: Image) -> bool:
+        return served(lambda method: registry.ask(method, image, f"manifests/{image.reference}", 0))
+
+    return judge
+
+
+def digest_judge(client: Client, item):
+    """
+    Args:
+        client: The client of the run.
+        item: Bound rule whose `version_tag` setting matches in full what
+            names a version.
+
+    Returns:
+        A function from an Image pinned by digest to whether the digest is
+        right: its registry lists no tag that names a version.
+    """
+    registry = Registry(client)
+    version = re.compile(require(item.binding.settings, "version_tag", f"enforcer of {item.binding.rule.id}"))
+
+    def judge(image: Image) -> bool:
+        return not any(version.fullmatch(tag) for tags in registry.tag_pages(image) for tag in tags)
+
+    return judge

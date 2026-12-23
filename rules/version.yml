@@ -9,13 +9,32 @@
       pattern: '^(?![ \t]*#)[^\n]*?\bpip3?(?:\s+-[\w.=/-]+)*\s+install\b(?:[^&|;\n\\]|\\\n)*?\K(?<![A-Za-z0-9._/-])[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?==[0-9]'
 - id: version.image-pin-class
   severity: medium
-  summary: Image reference names no release, being untagged, on a floating tag such as latest or on a tag without a version number; pin a version tag or a digest
+  summary: Image reference names no release, being untagged, on a floating tag such as latest or on a tag without a version number; pin a version tag, or a digest where the registry publishes none (asked only with --online)
   enforcer:
     any:
       builtin: image-pin-class
       local_tags: [local]
       size_guard: false
       files: ["**"]
+      version_tag: '(?:[A-Za-z][A-Za-z0-9]*-)?v?\d+(?:\.\d+){0,4}(?:[A-Za-z]\d+)?(?:-\S+)?'
+      online: &registry
+        canaries: ["https://registry-1.docker.io/v2/", "https://ghcr.io/v2/", "https://quay.io/v2/"]
+        workers: 8
+        timeout: 15
+        seconds: 900
+        requests: 5000
+        head_bytes: 65536
+        body_bytes: 4194304
+        patience: 3
+- id: version.image-missing
+  severity: high
+  summary: Registry of the image does not serve the pinned tag or digest, so no pull of it succeeds; pin one that exists (asked only with --online)
+  tier: online
+  enforcer:
+    any:
+      builtin: image-missing
+      local_tags: [local]
+      online: *registry
 - id: version.unwatched-pin
   severity: medium
   summary: Pinned image or action sits where no Dependabot update of .github/dependabot.yml looks, so its version never moves; add the ecosystem and directory or mark the pin waived in .quality/pins.yml

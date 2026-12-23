@@ -10,6 +10,7 @@ from quality.environment import open_repository, validated_path
 from quality.gate import code_hit
 from quality.ignorefile import split_ignored
 from quality.online.client import Client, Cut, bounds_of, sweep
+from quality.online.images import digest_judge, digest_places, image_judge, image_places
 from quality.online.links import link_judge, link_places
 from quality.online.network import Network, Unanswered, proxied, system_network
 from quality.online.scope import Scope, scope_of
@@ -43,6 +44,8 @@ class Check:
 
 CHECKS = {
     "unreachable-url": Check("links", link_places, link_judge),
+    "image-missing": Check("images", image_places, image_judge),
+    "image-pin-class": Check("digests", digest_places, digest_judge),
 }
 
 
