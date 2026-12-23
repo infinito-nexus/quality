@@ -28,7 +28,7 @@ BUILTIN_RULE = soft_rule_of(BUILTIN)
 
 @pytest.fixture
 def session(tmp_path):
-    return Session(DATA, None, Collector(DATA, None), tmp_path, ALL_TIERS, None, [], False)
+    return Session(DATA, None, Collector(DATA, None), tmp_path, ALL_TIERS, None, [], [], False)
 
 
 def soft_hit(rule) -> Hit:

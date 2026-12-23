@@ -44,6 +44,20 @@ def code_hit(rule: Rule, path: str, row: int | None, message: str, snapshot) -> 
     return Hit(rule, path, line, message, source, None, "", None, False, frozenset(), ())
 
 
+def row_hits(item, snapshot, rows_of) -> list:
+    """
+    Args:
+        item: Bound rule with its files.
+        snapshot: Snapshot holding the files.
+        rows_of: Function from the path of a file to the lines it holds a
+            finding on.
+
+    Returns:
+        One finding per line, without a message.
+    """
+    return [code_hit(item.binding.rule, path, row, "", snapshot) for path in item.files for row in rows_of(path)]
+
+
 def package_name(ecosystem: str, name: str) -> str:
     """
     Args:

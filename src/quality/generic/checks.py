@@ -1,7 +1,7 @@
 import posixpath
 import re
 
-from quality.gate import code_hit
+from quality.gate import code_hit, row_hits
 from quality.generic import markdown, python, shell
 from quality.generic.delivery.checks import BUILTINS as DELIVERY_BUILTINS
 from quality.generic.documents import anchors, changelog, credits, requirements
@@ -65,11 +65,7 @@ def per_data(rows_of):
     Returns:
         The builtin that applies it to every file of the rule.
     """
-
-    def check(item, snapshot) -> list:
-        return [code_hit(item.binding.rule, path, row, "", snapshot) for path in item.files for row in rows_of(snapshot.data(path))]
-
-    return check
+    return lambda item, snapshot: row_hits(item, snapshot, lambda path: rows_of(snapshot.data(path)))
 
 
 def name_pattern(item, snapshot) -> list:

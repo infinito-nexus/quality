@@ -2,7 +2,7 @@ import posixpath
 import re
 
 from quality.declared.pins import COMPOSE_NAME
-from quality.gate import code_hit
+from quality.gate import code_hit, row_hits
 from quality.generic import dockerfile
 from quality.generic.delivery import compose, inputs, references
 from quality.generic.delivery.codeql import BUILTINS as CODEQL_BUILTINS
@@ -39,11 +39,7 @@ def per_text(rows_of):
     Returns:
         The builtin that applies it to every file of the rule.
     """
-
-    def check(item, snapshot) -> list:
-        return [code_hit(item.binding.rule, path, row, "", snapshot) for path in item.files for row in rows_of(path, parsed_text(snapshot, path))]
-
-    return check
+    return lambda item, snapshot: row_hits(item, snapshot, lambda path: rows_of(path, parsed_text(snapshot, path)))
 
 
 def dockerfile_rows(rows_of):
