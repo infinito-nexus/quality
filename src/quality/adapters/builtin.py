@@ -23,10 +23,13 @@ from quality.embedded.workflow import (
     shell_runs,
     workflow_scripts,
 )
+from quality.embedded.written.javascript import javascript_written
+from quality.embedded.written.python import python_written
 from quality.embedded.yamlscripts import ARGV_KEY, SCRIPT_KEYS, script_nodes
 from quality.export.drift import BUILTINS as EXPORT_BUILTINS
 from quality.gate import code_hit, metric_hit
 from quality.generic.checks import BUILTINS as GENERIC_BUILTINS
+from quality.generic.python import parsed
 from quality.ids.checks import BUILTINS as IDS_BUILTINS
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
 from quality.port.checks import BUILTINS as PORT_BUILTINS
@@ -37,6 +40,7 @@ from quality.version.checks import BUILTINS as VERSION_BUILTINS
 ROOT_FOLDER = "."
 SEPARATOR = re.compile(r"[_-]")
 CONTINUATION = "\\"
+WRITE_CALL = b"write"
 
 
 def file_lines(item, snapshot) -> list:
@@ -136,10 +140,8 @@ def embedded_code(item, snapshot) -> list:
     for path in item.files:
         found = [entry for entry in file_bodies(snapshot, path) if entry[2] > rule.metric["limit"]]
         taken = {row for row, _, _ in found}
-        hits += [
-            metric_hit(rule, path, waived_row(snapshot, path, row, rule.id, taken), value, name)
-            for row, name, value in found
-        ]
+        rows = {row: waived_row(snapshot, path, row, rule.id, taken) for row in taken}
+        hits += [metric_hit(rule, path, rows[row], value, name) for row, name, value in found]
     return hits
 
 
@@ -156,8 +158,17 @@ def file_bodies(snapshot, path: str) -> list:
     if "make" in kinds:
         return embedded_bodies(make_recipes(text), 1, 1)
     if "python" in kinds:
-        return python_bodies(data)
-    return javascript_bodies(text) if kinds & {"javascript", "typescript", "tsx"} else []
+        return python_file_bodies(data)
+    if kinds & {"javascript", "typescript", "tsx"}:
+        return javascript_bodies(text) + javascript_written(text)
+    return []
+
+
+def python_file_bodies(data: bytes) -> list:
+    tree = parsed(data)
+    if tree is None:
+        return []
+    return python_bodies(tree) + (python_written(tree) if WRITE_CALL in data else [])
 
 
 def yaml_bodies(data: bytes) -> list:

@@ -88,19 +88,15 @@ def call_bodies(call) -> list:
     return []
 
 
-def python_bodies(data: bytes) -> list:
+def python_bodies(tree) -> list:
     """
     Args:
-        data: Content of a Python file.
+        tree: A parsed module.
 
     Returns:
         (line, interpreter, lines) per body its subprocess, os and asyncio
-        calls hand to an interpreter; none when it does not parse.
+        calls hand to an interpreter.
     """
-    try:
-        tree = ast.parse(data)
-    except (SyntaxError, ValueError, RecursionError):
-        return []
     return [found for node in ast.walk(tree) if isinstance(node, ast.Call) for found in call_bodies(node)]
 
 

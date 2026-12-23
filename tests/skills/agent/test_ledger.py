@@ -9,6 +9,7 @@ import pytest
 
 from quality.agent import ledger
 from tests.skills.gitcase import committed
+from tests.unit.stubs import install_stub
 
 RULE = "clean.function-length"
 TEXT = "import os\n\ndef long():\n    return 1\n\nx = 2\n"
@@ -332,10 +333,7 @@ def test_a_root_whose_name_ends_in_a_space_keeps_its_identity(tmp_path):
 def test_another_users_work_tree_keeps_its_identity_at_its_exact_root(tmp_path, monkeypatch):
     here = committed(tmp_path / "a", "one")
     own = ledger.identity(here, "HEAD")
-    wrapper = tmp_path / "bin" / "git"
-    wrapper.parent.mkdir()
-    wrapper.write_text(f'#!/bin/sh\nGIT_TEST_ASSUME_DIFFERENT_OWNER=1 exec {shutil.which("git")} "$@"\n')
-    wrapper.chmod(0o755)
+    wrapper = install_stub(tmp_path / "bin", "git", "shell/exec-env.sh", {"env": "GIT_TEST_ASSUME_DIFFERENT_OWNER=1\n", "real": shutil.which("git")})
     monkeypatch.setenv("PATH", f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}")
     assert ledger.identity(here, "HEAD") == own
 

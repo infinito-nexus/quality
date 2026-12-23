@@ -1,3 +1,4 @@
+import ast
 import time
 from collections import Counter
 
@@ -246,13 +247,13 @@ def test_an_anchor_first_reached_under_another_key_is_reported_under_its_script_
 
 
 def test_python_and_javascript_argument_lists_carrying_sh_c_are_one_finding_each():
-    assert multi_line(python_bodies(PYTHON.encode())) == [(3, "sh")]
+    assert multi_line(python_bodies(ast.parse(PYTHON))) == [(3, "sh")]
     assert multi_line(javascript_bodies(JAVASCRIPT)) == [(3, "sh")]
 
 
 def test_a_python_shell_string_is_scanned_one_level_down():
     source = "import os\n\nos.system(\"bash -c '\\na\\nb'\")\n"
-    assert multi_line(python_bodies(source.encode())) == [(3, "bash")]
+    assert multi_line(python_bodies(ast.parse(source))) == [(3, "bash")]
 
 
 @pytest.mark.parametrize("call", INTERPRETER_CALLS)

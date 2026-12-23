@@ -5,17 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.stubs import install_stub
+
 BENCH = Path(__file__).resolve().parents[2] / "scripts" / "bench.sh"
 COMMIT_LINE = re.compile(r"^([0-9a-f]{40}) (\d+\.\d{3})s exit ([01])$")
 P90_LINE = re.compile(r"^p90 (\d+\.\d{3})s over (\d+) commits, limit (\d+\.\d{3})s: (pass|fail)$")
-STUB = (
-    "#!/bin/sh\n"
-    'staged="$(git diff --cached --name-only)"\n'
-    'echo "$* $(git rev-parse HEAD) ${staged}" >>"${STUB_LOG}"\n'
-    'case "${staged}" in slow*) sleep "${STUB_SLEEP}" ;; esac\n'
-    "echo stub quality\n"
-    'exit "${STUB_EXIT}"\n'
-)
 LOWERED_BAR_MS = "250"
 SLOW_SECONDS = "0.5"
 
@@ -64,9 +58,7 @@ def bench(tmp_path: Path, argv: list, overrides: dict) -> subprocess.CompletedPr
     """
     scratch = tmp_path / "scratch"
     scratch.mkdir(exist_ok=True)
-    stub = tmp_path / "quality"
-    stub.write_text(STUB, encoding="utf-8")
-    stub.chmod(0o755)
+    install_stub(tmp_path, "quality", "shell/bench-quality.sh", {})
     env = {
         "PATH": os.environ["PATH"],
         "HOME": os.devnull,

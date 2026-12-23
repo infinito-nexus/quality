@@ -1,4 +1,5 @@
 import os
+import shutil
 
 import pytest
 
@@ -9,6 +10,7 @@ from tests.integration.support import (
     report,
     rule_ids,
 )
+from tests.unit.stubs import STUBS
 
 
 def test_file_named_dash_fails_closed(target):
@@ -40,9 +42,7 @@ def test_dash_prefixed_file_names_reach_every_tool(target):
 def test_non_utf8_path_never_passes_silently(target):
     body = "import os  # noqa\nbreakpoint()\n\n\n" + branchy("branchy", 12)
     (target.path / os.fsdecode(b"caf\xe9.py")).write_text(body, encoding="utf-8")
-    (target.path / os.fsdecode(b"caf\xe9.sh")).write_text(
-        "#!/bin/bash\necho $1\n", encoding="utf-8"
-    )
+    shutil.copyfile(STUBS / "shell" / "echo-first-argument.sh", target.path / os.fsdecode(b"caf\xe9.sh"))
     target.commit()
     result = target.check("--all", "--json")
     assert result.returncode == 1, result.stderr

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.hardening.support import canary_script, python_canary
+from tests.integration.hardening.support import plant_canary, python_canary
 from tests.integration.support import (
     edit_yaml,
     findings_of_rule,
@@ -14,8 +14,8 @@ from tests.integration.support import (
     report,
     rule_ids,
     rules_copy,
-    write_shim,
 )
+from tests.unit.stubs import install_stub
 
 RULE = "test.declares-inputs"
 UNUSED = "clean.unused-nocheck"
@@ -38,24 +38,24 @@ def committed(target, pyproject: str, test: str) -> None:
     target.commit()
 
 
-def fake(directory, body: str, log=None) -> str:
+def fake(directory, behaviour: dict, log=None) -> str:
     """
     Args:
         directory: Directory for the fake passledger.
-        body: Shell lines it runs after logging.
+        behaviour: What the tool.sh stub does after logging.
         log: File it appends its working directory and arguments to, or None.
 
     Returns:
         PATH with the fake in front.
     """
-    logging = "" if log is None else f'printf "%s\\n" "$PWD" "$@" >> "{log}"\n'
-    write_shim(directory, "passledger", logging + body)
+    logging = {} if log is None else {"log": log, "log_format": "pwd"}
+    install_stub(directory, "passledger", "shell/tool.sh", {**logging, **behaviour})
     return path_with(directory)
 
 
 def test_a_repository_without_the_table_on_the_checked_side_gets_no_result(target, tmp_path):
     marker = tmp_path / "ran"
-    path = fake(tmp_path / "shims", f'touch "{marker}"\necho "{SOURCE}: no mirrored test"\nexit 1')
+    path = fake(tmp_path / "shims", {"touch": marker, "stdout": f"{SOURCE}: no mirrored test\n", "exit": 1})
     committed(target, "[tool.ruff]\nline-length = 100\n", PLAIN)
     target.write("pyproject.toml", TABLE)
     result = target.check("--all", "--json", "--verbose", path_value=path)
@@ -72,7 +72,7 @@ def test_a_repository_without_the_table_on_the_checked_side_gets_no_result(targe
 def test_without_passledger_on_path_the_rule_is_not_covered_and_the_repositorys_own_never_runs(target, tmp_path):
     marker = tmp_path / "planted-ran"
     (target.path / ".venv").mkdir()
-    write_shim(target.path / ".venv" / "bin", "passledger", f'touch "{marker}"\nexit 0')
+    install_stub(target.path / ".venv" / "bin", "passledger", "shell/tool.sh", {"touch": marker})
     committed(target, TABLE, f"x = 1\nx = 2\n{WAIVED_LINE}")
     without = os.pathsep.join(entry for entry in os.environ["PATH"].split(os.pathsep) if not (Path(entry) / "passledger").exists())
     result = target.check("--all", "--json", path_value=without)
@@ -84,13 +84,13 @@ def test_without_passledger_on_path_the_rule_is_not_covered_and_the_repositorys_
     assert planted.returncode == 2
     assert "tool passledger resolves inside the target repository" in planted.stderr
     assert not marker.exists()
-    clean = target.check("--all", "--json", path_value=fake(tmp_path / "shims", "exit 0"))
+    clean = target.check("--all", "--json", path_value=fake(tmp_path / "shims", {}))
     assert findings_of_rule(clean, UNUSED) == [(TEST, 3)]
 
 
 def test_exit_1_lines_become_findings_in_every_mode_from_one_run_in_the_root(target, tmp_path):
     log = tmp_path / "argv"
-    lines = f'echo "{TEST}:3: covers: value matches no file"\necho "{SOURCE}: no mirrored test"\nexit 1'
+    lines = {"stdout": f"{TEST}:3: covers: value matches no file\n{SOURCE}: no mirrored test\n", "exit": 1}
     path = fake(tmp_path / "shims", lines, log)
     committed(target, TABLE, PLAIN)
     expected = [(SOURCE, None), (TEST, 3)]
@@ -106,15 +106,15 @@ def test_exit_1_lines_become_findings_in_every_mode_from_one_run_in_the_root(tar
 
 def test_exit_0_without_output_is_clean(target, tmp_path):
     committed(target, TABLE, PLAIN)
-    result = target.check("--all", "--json", "--verbose", path_value=fake(tmp_path / "shims", "exit 0"))
+    result = target.check("--all", "--json", "--verbose", path_value=fake(tmp_path / "shims", {}))
     assert "tool passledger: exit 0" in result.stderr
     assert findings_of_rule(result, RULE) == []
 
 
 def test_exit_2_is_a_configuration_error_naming_the_rule_but_not_passledgers_text(target, tmp_path):
     committed(target, TABLE, PLAIN)
-    body = f"echo \"passledger: [tool.passledger] has unknown keys: {CANARY}\" >&2\nexit 2"
-    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", body))
+    behaviour = {"stderr": f"passledger: [tool.passledger] has unknown keys: {CANARY}\n", "exit": 2}
+    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", behaviour))
     assert result.returncode == 2
     assert f"{RULE}: passledger refused [tool.passledger]" in result.stderr
     assert CANARY not in result.stdout + result.stderr
@@ -122,21 +122,21 @@ def test_exit_2_is_a_configuration_error_naming_the_rule_but_not_passledgers_tex
 
 
 @pytest.mark.parametrize(
-    "body",
+    "behaviour",
     [
-        f"echo {CANARY}\nexit 1",
-        "exit 1",
-        f'echo "{SOURCE}: {CANARY}"\nexit 0',
-        f"echo {CANARY} >&2\nexit 3",
-        f"echo {CANARY} >&2\nkill -KILL $$",
-        f"echo {CANARY} >&2\nexit 0",
-        f'echo "{SOURCE}: no mirrored test"\necho {CANARY} >&2\nexit 1',
+        {"stdout": f"{CANARY}\n", "exit": 1},
+        {"exit": 1},
+        {"stdout": f"{SOURCE}: {CANARY}\n"},
+        {"stderr": f"{CANARY}\n", "exit": 3},
+        {"stderr": f"{CANARY}\n", "signal": "KILL"},
+        {"stderr": f"{CANARY}\n"},
+        {"stdout": f"{SOURCE}: no mirrored test\n", "stderr": f"{CANARY}\n", "exit": 1},
     ],
     ids=["line-outside-contract", "findings-without-output", "output-beside-clean", "undocumented-exit", "signal", "stderr-beside-clean", "stderr-beside-findings"],
 )
-def test_a_tool_failure_is_never_a_pass(target, tmp_path, body):
+def test_a_tool_failure_is_never_a_pass(target, tmp_path, behaviour):
     committed(target, TABLE, PLAIN)
-    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", body))
+    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", behaviour))
     assert result.returncode == 2
     assert "passledger" in result.stderr
     assert CANARY not in result.stdout + result.stderr
@@ -146,14 +146,14 @@ def test_a_timeout_is_a_tool_failure(target, tmp_path):
     committed(target, TABLE, PLAIN)
     rules = rules_copy(tmp_path / "rules")
     edit_yaml(rules / "tools.yml", lambda document: document["passledger"].update(timeout=1))
-    result = target.check("--all", "--rules", str(rules), path_value=fake(tmp_path / "shims", "exec sleep 600"))
+    result = target.check("--all", "--rules", str(rules), path_value=fake(tmp_path / "shims", {"sleep": 600}))
     assert result.returncode == 2
     assert "passledger exceeded its timeout" in result.stderr
 
 
 def test_a_nocheck_on_the_reported_line_waives_that_finding_only(target, tmp_path):
     committed(target, TABLE, f"x = 1\nx = 2\n{WAIVED_LINE}")
-    lines = f'echo "{TEST}:2: covers: a matches no file"\necho "{TEST}:3: covers: b matches no file"\nexit 1'
+    lines = {"stdout": f"{TEST}:2: covers: a matches no file\n{TEST}:3: covers: b matches no file\n", "exit": 1}
     result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", lines))
     assert findings_of_rule(result, RULE) == [(TEST, 2)]
     assert report(result)["nocheck"] == [{"path": TEST, "line": 3, "rule": RULE}]
@@ -164,14 +164,14 @@ def test_a_base_nocheck_of_the_rule_is_never_judged_unused_where_the_base_side_s
     target.git("checkout", "-q", "-b", "feature")
     target.write(TEST, f"x = 1\nx = 2\n{WAIVED_LINE}x = 4\n")
     target.commit()
-    result = target.check("--base", "main", "--json", path_value=fake(tmp_path / "shims", "exit 0"))
+    result = target.check("--base", "main", "--json", path_value=fake(tmp_path / "shims", {}))
     assert findings_of_rule(result, UNUSED) == [(TEST, 3)]
 
 
 def test_an_index_nocheck_never_waives_a_finding_in_a_file_the_work_tree_changed(target, tmp_path):
     committed(target, TABLE, f"x = 1\n{WAIVED_LINE}")
     target.write(TEST, f"\nx = 1\n{WAIVED_LINE}")
-    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", f'echo "{TEST}:2: covers: a matches no file"\nexit 1'))
+    result = target.check("--all", "--json", path_value=fake(tmp_path / "shims", {"stdout": f"{TEST}:2: covers: a matches no file\n", "exit": 1}))
     assert findings_of_rule(result, RULE) == [(TEST, None)]
     assert report(result)["nocheck"] == []
 
@@ -216,9 +216,7 @@ def test_real_passledger_runs_no_code_of_the_target(target, tmp_path):
 @needs_passledger
 def test_real_passledger_never_runs_the_fsmonitor_of_the_targets_git_config(target, tmp_path):
     marker = tmp_path / "fired-fsmonitor"
-    script = tmp_path / "fsmonitor.sh"
-    script.write_text(canary_script(marker), encoding="utf-8")
-    script.chmod(0o755)
+    script = plant_canary(tmp_path, "fsmonitor.sh", marker)
     committed(target, TABLE + SUITE, "x = 1\n")
     target.git("config", "core.fsmonitor", str(script))
     raw_tool(target.path, PASSLEDGER, "lint")
@@ -236,9 +234,7 @@ def test_real_passledger_never_runs_a_filter_of_the_targets_git_config_on_an_unt
     target.write(".gitattributes", f"src/new.py filter=clean\n{SOURCE} filter=process\n")
     committed(target, TABLE + SUITE, "x = 1\n")
     for driver, marker in markers.items():
-        script = tmp_path / f"{driver}.sh"
-        script.write_text(canary_script(marker), encoding="utf-8")
-        script.chmod(0o755)
+        script = plant_canary(tmp_path, f"{driver}.sh", marker)
         target.git("config", f"filter.{driver}.{driver}", str(script))
     target.write("src/new.py", "y = 1\n")
     target.write(SOURCE, "x = 2\n")
