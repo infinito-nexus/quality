@@ -67,17 +67,17 @@ Every moved row is proved by one parity test that runs the old core test and the
 ### Sub-wave 1a: pins, SPOT, security
 
 - [x] `lint/docker/dockerfile/test_pip_no_version_pins.py` → `version.dockerfile-pip-pin`, scope widened beyond `roles/`.
-- [x] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
+- [ ] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
 - [x] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
 - [x] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
 - [x] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
-- [x] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
+- [ ] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
 - [x] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
 - [x] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
 
 ### Sub-wave 1b: workflows, compose, Dockerfile
 
-- [x] `lint/repository/test_workflow_references.py` and the class `TestCancelHelperReferences` of `integration/meta/workflows/test_cancel_superseded_workflow.py` → `coding.workflow-missing-file` (every repository-local path a `run:` or `uses: ./` names exists).
+- [ ] `lint/repository/test_workflow_references.py` and the class `TestCancelHelperReferences` of `integration/meta/workflows/test_cancel_superseded_workflow.py` → `coding.workflow-missing-file` (every repository-local path a `run:` or `uses: ./` names exists).
 - [x] `lint/repository/test_workflow_cancellable_jobs_no_always.py` → `coding.workflow-cancel-always`.
 - [x] `integration/meta/workflows/test_ci_inputs_documented.py` → `coding.workflow-input-undocumented`; the docs pages are a setting.
 - [x] `lint/repository/test_compose_bind_sources_exist.py` → `coding.compose-bind-missing`.
