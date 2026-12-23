@@ -83,6 +83,14 @@ def test_a_name_another_module_takes_is_used(target):
     assert findings_of_rule(result, "coding.unused-import") == []
 
 
+def test_a_name_taken_from_a_package_is_used(target):
+    target.write("pkg/deep/__init__.py", "__all__ = ['run']\nDEPTH = 1\nWIDTH = 2\nHEIGHT = 3\n")
+    target.write("pkg/deep/near.py", "from . import DEPTH\n\nprint(DEPTH)\n")
+    target.write("far.py", "from pkg.deep import WIDTH\n\nprint(WIDTH)\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.unused-global") == [("pkg/deep/__init__.py", 4)]
+
+
 def test_a_typed_package_hands_a_repeated_name_on(target):
     target.write("lib/typed/py.typed", "")
     target.write("lib/typed/api.py", "from ._impl import run as run\n")

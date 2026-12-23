@@ -56,8 +56,10 @@ def test_broken_lines_of_a_template(text, expected):
         ("B=1\n{% if a %}\nA=1\n{% endif %}\n", True, []),
         ("B=1\nA={{ b }}\n", True, [2]),
         ("# B=1\nA=1\n", False, []),
+        ("C=1\nA=1\nB=1\n", False, [2, 3]),
+        ("C=1\nB={% b %}\n", False, [2]),
     ],
-    ids=["sorted", "behind", "statement", "expression", "comment"],
+    ids=["sorted", "behind", "statement", "expression", "comment", "two-behind", "statement-in-a-plain-file"],
 )
 def test_unsorted_keys(text, template, expected):
     assert unsorted_keys(text, template) == expected
