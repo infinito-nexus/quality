@@ -11,9 +11,11 @@ HTTP = b"http"
 LONGEST = 2048
 URL = re.compile(r"https?://(?:(?<=[/=])https?://|(?!https?://)[^\s<>'\"`\]|]){1,%d}" % LONGEST)
 ESCAPED_END = re.compile(r"\\[nrt\"'\\]")
-PLACEHOLDER = re.compile("[{}$*^\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
+PLACEHOLDER = re.compile("[{}$*^[\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
 SENTENCE_END = ".,;:?"
 EMPHASIS = "*"
+OPENED = re.compile(r"\*(?=[^\s*])")
+NAMED_PART = re.compile(r"(?<=[/=._:-])<(?!br\b)[A-Za-z]")
 EXAMPLE = "example"
 
 
@@ -75,8 +77,8 @@ def literal_url(text: str, emphasised: bool) -> str | None:
     """
     Args:
         text: One match of URL.
-        emphasised: Whether an asterisk stands in front of it, so one that
-            ends the URL closes an emphasis; else the URL is a pattern.
+        emphasised: Whether an asterisk in front of it opens an emphasis,
+            so one that ends the URL closes it; else the URL is a pattern.
 
     Returns:
         The URL without its fragment, the escaped line break or quote that
@@ -118,6 +120,22 @@ def link_of(text: str, emphasised: bool, reserved: list) -> tuple | None:
     return (host, url) if public_name(host, reserved) else None
 
 
+def links_of(line: str, reserved: list) -> list:
+    """
+    Args:
+        line: One line of a file.
+        reserved: See public_name().
+
+    Returns:
+        What link_of() makes of each of its URLs, but of none that goes on
+        with a <name> to fill in.
+    """
+    opened = OPENED.search(line)
+    start = len(line) if opened is None else opened.start()
+    whole = (match for match in URL.finditer(line) if NAMED_PART.match(line, match.end()) is None)
+    return [link_of(match.group(), start < match.start(), reserved) for match in whole]
+
+
 def link_places(item, snapshot) -> list:
     """
     Args:
@@ -135,9 +153,7 @@ def link_places(item, snapshot) -> list:
         if data is None or HTTP not in data:
             continue
         for row, line in enumerate(data.decode("utf-8", "replace").split("\n"), start=1):
-            star = line.find(EMPHASIS)
-            links = (link_of(match.group(), 0 <= star < match.start(), reserved) for match in URL.finditer(line))
-            found += [Place(path, row, *link) for link in dict.fromkeys(links) if link is not None]
+            found += [Place(path, row, *link) for link in dict.fromkeys(links_of(line, reserved)) if link is not None]
     return found
 
 

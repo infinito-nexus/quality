@@ -143,8 +143,8 @@ def execute_check(args: argparse.Namespace) -> int:
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
     rules = online_rules(args.rules, args.rule)
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, rules.offline_ids(), not args.no_db_update, visibility, args.waivers_from)
-    outcome = check(options)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, not args.no_db_update, visibility, args.waivers_from)
+    outcome = check(rules.offline(options, os.environ))
     if args.github:
         from quality.bots.online import online_outcome as bot_outcome
 

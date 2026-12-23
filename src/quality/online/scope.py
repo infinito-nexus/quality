@@ -26,6 +26,23 @@ class Scope:
     parents: list
 
 
+def waiver_files(repo: Repo, data: RuleData, scratch: Path) -> Snapshot:
+    """
+    Args:
+        repo: The repository under check.
+        data: Rule data of the run.
+        scratch: Empty directory for the snapshot.
+
+    Returns:
+        The files of the index that hold waivers.
+    """
+    return materialize(repo, [entry for entry in repo.index_entries() if holds_waivers(entry)], scratch / "waivers", data.limit("blob_max_bytes"), data.kinds)
+
+
+def holds_waivers(entry) -> bool:
+    return posixpath.basename(entry.path) in CONTROL_FILES
+
+
 def scope_of(repo: Repo, data: RuleData, options, scratch: Path) -> Scope:
     """
     Args:
@@ -39,7 +56,7 @@ def scope_of(repo: Repo, data: RuleData, options, scratch: Path) -> Scope:
     """
 
     def side(entries: list, wanted: set | None, label: str) -> Snapshot:
-        kept = [entry for entry in entries if wanted is None or entry.path in wanted or posixpath.basename(entry.path) in CONTROL_FILES]
+        kept = [entry for entry in entries if wanted is None or entry.path in wanted or holds_waivers(entry)]
         return materialize(repo, kept, scratch / label, data.limit("blob_max_bytes"), data.kinds)
 
     if options.mode == "all":

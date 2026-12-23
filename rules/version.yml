@@ -35,6 +35,7 @@
   enforcer:
     any:
       builtin: image-missing
+      files: []
       local_tags: [local]
       online: *registry
 - id: version.unwatched-pin

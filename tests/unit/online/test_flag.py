@@ -5,6 +5,7 @@ import socket
 import pytest
 
 from quality.cli import main
+from quality.ruledata import load, locate
 from tests.integration.support import Target
 from tests.unit.online.support import NO_ENTRY, network_to, refusing_head
 
@@ -15,6 +16,7 @@ ONLINE_RULES = (LINK, MISSING, PIN_CLASS)
 HOST = "site.dev"
 REGISTRY = "registry.dev"
 DIGEST = "sha256:" + "a" * 64
+UNUSED = "clean.unused-nocheck"
 FOUND = (200, {}, b"")
 SERVED = {
     f"{HOST}/there": FOUND,
@@ -66,10 +68,24 @@ def checked(capsys, *args: str) -> tuple:
         args: Arguments of `quality check` beside the rules.
 
     Returns:
-        The exit code and the JSON report of the online rules.
+        The exit code and the JSON report of the online rules and the check
+        of nochecks.
     """
-    code = main(["check", *args, "--json", *(part for rule in ONLINE_RULES for part in ("--rule", rule))])
+    return reported(capsys, *args, *(part for rule in (*ONLINE_RULES, UNUSED) for part in ("--rule", rule)))
+
+
+def reported(capsys, *args: str) -> tuple:
+    code = main(["check", *args, "--json"])
     return code, json.loads(capsys.readouterr().out)
+
+
+def group_of(name: str) -> list:
+    """
+    Returns:
+        The --rule arguments naming each rule of a group that runs without
+        a database.
+    """
+    return [part for rule in load(locate(None)).members(name) if rule.tier != "deep" for part in ("--rule", rule.id)]
 
 
 def hits(report: dict) -> list:
@@ -206,3 +222,65 @@ def test_marker_of_the_pin_file_keeps_a_digest(target, online, serve, capsys):
     target.commit()
     code, report = checked(capsys, "--all", "--online")
     assert (code, hits(report)) == (0, [])
+
+
+@pytest.mark.parametrize("case", [("a.py", "x = 1  # nocheck: version -- fixture\n", "version"), ("a.vue", "<!-- nocheck: clean -- fixture -->\n", "clean")])
+def test_nocheck_of_a_group_is_judged_by_the_rules_that_run_without_requests(target, online, serve, capsys, case: tuple):
+    name, text, group = case
+    online(serve(SERVED), {})
+    target.write(name, text)
+    target.commit()
+    for flag in ((), ("--online",)):
+        code, report = reported(capsys, "--all", *flag, *group_of(group), "--rule", UNUSED)
+        assert (code, hits(report)) == (1, [(UNUSED, name, 1)])
+
+
+@pytest.mark.parametrize("flag", [(), ("--online",)])
+def test_ignore_entry_of_a_group_is_judged_by_the_rules_that_run_without_requests(target, online, serve, capsys, flag: tuple):
+    online(serve(SERVED), {})
+    target.write("a.py", "x = 1\n")
+    target.write(".qualityignore.yml", "- rule: version\n  paths: [a.py]\n  reason: fixture\n")
+    target.commit()
+    assert main(["check", "--all", *flag, *group_of("version")]) == 2
+    assert "stale" in capsys.readouterr().err
+
+
+def test_waiver_of_an_online_rule_that_keeps_nothing_is_no_finding(target, online, serve, capsys):
+    online(serve(SERVED), {})
+    target.write("a.py", f"x = 1  # nocheck: {LINK} -- fixture\ny = 1  # nocheck: clean.todo-without-link -- fixture\n")
+    target.write(".qualityignore.yml", f"- rule: {MISSING}\n  paths: [a.py]\n  reason: fixture\n")
+    target.commit()
+    for flag in ((), ("--online",)):
+        code, report = reported(capsys, "--all", *flag, "--rule", LINK, "--rule", MISSING, "--rule", UNUSED, "--rule", "clean.todo-without-link")
+        assert (code, hits(report)) == (1, [(UNUSED, "a.py", 2)])
+
+
+def test_one_waiver_of_a_group_is_listed_once(target, online, serve, capsys):
+    online(serve(SERVED), {})
+    target.write("Dockerfile", f"FROM {REGISTRY}/app\nFROM {REGISTRY}/app:9.9.9\nFROM {REGISTRY}/app@{DIGEST}\n")
+    target.write(".qualityignore.yml", "- rule: version\n  paths: [Dockerfile]\n  reason: fixture\n")
+    target.commit()
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), len(report["ignored"])) == (0, [], 1)
+
+
+@pytest.mark.parametrize("mode", ["staged", "base"])
+def test_change_that_repairs_a_broken_file_is_judged(target, online, serve, capsys, mode: str):
+    online(serve(SERVED), {})
+    target.write(".quality/pins.yml", "sources: 3\n")
+    target.write("Dockerfile", f"FROM {REGISTRY}/app:9.9.9\n")
+    target.commit()
+    target.start_feature(mode)
+    target.write(".quality/pins.yml", "sources:\n  - files: [none.yml]\n    image: image\n")
+    target.write("Dockerfile", f"FROM {REGISTRY}/app:9.9.9\nFROM {REGISTRY}/app:1.2.3\n")
+    target.advance(mode)
+    code, report = checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+    assert (code, hits(report)) == (1, [(MISSING, "Dockerfile", 1)])
+    assert any(note.startswith("base side failed") and MISSING in note for note in report["notes"])
+
+
+def test_certificates_nobody_can_read_leave_every_rule_not_covered(target, capsys, monkeypatch):
+    monkeypatch.setenv("SSL_CERT_FILE", str(target.path / "none.pem"))
+    filled(target)
+    code, report = checked(capsys, "--all", "--online")
+    assert (code, hits(report), not_covered(report)) == (0, [], sorted(ONLINE_RULES))
