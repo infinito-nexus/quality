@@ -3,6 +3,7 @@ import re
 
 from quality.gate import code_hit
 from quality.generic import dockerfile, markdown, python, shell
+from quality.generic.delivery.checks import BUILTINS as DELIVERY_BUILTINS
 from quality.generic.workflows import BUILTINS as WORKFLOW_BUILTINS
 from quality.ruledata import require
 
@@ -118,6 +119,7 @@ def outside_trees(rows_of):
 
 BUILTINS = {
     **WORKFLOW_BUILTINS,
+    **DELIVERY_BUILTINS,
     "name-pattern": name_pattern,
     "markdown-broken-link": with_tree(markdown.broken_links),
     "markdown-unlinked-path": with_tree(markdown.unlinked_paths),

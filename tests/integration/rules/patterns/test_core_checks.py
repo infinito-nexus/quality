@@ -19,6 +19,28 @@ CASES = [
         "ARG BASE\nFROM debian:12.8 AS build\nFROM ${BASE}\n",
         3,
     ),
+    (
+        "coding.compose-build-host-network",
+        "compose.yml",
+        "services:\n  a:\n    build:\n      context: .\n      network: host\n",
+        "services:\n  a:\n    network_mode: host\n    build: .\n",
+        5,
+    ),
+    (
+        "coding.compose-bind-missing",
+        "compose.yml",
+        "services:\n  a:\n    image: a:1\n    volumes:\n      - ./gone:/a\n",
+        "services:\n  a:\n    image: a:1\n    volumes:\n      - ./compose.yml:/a\n",
+        5,
+    ),
+    (
+        "coding.compose-override-undefined",
+        "a/compose.override.yml",
+        "services:\n  a:\n    tty: true\n",
+        "services:\n  a:\n    image: a:1\n",
+        2,
+    ),
+    ("coding.compose-bare-dollar", "compose.yml.j2", "{% if a %}\ncommand: ^a$\n{% endif %}\n", "command: ^{{ 'a$' }}$$\n", 2),
     ("coding.apt-no-retries", "Dockerfile", "FROM debian:12.8\nRUN apt-get update\n", "FROM debian:12.8\n# RUN apt-get update\n", 2),
     (
         "coding.download-no-retry",
@@ -159,6 +181,7 @@ def test_a_repository_turns_the_readme_convention_off(target):
 @pytest.mark.parametrize("case", CASES, ids=[f"{case[0]}-{index}" for index, case in enumerate(CASES)])
 def test_a_core_rule_hits_its_line_and_not_the_control(target, case):
     rule, path, hit, clean, line = case
+    target.write("base/compose.yml", "services:\n  base:\n    image: base:1\n")
     target.write(path, hit)
     target.stage()
     expected = [] if line is False else [(path, line)]
@@ -168,9 +191,19 @@ def test_a_core_rule_hits_its_line_and_not_the_control(target, case):
     assert findings_of_rule(target.check("--staged", "--json"), rule) == []
 
 
-@pytest.mark.parametrize("rule", ["coding.dockerfile-arg-scope"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "coding.dockerfile-arg-scope",
+        "coding.compose-build-host-network",
+        "coding.compose-bind-missing",
+        "coding.compose-override-undefined",
+        "coding.compose-bare-dollar",
+    ],
+)
 def test_a_folder_waives_a_core_rule(target, rule):
     _, path, hit, _, line = next(case for case in CASES if case[0] == rule)
+    target.write("base/compose.yml", "services:\n  base:\n    image: base:1\n")
     target.write(path, hit)
     target.write(f"waived/{path}", hit)
     target.write("waived/.nocheck", f"# nocheck: {rule} -- generated upstream\n")

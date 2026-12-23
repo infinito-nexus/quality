@@ -5,7 +5,6 @@ import yaml
 
 from quality.declared.pins import merge_sources
 from quality.embedded.workflow import scalar, sequence_items
-from quality.ruledata import YAML_LOADER
 
 SERVICES = "services"
 SERVICES_KEY = re.compile(r"^[\"']?services[\"']?[ \t]*:", re.MULTILINE)
@@ -88,7 +87,7 @@ def services(text: str) -> list:
     if SERVICES_KEY.search(text) is None:
         return []
     try:
-        roots = list(yaml.compose_all(text, Loader=YAML_LOADER))
+        roots = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
     except (yaml.YAMLError, RecursionError):
         return []
     found = []

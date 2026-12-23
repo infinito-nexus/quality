@@ -192,6 +192,27 @@
   summary: FROM expands a variable no ARG before the first FROM declares, so the build reads it as empty and fails; declare the ARG above the first FROM
   enforcer:
     dockerfile: {builtin: dockerfile-arg-scope}
+- id: coding.compose-build-host-network
+  severity: medium
+  summary: "Compose build asks for `network: host`, which buildx bake refuses since 0.38, so `docker compose build` fails; drop it or build with docker build"
+  enforcer:
+    yaml: {builtin: compose-build-host-network, parses: true}
+- id: coding.compose-bind-missing
+  severity: medium
+  summary: Compose file mounts a relative path the repository does not hold, so Docker creates an empty directory in its place; correct the path or name the generated one in .gitignore
+  enforcer:
+    yaml: {builtin: compose-bind-missing, parses: true, env_files: [.env, default.env]}
+- id: coding.compose-override-undefined
+  severity: medium
+  summary: Compose override extends a service no compose file defines with an image or a build, so the whole project is refused; define the service or drop the entry
+  enforcer:
+    yaml: {builtin: compose-override-undefined, parses: true}
+- id: coding.compose-bare-dollar
+  severity: low
+  summary: Compose file holds a $ that opens no variable, which docker stack refuses; double it as $$
+  enforcer:
+    yaml: {builtin: compose-bare-dollar}
+    jinja: {builtin: compose-bare-dollar}
 - id: coding.distro-codename-tag
   severity: low
   summary: Image tag names a Debian codename that moves with every point release; pin the version
