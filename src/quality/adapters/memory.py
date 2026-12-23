@@ -109,13 +109,25 @@ def tool_need(tool: str, settings: dict, threads: int) -> int:
     return base + per_thread * threads
 
 
+def granted_cores() -> int | None:
+    """
+    Returns:
+        The cores this process may run on, fewer than the host has under
+        taskset or in a cpuset; the host's cores on a platform without
+        affinity, or None where Python cannot tell.
+    """
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count()
+
+
 def thread_cap(requested: int | None, estimates: list, budget: int, cores: int | None) -> int:
     """
     Args:
         requested: The --threads value, or None.
         estimates: Each tool's estimate().
         budget: MiB of memory_budget().
-        cores: The host's cores, or None where Python cannot tell.
+        cores: granted_cores().
 
     Returns:
         The threads each external tool may run: the requested value, else
@@ -139,7 +151,7 @@ def sized(requested: int | None, tools: dict, share: float) -> int:
         The run's threads per tool, from the memory budget at the start.
     """
     estimates = [estimate(tool, settings) for tool, settings in tools.items()]
-    return thread_cap(requested, estimates, memory_budget(share), os.cpu_count())
+    return thread_cap(requested, estimates, memory_budget(share), granted_cores())
 
 
 def side_by_side(jobs: list, budget: int, need, work) -> dict:

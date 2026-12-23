@@ -150,11 +150,17 @@ def host_busy() -> float:
 
 
 def host_workers() -> int:
+    """Returns:
+        scan_workers() of this host, at most one per core this process may
+        run on.
+    """
     try:
         cpuinfo = CPUINFO.read_text(encoding="utf-8", errors="replace")
     except OSError:
         cpuinfo = ""
-    return scan_workers(physical_cores(cpuinfo), host_busy())
+    cores = physical_cores(cpuinfo)
+    granted = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else cores
+    return min(granted, scan_workers(cores, host_busy()))
 
 
 def advice(short: str, cap: int | None, lasted: float) -> str:
