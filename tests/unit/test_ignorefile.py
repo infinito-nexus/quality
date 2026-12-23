@@ -45,6 +45,8 @@ def test_parse_entry_fields():
         b"- rule: x\n  reason: why\n  paths: a.py\n",
         b"- rule: x\n  reason: why\n  paths: []\n",
         b"- rule: x\n  reason: [\n",
+        b"- rule: x\n  reason: 2026-13-45\n",
+        b"[" * 3000,
     ],
 )
 def test_parse_rejects_schema_violations(content: bytes):

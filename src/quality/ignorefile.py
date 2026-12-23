@@ -140,7 +140,7 @@ def parse(content: bytes | None, data: RuleData) -> list:
         return []
     try:
         document = yaml.safe_load(content)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, RecursionError):
         raise QualityError(f"{IGNORE_FILE}: not valid YAML") from None
     if document is None:
         return []
@@ -241,7 +241,7 @@ def merged_entries(content: bytes) -> list:
         for item in items:
             loader.flatten_mapping(item)
         return items
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError):
         return []
     finally:
         loader.dispose()

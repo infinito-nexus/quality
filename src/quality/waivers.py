@@ -7,10 +7,10 @@ from quality.adapters.unbundled import uncovered_ids
 from quality.directives import declared_comment, declares
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
-from quality.ignorefile import entry_lines, folder_lines, split_ignored
+from quality.ignorefile import entry_lines, folder_entries, folder_lines, split_ignored
 from quality.ignorefile import parse as parse_ignore
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
-from quality.report import sorted_hits
+from quality.report import sorted_hits, without_changed_only
 from quality.ruledata import (
     COMMENTS,
     FIXTURE_COPY,
@@ -26,6 +26,24 @@ from quality.suppress import DECLARATION_FILE, idle, nocheck_rule, split_nocheck
 
 NOCHECK_BYTES = b"nocheck:"
 AST_GREP = "ast-grep"
+
+
+def side_entries(data: RuleData, snapshot) -> tuple:
+    """
+    Args:
+        data: Rule data of the run.
+        snapshot: One side of the check.
+
+    Returns:
+        Its `.qualityignore.yml` entries, then those followed by the entries
+        of its `.nocheck` files.
+
+    Raises:
+        QualityError: Such a file is malformed or over the size limit, or the
+            `.qualityignore.yml` is a symlink.
+    """
+    entries = parse_ignore(snapshot.ignore_data(), data)
+    return entries, entries + folder_entries(snapshot.nocheck_data(), data)
 
 
 def base_side_entries(repo, data: RuleData, base: str) -> list:
@@ -293,6 +311,38 @@ def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple
     *entries, added = waivers
     kept, ignored = split_ignored(hits, *entries)
     kept, nocheck, withheld = split_nocheck(kept, snapshot, added)
-    generated = unused_nochecks(data, snapshot, paths, nocheck + withheld) + refused_waivers(data, snapshot, paths)
-    unused, waived = split_ignored(generated, *entries)
+    unused, waived = split_ignored(waiver_findings(data, snapshot, paths, nocheck + withheld), *entries)
     return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck
+
+
+def waiver_findings(data: RuleData, snapshot, paths: list, applied: list) -> list:
+    return unused_nochecks(data, snapshot, paths, applied) + refused_waivers(data, snapshot, paths)
+
+
+def unwaived(data: RuleData, snapshot, paths: list, hits: list, head: tuple) -> tuple:
+    """
+    Args:
+        data: Rule data of the run.
+        snapshot: Snapshot of one parent.
+        paths: Files of this run.
+        hits: Its findings.
+        head: The soft and the hard entries the head side applies.
+
+    Returns:
+        The findings the gate compares, those on its waivers included, that
+        neither a waiver of the parent nor one of those entries clears, and
+        a note per kind of waiver of the parent that could not be judged.
+    """
+    notes = []
+    soft, hard = head
+    try:
+        soft = soft + side_entries(data, snapshot)[1]
+    except QualityError as error:
+        notes.append(f"base side failed, so its {IGNORE_FILE} and {NOCHECK_FILE} files waive no soft finding: {error}")
+    kept, _ = split_ignored(hits, soft, hard)
+    kept, nocheck, withheld = split_nocheck(kept, snapshot, None)
+    try:
+        kept += split_ignored(waiver_findings(data, snapshot, paths, nocheck + withheld), soft, hard)[0]
+    except QualityError as error:
+        notes.append(f"base side failed, so its unused nochecks are not judged: {error}")
+    return [hit for hit in without_changed_only(kept) if not hit.rule.hard], notes
