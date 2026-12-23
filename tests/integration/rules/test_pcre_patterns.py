@@ -99,3 +99,65 @@ def test_timeout_foreground_keeps_its_hits(tmp_path):
     code, rows, _ = lines_hit(tmp_path, pattern, text)
     assert code == 0
     assert rows == [1]
+
+
+DEFAULT = ("clean.yml", "clean.default-value")
+LINK = ("clean.yml", "clean.line-reference", "markdown")
+REPEATED = {
+    "yaml-keys": ((*DEFAULT, "yaml"), "a: ", "x"),
+    "yaml-quoted-keys": ((*DEFAULT, "yaml"), '"a":', "x"),
+    "yaml-lookups": ((*DEFAULT, "yaml"), "lookup('env' ", "x"),
+    "jinja-lookups": ((*DEFAULT, "jinja"), "lookup('env' ", "x"),
+    "jinja-lookups-and-empty-defaults": ((*DEFAULT, "jinja"), "lookup('env' ${a:-} ", "x"),
+    "links": (LINK, "](a:1](b#L1", "x)"),
+    "links-with-a-scheme": (LINK, "](a://b:1](c://d#L1", "x)"),
+}
+
+
+@pytest.mark.parametrize("name", REPEATED)
+def test_a_repeated_token_scans_a_line_once(tmp_path, name):
+    source, token, end = REPEATED[name]
+    code, rows, elapsed = lines_hit(tmp_path, enforcer(*source), token * 20000 + end + "\n")
+    assert code == 1
+    assert rows == []
+    assert elapsed < BUDGET
+
+
+@pytest.mark.parametrize(("kind", "start", "end"), [("dockerfile", "ARG A=", "''x"), ("make", "A ?=", "")])
+def test_blanks_before_a_value_are_read_once(tmp_path, kind, start, end):
+    pattern = enforcer(*DEFAULT, kind)
+    code, rows, elapsed = lines_hit(tmp_path, pattern, f"{start}{' ' * 200000}{end}\n{start}b\n{start} \n")
+    assert code == 0
+    assert rows == ([1, 2] if end else [2])
+    assert elapsed < BUDGET
+
+
+HITS = {
+    "dockerfile": ("ARG A=1\nARG A=\nARG A=''\nARG A=none \nARG A=''x\nENV A=${B:-1}\n", [1, 5, 6]),
+    "make": ("A ?= 1\nA ?=\nA ?= # b\nA ?=1\nA := ${B:-1}\nA ?=none\n", [1, 4, 5]),
+    "yaml": (
+        "a: ${b:-c}\n${b:-c}: a\n\"a # ${b:-c}\": d\n\"a # b\": ${c:-d}\na: b # ${c:-d}\na: ${b:-}\n"
+        "a: \"{{ b | default('c') }}\"\na: \"{{ b | default('') }}\"\na: \"{{ lookup('env', 'B') | default('') }}\"\n"
+        "a: \"{{ lookup('env', 'B') }}\" # default(\na: [b, \"c # ${d:-e}\"]\na: \"{{ lookup('env', 'B') ~ lookup('env', 'C') | default('') }}\"\n",
+        [1, 2, 3, 4, 7, 9, 11, 12],
+    ),
+    "jinja": (
+        "{{ b | default('c') }}\n{{ b | default('') }}\n{{ lookup('env', 'B') | default('') }}\n{{ lookup('env', 'B') }}{{ c | default('') }}\n"
+        "{{ lookup('env', 'B') ~ lookup('env', 'C') | default('') }}\n{# {{ b | default('c') }} #}\n",
+        [1, 3, 5],
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", HITS)
+def test_default_values_keep_their_hits(tmp_path, kind):
+    text, expected = HITS[kind]
+    _code, rows, _elapsed = lines_hit(tmp_path, enforcer(*DEFAULT, kind), text)
+    assert rows == expected
+
+
+def test_line_references_keep_their_hits(tmp_path):
+    text = "[a](b.py#L3)\n[a](b.py:3)\n[a](https://b.org:3)\n[a](https://b.org/c#L3)\n[a](b.py#L3 c)\n[a](https://b](c:3)\n[a](b.py#Lx)\n"
+    code, rows, _elapsed = lines_hit(tmp_path, enforcer(*LINK), text)
+    assert code == 0
+    assert rows == [1, 2, 4, 6]
