@@ -64,6 +64,15 @@ def test_without_threads_the_hungriest_tool_fits_the_budget_at_most_the_cores(re
     assert thread_cap(requested, ESTIMATES, budget, cores) == expected
 
 
+def test_a_pinned_check_takes_at_most_the_cores_it_was_granted(monkeypatch):
+    monkeypatch.setattr(memory, "memory_budget", lambda _share: 100_000)
+    monkeypatch.setattr(memory.os, "cpu_count", lambda: 20)
+    monkeypatch.setattr(memory.os, "sched_getaffinity", lambda _pid: {2, 3, 7})
+    assert memory.sized(None, DATA.tools, 0.5) == 3
+    monkeypatch.delattr(memory.os, "sched_getaffinity")
+    assert memory.sized(None, DATA.tools, 0.5) == 20
+
+
 def test_the_budget_is_a_share_of_the_tightest_cgroup_room_or_the_host(tmp_path, monkeypatch):
     meminfo = tmp_path / "meminfo"
     meminfo.write_text("MemTotal: 33554432 kB\nMemAvailable: 8388608 kB\n", encoding="ascii")
@@ -94,7 +103,7 @@ def test_scancode_starts_only_processes_that_get_enough_files_on_a_64_gb_host(tm
     meminfo.write_text(f"MemTotal: {64 << 20} kB\nMemAvailable: {60 << 20} kB\n", encoding="ascii")
     monkeypatch.setattr(memory, "MEMINFO", meminfo)
     monkeypatch.setattr(memory, "CGROUPS", tmp_path / "missing")
-    monkeypatch.setattr(memory.os, "cpu_count", lambda: 20)
+    monkeypatch.setattr(memory.os, "sched_getaffinity", lambda _pid: set(range(20)))
     monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
     threads = memory.sized(None, DATA.tools, 0.5)
     assert threads > 3
