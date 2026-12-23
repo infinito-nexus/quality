@@ -1,24 +1,18 @@
 import ast
 import json
 import posixpath
-import re
 
 from quality import QualityError
 from quality.adapters.base import Command, all_files, known_path, relative
 from quality.gate import code_hit
+from quality.generic.reexports import MODULE_SUFFIXES, UNPARSED, Modules
 from quality.ruledata import require
 
 NOTEBOOK_SUFFIX = ".ipynb"
-MODULE_SUFFIXES = (".py", ".pyi", ".pyw")
 PYTHON_SUFFIXES = (*MODULE_SUFFIXES, NOTEBOOK_SUFFIX)
 SOURCE_ROOTS = ("", "src/")
 PACKAGE_MARKERS = ("__init__.py", "__init__.pyi")
 UNUSED_IMPORT = "F401"
-PACKAGE_STEM = "/__init__"
-SOURCE_FOLDER = "src"
-COMMENT_OR_CONTINUATION = re.compile(r"#[^\n]*|\\\r?\n")
-FROM_IMPORT = re.compile(r"(?m)^[ \t]*from[ \t]+(?=[.\w])(\.*)((?:\w[\w.]*)?)[ \t]+import\b[ \t]*(\([^()]*\)|[^\n;(]*)")
-UNPARSED = (SyntaxError, ValueError, RecursionError, MemoryError)
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -162,123 +156,6 @@ def code_index(bound: list) -> dict:
     return index
 
 
-def module_path(path: str) -> str:
-    """
-    Args:
-        path: A Python file.
-
-    Returns:
-        Its path without the suffix, for a package marker its folder, with a
-        leading slash.
-    """
-    return f"/{posixpath.splitext(path)[0]}".removesuffix(PACKAGE_STEM)
-
-
-def import_targets(folder: str, dots: str, name: str) -> list:
-    """
-    Args:
-        folder: Folder of the importing file with a leading slash, "" for the
-            root.
-        dots: The leading dots of the module.
-        name: The module after its dots.
-
-    Returns:
-        Every module_path() the import can mean: for a relative import the
-        one it counts to, for an absolute one its name below each folder on
-        the way to the importing file and below the `src` in it.
-    """
-    parts = folder.split("/")
-    tail = [part for part in name.split(".") if part]
-    if dots:
-        return ["/".join([*parts[: max(len(parts) - len(dots) + 1, 0)], *tail])]
-    above = [parts[:count] for count in range(1, len(parts) + 1)]
-    return ["/".join([*place, *root, *tail]) for place in above for root in ([], [SOURCE_FOLDER])]
-
-
-def named_imports(data: bytes) -> list:
-    """
-    Args:
-        data: Content of a Python file.
-
-    Returns:
-        The leading dots, the module and the list of names of each
-        `from module import names`.
-    """
-    source = COMMENT_OR_CONTINUATION.sub("", data.decode("utf-8", "replace"))
-    return [
-        (dots, module, [name.split()[0] for name in names.strip("()").split(",") if name.strip()])
-        for dots, module, names in FROM_IMPORT.findall(source)
-    ]
-
-
-def passed_on(snapshot) -> set:
-    """
-    Args:
-        snapshot: Snapshot ruff ran in.
-
-    Returns:
-        The module_path() and the name of everything a Python file of the
-        snapshot imports by name from another one.
-    """
-    paths = [path for path in snapshot.paths() if path.endswith(MODULE_SUFFIXES)]
-    modules = {module_path(path) for path in paths}
-    snapshot.export(paths)
-    found = set()
-    for path in paths:
-        folder = posixpath.dirname(f"/{path}").rstrip("/")
-        for dots, module, names in named_imports(snapshot.data(path)):
-            targets = modules.intersection(import_targets(folder, dots, module)) - {module_path(path)}
-            found.update((target, name) for target in targets for name in names)
-    return found
-
-
-def bound_name(item: dict, path: str, snapshot) -> str:
-    """
-    Args:
-        item: One F401 violation of ruff.
-        path: Its file.
-        snapshot: Snapshot ruff ran in.
-
-    Returns:
-        The name the import binds, which the violation points at.
-    """
-    line = snapshot.lines(path)[item["location"]["row"] - 1]
-    return line[item["location"]["column"] - 1 : item["end_location"]["column"] - 1].split(".")[0]
-
-
-def package_part(item: dict, path: str) -> bool:
-    """
-    Args:
-        item: One F401 violation of ruff.
-        path: Its file.
-
-    Returns:
-        Whether a package marker imports by a relative path or from its own
-        package, which offers the name to the outside.
-    """
-    folder, marker = posixpath.split(path)
-    if marker not in PACKAGE_MARKERS:
-        return False
-    parts = folder.split("/")
-    own = [f"`{'.'.join(parts[start:])}." for start in range(len(parts))]
-    return item["message"].startswith(("`.", *own))
-
-
-def offered(item: dict, taken: set, snapshot) -> bool:
-    """
-    Args:
-        item: One F401 violation of ruff.
-        taken: The passed_on() of the snapshot.
-        snapshot: Snapshot ruff ran in.
-
-    Returns:
-        Whether another file imports the name from there or a package marker
-        offers it.
-    """
-    path = known_path(relative(item["filename"], snapshot.root), snapshot)
-    return package_part(item, path) or (module_path(path), bound_name(item, path, snapshot)) in taken
-
-
 def reexported(violations: list, snapshot) -> list:
     """
     Args:
@@ -286,14 +163,21 @@ def reexported(violations: list, snapshot) -> list:
         snapshot: Snapshot ruff ran in.
 
     Returns:
-        The violations without each unused import that is offered().
+        The violations without each unused import whose name another file
+        imports from there or a package marker offers.
     """
-    unused = [item for item in violations if item["code"] == UNUSED_IMPORT and not item["filename"].endswith(NOTEBOOK_SUFFIX)]
-    if not unused:
+    if all(item["code"] != UNUSED_IMPORT for item in violations):
         return violations
-    taken = passed_on(snapshot)
-    dropped = {id(item) for item in unused if offered(item, taken, snapshot)}
-    return [item for item in violations if id(item) not in dropped]
+    modules = Modules(snapshot)
+    taken = modules.passed_on()
+    kept = []
+    for item in violations:
+        path = known_path(relative(item["filename"], snapshot.root), snapshot)
+        end = item["end_location"]
+        judged = item["code"] == UNUSED_IMPORT and path.endswith(MODULE_SUFFIXES)
+        if not (judged and modules.offers(path, (end["row"], end["column"] - 1), taken)):
+            kept.append(item)
+    return kept
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:

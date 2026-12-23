@@ -78,6 +78,16 @@ utils:
         has:
           field: attribute
           regex: '^(?:get|getenv)$'
+  client-name:
+    kind: identifier
+    regex: '^(?:\w*_)?(?:client|http|requests|session)$'
+  http-client:
+    any:
+      - matches: client-name
+      - kind: attribute
+        has:
+          field: attribute
+          matches: client-name
   request-base:
     kind: string
     regex: '^[fFrR]{0,2}["'']https?://'
@@ -85,6 +95,15 @@ utils:
       kind: string
       regex: '^[fFrR]{0,2}["'']/'
       stopBy: end
+    inside:
+      kind: argument_list
+      inside:
+        kind: call
+        has:
+          field: function
+          has:
+            field: object
+            matches: http-client
   class-name:
     kind: identifier
     regex: '^[A-Z]\w*[a-z]\w*$'
@@ -106,6 +125,8 @@ utils:
           field: attribute
           matches: session-name
   primary-key:
+    not:
+      kind: string
     follows:
       matches: model-class
       stopBy: end
@@ -121,20 +142,21 @@ utils:
   parser-option:
     kind: string
     inside:
-      stopBy:
-        kind: block
-      kind: block
+      kind: argument_list
       inside:
-        kind: if_statement
-        has:
-          field: condition
-          kind: call
-          has:
-            field: function
-            kind: attribute
-            has:
-              field: attribute
-              regex: '^has_option$'
+        all:
+          - pattern: $PARSER.get($SECTION, $OPTION)
+          - inside:
+              stopBy:
+                kind: block
+              kind: block
+              inside:
+                any:
+                  - kind: if_statement
+                  - kind: elif_clause
+                has:
+                  field: condition
+                  pattern: $PARSER.has_option($SECTION, $OPTION)
   second-of-two:
     matches: positional
     all:

@@ -11,14 +11,26 @@ UNUSED_VARIABLE = 2034
 UNUSED_FUNCTION = 2329
 VARIABLE = re.compile(r"\w+")
 FUNCTION = re.compile(r"(?:function[ \t]+)?(\w+)[ \t]*[({]")
-WHOLE_LINE_COMMENT = re.compile(r"(?m)^[ \t]*#.*$")
-USED_NAME = re.compile(r"(?<!function )\b[A-Za-z_]\w*\b(?![ \t]*\([ \t]*\)|\+?=(?!=))")
+COMMENT = re.compile(r"(?m)(?:^|[ \t])#.*$")
+READ_VARIABLE = re.compile(r"\$\{?[#!]?([A-Za-z_]\w*)")
+ARITHMETIC = re.compile(r"\(\(([^()\n]*)\)\)")
+DECLARED = re.compile(r"\b(?:declare|local|typeset)[ \t]([^\n;&|]*)")
+FUNCTION_END = re.compile(r"(?m)^\}")
+CALLED = re.compile(
+    r"(?m)(?:^|[;&|()`]|(?<!\$)\{)[ \t]*"
+    r"(?:(?:!|command|do|elif|else|exec|if|then|time|trap|until|while)[ \t]+)*"
+    r"(?:\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|[^ \t\n\"';&|()`]*)[ \t]+)*"
+    r"([A-Za-z_]\w*)\b(?![ \t]*\([ \t]*\)|=)"
+)
 SINGLE_QUOTED = 2016
 BACKTICK_COMMAND = 2006
+SUBSTITUTION = re.compile(rb"(?m)^[^#'\n]*\$\((?!\()")
 EXPANSION = re.compile(r"\$[\w{(@*#?!$-]")
 SHELL_CODE = re.compile(
-    r"&&|\|\||;;|;[ \t]*(?:then|do|exit)\b|\[[ \t]+(?:![ \t]+)?(?:-[a-z][ \t]|\"[^\"\n]*\"[ \t]+(?:[=<>]|!=|-[a-z]{2}[ \t]))"
-    r"|(?m:^)[ \t]*(?:export[ \t]+\w+=|(?:echo|eval|exec|exit|printf|\\?\.)[ \t]+[\"$-]|:[ \t]*>)"
+    r"\[[ \t]+(?:![ \t]+)?(?:-[a-z][ \t]+[\"$]|\"[^\"\n]*\"[ \t]+(?:[=<>]|!=|-[a-z]{2}[ \t]))[^\[\]\n]*\]"
+    r"|[ \t];;(?:[ \t]|$)"
+    r"|(?m:^)[ \t]*(?:if|for|until|while)[ \t][^\n]*;[ \t]*(?:do|then)\b"
+    r"|(?m:^)[ \t]*(?:export[ \t]+\w+=\"|(?:echo|eval|exec|exit|printf|\\?\.)[ \t]+[\"-]|:[ \t]*>)"
 )
 
 
@@ -53,9 +65,9 @@ class Sourced:
             if found and item["file"] in self.libraries:
                 self.libraries[item["file"]] |= self.places(item["file"], found[1])
         for library in set().union(*self.libraries.values()):
-            script = snapshot.data(library).decode("utf-8", "replace")
-            for name in USED_NAME.findall(WHOLE_LINE_COMMENT.sub("", script)):
-                self.users.setdefault(name, set()).add(library)
+            script = COMMENT.sub("", snapshot.data(library).decode("utf-8", "replace"))
+            for use in used_names(script):
+                self.users.setdefault(use, set()).add(library)
 
     def places(self, script: str, name: str) -> set:
         """
@@ -65,10 +77,12 @@ class Sourced:
 
         Returns:
             The files of the snapshot it can mean, seen from the folder of the
-            script and from the root.
+            script and from the root; a link is none, since its content is its
+            target's path.
         """
         beside = posixpath.join(posixpath.dirname(script), name)
-        return {posixpath.normpath(place) for place in (beside, name)} & self.snapshot.files.keys()
+        places = {posixpath.normpath(place) for place in (beside, name)}
+        return {place for place in places if place in self.snapshot.files and place not in self.snapshot.links}
 
     def uses(self, item: dict) -> bool:
         """
@@ -79,7 +93,7 @@ class Sourced:
             Whether it calls a name unused that a script the file sources
             uses, which shellcheck did not read.
         """
-        users = self.users.get(self.unused_name(item))
+        users = self.users.get((item["code"], self.unused_name(item)))
         return users is not None and not users.isdisjoint(self.libraries[item["file"]])
 
     def unused_name(self, item: dict) -> str | None:
@@ -91,6 +105,23 @@ class Sourced:
             found = FUNCTION.match(line, item["column"] - 1)
             return found and found[1]
         return None
+
+
+def used_names(script: str) -> set:
+    """
+    Args:
+        script: A shell script without its comments.
+
+    Returns:
+        UNUSED_VARIABLE with each variable it reads outside a function that
+        declares it, and UNUSED_FUNCTION with each name it calls as a command.
+    """
+    read = set()
+    for function in FUNCTION_END.split(script):
+        declared = set(VARIABLE.findall(" ".join(DECLARED.findall(function))))
+        counted = VARIABLE.findall(" ".join(ARITHMETIC.findall(function)))
+        read |= {*READ_VARIABLE.findall(function), *counted} - declared
+    return {(UNUSED_VARIABLE, name) for name in read} | {(UNUSED_FUNCTION, name) for name in CALLED.findall(script)}
 
 
 def quoted_text(item: dict, snapshot) -> str:
@@ -120,7 +151,7 @@ def dollar_scripts(comments: list, snapshot) -> set:
     """
     backticks = {item["file"] for item in comments if item["code"] == BACKTICK_COMMAND}
     quoting = {item["file"] for item in comments if item["code"] == SINGLE_QUOTED}
-    return {path for path in quoting - backticks if b"$(" in snapshot.data(path)}
+    return {path for path in quoting - backticks if SUBSTITUTION.search(snapshot.data(path))}
 
 
 def written_out(item: dict, dollars: set, snapshot) -> bool:

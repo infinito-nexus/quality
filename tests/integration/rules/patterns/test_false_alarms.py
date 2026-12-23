@@ -32,11 +32,27 @@ def test_a_name_the_sourced_script_uses_is_not_reported_unused(target, source):
     assert hits(target, SHELL_LINT, files) == []
 
 
-def test_a_name_the_sourced_script_only_defines_or_mentions_is_reported_unused(target):
-    library = LIBRARY + "greet() { echo hello; }\ncolour=red\nexport colour\n"
-    script = "#!/bin/bash\n. ../lib/tool.sh\ngreet() { echo hi; }\nMODES=many\ninstall\nexit 0\n"
-    found = hits(target, SHELL_LINT, {"lib/tool.sh": library, "check/run.sh": script})
-    assert found == [("check/run.sh", 3), ("check/run.sh", 4)]
+MENTIONS = {
+    "message": 'echo "cannot read mode"',
+    "option": "build --mode fast",
+    "comment": "echo ready # sets the $mode",
+    "assignment": "mode=slow",
+    "own-local": 'show() {\n  local mode=$1\n  echo "$mode"\n}',
+}
+
+
+@pytest.mark.parametrize("name", sorted(MENTIONS))
+def test_a_variable_the_sourced_script_does_not_read_is_reported_unused(target, name):
+    library = f"#!/bin/bash\n{MENTIONS[name]}\n"
+    script = "#!/bin/bash\n. ../lib/tool.sh\nmode=fast\n"
+    assert ("check/run.sh", 3) in hits(target, SHELL_LINT, {"lib/tool.sh": library, "check/run.sh": script})
+
+
+@pytest.mark.parametrize("line", ['echo "greet done"', "greet() { echo hello; }", "echo ready # greet"])
+def test_a_function_the_sourced_script_does_not_call_is_reported_unused(target, line):
+    script = "#!/bin/bash\n. ../lib/tool.sh\ngreet() { echo hi; }\nexit 0\n"
+    found = hits(target, SHELL_LINT, {"lib/tool.sh": f"#!/bin/bash\n{line}\n", "check/run.sh": script})
+    assert found == [("check/run.sh", 3)]
 
 
 @pytest.mark.parametrize("source", ["./missing.sh", '"$1"', "/etc/os-release"])
@@ -57,6 +73,12 @@ FORGOTTEN = {
     "json-list": """name=$1\necho '{"names": [ "$name" ]}'\n""",
     "assignment": "name=$1\necho 'NAME=$name'\n",
     "substitution": "echo 'built on $(date)'\n",
+    "usage": "echo 'Usage: $0 [ -v ] FILE'\n",
+    "empty-column": "name=$1\necho '$name;;$name'\n",
+    "sentence": "name=$1\necho 'Backup of $name done; then restart; do not wait; exit'\n",
+    "status": "code=$1\necho 'exit $code'\n",
+    "remote-command": "folder=$1\nsu - deploy -c 'cd $folder && make'; echo 'at $folder'\n",
+    "arithmetic": """n=$((1 + 2))\necho 'built on `date`' "$n"\n""",
     "backticks": "echo 'built on `date`'\n",
     "backtick-script": "day=`date`\necho 'built on `date`' \"$day\" \"$(id)\"\n",
 }
@@ -105,6 +127,8 @@ LOOKUPS = (
     "owner = self.db.get(models.Owner, 7)\n"
     'if parser.has_option("mail", "sender"):\n'
     '    sender = parser.get("mail", "sender")\n'
+    'elif parser.has_option("mail", "robot"):\n'
+    '    sender = parser.get("mail", "robot")\n'
 )
 MAPPINGS = (
     'link = settings.get("link", "https://shop.example")\n'
@@ -112,6 +136,9 @@ MAPPINGS = (
     "handler = handlers.get(Owner, fallback)\n"
     'mode = parser.get("mode", "fast")\n'
     'page = pages.get("/start", "home")\n'
+    'link = redirects.get("/start", "https://shop.example/")\n'
+    'theme = session.get(Keys.Theme, "light")\n'
+    'if parser.has_option("mail", "sender"):\n    host = os.environ.get("MAIL_HOST", "localhost")\n'
 )
 
 
@@ -121,8 +148,8 @@ def test_a_get_that_reads_no_mapping_has_no_default_value(target):
 
 def test_a_get_that_reads_a_mapping_reports_its_default_value(target):
     found = hits(target, DEFAULT_VALUE, {"app.py": LOOKUPS + MAPPINGS})
-    first = LOOKUPS.count("\n") + 1
-    assert found == [("app.py", row) for row in range(first, first + MAPPINGS.count("\n"))]
+    rows = [row for row, line in enumerate((LOOKUPS + MAPPINGS).split("\n"), 1) if row > LOOKUPS.count("\n") and ".get(" in line]
+    assert found == [("app.py", row) for row in rows]
 
 
 PASSING_ON = {
@@ -149,3 +176,27 @@ def test_an_import_nobody_takes_from_there_is_reported(target):
     }
     found = hits(target, UNUSED_IMPORT, PASSING_ON | leftovers)
     assert found == [("src/shop/__init__.py", 1), ("src/shop/portable.py", 1), ("tools/portable.py", 1)]
+
+
+UNOFFERED = {
+    "wrapper-package": {"app/__init__.py": "", "app/logging/__init__.py": "from logging import Handler\n"},
+    "wrapper-module": {
+        "app/__init__.py": "",
+        "app/typing.py": "from typing import Any\n",
+        "app/order.py": "from typing import Any\n\nprint(Any)\n",
+    },
+    "inside-a-function": {"shop/__init__.py": "def start():\n    from .routes import helper\n", "shop/routes.py": "helper = 1\n"},
+    "from-the-parent": {"shop/__init__.py": "", "shop/pay/__init__.py": "from ..tools import helper\n", "shop/tools.py": "helper = 1\n"},
+}
+
+
+@pytest.mark.parametrize("name", sorted(UNOFFERED))
+def test_an_import_that_offers_nothing_is_reported(target, name):
+    assert len(hits(target, UNUSED_IMPORT, UNOFFERED[name])) == 1
+
+
+@pytest.mark.parametrize("text", ['"""a\rb"""\nfrom json import load\n', "import os\r\r\nfrom json import load\r\r\n"])
+def test_an_unused_import_behind_a_stray_carriage_return_is_reported(target, text):
+    (target.path / "app.py").write_bytes(text.encode())
+    found = hits(target, UNUSED_IMPORT, {"other.py": "from app import dump\n\nprint(dump)\n"})
+    assert {path for path, _line in found} == {"app.py"}

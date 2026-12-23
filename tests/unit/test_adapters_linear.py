@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from quality.adapters import ruff, shellcheck
+from quality.generic import reexports
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 RULE = SimpleNamespace(id="fixture", file_level=False)
@@ -15,6 +16,7 @@ COMMAND = SimpleNamespace(bound=[SimpleNamespace(binding=SimpleNamespace(rule=RU
 class Files:
     def __init__(self, contents: dict):
         self.files = contents
+        self.links = set()
         self.split = {path: text.split("\n") for path, text in contents.items()}
 
     def data(self, path: str) -> bytes:
@@ -85,8 +87,10 @@ def test_unused_names_beside_a_sourced_script_are_judged_in_linear_time():
         (20000, lambda size: ["'$name" + "[ ! " * size + "x'"]),
         (20000, lambda size: ["'$name" + '[ "' * size + "x'"]),
         (20000, lambda size: ["'$name" + '[ "a"' + " " * size + "x'"]),
+        (20000, lambda size: ["'$name" + "[ -f $a " * size + "x'"]),
+        (20000, lambda size: ["'if $name" + "; " * size + "x'"]),
     ],
-    ids=["many", "blanks", "brackets", "quotes", "operands"],
+    ids=["many", "blanks", "brackets", "quotes", "operands", "tests", "statements"],
 )
 def test_single_quoted_texts_are_judged_in_linear_time(size, texts):
     assert len(shellcheck.parse(quoting(texts(1))[0], COMMAND, quoting(texts(1))[1])) == 1
@@ -104,16 +108,11 @@ def passing_on(size: int) -> tuple:
         The violations of ruff and the files.
     """
     contents = {f"pkg/user_{row}.py": f"from pkg.names import (  # note\n    name_{row},\n)\n" for row in range(size)}
-    contents["pkg/names.py"] = "".join(f"from far import name_{row}\n" for row in range(size))
+    lines = [f"from far import name_{row}" for row in range(size)]
+    contents["pkg/names.py"] = "\n".join(lines)
     found = [
-        {
-            "code": "F401",
-            "filename": "/root/pkg/names.py",
-            "message": "`far.name` imported but unused",
-            "location": {"row": row + 1, "column": 17},
-            "end_location": {"row": row + 1, "column": 22 + len(str(row))},
-        }
-        for row in range(size)
+        {"code": "F401", "filename": "/root/pkg/names.py", "end_location": {"row": row, "column": len(line) + 1}}
+        for row, line in enumerate(lines, 1)
     ]
     files = Files(contents)
     files.root = Path("/root")
@@ -137,4 +136,30 @@ def test_reexported_names_are_found_in_linear_time():
     ids=["dots", "parentheses", "continuations", "blanks", "words"],
 )
 def test_an_import_that_never_ends_is_read_in_linear_time(build):
-    assert min(slowdowns(ruff.named_imports, 20000, lambda size: build(size).encode())) < SLOWDOWN_LIMIT
+    assert min(slowdowns(reexports.named_imports, 20000, lambda size: build(size).encode())) < SLOWDOWN_LIMIT
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda size: "(a=" * size,
+        lambda size: "(a=\"" * size,
+        lambda size: "a=b " * size,
+        lambda size: "if " * size,
+        lambda size: "((a" * size,
+        lambda size: "local a=$a " * size,
+        lambda size: "}\n" * size,
+        lambda size: "f" * size + ";" + " " * size + "#",
+    ],
+    ids=["assignments", "quotes", "environment", "keywords", "arithmetic", "locals", "ends", "words"],
+)
+def test_the_names_a_script_uses_are_read_in_linear_time(build):
+    assert min(slowdowns(shellcheck.used_names, 20000, build)) < SLOWDOWN_LIMIT
+
+
+def test_an_import_deep_in_the_tree_is_resolved_in_linear_time():
+    def deep(size: int) -> reexports.Modules:
+        folder = "/".join(["a"] * 40)
+        return reexports.Modules(Files({f"{folder}/m{row}.py": f"from a.b{row} import c\n" for row in range(size)}))
+
+    assert min(slowdowns(reexports.Modules.passed_on, 200, deep)) < SLOWDOWN_LIMIT
