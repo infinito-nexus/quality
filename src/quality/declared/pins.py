@@ -12,6 +12,7 @@ COMPOSE = "compose"
 CONTAINER = "workflow-container"
 USES = "workflow-uses"
 DECLARED = "declared"
+UPDATED = "declared-updated"
 DOCKERFILE_KIND = "dockerfile"
 WORKFLOW_KIND = "workflow"
 SCRATCH = "scratch"
@@ -42,8 +43,9 @@ class Pin:
     Args:
         path: File holding the pin, relative to the repository root.
         line: Line of the pinned value.
-        origin: dockerfile, compose, workflow-container, workflow-uses, or
-            declared for a key .quality/pins.yml names.
+        origin: dockerfile, compose, workflow-container, workflow-uses,
+            declared for a key .quality/pins.yml names, or declared-updated
+            with a key of the source's `updater` beside it.
         name: The image or action, or None for a declared version alone.
         version: Its tag or ref, or None when the reference names none.
         digest: The digest after an image's `@`, or None.
@@ -405,12 +407,10 @@ def keyed_pins(patterns: dict, scanned: Scanned) -> list:
     return found
 
 
-def declared_pins(source: pinfile.Source, scanned: Scanned) -> list:
-    return [
-        pin
-        for _keys, node in yaml_nodes(scanned, ())
-        if isinstance(node, yaml.MappingNode) and (pin := declared_pin(source, scanned, dict(children(node)))) is not None
-    ]
+def declared_pins(sources: list, scanned: Scanned) -> list:
+    held = [dict(children(node)) for _keys, node in yaml_nodes(scanned, ()) if isinstance(node, yaml.MappingNode)]
+    found = [declared_pin(source, scanned, values) for values in held for source in sources]
+    return [pin for pin in found if pin is not None]
 
 
 def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin | None:
@@ -421,9 +421,9 @@ def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin 
         values: Key to value node of one mapping of that file.
 
     Returns:
-        The pin of the mapping's image and version values, on the version's
-        line, or None when it holds neither key or one of them holds no
-        literal. A version key wins over a tag in the image value.
+        The pin on the version's line, a version key before a tag in the
+        image, or None when the mapping holds neither key, a value is no
+        literal, or the source's version key is missing and so is a tag.
     """
     present = [key for key in (source.image, source.version) if key in values]
     literal = {key: scalar_value(scanned, values[key]) for key in present}
@@ -432,8 +432,11 @@ def declared_pin(source: pinfile.Source, scanned: Scanned, values: dict) -> Pin 
     image = literal.get(source.image)
     version = literal.get(source.version)
     name, tag, digest = (None, None, None) if image is None else image_parts(image)
+    if source.version is not None and (version, tag, digest) == (None, None, None):
+        return None
     anchor = values[source.version if source.version in values else source.image]
-    return scanned.pin(anchor.start_mark.line + 1, DECLARED, (name, tag if version is None else version, digest))
+    origin = DECLARED if values.keys().isdisjoint(source.updater) else UPDATED
+    return scanned.pin(anchor.start_mark.line + 1, origin, (name, tag if version is None else version, digest))
 
 
 def finders(snapshot, path: str, sources: tuple) -> list:
@@ -455,7 +458,8 @@ def finders(snapshot, path: str, sources: tuple) -> list:
         found.append(partial(keyed_pins, WORKFLOW_KEYS))
     if COMPOSE_NAME.fullmatch(snapshot.kind_map.layers(path)[-1].name):
         found.append(partial(keyed_pins, COMPOSE_KEYS))
-    return found + [partial(declared_pins, source) for source in sources if source.files.match_file(path)]
+    naming = [source for source in sources if source.files.match_file(path)]
+    return [*found, partial(declared_pins, naming)] if naming else found
 
 
 def scanned_file(snapshot, path: str, waiver: re.Pattern | None) -> Scanned | None:

@@ -67,6 +67,11 @@ def test_a_declared_source_puts_its_pins_under_the_version_rules(target):
     assert found(target, "version.image-pin-class", {SERVICES: services, PINS_FILE: PINS_TEXT}) == [(SERVICES, 3)]
 
 
+def test_an_image_without_the_version_key_of_its_source_pins_nothing(target):
+    services = "app:\n  image: python\n  version: \"3.12\"\n  update:\n    image: python\nold:\n  image: python:latest\n"
+    assert found(target, "version.image-pin-class", {SERVICES: services, PINS_FILE: PINS_TEXT}) == [(SERVICES, 7)]
+
+
 def test_without_a_pins_file_only_built_in_discovery_runs(target):
     services = "app:\n  image: python\n  version: latest\n"
     assert found(target, "version.image-pin-class", {SERVICES: services}) == []
@@ -127,6 +132,20 @@ def test_an_image_with_the_local_tag_is_neither_unpinned_nor_unwatched(target):
 def test_unwatched_pin_covers_workflow_actions_and_leaves_declared_pins_open(target):
     files = {WORKFLOW: USES_WORKFLOW, DEPENDABOT: dependabot(("github-actions", "directory: /")), SERVICES: "app:\n  image: python\n  version: \"3.12\"\n", PINS_FILE: PINS_TEXT}
     assert found(target, "version.unwatched-pin", files) == [(SERVICES, 3)]
+
+
+def test_a_moving_tag_is_no_frozen_pin(target):
+    files = {"Dockerfile": "FROM python:latest\n", "a/Dockerfile": "FROM python:3.12\n", DEPENDABOT: dependabot(("npm", "directory: /"))}
+    assert found(target, "version.unwatched-pin", files) == [("a/Dockerfile", 1)]
+
+
+def test_a_declared_pin_beside_a_key_of_its_updater_is_watched(target):
+    files = {
+        DEPENDABOT: dependabot(("npm", "directory: /")),
+        SERVICES: "app:\n  version: \"1.2\"\n  update: {type: npm}\nold:\n  version: \"1.2\"\n",
+        PINS_FILE: PINS_TEXT.replace("waiver:", "    updater: [update]\nwaiver:"),
+    }
+    assert found(target, "version.unwatched-pin", files) == [(SERVICES, 5)]
 
 
 def test_unwatched_pin_names_a_workflow_without_a_github_actions_update(target):

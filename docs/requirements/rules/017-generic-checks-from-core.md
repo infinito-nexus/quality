@@ -67,9 +67,9 @@ Every moved row is proved by one parity test that runs the old core test and the
 ### Sub-wave 1a: pins, SPOT, security
 
 - [x] `lint/docker/dockerfile/test_pip_no_version_pins.py` → `version.dockerfile-pip-pin`, scope widened beyond `roles/`.
-- [ ] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
-- [ ] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
-- [ ] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
+- [x] `external/update/docker/test_image_pin_policy.py` (pin class, offline) → `version.image-pin-class`.
+- [x] `lint/repository/test_version_pins_are_watched.py` → `version.unwatched-pin`.
+- [x] `lint/repository/test_docker_version_marker_placement.py` → `version.waiver-placement`.
 - [x] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
 - [x] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
 - [x] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.

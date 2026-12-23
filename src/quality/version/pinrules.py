@@ -10,6 +10,7 @@ from quality.declared.pins import (
     CONTAINER,
     DECLARED,
     DOCKERFILE,
+    UPDATED,
     USES,
     Pin,
     discover,
@@ -20,7 +21,7 @@ from quality.ruledata import require
 
 FLOATING = frozenset({"latest", "stable", "edge", "main", "master", "nightly", "lts", "current", "rolling"})
 ECOSYSTEMS = {DOCKERFILE: "docker", COMPOSE: "docker-compose", CONTAINER: "github-actions", USES: "github-actions"}
-IMAGE_ORIGINS = (DOCKERFILE, COMPOSE, CONTAINER, DECLARED)
+IMAGE_ORIGINS = (DOCKERFILE, COMPOSE, CONTAINER, DECLARED, UPDATED)
 DIGIT = re.compile(r"\d")
 
 
@@ -113,11 +114,12 @@ def watched(pin: Pin, found: dict) -> bool:
     Returns:
         Whether a Dependabot update of the pin's ecosystem covers the folder
         of its file; a workflow pin counts as covered by a github-actions
-        update of the root. A declared pin is never watched.
+        update of the root. A declared pin is watched only where a key of
+        its source's `updater` stands beside it.
     """
     ecosystem = ECOSYSTEMS.get(pin.origin)
     if ecosystem is None:
-        return False
+        return pin.origin == UPDATED
     folder = "" if pin.origin in (CONTAINER, USES) else posixpath.dirname(pin.path)
     return any(update.folders.holds(folder) for update in found.get(ecosystem, ()))
 
@@ -130,8 +132,10 @@ def unwatched_pin(item, snapshot) -> list:
 
     Returns:
         One finding per unwaived pin of a file of the run that no
-        Dependabot update covers. Without a dependabot.yml there is none:
-        repo.bots.missing-config reports the missing file.
+        Dependabot update covers. A tag that names no release moves by
+        itself and is left to version.image-pin-class. Without a
+        dependabot.yml there is none: repo.bots.missing-config reports the
+        missing file.
     """
     configs = [path for path in CONFIGS if path in snapshot.files]
     if not configs:
@@ -140,7 +144,7 @@ def unwatched_pin(item, snapshot) -> list:
     return [
         code_hit(item.binding.rule, pin.path, pin.line, pin.origin, snapshot)
         for pin in run_pins(item, snapshot)
-        if not watched(pin, found)
+        if pin_class(pin) is None and not watched(pin, found)
     ]
 
 
@@ -156,12 +160,13 @@ def misplaced_waivers(lines: list, pin_rows: set, marker: re.Pattern) -> list:
         directly above one, blank lines between them aside.
     """
     found = []
-    for index, text in enumerate(lines, start=1):
-        if marker.search(text) and index not in pin_rows:
-            below = next((number for number, line in enumerate(lines[index:], start=index + 1) if line.strip()), None)
-            if below not in pin_rows:
-                found.append(index)
-    return found
+    below = None
+    for index in range(len(lines), 0, -1):
+        text = lines[index - 1]
+        if marker.search(text) and pin_rows.isdisjoint((index, below)):
+            found.append(index)
+        below = index if text.strip() else below
+    return found[::-1]
 
 
 def waiver_placement(item, snapshot) -> list:

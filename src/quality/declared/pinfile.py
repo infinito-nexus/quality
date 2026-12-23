@@ -11,8 +11,9 @@ WAIVER = "waiver"
 FILES = "files"
 IMAGE = "image"
 VERSION = "version"
+UPDATER = "updater"
 TOP_KEYS = (SOURCES, WAIVER)
-SOURCE_KEYS = (FILES, IMAGE, VERSION)
+SOURCE_KEYS = (FILES, IMAGE, VERSION, UPDATER)
 
 
 @dataclass(frozen=True)
@@ -22,11 +23,14 @@ class Source:
         files: Gitignore-style spec of the files the source names.
         image: Key whose value names an image, or None.
         version: Key whose value holds the version, or None.
+        updater: Keys one of which stands beside a version that an updater
+            of the repository itself moves.
     """
 
     files: object
     image: str | None
     version: str | None
+    updater: tuple
 
 
 @dataclass(frozen=True)
@@ -62,8 +66,9 @@ def source(raw, where: str) -> Source:
         The entry.
 
     Raises:
-        QualityError: It is no mapping, holds another key, lacks `files` or
-            names neither `image` nor `version`.
+        QualityError: It is no mapping, holds another key, lacks `files`,
+            names neither `image` nor `version` or has an `updater` that is
+            no list of key names.
     """
     if not isinstance(raw, dict):
         raise fail(where, f"must be a mapping of {', '.join(SOURCE_KEYS)}")
@@ -75,7 +80,10 @@ def source(raw, where: str) -> Source:
     version = key_name(raw, VERSION, where)
     if image is None and version is None:
         raise fail(where, f"names neither {IMAGE} nor {VERSION}")
-    return Source(gitignore_spec(files), image, version)
+    updater = raw.get(UPDATER, [])
+    if not isinstance(updater, list) or not all(isinstance(item, str) and item for item in updater):
+        raise fail(f"{where}.{UPDATER}", "must be a list of key names")
+    return Source(gitignore_spec(files), image, version, tuple(updater))
 
 
 def waiver(value) -> re.Pattern | None:

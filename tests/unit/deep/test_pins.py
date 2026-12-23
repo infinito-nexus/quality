@@ -236,6 +236,7 @@ def test_the_waiver_also_marks_builtin_pins(tmp_path):
         "sources: [{files: [a.yml]}]\n",
         "sources: [{files: [a.yml], image: [x]}]\n",
         "sources: [{files: [a.yml], version: version, tag: tag}]\n",
+        "sources: [{files: [a.yml], version: version, updater: update}]\n",
         "sources: [{files: [a.yml], version: version}]\nwaiver: '['\n",
         "sources: [\n",
     ],

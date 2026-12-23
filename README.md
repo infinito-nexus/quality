@@ -147,13 +147,14 @@ javascript:
 
 ## Pins
 
-Pin discovery and `.quality/pins.yml` are the input of the `version.*` rules that sub-wave 1a of [requirement 017](docs/requirements/rules/017-generic-checks-from-core.md) adds (decision 3); no rule reads them yet, so `quality check` neither reads the file nor fails on it today. Discovery finds pins by itself: each `FROM` of a Dockerfile or Containerfile, `services.*.image` of a compose file (`compose.yml`, `docker-compose.*.yaml` and their templates), and `jobs.*.container` and the job and step `uses:` of a workflow. A value built from a variable or a Jinja tag pins nothing. A repository whose pins live elsewhere declares them in `.quality/pins.yml`: `sources` lists entries of `files` (globs in `.gitignore` syntax) and the keys of one mapping that hold the image, `image`, and its version, `version`, at least one of the two; `waiver`, optional, is the regex of the repository's own marker that keeps a pin as it is, matched on the pin's line or the nearest non-blank line above it. Discovery refuses a malformed file with an error naming the key:
+Pin discovery and `.quality/pins.yml` are the input of `version.image-pin-class`, `version.unwatched-pin` and `version.waiver-placement` ([requirement 017](docs/requirements/rules/017-generic-checks-from-core.md), decision 3). Discovery finds pins by itself: each `FROM` of a Dockerfile or Containerfile, `services.*.image` of a compose file (`compose.yml`, `docker-compose.*.yaml` and their templates), and `jobs.*.container` and the job and step `uses:` of a workflow. A value built from a variable or a Jinja tag pins nothing. A repository whose pins live elsewhere declares them in `.quality/pins.yml`: `sources` lists entries of `files` (globs in `.gitignore` syntax) and the keys of one mapping that hold the image, `image`, and its version, `version`, at least one of the two, and with both of them a mapping that names only an image without a tag pins nothing; `updater`, optional, lists keys one of which stands beside a version that the repository's own updater moves, so `version.unwatched-pin` counts it as watched; `waiver`, optional, is the regex of the repository's own marker that keeps a pin as it is, matched on the pin's line or the nearest non-blank line above it. Discovery refuses a malformed file with an error naming the key:
 
 ```yaml
 sources:
   - files: [roles/*/meta/services.yml]
     image: image
     version: version
+    updater: [update]
 waiver: 'nocheck:\s*docker-version'
 ```
 
