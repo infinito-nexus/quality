@@ -138,3 +138,358 @@ rule:
           - has:
               stopBy: end
               matches: direct
+---
+id: test.value-pinning/rust
+language: rust
+severity: warning
+message: test compares a file of the repository with values written into the test; assert logic or an invariant instead
+utils:
+  filled:
+    kind: string_literal, raw_string_literal, char_literal, integer_literal, float_literal, boolean_literal
+    any:
+      - inside:
+          stopBy: end
+          any:
+            - kind: array_expression
+            - kind: token_tree
+              regex: '^[\[{]'
+      - not:
+          regex: '^(?:true|false|[bcr]*#*""#*|0(?:\.0*)?(?:_?[fiu]\w+)?)$'
+  computed:
+    kind: identifier, field_identifier, type_identifier, self
+    not:
+      regex: '^(?:Some|Ok|Err|String|Vec|HashMap|HashSet|BTreeMap|BTreeSet|from|vec|json|serde_json|to_string|to_owned|to_vec|into)$'
+  stated:
+    any:
+      - matches: filled
+      - has:
+          stopBy: end
+          matches: filled
+    not:
+      has:
+        stopBy: end
+        matches: computed
+  constant:
+    kind: identifier
+    pattern: $CONSTANT
+    any:
+      - inside:
+          stopBy: end
+          kind: function_item
+          has:
+            stopBy: end
+            kind: let_declaration
+            all: &stated
+              - has:
+                  pattern: $CONSTANT
+              - has:
+                  field: value
+                  matches: stated
+            not:
+              has:
+                kind: mutable_specifier
+      - regex: '^[A-Z][A-Z0-9_]*$'
+        inside:
+          stopBy: end
+          kind: source_file
+          has:
+            stopBy: end
+            kind: const_item, static_item
+            all: *stated
+  written:
+    any:
+      - matches: filled
+      - matches: constant
+      - has:
+          stopBy: end
+          any:
+            - matches: filled
+            - matches: constant
+  open:
+    any:
+      - all: &open
+          - matches: computed
+          - not:
+              matches: constant
+      - has:
+          stopBy: end
+          all: *open
+  path:
+    regex: '^\(?\s*(?:&\s*)?(?:(?:\w+::)*Path(?:Buf)?::(?:new|from)\(\s*)?(?:"[^/~"]|(?:concat!\(\s*)?env!\(\s*"CARGO_MANIFEST_DIR"\s*\))'
+    not:
+      regex: '(?i)["/](?:tests?|fixtures?|test[_-]?data|snapshots?|golden|samples?|examples?|target|te?mp)(?:/|"\s*\)\s*\.join)'
+  read:
+    any:
+      - regex: '^include_(?:str|bytes)$'
+        precedes:
+          stopBy: end
+          kind: token_tree
+          matches: path
+          regex: '^\(\s*(?:"\.\./|concat!)'
+      - regex: '^(?:(?:std::)?fs::)?read(?:_to_string|_dir)?$'
+        precedes:
+          regex: '^\('
+          any:
+            - matches: path
+            - has:
+                kind: identifier
+                pattern: $PATH
+                inside:
+                  stopBy: end
+                  kind: function_item
+                  has:
+                    stopBy: end
+                    kind: let_declaration
+                    all:
+                      - has:
+                          pattern: $PATH
+                      - has:
+                          field: value
+                          matches: path
+        not:
+          inside:
+            stopBy: end
+            kind: function_item
+            regex: '\bfs::(?:write|copy|rename|remove_file)\(|\bFile::create|(?i)temp_?dir|\.push\(\s*"(?:[^"]*/)?(?:tests?|fixtures?|test_?data|te?mp|target)["/]'
+  aside:
+    inside:
+      stopBy: end
+      any:
+        - kind: closure_expression
+        - kind: token_tree
+          regex: '^\(\s*(?:move\s*)?\|'
+  data-0:
+    any:
+      - matches: read
+      - kind: identifier
+        regex: '^[A-Z][A-Z0-9_]*$'
+        pattern: $READ
+        inside:
+          stopBy: end
+          kind: source_file
+          has:
+            stopBy: end
+            kind: const_item, static_item
+            all:
+              - has:
+                  field: name
+                  pattern: $READ
+              - has:
+                  stopBy: end
+                  matches: read
+  data-1:
+    kind: identifier
+    pattern: $DATA1
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        kind: let_declaration, let_condition
+        all:
+          - has:
+              field: pattern
+              any:
+                - pattern: $DATA1
+                - has:
+                    stopBy: end
+                    pattern: $DATA1
+          - has:
+              field: value
+              any:
+                - matches: data-0
+                - has:
+                    stopBy: end
+                    matches: data-0
+                    not:
+                      matches: aside
+  data-2:
+    kind: identifier
+    pattern: $DATA2
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        kind: let_declaration, let_condition
+        all:
+          - has:
+              field: pattern
+              any:
+                - pattern: $DATA2
+                - has:
+                    stopBy: end
+                    pattern: $DATA2
+          - has:
+              field: value
+              any:
+                - matches: data-1
+                - has:
+                    stopBy: end
+                    matches: data-1
+                    not:
+                      matches: aside
+  data-3:
+    kind: identifier
+    pattern: $DATA3
+    inside:
+      stopBy: end
+      kind: function_item
+      has:
+        stopBy: end
+        kind: let_declaration, let_condition
+        all:
+          - has:
+              field: pattern
+              any:
+                - pattern: $DATA3
+                - has:
+                    stopBy: end
+                    pattern: $DATA3
+          - has:
+              field: value
+              any:
+                - matches: data-2
+                - has:
+                    stopBy: end
+                    matches: data-2
+                    not:
+                      matches: aside
+  data:
+    any:
+      - matches: data-0
+      - matches: data-1
+      - matches: data-2
+      - matches: data-3
+    not:
+      matches: aside
+  holds-data:
+    any:
+      - matches: data
+      - has:
+          stopBy: end
+          matches: data
+  known:
+    any:
+      - regex: '^(?:Some|Ok|Err|from_(?:str|slice|reader|utf8|iter)|\w*load_from_str|parse\w*|load\w*|read|read_to_string|read_dir)$'
+      - regex: '^(?:include_str|include_bytes|vec|json|format|concat|env|panic|(?:debug_)?assert_eq)$'
+        precedes:
+          regex: '^!$'
+      - regex: '^(?:lines|r?split\w*|strip_(?:prefix|suffix)|trim\w*|chars|bytes|r?find|find_map|filter|filter_map|map|map_err|map_while|map_or|flat_map|flatten|and_then|ok|collect|len|count|get|pointer|keys|values|iter|into_iter|next|nth|last|first|skip|skip_while|take|take_while|rev|zip|enumerate|sum|max|min|any|all|position|cloned|copied|clone|sorted|unique|as_(?:str|bytes|array|object|bool|[iuf]64|ref|deref|slice|mapping|sequence|vec|hash|table|integer|float)|to_(?:string|owned|vec|str|string_lossy|(?:ascii_)?(?:lower|upper)case)|into(?:_owned|_string|_bytes|_keys|_values)?|unwrap(?:_or\w*)?|expect|is_\w+|contains\w*|starts_with|ends_with|concat|join|parse|replace|file_name|file_stem|path|display)$'
+        follows:
+          regex: '^\.$'
+      - follows:
+          regex: '^::$'
+          follows:
+            regex: '^(?:str|String|char|Value|Path|PathBuf|Vec|HashMap|HashSet|BTreeMap|BTreeSet)$'
+  foreign:
+    kind: identifier, field_identifier
+    any:
+      - any: &called
+          - precedes:
+              regex: '^[(!]'
+          - precedes:
+              regex: '^::$'
+              precedes:
+                regex: '^<'
+          - follows:
+              regex: '^(?:\(|::)$'
+            precedes:
+              regex: '^\)$'
+            inside:
+              follows:
+                regex: '(?s)(?:^|\.)\s*(?:map|filter_map|flat_map|and_then)$'
+      - nthChild:
+          position: 1
+          reverse: true
+        inside:
+          kind: field_expression, scoped_identifier
+          any: *called
+    not:
+      matches: known
+  pin:
+    kind: macro_invocation
+    all:
+      - has:
+          field: macro
+          regex: '^(?:\w+::)*(?:debug_)?assert_eq$'
+      - has:
+          kind: token_tree
+          has:
+            regex: '^,$'
+            not:
+              follows:
+                stopBy: end
+                regex: '^,$'
+            any:
+              - all:
+                  - follows:
+                      stopBy: end
+                      matches: written
+                  - not:
+                      follows:
+                        stopBy: end
+                        matches: open
+                  - precedes:
+                      stopBy: &comma
+                        regex: '^,$'
+                      matches: holds-data
+              - all:
+                  - precedes:
+                      stopBy: *comma
+                      matches: written
+                  - not:
+                      precedes:
+                        stopBy: *comma
+                        matches: open
+                  - follows:
+                      stopBy: end
+                      matches: holds-data
+      - not:
+          has:
+            stopBy: end
+            matches: foreign
+      - not:
+          inside:
+            stopBy: end
+            any:
+              - kind: closure_expression, while_expression
+              - kind: for_expression
+                has:
+                  field: value
+                  matches: holds-data
+rule:
+  kind: function_item
+  all:
+    - follows:
+        stopBy:
+          not:
+            kind: attribute_item, line_comment
+        kind: attribute_item
+        regex: '^#\[(?:\w+::)*test(?:\(.*\))?\]$'
+    - has:
+        field: name
+        pattern: $AT
+    - has:
+        stopBy: end
+        matches: pin
+    - not:
+        has:
+          stopBy: end
+          kind: let_declaration, assignment_expression
+          all:
+            - has:
+                stopBy: end
+                matches: data
+            - has:
+                stopBy: end
+                matches: foreign
+    - not:
+        has:
+          stopBy: end
+          kind: reference_expression
+          all:
+            - has:
+                kind: mutable_specifier
+            - has:
+                matches: data

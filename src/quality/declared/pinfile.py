@@ -11,8 +11,11 @@ WAIVER = "waiver"
 FILES = "files"
 IMAGE = "image"
 VERSION = "version"
+UPDATER = "updater"
+DECLARED = "declared"
+UPDATED = "declared-updated"
 TOP_KEYS = (SOURCES, WAIVER)
-SOURCE_KEYS = (FILES, IMAGE, VERSION)
+SOURCE_KEYS = (FILES, IMAGE, VERSION, UPDATER)
 
 
 @dataclass(frozen=True)
@@ -22,11 +25,24 @@ class Source:
         files: Gitignore-style spec of the files the source names.
         image: Key whose value names an image, or None.
         version: Key whose value holds the version, or None.
+        updater: Keys one of which stands beside a version that an updater
+            of the repository itself moves.
     """
 
     files: object
     image: str | None
     version: str | None
+    updater: tuple
+
+    def origin(self, values: dict) -> str:
+        """
+        Args:
+            values: The mapping that holds a pin of the source.
+
+        Returns:
+            UPDATED where a key of `updater` stands in it, else DECLARED.
+        """
+        return DECLARED if values.keys().isdisjoint(self.updater) else UPDATED
 
 
 @dataclass(frozen=True)
@@ -52,6 +68,10 @@ def key_name(raw: dict, key: str, where: str) -> str | None:
     return value
 
 
+def names(value) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+
+
 def source(raw, where: str) -> Source:
     """
     Args:
@@ -62,20 +82,24 @@ def source(raw, where: str) -> Source:
         The entry.
 
     Raises:
-        QualityError: It is no mapping, holds another key, lacks `files` or
-            names neither `image` nor `version`.
+        QualityError: It is no mapping, holds another key, lacks `files`,
+            names neither `image` nor `version` or has an `updater` that is
+            no list of key names.
     """
     if not isinstance(raw, dict):
         raise fail(where, f"must be a mapping of {', '.join(SOURCE_KEYS)}")
     known_keys(raw, SOURCE_KEYS, f"{PATH}: {where}")
     files = raw.get(FILES)
-    if not isinstance(files, list) or not files or not all(isinstance(item, str) and item for item in files):
+    if not files or not names(files):
         raise fail(f"{where}.{FILES}", "must be a non-empty list of globs")
     image = key_name(raw, IMAGE, where)
     version = key_name(raw, VERSION, where)
     if image is None and version is None:
         raise fail(where, f"names neither {IMAGE} nor {VERSION}")
-    return Source(gitignore_spec(files), image, version)
+    updater = raw.get(UPDATER, [])
+    if not names(updater):
+        raise fail(f"{where}.{UPDATER}", "must be a list of key names")
+    return Source(gitignore_spec(files), image, version, tuple(updater))
 
 
 def waiver(value) -> re.Pattern | None:

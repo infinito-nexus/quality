@@ -1,0 +1,211 @@
+### loop over shifted arguments
+set -- "$HEAD" other
+while [ "$#" -gt 0 ]; do
+  merge 1 "$1"
+  shift
+done
+### value that travels through a loop
+x="$HEAD"
+y="$HEAD"
+for i in a b c; do
+  merge 1 "$x"
+  x=$y
+  y=other
+done
+### value that arrives late and only in every second round
+a="$HEAD" b="$HEAD" c="$HEAD" d="$HEAD" e="$HEAD"
+for i in 1 2 3 4 5 6 7 8; do
+  if ( exit ); then
+    a=$b b=$c c=$d d=$e e=other
+    false
+  else
+    merge 1 "$a"
+    a=$b b=$c c=$d d=$e e=other
+  fi
+done
+### value that arrives late in front of an inner loop
+a="$HEAD" b="$HEAD" c="$HEAD" d="$HEAD" e="$HEAD"
+for i in 1 2 3 4 5 6 7 8; do
+  merge 1 "$a"
+  a=$b b=$c c=$d d=$e e=other
+  for j in a; do true; done
+done
+### value that two loops grow
+x=a
+for i in a b; do
+  for j in a b; do
+    x="$x,$j"
+  done
+  merge 1 "$HEAD"
+done
+merge 2 "$x"
+### loop whose rounds end differently
+for i in a b; do ! ( exit ); done && merge 1 "$HEAD"
+### function that a loop defines again
+f() { merge 1 "$HEAD"; }
+for i in a b; do
+  f
+  f() { merge 2 other; }
+done
+### value of the round that break ends
+x=other
+for i in a b; do
+  x="$HEAD"
+  break
+done
+merge 1 "$x"
+### test before a break out of two loops
+for i in a b; do
+  for j in a b; do
+    [ "$ACTOR" = kevin ] || break 2
+  done
+  merge 1 "$HEAD"
+done
+### failure behind a break out of two loops
+for i in a b; do
+  for j in a b; do
+    [ "$ACTOR" = kevin ] || break 2
+  done
+  false
+done && merge 1 "$HEAD"
+### value that continue takes to the next round of the outer loop
+x="$HEAD"
+for i in a b; do
+  merge 1 "$x"
+  for j in a b; do
+    x=other
+    continue 2
+  done
+  x="$HEAD"
+done
+### break out of more loops than there are
+for i in a b; do
+  for j in a b; do
+    break 5
+  done
+  merge 1 "$HEAD"
+done
+merge 2 "$HEAD"
+### break outside of a loop
+break
+merge 1 "$HEAD"
+### break in a function called by a loop
+f() {
+  break
+  merge 1 "$HEAD"
+}
+for i in a b; do
+  f
+  merge 2 "$HEAD"
+done
+### break in a subshell of a loop
+for i in a b; do
+  (
+    break
+    merge 1 "$HEAD"
+  )
+  merge 2 "$HEAD"
+done
+### break in a stage of a loop
+for i in a b; do
+  true | {
+    break
+    merge 1 "$HEAD"
+  }
+  merge 2 "$HEAD"
+done
+### break in a substitution of a loop
+for i in a b; do
+  x=$(
+    break
+    merge 1 "$HEAD"
+  )
+  merge 2 "$HEAD"
+done
+### break out of a loop around a substitution
+for i in a b; do
+  x=$(for j in a b; do break 2; done)
+  merge 1 "$HEAD"
+done
+### break in the test of a loop
+while [ "$ACTOR" = kevin ] || break; do
+  merge 1 "$HEAD"
+  break
+done && merge 2 "$HEAD"
+### return out of two loops
+f() {
+  for i in a b; do
+    for j in a b; do
+      [ "$ACTOR" = kevin ] || return 1
+    done
+  done
+}
+f && merge 1 "$HEAD"
+### exit out of two loops
+for i in a b; do
+  for j in a b; do
+    [ "$ACTOR" = kevin ] || exit 1
+  done
+done
+merge 1 "$HEAD"
+### function of a dry run
+if maybe 1; then
+  f() { echo "$@"; }
+else
+  f() { merge 2 "$1"; }
+fi
+f "$HEAD"
+### function that only one branch defines
+if maybe 1; then
+  f() { exit 1; }
+fi
+f
+merge 2 "$HEAD"
+### test in a function that one branch replaces
+f() { [ "$ACTOR" = kevin ] || exit 1; }
+if maybe 1; then
+  f() { true; }
+fi
+f
+merge 2 "$HEAD"
+### test in each of two functions
+if maybe 1; then
+  f() { [ "$ACTOR" = kevin ] || exit 1; }
+else
+  f() { [ "$ACTOR" = kevin ] || exit 2; }
+fi
+f
+merge 2 "$HEAD"
+### one of two functions behind a name nobody knows
+if maybe 1; then
+  f() { true; }
+else
+  f() { merge 2 "$HEAD"; }
+fi
+x=$(echo f)
+$x
+### value at a return
+f() {
+  x=other
+  maybe 2 && return
+  x="$HEAD"
+}
+f
+merge 1 "$x"
+### local variable in a subshell of a function
+f() {
+  ( local x=other )
+  x="$HEAD"
+}
+x=other
+f
+merge 1 "$x"
+### arguments set without dashes
+set -- "$HEAD"
+set other
+merge 1 "$1"
+### arguments set behind options
+set -eu -o pipefail -- "$HEAD" other
+false || merge 1 "$1"
+false
+merge 2 "$1"

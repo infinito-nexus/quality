@@ -68,8 +68,12 @@ class Outcome:
     Args:
         tree: Id of the tree --all scanned when the index matches HEAD,
             None when it does not and in the other modes.
+        interface: The changed files inside the scope of the UX score, see
+            ux.scope.interface_paths(); None for --all.
         ran: Tools that ran on at least one file without failing, filled by
             --all only.
+        workflows: The checked side's bots.automerge.offline.Workflows when
+            GitHub is asked about them, else empty.
     """
 
     findings: list
@@ -82,7 +86,9 @@ class Outcome:
     architecture: int | None
     legal: Legal | None
     tree: str | None
+    interface: frozenset | None
     ran: tuple = ()
+    workflows: tuple = ()
 
 
 def architecture_of(findings: list) -> int:
@@ -101,6 +107,21 @@ def architecture_of(findings: list) -> int:
         if hit.rule.architecture
     }
     return max(0, FULL_SCORE - sum(weights.values()))
+
+
+def ux_of(findings: list, interface: frozenset | None) -> int | None:
+    """
+    Args:
+        findings: Findings a diff mode reports, so only hits new against its base.
+        interface: The changed files inside the scope of the UX score, or None.
+
+    Returns:
+        100 less the UX weight of every finding in those files whose rule
+        carries one, at least 0; None for a change outside the scope.
+    """
+    if not interface:
+        return None
+    return max(0, FULL_SCORE - sum(hit.rule.ux for hit in findings if hit.rule.ux and hit.path in interface))
 
 
 def legal_of(findings: list, unchecked: list) -> Legal:
@@ -185,6 +206,7 @@ def render_json(outcome: Outcome) -> str:
         "incomplete": outcome.incomplete,
         "parse_incomplete": outcome.unparsed,
         "architecture": outcome.architecture,
+        "ux": ux_of(outcome.findings, outcome.interface),
         **legal_fields(outcome.legal),
     }
     return json.dumps(document, indent=2, sort_keys=True)
@@ -205,6 +227,21 @@ def text_line(hit) -> str:
     return f"{location}: {item['rule']} [{item['severity']}] {item['summary']}{value}{commit}{lens}{related}"
 
 
+def score_lines(outcome: Outcome) -> list:
+    """
+    Args:
+        outcome: Finished check.
+
+    Returns:
+        The architecture and UX lines of a diff mode, a dash for a change
+        outside the scope of the UX score; none for --all.
+    """
+    if outcome.interface is None:
+        return []
+    ux = ux_of(outcome.findings, outcome.interface)
+    return [f"architecture: {outcome.architecture}", f"ux: {'–' if ux is None else ux}"]
+
+
 def render_text(outcome: Outcome) -> str:
     lines = [text_line(hit) for hit in sorted_hits(outcome.findings)]
     lines += [f"unchecked: {item.path} {item.reason}" for item in sorted(set(outcome.unchecked))]
@@ -213,7 +250,6 @@ def render_text(outcome: Outcome) -> str:
     lines += outcome.notes
     if outcome.incomplete:
         lines.append(f"incomplete: pending rules {', '.join(outcome.incomplete)}")
-    if outcome.architecture is not None:
-        lines.append(f"architecture: {outcome.architecture}")
+    lines += score_lines(outcome)
     lines.append(f"quality: {len(outcome.findings)} finding(s)")
     return "\n".join(printable(line) for line in lines)

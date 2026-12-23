@@ -49,6 +49,7 @@ RUN_SECONDS = 900
 READY_SECONDS = 120
 DATABASE_HOURS = 24
 BUNDLE_MODE = 0o555
+MANIFEST = "manifest.json"
 TOKEN_ALPHABET = string.ascii_letters + string.digits
 
 
@@ -63,6 +64,21 @@ def wait_until(predicate, seconds, what):
         if time.monotonic() > deadline:
             raise AssertionError(f"{what} did not happen within {seconds} seconds")
         time.sleep(0.5)
+
+
+def place(source, target):
+    """
+    Args:
+        source: File of the integration suite's bundle.
+        target: Its path below the bench's db/bundle.
+
+    Returns:
+        target: the manifest as a file of its own, since the launcher refuses a file with a second link, any other file as a hard link.
+    """
+    if Path(source).name == MANIFEST:
+        return shutil.copy2(source, target)
+    os.link(source, target)
+    return target
 
 
 def job_containers():
@@ -200,7 +216,7 @@ class Bench:
         """
         Args:
             directory: Fresh scratch directory; jobs/ and db/ below it are bound into the launcher at their own paths,
-                db/bundle holds hard links to the integration suite's bundle and db/.updated is fresh.
+                db/bundle holds the integration suite's bundle as place() lays it out and db/.updated is fresh.
             image: Image every step of the launcher runs.
             proxy: Address of the egress proxy the fetch and database steps use.
             runtime: Container runtime every step runs under, in place of the one service/dev/config.json names.
@@ -211,7 +227,7 @@ class Bench:
         self.jobs.mkdir(parents=True)
         self.db.mkdir()
         self.db.chmod(0o777)
-        shutil.copytree(TEST_DB, self.db / "bundle", copy_function=os.link)
+        shutil.copytree(TEST_DB, self.db / "bundle", copy_function=place)
         (self.db / "bundle").chmod(BUNDLE_MODE)
         self.stamp = self.db / ".updated"
         self.stamp.write_text("", encoding="utf-8")
@@ -219,7 +235,7 @@ class Bench:
         self.config.update(state_dir="/state", jobs_dir=str(self.jobs), job_storage="tmpfs", container=["docker"], runtime=runtime)
         self.config["images"] = {"scan": image, "scan_version": "egress-test"}
         self.config["fetch"].update(proxy=f"http://{proxy}:3128", user_agent="quality-check egress test")
-        self.config["database"] = {"dir": str(self.db), "update_hours": DATABASE_HOURS, "max_age_hours": 168}
+        self.config["database"].update(dir=str(self.db), update_hours=DATABASE_HOURS)
         self.config["limits"]["timeouts"].update(fetch=60, prepare=30, scan=300, database=120)
         self.keeper, self.launchers, self.flags = None, [], []
 

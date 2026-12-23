@@ -15,7 +15,7 @@ STATIC = "security.static-analysis"
 CALL = "new Function(location.hash)();\n"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_semgrep_reports_a_script_it_cannot_parse(target):
     target.write("seed.py", "x = 1\n")
     target.write("old.js", "$(( 2 +\n")
@@ -33,7 +33,7 @@ def test_semgrep_reports_a_script_it_cannot_parse(target):
 STATIC_BLOCK = "class A {\n  static {\n    run(\n      new Function(\n        location.hash\n      )\n    );\n  }\n}\n"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_semgrep_reads_extensionless_scripts_and_shell_needs_no_parser(target):
     result = feature_check(
         target,
@@ -56,7 +56,7 @@ def test_semgrep_reads_extensionless_scripts_and_shell_needs_no_parser(target):
     assert unparsed == ["parse incomplete: bin/web", "parse incomplete: web/app.js"]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_an_old_partial_parse_counts_once_its_file_changes(target):
     target.write("web/app.js", STATIC_BLOCK)
     target.write("seed.py", "x = 1\n")
@@ -78,7 +78,7 @@ def gap_entry(path: str) -> str:
     return f"- rule: {PARTIAL_SCAN}\n  paths: [{path}]\n  reason: semgrep reads no static block\n"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_only_a_base_side_entry_naming_the_file_waives_a_partial_scan(target):
     target.write(".qualityignore.yml", gap_entry("web/run.js"))
     nochecked = STATIC_BLOCK.replace("static {", f"static {{ // {NOCHECK_GAP}")
@@ -92,7 +92,7 @@ def test_only_a_base_side_entry_naming_the_file_waives_a_partial_scan(target):
     assert "parse incomplete: web/run.js" not in whole["notes"]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_a_pull_request_cannot_waive_its_own_partial_scan(target):
     result = feature_check(target, {"web/app.js": STATIC_BLOCK, ".qualityignore.yml": gap_entry("web/app.js")})
     assert result.returncode == 1, result.stderr
@@ -100,7 +100,7 @@ def test_a_pull_request_cannot_waive_its_own_partial_scan(target):
     assert report(result)["ignored"] == []
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_a_partial_scan_entry_for_a_file_read_whole_is_stale_under_base_and_all(target):
     result = feature_check(target, {"web/clean.js": "run(1);\n", ".qualityignore.yml": gap_entry("web/clean.js")})
     assert result.returncode == 2
@@ -113,7 +113,7 @@ def test_a_partial_scan_entry_for_a_file_read_whole_is_stale_under_base_and_all(
     assert target.check("--staged").returncode == 0
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_a_renamed_waived_file_needs_its_new_name_on_the_base_side(target):
     target.write("web/app.js", STATIC_BLOCK)
     target.write(".qualityignore.yml", gap_entry("web/app.js"))
@@ -127,7 +127,7 @@ def test_a_renamed_waived_file_needs_its_new_name_on_the_base_side(target):
     assert findings_of(result, PARTIAL_SCAN) == [("web/main.js", None)]
 
 
-@pytest.mark.deep
+@pytest.mark.deep("semgrep")
 def test_nochecks_around_an_unread_region_waive_nothing(target):
     body = "    run(\n      new Function(\n        location.hash\n      )\n    );\n"
     result = feature_check(
@@ -145,7 +145,7 @@ def test_nochecks_around_an_unread_region_waive_nothing(target):
 CLONES = "clean.clones"
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_clone_of_an_untouched_file_is_new(target):
     target.write("a.py", branchy("original", 12))
     target.write("c.py", branchy("old_copy", 12))
@@ -161,7 +161,7 @@ def test_clone_of_an_untouched_file_is_new(target):
     assert "b.py" in {path for path, _line in found}
 
 
-@pytest.mark.deep
+@pytest.mark.deep("jscpd")
 def test_an_untouched_name_jscpd_cannot_read_never_breaks_an_unrelated_change(target):
     hostile = os.fsdecode(b"caf\xe9.py")
     target.write("seed.py", "x = 1\n")

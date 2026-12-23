@@ -4,6 +4,15 @@ Args:
     --repo: git repository whose working tree holds the change.
     --base: git ref the change starts from.
     --json: print the figures as JSON instead of the line.
+    --open: print as JSON only the counts and the findings that count.
+    --no-cache: run medusa even when a cached scan answers, and keep none.
+    --package-sha256: scan only with the medusa whose package has this
+        sha256, that of the lines sha256sum prints for its files, bytecode
+        caches left out, sorted by name. A private copy of the package runs,
+        started as `python -E -m medusa` by the interpreter of medusa's
+        shebang, never the script itself, and no cached scan answers or is
+        kept; without it any medusa runs. The digest says nothing about that
+        interpreter and the libraries it imports.
     --timeout: whole seconds, 1 to CEILING, each medusa scanner may spend on
         one file, handed to medusa as KNOB in place of any the caller set;
         default TIMEOUT.
@@ -14,8 +23,19 @@ Args:
     accept --repo <root> --rule <rule_id> [--rule ...] --path <repo path> --sha1 <40 hex> [--line <n>] --reason <one line>:
         record reviewed false positives of one line instead, a row per rule;
         --json of a scan prints rule, path, line and sha1 of every finding.
+        A shallow clone is refused, exit 2, until its history is whole.
         --line binds the row to that line's neighbourhood and is required
         when the line's text occurs more than once in the file.
+    accept --repo <root> --scan <report> --rule <rule_id> [--rule ...] --sha1 <40 hex> [--sha1 ...] --reason <one line>:
+        record every open hit of the report, the --json or --open of a scan,
+        that has one of the rules and one of the line texts, a row per hit
+        with its own path, line and neighbours, each checked as one named by
+        --path and --line. A hit whose line changed, a rule or sha1 without
+        an open hit and a report of another repository exit 2, and nothing
+        is recorded.
+    rules:
+        list the scanner's rules over the whole ledger, the most accepted
+        first, to decide which to drop; it drops none.
 
 Environment:
     AGENTS_COUNCIL_ROOT, XDG_STATE_HOME, HOME: the council root and the
@@ -36,7 +56,9 @@ Inputs:
         read from `<dir>/medusa-scan-*.json`: a `findings` list whose entries
         carry `severity` (critical, high, medium, low or info), `rule_id`,
         `file` and `line`; a finding of a verdict.BLOCK_VALUED rule on a YAML
-        key whose value is the more indented block below it never counts.
+        key whose value is the more indented block below it never counts, and
+        neither does one of verdict.UNFOLLOWED, the shellcheck code for a
+        sourced file it was not told to follow.
         medusa skips the SKIPPED suffixes (.mjs, .cjs, any
         case), so such a file is copied under its name with ALIAS (.js)
         appended, again while a path or folder of the change holds that name,
@@ -44,6 +66,15 @@ Inputs:
         pass NAME_MAX bytes; its findings are fingerprinted from that copy and
         reported and accepted at its repository path. Rules, coverage and not
         covered judge the tree path medusa scans and name the repository path.
+    Other words: medusa ignores case and word ends, so a rule whose patterns
+        are all bare names, as BiLD, also hits the German Bild. A finding of
+        such a rule, medium or below, counts only when its line holds one of
+        the names with no letter right before or behind it, in the spelling
+        of the pattern, or in any when the pattern has no capital letter. A
+        critical or high one always counts, as CreateRemoteThreadEx for the
+        name CreateRemoteThread, and so does one of a rule with a pattern of
+        another kind or defined outside <medusa's package>/rules and one
+        whose line does not hold the name at all.
     Rules: medusa's own RULES, read without running medusa from the medusa
         package that the interpreter of medusa's shebang (an `env` program
         looked up on PATH) imports with medusa's environment: from
@@ -85,10 +116,16 @@ Inputs:
         without a line, context: the sha1 of the stripped lines up to REACH
         above and below it, before and after: the sha1 lists of those lines
         above and below it, nearest first, all three when accept got --line,
-        reason, repo, date),
+        reason, repo: the folder it was recorded in, repo_id: the root commit
+        ids of its repository, origin: `<host>/<path>` of the origin remote
+        without a credential, or the folder of a repository without one,
+        date, with --scan also the finding's description),
         appended by accept to the ledger <council root>/security-accepted.jsonl
         that quality.agent.state names; a scan reads it and its kept copy
-        below the host-only root, <state home>/agents-council. A finding with
+        below the host-only root, <state home>/agents-council. A row holds
+        for the repository with its origin while its repo_id is among that
+        one's root commits; quality.agent.repository tells how an older row
+        without origin or repo_id finds its repository. A finding with
         that rule, path and text is accepted and leaves the score while the
         row's before and after hashes still occur in order within the 10
         lines above and below it, so inserted lines keep it accepted; a row
@@ -102,13 +139,40 @@ Inputs:
 Outputs:
     `🛡️ security <n> % critical <c> (medusa: <k> findings, <a> accepted in <m> files: <severity> <path>:<line>, ...; not covered: <path>, ...)`,
         c the critical findings, the --critical of score.py, `, <a>
-        accepted` only when a is above 0, m the files scanned, the first
+        accepted` only when a is above 0, then `, <o> on other words` when
+        there are any, m the files scanned, the first
         SHOWN locations by severity and `+<rest> more`, the first SHOWN files
         not covered and `+<rest> more` only when there are any. n = SAFE - 50
         * critical - 25 * high - 10 * medium - 2 * low, at least 0. Matched
         values are never printed. --json adds the counts per severity, every
-        location with its rule and sha1, the accepted ones and every file not
-        covered.
+        location with its rule, sha1 and description, the accepted ones,
+        every file not covered, `repository`, the sha1 accept --scan knows
+        the repository by, and `other_words`, the findings that hit another
+        word than their rule names, in the form of the others. --open leaves
+        out the accepted ones, the files not covered, the other_words and the
+        hashes around each finding and names the first three by number,
+        `accepted_count`, `not_covered_count` and `other_words_count`.
+    `- <severity> <path>:<line> <rule>: <description>` below it for every
+        finding that counts, not in --json, with NEW before the severity when
+        no row of the ledger was accepted for its rule and line text or for
+        its rule in its file, else a line for each of the two that was:
+        `  same line: accepted <n>x, last <date>: <reason>; accepted <k>x in
+        other or unknown repositories` and `  same file: ...`, a row counted
+        once. The reason and the date are those of the last row of this
+        repository; of the others only the number is told. --json holds the same under
+        `earlier`: same_line and same_file, each with count, reason, date and
+        elsewhere. It only informs: the finding counts until accept names
+        its path and line. The description is medusa's
+        message when a rule file in <its package>/rules defines the rule with
+        that text, else the text such a file gives the rule. A message no
+        rule file holds may quote the matched line, so words.plain() puts
+        `…` for every quote and for every word the text of ledger.flagged()
+        holds too.
+    `<n>x in <m> files, last <date>: <rule>: <description>` per rule for
+        rules: its accepted rows, the files they lie in, a path once per
+        repository, and what medusa's rule files say it looks for, else the
+        fullest description a row of accept --scan has, else UNKNOWN. No reason
+        and no path is told, since the rows of every repository count.
     Cache: the findings of a complete scan, keyed by the sha256 of every
         script of this skill, the resolved medusa binary with its mtime and
         size, PATH, the files not covered, every MEDUSA_* variable handed to
@@ -124,7 +188,8 @@ Exit codes:
     0 security 100, 1 a critical finding, 2 usage error, 3 under 100 without a
     critical finding, 4 medusa missing, its report or RULES unreadable, its
     run incomplete (RERUN, CAPPED, ERRED or past --deadline), a scanned file it never
-    covers or a diff of files not covered only: review the diff by hand.
+    covers, a diff of files not covered only or a medusa other than
+    --package-sha256 names: review the diff by hand.
 """
 
 from __future__ import annotations
@@ -134,15 +199,39 @@ import json
 import os
 import signal
 import sys
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
-from launch import CEILING, DEADLINE, TIMEOUT, Budget, Incomplete, Stopped, medusa
-from ledger import accept, accepted, separated
+from launch import (
+    CEILING,
+    DEADLINE,
+    TIMEOUT,
+    Budget,
+    Foreign,
+    Incomplete,
+    Stopped,
+    medusa,
+)
+from ledger import accept, judgements, listed, separated
+from memory import DAY, annotated, ranked
+from rulebook import package
 from shelf import shelf
 from staging import fail, git
-from sweep import scan
-from verdict import Result, Uncovered, Unreadable, document, exit_code, summary_line
+from sweep import Tool, scan
+from verdict import (
+    UNKNOWN,
+    Result,
+    Uncovered,
+    Unreadable,
+    document,
+    exit_code,
+    opened,
+    parted,
+    plural,
+    text,
+)
+from words import definitions, texts
 
 import quality
 from quality.agent import diff, state
@@ -187,7 +276,11 @@ def options() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--base", required=True)
-    parser.add_argument("--json", action="store_true")
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument("--json", dest="form", action="store_const", const=document)
+    form.add_argument("--open", dest="form", action="store_const", const=opened)
+    parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--package-sha256")
     parser.add_argument("--timeout", type=seconds, default=TIMEOUT)  # nocheck: clean.default-value -- --timeout is optional by contract, TIMEOUT its documented value
     parser.add_argument("--deadline", type=seconds, default=DEADLINE)  # nocheck: clean.default-value -- --deadline is optional by contract, DEADLINE its documented value
     return parser.parse_args()
@@ -210,35 +303,62 @@ def repository(repo: str, base: str) -> Path:
 
 
 def problem(reason: str, as_json: bool) -> int:
-    print(json.dumps({"security": None, "problem": reason}) if as_json else f"🛡️ security – ({reason}: {HAND})")
+    print(json.dumps({"security": None, "problem": reason}) if as_json else quality.printable(f"🛡️ security – ({reason}: {HAND})"))
     return UNSCORED
+
+
+def rules() -> int:
+    """Returns:
+        0 once every accepted rule is printed, the most accepted first, with
+        what it looks for by medusa's rule files or else by its rows; a reader that stops early, as head does, ends it quietly.
+    """
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    argparse.ArgumentParser(prog="security.py rules", description="List how often each rule was accepted.").parse_args(sys.argv[2:])
+    ranking = ranked(listed())
+    tool = medusa(places().pins)
+    with tempfile.TemporaryDirectory(prefix="kvb-security-") as work:
+        folder = package(tool[0], Path(work), {**os.environ, "HOME": work}) if tool else None
+    known = definitions(folder, {entry["rule"] for entry in ranking}) if folder else {}
+    for entry in ranking:
+        told = texts(known.get(entry["rule"], []))
+        said = told[0] if told else entry["description"] or UNKNOWN
+        count = f"{entry['count']}x in {plural(entry['files'], 'file')}, last {(entry['date'] or UNKNOWN)[:DAY]}"
+        print(quality.printable(f"{count}: {entry['rule']}: {said}"))
+    return 0
 
 
 def main() -> int:
     args = options()
     root = repository(args.repo, args.base)
     found = places()
-    reviewed = accepted(root)
+    subject, own, others = judgements(root)
+    cache = None if args.no_cache or args.package_sha256 else shelf(found.council)
     tool = medusa(found.pins)
     if tool is None:
-        return problem("medusa missing", args.json)
+        return problem("medusa missing", args.form is not None)
     print(f"security: medusa {tool[0]} from {tool[1]}", file=sys.stderr)
     try:
-        scanned, every, missed = scan(tool[0], root, args.base, shelf(found.council), Budget(args.timeout, args.deadline))
+        scanned, every, missed = scan(Tool(tool[0], args.package_sha256), root, args.base, cache, Budget(args.timeout, args.deadline))
+    except Foreign as error:
+        return problem(f"medusa refused: {error}", args.form is not None)
     except Unreadable as error:
-        return problem(f"medusa report unreadable: {error}", args.json)
+        return problem(f"medusa report unreadable: {error}", args.form is not None)
     except Incomplete as error:
-        return problem(f"medusa run incomplete, nothing cached, {error}", args.json)
+        return problem(f"medusa run incomplete, nothing cached, {error}", args.form is not None)
     except Uncovered as error:
-        return problem(f"medusa never covers this diff, nothing cached: {error}", args.json)
-    result = Result(scanned, *separated(every, reviewed), missed)
-    print(json.dumps(document(result)) if args.json else summary_line(result))
+        return problem(f"medusa never covers this diff, nothing cached: {error}", args.form is not None)
+    named, other_words = parted(every)
+    counted, passed = separated(named, {key for key, _row in own})
+    result = Result(scanned, annotated(counted, own, others), passed, missed, subject, other_words)
+    print(json.dumps(args.form(result)) if args.form else text(result))
     return exit_code(result.found)
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(accept(sys.argv[2:], places().listing) if sys.argv[1:2] == ["accept"] else main())
+        if sys.argv[1:2] == ["accept"]:
+            sys.exit(accept(sys.argv[2:], places().listing))
+        sys.exit(rules() if sys.argv[1:2] == ["rules"] else main())
     except Stopped as stopped:
         signal.signal(stopped.args[0], signal.SIG_DFL)
         os.kill(os.getpid(), stopped.args[0])

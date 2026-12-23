@@ -7,9 +7,6 @@
 - rule: version.duplicate-literal
   paths: ["service/compose.yml", "service/dev/Dockerfile"]
   reason: the state helper of the inspect stack and the dev launcher image both pin docker:29.10.0-cli, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
-- rule: clean.duplicate-port
-  paths: ["ansible/roles/web-app-cst-quality-check/meta/services.yml"]
-  reason: the role's healthcheck spells the web port 8080 because the image it pins, ghcr.io/infinito-nexus/quality/web 0.1.0, predates the QUALITY_WEB_PORT variable that service/web.env now builds into the image; the healthcheck can read that variable once the role pins an image built from this service/web/Dockerfile
 - rule: coding.import-both-forms
   paths: ["ansible/roles/web-app-cst-quality-check/files/python/script.py"]
   reason: the launcher tests read the report schema and storage helpers as attributes of the launcher module (launcher.fits, launcher.REPORT) and patch the helper modules through it (monkeypatch.setattr(launcher.reports, ...) in tests/service/launcher/test_report_store.py), so script.py keeps both the module imports and the names it re-exports
@@ -21,16 +18,17 @@
     - service/verify/extra_vars.py
     - .github/update/inputs.py
     - .github/update/notices.py
+    - .github/release/image_versions.py
     - .github/ort/pin.py
     - .github/ort/excludes.py
     - skills/kvb-quality-score/scripts/prtable.py
     - skills/kvb-quality-score/scripts/awareness.py
     - skills/kvb-quality-score/scripts/lead.py
     - skills/kvb-quality-score/scripts/argtypes.py
-  reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py and notices.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py, awareness.py, lead.py and argtypes.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
+  reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py and notices.py by path, the tests and release workflows run .github/release/image_versions.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py, awareness.py, lead.py and argtypes.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
 - rule: clean.folder-items
   paths: ["src/quality"]
-  reason: requirement 001 decision 24 adds db.py as the thirteenth item of the runner package, its Distribution criteria add doctor.py for `quality doctor`, and kinds.py, waivers.py and environment.py keep ruledata.py and modes.py under the file line limit, requirement 004 adds the legal/ subpackage, requirement 005 the architecture/ subpackage of the layer tool adapters, since src/quality/adapters is past the item limit already, and requirement 003 decision 8 the stdlib-only quality.agent subpackage under agent/, the helpers the kvb-quality-* skill scripts share, requirement 010 the image/ subpackage of `quality image`, clean.duplicate-id the ids/ subpackage of its Dockerfile owner ids, requirement 017 the declared/ subpackage that reads a repository's .quality/ settings and finds its pins, requirement 013 sarif.py and optout.py of `quality check --all --sarif`, requirement 020 fixturecopy.py, which keeps modes.py under the file line limit, and requirement 015 the export/ subpackage of `quality export` for the tool configs; moving modules into subpackages would change every import and is a refactor of its own
+  reason: requirement 001 decision 24 adds db.py as the thirteenth item of the runner package, its Distribution criteria add doctor.py for `quality doctor`, and kinds.py, waivers.py and environment.py keep ruledata.py and modes.py under the file line limit, requirement 004 adds the legal/ subpackage, requirement 005 the architecture/ subpackage of the layer tool adapters, since src/quality/adapters is past the item limit already, and requirement 003 decision 8 the stdlib-only quality.agent subpackage under agent/, the helpers the kvb-quality-* skill scripts share, requirement 010 the image/ subpackage of `quality image`, clean.duplicate-id the ids/ subpackage of its Dockerfile owner ids, requirement 017 the declared/ subpackage that reads a repository's .quality/ settings and finds its pins and the online/ subpackage that asks for its links and images, requirement 013 sarif.py and optout.py of `quality check --all --sarif`, requirement 020 fixturecopy.py, which keeps modes.py under the file line limit, requirement 015 the export/ subpackage of `quality export` for the tool configs, and requirement 032 baseside.py; moving modules into subpackages would change every import and is a refactor of its own
 - rule: clean.clones
   paths:
     - tests/integration/hard/test_code.py
@@ -52,9 +50,9 @@
   reason: the scancode adapter tests put the MIT licence and copyright line the adapter must read into fixture files; the test file itself holds no foreign code
 - rule: clean.folder-items
   paths: ["tests/unit"]
-  reason: tests/unit mirrors the src/quality subpackages (deep/ for the deep tier, bots/ for quality.bots of requirement 014, export/ for quality.export of requirement 015) beside its flat module tests; moving those into subfolders changes every test id and is a refactor of its own
+  reason: tests/unit mirrors the src/quality subpackages (deep/ for the deep tier, bots/ for quality.bots of requirement 014, export/ for quality.export of requirement 015, speed/ for the counts of requirement 032) beside its flat module tests; moving those into subfolders changes every test id and is a refactor of its own
 - rule: clean.folder-items
-  paths: ["service/web/quality_web/locale"]
+  paths: ["locale"]
   reason: gettext reads every language from its own <code>/LC_MESSAGES directory under one locale root, so the 182 catalogs core extracts cannot be split across folders
 - rule: legal.foreign-origin
   paths: ["service/web/quality_web/templates/notices.html.j2"]
@@ -71,6 +69,15 @@
 - rule: clean.default-value
   paths: ["tests/unit/fixtures/stubs/python/medusa.py"]
   reason: the fake MEDUSA scanner reads optional FAKE_MEDUSA_* knobs that a test sets only to change one behaviour; an unset knob is the real scanner's normal behaviour
+- rule: clean.static-template
+  paths: ["ansible/roles/web-app-cst-quality-check/templates/nginx/server.conf.j2"]
+  reason: meta/server.yml names it as extra_template, which core reads from the role's templates folder alone
+- rule: coding.make-missing-target
+  paths: ["tests/unit/fixtures/shell_logic/background.sh", "tests/unit/fixtures/shell_logic/plain.sh"]
+  reason: tests/unit/test_shell_logic.py reads these scripts as text to tell commands from logic; nothing runs them, so their make goals need no target
+- rule: coding.python-shebang
+  paths: ["tests/egress/probe/probe.py"]
+  reason: the probe stands in for quality and git in the scan image, whose nix-built root holds /bin/python3 and no /usr/bin/env
 - rule: coding.distro-codename-tag
   paths: ["service/web/Dockerfile"]
   reason: python's slim tag without the codename moves to the next Debian release silently; the web image pins Debian trixie on purpose

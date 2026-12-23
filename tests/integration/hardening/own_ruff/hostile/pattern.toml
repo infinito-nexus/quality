@@ -1,0 +1,5 @@
+[lint]
+select = ["SIM"]
+
+[lint.per-file-ignores]
+"*tmp*" = ["ALL"]

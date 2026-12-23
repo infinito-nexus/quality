@@ -63,7 +63,7 @@ class TestAccepted(support.SecurityCase):
         self.write("app.py", "print(1)\nx = compute(2)  # MARK-CRITICAL\n")
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 50 % critical 1 (medusa: 1 finding in 1 file: critical app.py:2)\n", 1),
         )
 
@@ -76,7 +76,7 @@ class TestAccepted(support.SecurityCase):
         listing.parent.mkdir(parents=True)
         listing.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1, "repo": str(self.repo.resolve())}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), both)
+        self.assertEqual((support.headline(result), result.returncode), both)
         listing.unlink()
         refused = self.accept("--rule", "FAKE-HIGH", "--path", "app.py", "--sha1", sha1, "--reason", "fixture")
         self.assertEqual(refused.returncode, 2)
@@ -89,12 +89,12 @@ class TestAccepted(support.SecurityCase):
         self.assertEqual(named.returncode, 0, named.stderr)
         result = self.scan(env=self.env)
         self.assertEqual(
-            (result.stdout, result.returncode),
+            (support.headline(result), result.returncode),
             ("🛡️ security 75 % critical 0 (medusa: 1 finding, 1 accepted in 1 file: high app.py:2)\n", 3),
         )
         self.write("app.py", f"print(1)\n{twin}\ny = 3\n{twin}\n")
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), both)
+        self.assertEqual((support.headline(result), result.returncode), both)
 
     def test_kept_rows_count_and_broken_rows_stop(self):
         text = "FROM debian  # MARK-FILE\n"
@@ -254,6 +254,21 @@ class TestAccepted(support.SecurityCase):
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((found["findings"], len(found["accepted"])), ([], 1))
 
+    def test_a_shallow_checkout_is_refused_until_its_history_is_whole(self):
+        line = "x = compute()  # MARK-CRITICAL"
+        self.git("commit", "-q", "--allow-empty", "-m", "second")
+        source = self.repo.as_uri()
+        self.repo = self.base / "cut"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", source, str(self.repo)], env=self.env, check=True, capture_output=True)
+        self.write("app.py", f"print(1)\n{line}\n")
+        flags = ("--rule", "FAKE-CRITICAL", "--path", "app.py", "--sha1", digest(line), "--line", "2", "--reason", "fixture marker")
+        refused = self.accept(*flags)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("is a shallow clone", refused.stderr)
+        self.assertFalse((self.base / "council" / "security-accepted.jsonl").exists())
+        self.git("fetch", "-q", "--unshallow")
+        self.assertEqual(self.accept(*flags).returncode, 0)
+
     def test_a_row_without_repo_id_follows_its_repo_path_while_that_exists(self):
         line = "x = compute()  # MARK-CRITICAL"
         self.write("app.py", f"print(1)\n{line}\n")
@@ -265,7 +280,7 @@ class TestAccepted(support.SecurityCase):
             0,
         )
         row = json.loads(listing.read_text(encoding="utf-8"))
-        del row["repo_id"]
+        del row["repo_id"], row["origin"]
         listing.write_text(json.dumps(row) + "\n", encoding="utf-8")
         self.assertEqual(len(json.loads(self.scan("--json", env=self.env).stdout)["accepted"]), 1)
         row["repo"] = str(self.base / "gone")

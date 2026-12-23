@@ -46,16 +46,16 @@ class TestCoverage(support.SecurityCase):
         self.write("app.py", "print(1)\nx = 1  # MARK-HIGH\n")
         scored = ("🛡️ security 75 % critical 0 (medusa: 1 finding in 1 file: high app.py:2; not covered: tpl.conf.j2)\n", 3)
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), scored)
+        self.assertEqual((support.headline(result), result.returncode), scored)
         argv.unlink()
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), scored)
+        self.assertEqual((support.headline(result), result.returncode), scored)
         self.assertFalse(argv.exists())
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((found["files"], found["not_covered"]), (1, ["tpl.conf.j2"]))
         self.install_medusa("/usr/bin/env -S python")
         result = self.scan(env=self.env)
-        self.assertEqual((result.stdout, result.returncode), scored)
+        self.assertEqual((support.headline(result), result.returncode), scored)
         self.assertTrue(argv.exists())
         (self.package / "scanners" / "base.py").unlink()
         result = self.scan(env=self.env)
@@ -109,7 +109,7 @@ class TestCoverage(support.SecurityCase):
                 fake = {"FAKE_MEDUSA_FILE_LIMIT": fake_size, "FAKE_MEDUSA_LINE_LIMIT": fake_lines}
                 result = self.scan(env={**self.env, **fake})
                 self.assertEqual(
-                    (result.stdout, result.returncode),
+                    (support.headline(result), result.returncode),
                     (f"🛡️ security – (medusa never covers this diff, nothing cached: {problem}: {support.HAND})\n", 4),
                 )
                 (self.repo / name).unlink()

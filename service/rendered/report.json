@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "reason": null,
+  "kind": "url",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "history": "HEAD only: history not scanned",
+  "quality": "sample",
+  "database": {"updated": "2026-12-01", "digest": null},
+  "finished": 1796083200,
+  "result": {
+    "findings": [
+      {"rule": "clean.function-length", "path": "tool/report.py", "line": 12, "severity": "medium", "summary": "Function exceeds the line limit", "value": 84, "commit": null, "lens": "SRP"},
+      {"rule": "ux.icon-only-control", "path": "web/templates/page.html", "line": 7, "severity": "medium", "summary": "Icon-only button without aria-label or title", "value": null, "commit": null, "lens": null}
+    ],
+    "ignored": [{"rule": "clean.folder-items", "paths": ["tool"], "reason": "one file per command"}],
+    "nocheck": [{"path": "tool/main.py", "line": 3, "rule": "coding.print-call"}],
+    "unchecked": ["data/large.bin"],
+    "notes": [],
+    "incomplete": [],
+    "parse_incomplete": [],
+    "architecture": null,
+    "legal": null,
+    "legal_blockers": null,
+    "legal_unchecked": null
+  }
+}

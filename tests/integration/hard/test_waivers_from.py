@@ -10,7 +10,7 @@ def feature_with(target, ignore_on_main: str | None, ignore_on_feature: str) -> 
     if ignore_on_main is not None:
         target.write(IGNORE, ignore_on_main)
     target.commit()
-    target.git("checkout", "-q", "-b", "feature")
+    target.git("checkout", "-q", "-b", "feature/x")
     target.write("a.py", EVAL_LINE)
     target.write(IGNORE, ignore_on_feature)
     target.commit()

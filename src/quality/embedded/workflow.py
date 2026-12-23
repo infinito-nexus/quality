@@ -2,6 +2,8 @@ from pathlib import PurePosixPath
 
 import yaml
 
+from quality.uniqueyaml import document
+
 LITERAL_STYLE = "|"
 POSIX_SHELLS = frozenset({None, "bash", "sh"})
 
@@ -41,9 +43,13 @@ def unique(pairs) -> list:
 
 
 def workflow_runs(data: bytes) -> list:
+    return composed_runs(document(data))
+
+
+def composed_runs(root) -> list:
     """
     Args:
-        data: Workflow file content.
+        root: The document() of a workflow file.
 
     Returns:
         (entity, run node, step node, scopes) per `run:` step, scopes being
@@ -52,10 +58,6 @@ def workflow_runs(data: bytes) -> list:
         is bash, sh or the runner's, and under the first whose shell is
         another.
     """
-    try:
-        root = yaml.compose(data, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
-        return []
     found = []
     seen = set()
     root_shell = default_shell(root)

@@ -12,10 +12,11 @@ Args:
         `~<n>` for a value from a review by hand.
     --critical: count of critical security findings.
     --legal: legal in percent, 0 to 100, `legal` of `quality check --json`;
-        `~<n>` when it includes review findings or unchecked dependencies.
+        `~<n>` when it includes review findings or unchecked dependencies; `-` from a
+        caller that measures none, counts as 100 and leaves the gate line.
     --legal-blockers: count of legal blockers, `legal_blockers` of `quality check --json`.
     --architecture: architecture in percent, 0 to 100, `architecture` of
-        `quality check --json`.
+        `quality check --json`; `-` as for --legal.
     --ux: UX in percent, 0 to 100, from the `ux.*` rules and the `ux` lens of
         kvb-quality-review; `~<n>` when it includes lens findings; left out it
         shows `–` and the score is unchanged; under 100 the gate asks.
@@ -74,9 +75,11 @@ from argtypes import (
     DASH,
     METRICS,
     NEW,
+    architecture,
     cost,
     count,
     estimate,
+    legal,
     note,
     percent,
     worth,
@@ -151,17 +154,25 @@ def interface(args: argparse.Namespace) -> float:
     return 1.0 if args.ux is None else args.ux[0] / 100
 
 
-def interface_shown(args: argparse.Namespace) -> str:
-    if args.ux is None:
-        return "–"
-    value, guess = args.ux
-    return f"{guess}{number(value)} %"
+def rate(value: tuple[float, str] | None) -> float:
+    """
+    Args:
+        value: a parsed percentage with its mark, None when it was not measured.
+
+    Returns:
+        The percentage that counts in the score, 100 when it was not measured.
+    """
+    return 100.0 if value is None else value[0]
+
+
+def rated(value: tuple[float, str] | None) -> str:
+    return "–" if value is None else f"{value[1]}{number(value[0])} %"
 
 
 def score(args: argparse.Namespace) -> int:
     raw = (
         args.fix * (100 - args.risk) / 100 * factor(args.efficiency) * factor(args.speed)
-        * args.security[0] / 100 * args.legal[0] / 100 * args.architecture / 100 * interface(args)
+        * args.security[0] / 100 * rate(args.legal) / 100 * rate(args.architecture) / 100 * interface(args)
     )
     return math.floor(min(max(raw, 0.0), 100.0) + 0.5)
 
@@ -174,8 +185,8 @@ def over(name: str, value: float | str) -> str | None:
     return None
 
 
-def below(name: str, value: float, mark: str) -> str | None:
-    return f"{name} {mark}{number(value)} % < {SAFE}" if value < SAFE else None
+def below(name: str, value: tuple[float, str] | None) -> str | None:
+    return f"{name} {rated(value)} < {SAFE}" if rate(value) < SAFE else None
 
 
 def labels() -> tuple[dict, dict]:
@@ -222,14 +233,29 @@ def asks(args: argparse.Namespace, metrics: dict, extras: dict) -> list[str]:
     causes = (
         over(word(metrics, "tokens"), args.efficiency),
         over(word(metrics, "velocity"), args.speed),
-        below(word(metrics, "security"), *args.security),
-        below(word(extras, "legal"), *args.legal),
-        below(word(extras, "architecture"), args.architecture, ""),
-        None if args.ux is None else below(word(extras, "ux"), *args.ux),
+        below(word(metrics, "security"), args.security),
+        below(word(extras, "legal"), args.legal),
+        below(word(extras, "architecture"), args.architecture),
+        below(word(extras, "ux"), args.ux),
         awareness.below(word(extras, "branch"), args.branch, args.branch_match),
         awareness.below(word(extras, "history"), args.history, args.history_match),
     )
     return [text for text in causes if text]
+
+
+def safe(args: argparse.Namespace, metrics: dict, extras: dict) -> str:
+    """
+    Args:
+        args: the parsed arguments.
+        metrics: the metrics of labels.json.
+        extras: the extras of labels.json.
+
+    Returns:
+        `security, legal and architecture`, without the ones not measured.
+    """
+    measured = [word(extras, key) for key in ("legal", "architecture") if getattr(args, key) is not None]
+    *first, last = [word(metrics, "security"), *measured]
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 def gate(args: argparse.Namespace, metrics: dict, extras: dict) -> tuple[str, str, int]:
@@ -240,7 +266,7 @@ def gate(args: argparse.Namespace, metrics: dict, extras: dict) -> tuple[str, st
     causes = [*failed, *asks(args, metrics, extras)]
     if causes:
         return "⚠️", f"ask: {', '.join(causes)}", 1 if failed else 3
-    rule = f"{word(metrics, 'security')}, {word(extras, 'legal')} and {word(extras, 'architecture')} {SAFE} %"
+    rule = f"{safe(args, metrics, extras)} {SAFE} %"
     return "✅", f"{FIX_MIN}/{BREAK_MAX}, {word(metrics, 'tokens')} and {word(metrics, 'velocity')} <= {COST_MAX}, {rule}", 0
 
 
@@ -315,13 +341,11 @@ def pr_table(scored: Scored) -> int:
 
 
 def displayed(args: argparse.Namespace, total: int) -> dict:
-    security, guess = args.security
-    legal, legal_guess = args.legal
     return {
         "fix": f"{number(args.fix)} %", "break": f"{number(args.risk)} %", "tokens": shown(args.efficiency),
-        "velocity": shown(args.speed), "security": f"{guess}{number(security)} %", "value": args.value,
-        "legal": f"{legal_guess}{number(legal)} %", "architecture": f"{number(args.architecture)} %", "score": str(total),
-        "ux": interface_shown(args), "branch": awareness.shown(args.branch), "history": awareness.shown(args.history),
+        "velocity": shown(args.speed), "security": rated(args.security), "value": args.value,
+        "legal": rated(args.legal), "architecture": rated(args.architecture), "score": str(total),
+        "ux": rated(args.ux), "branch": awareness.shown(args.branch), "history": awareness.shown(args.history),
     }
 
 
@@ -333,9 +357,9 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--speed", type=cost, required=True)
     parser.add_argument("--security", type=estimate, required=True)
     parser.add_argument("--critical", type=count, required=True)
-    parser.add_argument("--legal", type=estimate, required=True)
+    parser.add_argument("--legal", type=legal, required=True)
     parser.add_argument("--legal-blockers", type=count, required=True)
-    parser.add_argument("--architecture", type=percent, required=True)
+    parser.add_argument("--architecture", type=architecture, required=True)
     parser.add_argument("--ux", type=estimate)
     parser.add_argument("--branch", type=percent)
     parser.add_argument("--branch-match", type=awareness.branch_match)

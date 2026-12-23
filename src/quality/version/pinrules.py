@@ -4,10 +4,11 @@ import re
 import yaml
 
 from quality.declared import pinfile
+from quality.declared.dependabot import CONFIGS, updates
+from quality.declared.pinfile import DECLARED, UPDATED
 from quality.declared.pins import (
     COMPOSE,
     CONTAINER,
-    DECLARED,
     DOCKERFILE,
     USES,
     Pin,
@@ -16,11 +17,11 @@ from quality.declared.pins import (
 )
 from quality.gate import code_hit
 from quality.ruledata import require
+from quality.uniqueyaml import load_yaml
 
 FLOATING = frozenset({"latest", "stable", "edge", "main", "master", "nightly", "lts", "current", "rolling"})
-DEPENDABOT = (".github/dependabot.yml", ".github/dependabot.yaml")
 ECOSYSTEMS = {DOCKERFILE: "docker", COMPOSE: "docker-compose", CONTAINER: "github-actions", USES: "github-actions"}
-IMAGE_ORIGINS = (DOCKERFILE, COMPOSE, CONTAINER, DECLARED)
+IMAGE_ORIGINS = (DOCKERFILE, COMPOSE, CONTAINER, DECLARED, UPDATED)
 DIGIT = re.compile(r"\d")
 
 
@@ -53,7 +54,7 @@ def built_images(data: bytes) -> set:
         what the build produces and pin nothing; merge keys are resolved.
     """
     try:
-        document = yaml.safe_load(data)
+        document = load_yaml(data)
     except yaml.YAMLError:
         return set()
     services = document.get("services") if isinstance(document, dict) else None
@@ -104,60 +105,23 @@ def run_pins(item, snapshot) -> list:
     ]
 
 
-def directory_regex(pattern: str) -> re.Pattern:
-    """
-    Args:
-        pattern: A `directory` value of dependabot.yml, `*` for one folder
-            level and `**` for any depth.
-
-    Returns:
-        The expression a directory without leading or trailing slash matches.
-    """
-    folder = pattern.strip("/")
-    parts = re.split(r"(\*\*/|\*\*|\*)", folder)
-    expressions = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
-    return re.compile("".join(expressions.get(part) or re.escape(part) for part in parts))
-
-
-def watched_folders(data: bytes) -> dict:
-    """
-    Args:
-        data: Content of dependabot.yml.
-
-    Returns:
-        Each package ecosystem to the expressions of the directories it
-        watches; empty where the file is no valid update list.
-    """
-    try:
-        document = yaml.safe_load(data)
-    except yaml.YAMLError:
-        return {}
-    updates = document.get("updates") if isinstance(document, dict) else None
-    watched = {}
-    for entry in updates if isinstance(updates, list) else []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("package-ecosystem"), str):
-            continue
-        folders = entry.get("directories") if isinstance(entry.get("directories"), list) else [entry.get("directory")]
-        watched.setdefault(entry["package-ecosystem"], []).extend(directory_regex(folder) for folder in folders if isinstance(folder, str))
-    return watched
-
-
-def watched(pin: Pin, folders: dict) -> bool:
+def watched(pin: Pin, found: dict) -> bool:
     """
     Args:
         pin: One pin.
-        folders: watched_folders() of the repository.
+        found: The updates() of the repository's dependabot.yml.
 
     Returns:
         Whether a Dependabot update of the pin's ecosystem covers the folder
         of its file; a workflow pin counts as covered by a github-actions
-        update of the root. A declared pin is never watched.
+        update of the root. A declared pin is watched only where a key of
+        its source's `updater` stands beside it.
     """
     ecosystem = ECOSYSTEMS.get(pin.origin)
     if ecosystem is None:
-        return False
+        return pin.origin == UPDATED
     folder = "" if pin.origin in (CONTAINER, USES) else posixpath.dirname(pin.path)
-    return any(expression.fullmatch(folder) for expression in folders.get(ecosystem, []))
+    return ecosystem in found and found[ecosystem].folders.holds(folder)
 
 
 def unwatched_pin(item, snapshot) -> list:
@@ -168,17 +132,22 @@ def unwatched_pin(item, snapshot) -> list:
 
     Returns:
         One finding per unwaived pin of a file of the run that no
-        Dependabot update covers. Without a dependabot.yml there is none:
-        repo.bots.missing-config reports the missing file.
+        Dependabot update covers. An image tag that names no release moves
+        by itself and is left to version.image-pin-class. Without a
+        dependabot.yml there is none, nor with one updates() does not read:
+        repo.bots.missing-config and repo.bots.dependabot-coverage report
+        those.
     """
-    configs = [path for path in DEPENDABOT if path in snapshot.files]
+    configs = [path for path in CONFIGS if path in snapshot.files]
     if not configs:
         return []
-    folders = watched_folders(snapshot.data(configs[0]))
+    found = updates(snapshot.data(configs[0]))
+    if found is None:
+        return []
     return [
         code_hit(item.binding.rule, pin.path, pin.line, pin.origin, snapshot)
         for pin in run_pins(item, snapshot)
-        if not watched(pin, folders)
+        if (pin.origin == USES or pin_class(pin) is None) and not watched(pin, found)
     ]
 
 
@@ -194,12 +163,13 @@ def misplaced_waivers(lines: list, pin_rows: set, marker: re.Pattern) -> list:
         directly above one, blank lines between them aside.
     """
     found = []
-    for index, text in enumerate(lines, start=1):
-        if marker.search(text) and index not in pin_rows:
-            below = next((number for number, line in enumerate(lines[index:], start=index + 1) if line.strip()), None)
-            if below not in pin_rows:
-                found.append(index)
-    return found
+    below = None
+    for index in range(len(lines), 0, -1):
+        text = lines[index - 1]
+        if marker.search(text) and pin_rows.isdisjoint((index, below)):
+            found.append(index)
+        below = index if text.strip() else below
+    return found[::-1]
 
 
 def waiver_placement(item, snapshot) -> list:

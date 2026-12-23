@@ -8,7 +8,7 @@ import requests
 from authlib.integrations.requests_client import OAuth2Session
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
-from quality_web import access
+from quality_web import access, i18n
 from quality_web import login as login_module
 
 from tests.service.webapp import BASE, OIDC, build, headers, session_cookie, text_job
@@ -247,26 +247,58 @@ def test_failed_discovery_is_not_refetched_while_the_negative_cache_holds(tmp_pa
     assert len(fetches) == 1
 
 
-def test_logout_without_cached_metadata_never_fetches_and_is_limited_per_address(tmp_path, monkeypatch):
-    rates = {**BASE["rate_limits"], "login_per_ip_hour": 2}
-    app, _state = build(tmp_path, rate_limits=rates)
+def test_logout_right_after_a_restart_reaches_the_end_session_endpoint_without_a_fetch(tmp_path, monkeypatch):
+    app, _state = build(tmp_path)
     fetches = []
-    monkeypatch.setattr(app.extensions["quality"]["login"], "fetch", lambda url: fetches.append(url))
-    client = app.test_client(use_cookies=False)
-    statuses = [client.get("/account/logout", headers=headers()).status_code for _ in range(3)]
-    assert statuses == [302, 302, 429]
+    monkeypatch.setattr(app.extensions["quality"]["login"], "fetch", fetches.append)
+    lost_session = session_cookie("token-from-before-the-restart")
+    for sent in (headers(**lost_session), headers()):
+        response = app.test_client(use_cookies=False).get("/account/logout", headers=sent)
+        endpoint, _question, query = response.headers["Location"].partition("?")
+        assert (response.status_code, endpoint) == (302, OIDC["end_session_endpoint"])
+        assert parse_qs(query) == {"client_id": [OIDC["client_id"]], "post_logout_redirect_uri": [OIDC["logout_redirect"]]}
     assert fetches == []
 
 
-def test_logout_over_the_login_limit_still_revokes_the_session_and_clears_the_cookie(tmp_path, monkeypatch):
-    rates = {**BASE["rate_limits"], "login_per_ip_hour": 1}
-    app, _state = build(tmp_path, rate_limits=rates)
-    fake = FakeProvider(monkeypatch, app)
-    client = app.test_client(use_cookies=False)
-    _session, response = signed_in_logout(client, fake)
+def test_a_configuration_without_the_end_session_endpoint_stops_the_start(tmp_path):
+    incomplete = {key: value for key, value in OIDC.items() if key != "end_session_endpoint"}
+    with pytest.raises(SystemExit, match="oidc.end_session_endpoint"):
+        build(tmp_path, oidc=incomplete)
+
+
+def with_rates(tmp_path, monkeypatch, **rates):
+    app, _state = build(tmp_path, rate_limits={**BASE["rate_limits"], **rates})
+    return app, app.test_client(use_cookies=False), FakeProvider(monkeypatch, app)
+
+
+def cleared(response):
+    _value, header = cookie_value(response, "__Host-quality-session")
+    return header is not None and "Expires=Thu, 01 Jan 1970" in header
+
+
+def test_used_up_logouts_leave_the_sign_ins_of_the_address(tmp_path, monkeypatch):
+    app, client, _fake = with_rates(tmp_path, monkeypatch, login_per_ip_hour=1, logout_per_ip_hour=2)
+    logouts = [client.get("/account/logout", headers=headers()) for _ in range(3)]
+    assert [response.status_code for response in logouts] == [302, 302, 429]
+    assert client.get("/account/logout", headers=headers(address="203.0.113.8")).status_code == 302
+    assert client.get("/account/login", headers=headers()).status_code == 302
+    assert client.get("/account/login", headers=headers()).status_code == 429
+
+
+def test_a_logout_over_the_limit_clears_the_cookie_and_says_what_is_left_to_do(tmp_path, monkeypatch):
+    _app, client, _fake = with_rates(tmp_path, monkeypatch, logout_per_ip_hour=0)
+    response = client.get("/account/logout", headers=headers(**session_cookie("token-from-before-the-restart")))
     assert response.status_code == 429
-    _value, cleared = cookie_value(response, "__Host-quality-session")
-    assert cleared is not None and "Expires=Thu, 01 Jan 1970" in cleared
+    assert cleared(response)
+    assert i18n.SOURCE["logout.limited"] in response.get_data(as_text=True)
+
+
+def test_a_signed_in_person_is_logged_out_everywhere_whatever_their_address_used_up(tmp_path, monkeypatch):
+    app, client, fake = with_rates(tmp_path, monkeypatch, login_per_ip_hour=1, logout_per_ip_hour=0)
+    _session, response = signed_in_logout(client, fake)
+    assert response.status_code == 302
+    assert response.headers["Location"].startswith(OIDC["end_session_endpoint"])
+    assert cleared(response)
     assert app.extensions["quality"]["login"].sessions == {}
 
 
@@ -298,6 +330,22 @@ def test_login_flow_is_single_use(provider):
     assert callback(client, flow, login_state).status_code == 302
     assert callback(client, flow, login_state).status_code == 403
     assert len(app.extensions["quality"]["login"].sessions) == 1
+
+
+@pytest.mark.parametrize("limit", ["sessions_per_subject", "sessions_total"])
+def test_a_new_sign_in_takes_the_place_of_the_session_the_browser_had(provider, limit):
+    app, _state, fake = provider
+    login = app.extensions["quality"]["login"]
+    setattr(login, limit, 2)
+    client = app.test_client(use_cookies=False)
+    other, _header = cookie_value(sign_in(client, fake), "__Host-quality-session")
+    replaced, _header = cookie_value(sign_in(client, fake), "__Host-quality-session")
+    flow, login_state, nonce = start(client)
+    fake.claims = claims(nonce)
+    cookies = {"Cookie": f"__Host-quality-login={flow}; __Host-quality-session={replaced}"}
+    response = client.get(f"/account/callback?state={login_state}&code=c", headers=headers(**cookies))
+    assert response.status_code == 302
+    assert set(login.sessions) == {other, cookie_value(response, "__Host-quality-session")[0]}
 
 
 def test_failed_callback_consumes_the_flow(provider):

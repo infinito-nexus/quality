@@ -1,5 +1,6 @@
 import pytest
 
+from tests.integration.rules.patterns.support import assert_hit_and_control
 from tests.integration.support import findings_of_rule
 
 PRIVATE = chr(0xE000)
@@ -32,13 +33,7 @@ CASES = [
 
 @pytest.mark.parametrize("case", CASES, ids=[case[0] for case in CASES])
 def test_a_pattern_rule_hits_its_line_and_not_the_control(target, case):
-    rule, path, hit, clean, line = case
-    target.write(path, hit)
-    target.stage()
-    assert findings_of_rule(target.check("--staged", "--json"), rule) == [(path, line)]
-    target.write(path, clean)
-    target.stage()
-    assert findings_of_rule(target.check("--staged", "--json"), rule) == []
+    assert_hit_and_control(target, case)
 
 
 def test_a_nocheck_waives_a_pattern_rule(target):

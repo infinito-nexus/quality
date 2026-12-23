@@ -5,6 +5,7 @@ import yaml
 
 from quality.adapters.base import Command, all_files, known_path
 from quality.gate import code_hit
+from quality.uniqueyaml import load_yaml
 
 REPOSITORY_CONFIGS = (".github/actionlint.yaml", ".github/actionlint.yml")
 RUNNER = "self-hosted-runner"
@@ -35,7 +36,7 @@ def runner_labels(snapshot) -> list:
         if path not in snapshot.files:
             continue
         try:
-            config = yaml.safe_load(snapshot.data(path))
+            config = load_yaml(snapshot.data(path))
         except yaml.YAMLError:
             return []
         runner = config.get(RUNNER) if isinstance(config, dict) else None

@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from quality.agent import ledger
+from quality.optout import ONLINE
+from quality.ruledata import load, locate
 from tests.integration.hard.support import SECRET_LINE, SECRET_RULE
 from tests.integration.support import SRC, TEST_CACHE, TEST_DB
 
@@ -21,6 +23,9 @@ LONG = "def long():\n    value = 0\n" + "".join(f"    value += {index}\n" for in
 LEDGER = "security-accepted.jsonl"
 JUDGED = {"kvb-quality-break-risk", "kvb-quality-confidence"}
 DEEP = "quality-deep"
+ENFORCED = [rule for rule in load(locate(None)).rules if isinstance(rule.enforcer, dict)]
+ONLINE_RULES = {rule.id for rule in ENFORCED if any(ONLINE in settings for settings in rule.enforcer.values())}
+NETWORK_ONLY = [rule.id for rule in ENFORCED if rule.tier == ONLINE]
 
 
 def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.CompletedProcess:
@@ -204,6 +209,16 @@ def test_all_reports_findings_without_a_ratchet_score(target, tmp_path):
     assert rows(document, "quality") == [(UNUSED_RULE, "legacy.py")]
     assert (document["scores"]["legal"], document["scores"]["architecture"]) == (None, None)
     assert "security" in skipped(document)
+
+
+def test_rules_that_need_the_network_are_skipped_and_their_waivers_not_judged(target, tmp_path):
+    target.write("a.py", "".join(f"x = 1  # nocheck: {rule} -- fixture\n" for rule in NETWORK_ONLY))
+    target.write(".qualityignore.yml", "".join(f"- rule: {rule}\n  paths: [a.py]\n  reason: fixture\n" for rule in NETWORK_ONLY))
+    target.commit()
+    document = parsed(review(target, tmp_path, "--all", "--json"))
+    assert document["findings"] == []
+    assert NETWORK_ONLY
+    assert skipped(document) >= ONLINE_RULES
 
 
 @pytest.mark.deep

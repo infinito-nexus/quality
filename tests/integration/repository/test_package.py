@@ -24,7 +24,6 @@ from tests.integration.support import (
     git,
     pending_tools,
     report,
-    rules_without_pending,
 )
 
 SERVICE_PATHS = ("service/web/", "ansible/roles/web-app-cst-quality-check/")
@@ -228,10 +227,10 @@ def test_all_on_this_repository(target):
 
 
 @pytest.mark.deep
-def test_all_on_this_repository_reports_what_it_cannot_claim(target, tmp_path):
+def test_all_on_this_repository_reports_what_it_cannot_claim(target):
     copy_of_this_repository(target.path)
     target.commit()
-    result = target.check("--all", "--json")
+    result = target.check("--all", "--json", "--verbose")
     document = report(result)
     pending = sorted(rule["id"] for rule in catalogue() if rule.get("pending"))
     assert document["findings"] == []
@@ -244,10 +243,7 @@ def test_all_on_this_repository_reports_what_it_cannot_claim(target, tmp_path):
     assert sorted(document["incomplete"]) == pending
     assert "security.secret" not in pending
     assert "coding.dockerfile" not in pending
-    reduced = rules_without_pending(tmp_path / "rules", True)
-    verbose = target.check("--all", "--verbose", "--rules", str(reduced))
-    assert verbose.returncode == 0, verbose.stdout
     for tool in ("gitleaks", "hadolint"):
-        assert f"tool {tool}: exit 0" in verbose.stderr
+        assert f"tool {tool}: exit 0" in result.stderr
     for tool in DEEP_TOOLS:
-        assert f"tool {tool}:" in verbose.stderr
+        assert f"tool {tool}:" in result.stderr

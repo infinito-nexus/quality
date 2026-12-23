@@ -1,0 +1,4 @@
+import sys
+import os
+
+HOME = os.environ["HOME"], sys.argv

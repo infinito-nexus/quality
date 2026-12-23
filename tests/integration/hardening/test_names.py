@@ -87,11 +87,11 @@ def test_a_control_character_name_any_commit_touched_stops_the_check(target, lat
     assert "control character: x\\ny.env" in result.stderr
 
 
-@pytest.mark.deep
+@pytest.mark.deep("trivy", "osv-scanner")
 def test_an_untouched_name_with_a_control_character_is_named_unchecked(target):
     target.write(CONTROL_LOCK, "{}\n")
     target.commit()
-    target.git("checkout", "-q", "-b", "feature")
+    target.git("checkout", "-q", "-b", "feature/x")
     target.write("app.py", "y = 2\n")
     target.commit()
     result = target.check("--base", "main", "--json")

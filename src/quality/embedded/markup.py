@@ -23,7 +23,9 @@ LINE_BREAK = re.compile(r"\n")
 SCRIPT = "script"
 STYLE = "style"
 CLOSERS = {name: re.compile(rf"</{name}(?=[\s/>]|\Z)", re.I) for name in (SCRIPT, STYLE)}
-COMMENTS = re.compile(r"^[ \t]*//[^\n]*|/\*.*?(?:\*/|\Z)|<!--[^\n]*|^[ \t]*--!?>[^\n]*", re.S | re.M)
+STRING = r""""(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?|\burl\([ \t]*(?![\s"'])[^)\n]*"""
+REGEX = r"(?:^(?![ \t]*/[ \t])|(?<=[(,=:\[!&|?{};>])|(?<=\breturn)|(?<=\bcase))[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]?|[^/\\\[\n])+/?"
+COMMENTS = re.compile(rf"^[ \t]*//[^\n]*|/\*.*?(?:\*/|\Z)|<!--[^\n]*|^[ \t]*--!?>[^\n]*|(?P<code>//[^\n]*|{STRING}|{REGEX})", re.S | re.M)
 SELF_CLOSING = "/"
 SOURCE = "src"
 TYPE = "type"
@@ -257,9 +259,13 @@ def block_size(element: Element) -> tuple:
         (lines, characters) of its body: the lines left once blank lines,
         comment-only lines (`//`), `/* */` comments and `<!--` up to the
         line end are dropped, and the characters of those lines without their
-        leading and trailing blanks.
+        leading and trailing blanks. A comment mark inside a string, a
+        `url()` or a regex literal opens no comment; a `/` opens a regex
+        literal after `return`, `case`, an opening bracket, a brace or an
+        operator other than `+`, `-`, `*` and `%`, and at the start of a
+        line where no blank follows it.
     """
-    code = COMMENTS.sub(lambda found: "\n" * found.group().count("\n"), element.body)
+    code = COMMENTS.sub(lambda found: found["code"] or "\n" * found.group().count("\n"), element.body)
     lines = [line.strip() for line in code.split("\n") if line.strip()]
     return len(lines), sum(len(line) for line in lines)
 

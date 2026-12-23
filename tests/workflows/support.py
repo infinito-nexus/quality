@@ -34,6 +34,7 @@ NOTICES_MOVE = (
     'python3 .github/update/notices.py "$RUNNER_TEMP/flake.lock.before" flake.lock'
     " service/web/quality_web/templates/notices.html.j2"
 )
+IMAGE_VERSIONS = "python3 .github/release/image_versions.py ."
 ORT_EXCLUDES = "yq -o=json 'explode(.)' rules/legal.yml | python3 .github/ort/excludes.py > \"$RUNNER_TEMP/ort-project/.ort.yml\""
 SUITE = "nix develop --command make test-unit test-integration test-service"
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
@@ -259,6 +260,17 @@ def verifier_of(jobs: dict) -> str:
     """
     [name] = [name for name, job in jobs.items() if starts(script_of(job), "git", "show", "$GATE")]
     return name
+
+
+def versioned(jobs: dict) -> dict:
+    """
+    Args:
+        jobs: The jobs of a workflow.
+
+    Returns:
+        Those that check the image versions, by name.
+    """
+    return {name: job for name, job in jobs.items() if IMAGE_VERSIONS in {step.get("run") for step in job["steps"]}}
 
 
 def ort_pin():

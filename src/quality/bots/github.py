@@ -15,6 +15,8 @@ SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?([^@/:]+):")
 GITHUB_HOST = "github.com"
 READ = "GET"
 API_WHERE = "bots.yml api"
+UNREADABLE = (403, 404)
+PAGE_SIZE = 100
 
 
 def github_url(url: str) -> bool:
@@ -206,3 +208,48 @@ def client(api: dict, environ: dict) -> GitHub | None:
     if not str(url).startswith("https://"):
         raise QualityError(f"{API_WHERE} url must be https, so the token never travels in clear text")
     return GitHub(token, urllib_transport(api, environ), url)
+
+
+def read(github, path: str) -> tuple:
+    """
+    Args:
+        github: The GitHub client.
+        path: API path below the root.
+
+    Returns:
+        (document, None) on success, or (None, reason) when GitHub answers 403
+        or 404, so the caller reports not_covered and never a pass.
+
+    Raises:
+        QualityError: GitHub answered with another failure.
+    """
+    response = github.get(path)
+    failure = f"GitHub answered {response.status} for GET {path.split('?', 1)[0]}"
+    if response.status in UNREADABLE:
+        return None, failure
+    if not response.ok():
+        raise QualityError(failure)
+    return response.document(), None
+
+
+def read_all(github, path: str, items) -> tuple:
+    """
+    Args:
+        github: The GitHub client.
+        path: API path below the root, without a query.
+        items: Function from one page to its list.
+
+    Returns:
+        (every item of every page, None), or (None, reason) as read() does.
+    """
+    found = []
+    page = 1
+    while True:
+        document, reason = read(github, f"{path}?per_page={PAGE_SIZE}&page={page}")
+        if reason:
+            return None, reason
+        batch = items(document)
+        found += batch
+        if len(batch) < PAGE_SIZE:
+            return found, None
+        page += 1

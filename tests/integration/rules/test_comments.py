@@ -393,8 +393,8 @@ def test_declared_pragmas_pass_and_bare_ones_stay_hits(target):
 
 def test_a_declared_directive_waives_nothing(target):
     target.write(DECLARATION, CORE_SPELLING)
-    target.write("a.py", "import os  # nocheck: unused-import\n")
-    assert staged_rule(target, "coding.unused-import") == [("a.py", 1)]
+    target.write("a.py", "import os  # nocheck: unused-import\nimport sys  # nocheck: unused-import -- kept\n")
+    assert staged_rule(target, "coding.unused-import") == [("a.py", 1), ("a.py", 2)]
 
 
 def test_a_language_limited_group_stays_in_its_language(target):
@@ -410,6 +410,15 @@ def test_a_language_limited_group_stays_in_its_language(target):
         ("directive: []\n", "top level"),
         ("directives:\n  - tool: x\n", "directives[0] spellings"),
         ("directives:\n  - spellings: ['(']\n", "directives[0] spellings"),
+        ("directives:\n  - spellings: ['nocheck(?=:).*']\n", "directives[0] spellings"),
+        ("directives:\n  - spellings: ['nocheck: x\\Z']\n", "directives[0] spellings"),
+        ("directives:\n  - spellings: [x, 'x[[]y']\n", "directives[0] spellings"),
+        ("directives:\n  - spellings: [x]\n  - spellings: ['(?i)x{,3}']\n", "directives[1] spellings"),
+        ("directives:\n  - spellings: [x]\n    marker: '('\n", "directives[0] marker"),
+        ("directives:\n  - spellings: [x]\n    marker: '#[[]'\n", "directives[0] marker"),
+        ("directives:\n  - spellings: ['x{2000}']\n", "directives[0] spellings"),
+        ("directives:\n" + "  - spellings: ['\\w{450}']\n" * 7, "directives or pragmas_allowed"),
+        ("pragmas_allowed: ['noqa[[]']\n", "pragmas_allowed"),
         ("pragmas_allowed: ['[']\n", "pragmas_allowed"),
         ("directives:\n  - spellings: [x]\n    languages: [cobol]\n", "directives[0] languages"),
     ],

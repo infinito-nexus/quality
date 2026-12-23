@@ -1,0 +1,5 @@
+import pathlib
+
+
+def merge(first: str, second: str) -> str:
+    return first + second

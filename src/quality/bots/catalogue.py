@@ -17,7 +17,8 @@ CHECK_RUN_KEYS = ("app", "name", "commit")
 DEFAULT_BRANCH = "default-branch"
 BOT_KEYS = ("name", "title", "kind", "free_for_public", "source", "checked", "required_for", "private", "evidence")
 SETTING_KEYS = ("name", "title", "required_for", "private", "read", "enable")
-SECTIONS = ("api", "bots", "settings", "pull_request", "exports")
+SECTIONS = ("api", "bots", "settings", "auto_merge", "pull_request", "exports")
+AUTO_MERGE_KEYS = ("label", "operator")
 ON = "on"
 SKIP = "skip"
 UNCOVERED = "uncovered"
@@ -27,6 +28,10 @@ MISSING_CONFIG = "bots-missing-config"
 CONFIG_DRIFT = "bots-config-drift"
 MISSING_EVIDENCE = "bots-missing-evidence"
 SETTING_OFF = "bots-setting-off"
+AUTOMERGE_GATE = "bots-automerge-gate"
+MERGE_PIN = "bots-merge-pin"
+WORKFLOW_OWNER = "bots-workflow-owner"
+ENVIRONMENT_POLICY = "bots-environment-policy"
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,7 @@ class Catalogue:
         api: GitHub API `url`, per-request `timeout` and `max_bytes`.
         bots: Bot entries of rules/bots.yml.
         settings: Repository setting entries, each with how to read and enable it.
+        auto_merge: The `operator` login and the `label` that approves a merge.
         pull_request: Branch, title, commit message and body of the config pull request.
         exports: Export name to its file `path` and template.
     """
@@ -43,6 +49,7 @@ class Catalogue:
     api: dict
     bots: tuple
     settings: tuple
+    auto_merge: dict
     pull_request: dict
     exports: dict
 
@@ -76,7 +83,11 @@ def load_catalogue(rules_dir: Path) -> Catalogue:
         require(document, section, BOTS_FILE)
     bots = tuple(check_bot(entry) for entry in document["bots"])
     settings = tuple(check_setting(entry) for entry in document["settings"])
-    catalogue = Catalogue(document["api"], bots, settings, document["pull_request"], document["exports"])
+    for key in AUTO_MERGE_KEYS:
+        require(document["auto_merge"], key, f"{BOTS_FILE} auto_merge")
+    catalogue = Catalogue(
+        document["api"], bots, settings, document["auto_merge"], document["pull_request"], document["exports"]
+    )
     for entry in bots:
         for name in entry["evidence"].get("setting", []):
             catalogue.setting(name)

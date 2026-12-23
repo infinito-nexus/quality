@@ -1,0 +1,486 @@
+### a failed test stops nothing without errexit
+[ "$ACTOR" = kevin ]
+merge 1 "$HEAD"
+### errexit stops at a failed test
+set -e
+[ "$ACTOR" = kevin ]
+merge 1 "$HEAD"
+### errexit by its long name
+set -o errexit
+test "$ACTOR" = kevin
+merge 1 "$HEAD"
+### errexit switched off again
+set -eu
+set +e
+[ "$ACTOR" = kevin ]
+merge 1 "$HEAD"
+### test in front of a chain stops nothing
+set -e
+[ "$ACTOR" = kevin ] && maybe 2
+merge 1 "$HEAD"
+### test at the end of a chain stops
+set -e
+maybe 2 && [ "$ACTOR" = kevin ]
+merge 1 "$HEAD"
+### test in the middle of a chain stops nothing
+set -e
+true && [ "$ACTOR" = kevin ] && true
+merge 1 "$HEAD"
+### negated command stops nothing
+set -e
+! true
+merge 1 "$HEAD"
+### negated test
+if ! [ "$ACTOR" = kevin ]; then
+  exit 1
+fi
+merge 1 "$HEAD"
+### test and a time
+set -e
+time [ "$ACTOR" = kevin ]
+merge 1 "$HEAD"
+### each branch for its own actor
+if [ "$ACTOR" = kevin ]; then
+  merge 1 "$HEAD"
+elif maybe 3; then
+  merge 2 "$HEAD"
+else
+  exit 1
+fi
+### exit takes the status of the failed test
+[ "$ACTOR" = kevin ] || exit
+merge 1 "$HEAD"
+### exit with the status of the failed test
+[ "$ACTOR" = kevin ] || exit $?
+merge 1 "$HEAD"
+### exit takes the status of a substitution in front of it
+{ ( exit ); } > /dev/null$( exit 1 ) || merge 1 "$HEAD"
+### exit behind a failure never leaves well
+maybe 2 || exit
+merge 1 "$HEAD"
+exit 1
+### exit that leaves quietly
+[ "$ACTOR" = kevin ] || exit 0
+merge 1 "$HEAD"
+### exit in an else branch takes the status of the test
+if maybe 2; then
+  merge 1 "$HEAD"
+  exit 1
+else
+  exit
+fi
+### exit in a block takes the status inside it
+{
+  false
+  exit
+}
+### exit in a subshell ends only the subshell
+( exit 1 )
+merge 1 "$HEAD"
+### subshell that fails under errexit
+set -e
+( [ "$ACTOR" = kevin ] )
+merge 1 "$HEAD"
+### exit in a stage ends only the stage
+true | exit 1
+merge 1 "$HEAD"
+### stage starts with the status in front of the pipe
+false
+true | exit && merge 1 "$HEAD"
+### pipe ends as its last stage
+set -e
+[ "$ACTOR" = kevin ] | true
+merge 1 "$HEAD"
+### pipe that ends with the test
+set -e
+true | [ "$ACTOR" = kevin ]
+merge 1 "$HEAD"
+### exit in the background ends its own shell
+exit 1 &
+wait
+merge 1 "$HEAD"
+### test in the background never fails
+set -e
+[ "$ACTOR" = kevin ] &
+merge 1 "$HEAD"
+### loop ends as its last round
+for i in a b; do
+  [ "$ACTOR" = kevin ]
+done && merge 1 "$HEAD"
+### loop left by break ends well
+for i in a b; do
+  [ "$ACTOR" = kevin ] || break
+done && merge 1 "$HEAD"
+### loop without a round ends well
+for i in; do
+  false
+done && merge 1 "$HEAD"
+### rest of a round behind continue
+for i in a b; do
+  continue
+  merge 1 "$HEAD"
+done
+### loop that only the operator enters
+while [ "$ACTOR" = kevin ]; do
+  merge 1 "$HEAD"
+  break
+done
+### loop until something works
+until maybe 2; do
+  merge 1 "$HEAD"
+  break
+done
+### arm for the operator
+case "$ACTOR" in
+  kevin) merge 1 "$HEAD" ;;
+  *) exit 1 ;;
+esac
+### last arm without its end
+case "$ACTOR" in
+  (kevin) ;;
+  *) exit 1
+esac
+merge 1 "$HEAD"
+### case in a substitution
+set -e
+x=$(case "$ACTOR" in kevin) true ;; *) false ;; esac)
+merge 1 "$HEAD"
+### case in a subshell in a substitution
+set -e
+x=$( (case "$ACTOR" in (kevin) true ;; *) false ;; esac) )
+merge 1 "$HEAD"
+### assignment ends as its substitution
+set -e
+x=$([ "$ACTOR" = kevin ])
+merge 1 "$HEAD"
+### assignment ends as its backticks
+set -e
+x=`[ "$ACTOR" = kevin ]`
+merge 1 "$HEAD"
+### export hides how a substitution ended
+set -e
+export x=$([ "$ACTOR" = kevin ])
+merge 1 "$HEAD"
+### command hides how a substitution ended
+set -e
+echo $([ "$ACTOR" = kevin ])
+merge 1 "$HEAD"
+### local hides how a substitution ended
+set -e
+f() {
+  local x=$([ "$ACTOR" = kevin ])
+  merge 1 "$HEAD"
+}
+f
+### return takes the status of the failed test
+f() {
+  [ "$ACTOR" = kevin ] || return
+  merge 1 "$HEAD"
+}
+f && merge 2 "$HEAD"
+### return that leaves quietly
+f() {
+  [ "$ACTOR" = kevin ] || return 0
+  merge 1 "$HEAD"
+}
+f && merge 2 "$HEAD"
+### errexit inside a function
+set -e
+f() {
+  [ "$ACTOR" = kevin ]
+  merge 1 "$HEAD"
+}
+f
+### errexit is off inside a tested function
+set -e
+f() {
+  [ "$ACTOR" = kevin ]
+  merge 1 "$HEAD"
+}
+f || true
+### function with the keyword
+function f { x=other; }
+x="$HEAD"
+f
+merge 1 "$x"
+### function that changes a variable in one branch
+f() { if maybe 2; then x=other; fi; }
+x="$HEAD"
+f
+merge 1 "$x"
+### local variable of a function
+f() {
+  local x
+  x=other
+}
+x="$HEAD"
+f
+merge 1 "$x"
+### local variable without a value
+f() {
+  local x
+  merge 1 "$x"
+}
+x="$HEAD"
+f
+merge 2 "$x"
+### variable that a function declares
+f() {
+  declare x="$HEAD"
+  declare -g y="$HEAD"
+  merge 1 "$x"
+}
+x=other
+f
+merge 2 "$x"
+merge 3 "$y"
+### variable declared behind another word
+x=other
+command export x="$HEAD"
+merge 1 "$x"
+### variable of a subshell
+x="$HEAD"
+( x=other )
+merge 1 "$x"
+### variable of a stage
+x="$HEAD"
+echo other | read -r x
+merge 1 "$x"
+### variable read from a text
+x="$HEAD"
+read -r x <<< other
+merge 1 "$x"
+### variable that a printf fills
+x="$HEAD"
+printf -v x other
+merge 1 "$x"
+### variable set for one command
+x="$HEAD"
+x=other true
+merge 1 "$x"
+### variable that is unset
+x="$HEAD"
+unset x
+merge 1 "$x"
+### variable appended to
+x="$HEAD"
+x+=1
+merge 1 "$x"
+### loop over two values
+for x in "$HEAD" other; do
+  merge 1 "$x"
+done
+### loop over other arguments
+set -- other
+for x; do
+  merge 1 "$x"
+done
+### argument behind one with a blank
+f() { merge 1 "$2"; }
+f "a b" "$HEAD"
+### value split into arguments
+f() { merge 1 "$2"; }
+x="a b"
+f $x "$HEAD"
+### blank at the end of a value ends a word
+f() { merge 1 "$2"; }
+x="a "
+f $x"$HEAD"
+### empty value is no argument
+f() { merge 1 "$1"; }
+x=
+f $x "$HEAD"
+### quoted empty value is an argument
+f() { merge 1 "$2"; }
+x=
+f "$x" "$HEAD"
+### arguments handed on
+f() { merge 1 "$2"; }
+g() { f "$@"; }
+g "a b" "$HEAD"
+### arguments handed on without quotes
+f() { merge 1 "$2"; }
+g() { f $@; }
+g "a b" "$HEAD"
+### shifted arguments
+f() {
+  shift
+  merge 1 "$1"
+}
+f other "$HEAD"
+### arguments of the script
+set -- other "$HEAD"
+merge 1 "$2"
+### line behind double brackets
+set -e
+[[ $ACTOR == kevin ]]
+merge 1 "$HEAD"
+### group in double brackets
+set -e
+[[ $ACTOR == kevin || ( $ACTOR == kevin && -n x ) ]]
+merge 1 "$HEAD"
+### negated group in double brackets
+set -e
+[[ ! ( $ACTOR != kevin ) ]]
+merge 1 "$HEAD"
+### double brackets over two lines
+set -e
+[[ $ACTOR == kevin &&
+  -n x ]]
+merge 1 "$HEAD"
+### unknown part in double brackets
+set -e
+[[ $ACTOR == kevin || -n $(maybe 2 && echo x) ]]
+merge 1 "$HEAD"
+### single brackets with and, or
+set -e
+[ "$ACTOR" = kevin -o "$ACTOR" = kevin -a -n x ]
+merge 1 "$HEAD"
+### print in front of an exit
+[ "$ACTOR" = kevin ] || { echo no && exit 1; }
+merge 1 "$HEAD"
+### program that is given both names
+grep -qx "$ACTOR" <<< kevin || exit 1
+merge 1 "$HEAD"
+### block with a redirection
+{
+  [ "$ACTOR" = kevin ] || exit 1
+} >&2
+merge 1 "$HEAD"
+### function called by a trap
+f() { merge 1 "$x"; }
+x="$HEAD"
+trap f EXIT
+x=other
+### function called with an argument by a trap
+f() { merge 1 "$1"; }
+x="$HEAD"
+trap 'f "$x"' EXIT
+x=other
+### function called by eval
+f() { x=other; }
+x="$HEAD"
+eval f
+merge 1 "$x"
+### function called with an argument by eval
+f() { merge 1 "$1"; }
+eval 'f other'
+### function called by a variable
+f() { x=other; }
+g=f
+x="$HEAD"
+$g
+merge 1 "$x"
+### command behind a here-document
+cat << E && merge 1 "$HEAD"
+merge 2 "$HEAD"
+E
+### here-document in a block
+{
+  cat << E
+merge 2 "$HEAD"
+E
+  merge 1 "$HEAD"
+}
+### substitution in a here-document
+cat << E
+"$(merge 1 "$HEAD")" and `merge 2 "$HEAD"`
+E
+### here-document that fills in nothing
+cat << 'E'
+$(merge 1 "$HEAD")
+E
+merge 2 "$HEAD"
+### escaped substitution in a here-document
+cat << E
+\$(merge 1 "$HEAD") \"\\$(merge 2 "$HEAD")
+E
+### substitution of a block with a here-document
+{
+  true
+} << E
+$(merge 1 "$HEAD")
+E
+### default that is a substitution
+echo "${y:-$(merge 1 "$HEAD")}"
+### sum with a substitution
+echo $(( $(merge 1 "$HEAD") + 1 ))
+(( $(merge 2 "$HEAD") + 1 ))
+### loop over a substitution
+for i in $(merge 1 "$HEAD") a; do
+  merge 2 "$HEAD"
+done
+### exit in a loop takes the status of its values
+for i in $([ "$ACTOR" = kevin ]) a; do
+  exit
+done
+### failure in the subject of a case stops nothing
+set -e
+case $(merge 1 "$HEAD"; false) in
+  $(merge 2 "$HEAD"; false)*) merge 3 "$HEAD" ;;
+esac
+### shift that is no here-document
+echo $((1<<4))
+merge 1 "$HEAD"
+### comment with a quote
+# it's a comment
+merge 1 "$HEAD" # and another's
+### value that must be there
+merge 1 "${HEAD:?no commit}"
+### default of a value that is there
+x=other
+merge 1 "${x:-$HEAD}"
+### one of two values appended to
+x=other
+if maybe 2; then x="$HEAD"; fi
+x+=
+merge 1 "$x"
+### value of one branch only
+x=
+if maybe 2; then x="$HEAD"; fi
+merge 1 "$x"
+### one of two commands
+act=merge
+if maybe 2; then act=view; fi
+"$act" 1 "$HEAD"
+### loop over two commands
+for act in view merge; do
+  "$act" 1 "$HEAD"
+done
+### command that is a default
+gh pr "${y:-merge}" 1 --match-head-commit "$HEAD"
+### one of two programs
+x=true
+if maybe 2; then x=gh; fi
+$x pr 'merge' 1 --match-head-commit "$HEAD"
+### one of two functions
+f() { merge 1 "$HEAD"; }
+g() { merge 2 "$HEAD"; }
+x=f
+if maybe 3; then x=g; fi
+"$x"
+### case on one of two names
+x=kevin
+if maybe 2; then x="$ACTOR"; fi
+case "$x" in
+  kevin) merge 1 "$HEAD" ;;
+esac
+### one of two names in a test
+x="$ACTOR"
+if maybe 2; then x=kevin; fi
+[ "$x" = kevin ] || exit 1
+merge 1 "$HEAD"
+### one of two ends
+x=0
+if maybe 2; then x=1; fi
+exit "$x"
+### argument at one of two places
+f() { merge 1 "$2"; }
+x="a b"
+if maybe 2; then x=a; fi
+f $x "$HEAD"
+### assignment in front of nothing
+y=
+x="$HEAD"
+x=other $y
+merge 1 "$x"

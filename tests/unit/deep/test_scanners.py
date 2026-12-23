@@ -115,7 +115,7 @@ def test_a_null_files_list_binds_by_kind_like_no_list():
 
 
 def test_only_files_patterns_mark_a_file_as_read_by_name():
-    session = Session(DATA, None, None, None, ALL_TIERS, None, [], False)
+    session = Session(DATA, None, None, None, ALL_TIERS, None, [], [], False)
     assert session.read_by_name("poetry.lock")
     assert not session.read_by_name("notes.txt")
     assert not session.read_by_name("bin/tool")

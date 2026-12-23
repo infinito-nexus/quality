@@ -83,7 +83,7 @@ def test_hard_secret_in_range(target):
 @pytest.mark.parametrize(
     ("name", "source"),
     [
-        (".env", SECRET_ENV_LINE),
+        (".env", f"# The token.\n{SECRET_ENV_LINE}"),
         ("deploy/values.yml", f"github:\n  token: {SECRET}\n"),
         ("node_modules/pkg/index.js", SECRET_LINE),
         ("venv/lib/settings.txt", SECRET_ENV_LINE),

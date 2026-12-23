@@ -47,8 +47,8 @@ flowchart TD
 
 ### Commit chain
 
-- [ ] `kvb-check-score/scripts/score.py` called with its old flags prints the same block as before plus `–` for every new field.
-- [ ] `kvb-git-commit-no-verify` passes the `aware.py score` values as `--branch` and `--history`.
+- [ ] `kvb-check-score/scripts/score.py` called with its old flags prints the same block as before plus `–` for every new field. Open: the skills repository has no alias yet; `kvb-quality-score/scripts/score.py` prints that block for the old flags plus `--legal - --legal-blockers 0 --architecture -`.
+- [ ] `kvb-git-commit-no-verify` passes the `aware.py score` values as `--branch` and `--history`. Open: the skill, in the skills repository, calls no `aware.py` and passes neither flag.
 
 ### Tests
 

@@ -43,14 +43,14 @@ flowchart TD
 
 - [x] `ansible.builtin.shell: make build` and `ansible.builtin.shell: a | grep -q x || b` yield no finding; `a && b && c` yields one; a `shell: |` block of `set -eu` and `run` yields one on the `shell:` line.
 - [x] `argv: [sh, -c, 'a && b || c']` yields one finding; `argv: [echo, -c, 'a; b']` yields none.
-- [x] A compose `command: sh -c 'while true; do sleep 1; done'` yields one finding with the value `while`.
+- [ ] A compose `command: sh -c 'while true; do sleep 1; done'` yields one finding with the value `while`. Open: the finding is there, its `value` is empty, and no report shows the keyword.
 - [x] `command: "sh -c {{ kv_script | quote }}"` with a multi-statement `kv_script` var yields one finding on the var's line.
 - [x] A GitHub workflow `run: a; b` yields no `clean.inline-shell-script` finding.
 - [x] Quotes, comments, `$( )` substitutions and heredoc lines hide their `;`.
 
 ### Real repositories
 
-- [ ] `quality check --all` on core yields findings for `roles/web-app-openbao/tasks/utils/kv.yml` `openbao_kv_script`.
+- [x] `quality check --all` on core yields findings for `roles/web-app-openbao/tasks/utils/kv.yml` `openbao_kv_script`.
 
 ### Waivers
 

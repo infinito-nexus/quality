@@ -1,9 +1,17 @@
 import posixpath
 import re
 
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-LINK_TEXT = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
+from quality.generic.documents.inline import Hidden
+from quality.kinds import blank_spans
+
+LINE_BREAK = re.compile(r"\r?\n")
+CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
+FENCE = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
+QUOTE = re.compile(r"[ \t]*>")
+BLANKS = " \t"
+QUOTE_MARKS = " \t>"
+LINK_MIDDLE = "]("
+LINK = re.compile(r"!?\[[^\[\]]*\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 SKIPPED = ("http://", "https://", "//", "mailto:", "tel:", "ftp://", "ssh://")
 PLACEHOLDER = frozenset("<>{}*$|")
@@ -16,18 +24,67 @@ def prose_lines(text: str) -> list:
 
     Returns:
         (line number, line) of every line outside a fenced code block, the
-        fence lines left out.
+        fence lines left out. A block in a quote ends with the quote.
     """
     found = []
     fence = None
-    for number, line in enumerate(text.splitlines(), start=1):
-        opening = FENCE.match(line)
-        if opening:
-            marker = opening.group(1)[0]
-            fence = None if fence == marker else (fence or marker)
-        elif fence is None:
+    margin = BLANKS
+    for number, line in enumerate(LINE_BREAK.split(text), start=1):
+        if margin == QUOTE_MARKS and not QUOTE.match(line):
+            fence, margin = None, BLANKS
+        if fence is not None:
+            mark = line.lstrip(margin).rstrip()
+            fence = None if mark.startswith(fence) and not mark.strip(fence[0]) else fence
+        elif opening := FENCE.match(line, CONTAINER.match(line).end()):
+            fence, margin = opening[0], QUOTE_MARKS if ">" in line[: opening.start()] else BLANKS
+        else:
             found.append((number, line))
     return found
+
+
+def linked_lines(text: str) -> list:
+    """
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        (line number, line) of every line, its code and its comments blanked.
+        A code span may run over the lines of its paragraph.
+    """
+    lines = [""] * (text.count("\n") + 1)
+    for number, line in prose_lines(text):
+        lines[number - 1] = line
+    prose = "\n".join(lines)
+    return list(enumerate(blank_spans(prose, Hidden(prose).ranges()).split("\n"), start=1))
+
+
+def destination(raw: str) -> str:
+    """
+    Args:
+        raw: Text between the parentheses of a link.
+
+    Returns:
+        The file and anchor it names, without a title and without the angle
+        brackets around it.
+    """
+    text = raw.strip()
+    if text.startswith("<"):
+        return text[1:].partition(">")[0]
+    first, _, rest = text.partition(" ")
+    return first if rest.lstrip()[:1] in ("'", '"') else text
+
+
+def link_targets(text: str) -> list:
+    """
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        (line, destination) of each inline link and image outside code blocks,
+        code spans and comments.
+    """
+    lines = linked_lines(text) if LINK_MIDDLE in text else []
+    return [(number, destination(found[1])) for number, line in lines if LINK_MIDDLE in line for found in LINK.finditer(line)]
 
 
 def resolved(folder: str, target: str) -> str:
@@ -79,12 +136,10 @@ def broken_links(text: str, folder: str, tree: tuple, index_pages: list) -> list
         target is no file and no folder with an index page.
     """
     rows = []
-    for number, line in prose_lines(text):
-        for match in LINK.finditer(line):
-            target = match.group(1).strip()
-            path = target.split("#", maxsplit=1)[0]
-            if checkable(target) and path and not standing(resolved(folder, path), *tree, index_pages):
-                rows.append(number)
+    for number, target in link_targets(text):
+        path = target.split("#", maxsplit=1)[0]
+        if checkable(target) and path and not standing(resolved(folder, path), *tree, index_pages):
+            rows.append(number)
     return rows
 
 
@@ -110,7 +165,7 @@ def unlinked_paths(text: str, folder: str, tree: tuple, index_pages: list) -> li
     files, folders = tree
     rows = []
     for number, line in prose_lines(text):
-        for match in CODE_SPAN.finditer(LINK_TEXT.sub("", line)):
+        for match in CODE_SPAN.finditer(LINK.sub("", line)):
             span = match.group(2)
             path = resolved(folder, span.strip().rstrip("/"))
             if candidate(span) and path in folders and standing(path, files, folders, index_pages):

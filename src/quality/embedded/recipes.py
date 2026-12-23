@@ -64,10 +64,11 @@ def instruction_end(lines: list, start: int) -> int:
         continuation passed over as Docker drops them.
     """
     end = start
-    last = start
-    while end + 1 < len(lines) and lines[last].rstrip().endswith(CONTINUATION):
+    continued = lines[start].rstrip().endswith(CONTINUATION)
+    while end + 1 < len(lines) and continued:
         end += 1
-        last = last if dropped_line(lines[end]) else end
+        if not dropped_line(lines[end]):
+            continued = lines[end].rstrip().endswith(CONTINUATION)
     return end
 
 
@@ -129,14 +130,15 @@ def run_script(lines: list, start: int, places: dict) -> tuple:
     return ("\n".join(bodies), place) if delimiters else (instruction, end + 1)
 
 
-def run_bodies(text: str) -> list:
+def instructions(text: str) -> list:
     """
     Args:
         text: Content of a Dockerfile.
 
     Returns:
-        (line, script) per RUN instruction, see run_script(); the heredoc
-        bodies of other instructions are passed over as data.
+        (line, opening, script) per instruction: the line it opens on, the
+        text of that line and what it says, see run_script(). The heredoc
+        bodies of an instruction hold no instruction of their own.
     """
     lines = text.split("\n")
     found = []
@@ -147,10 +149,21 @@ def run_bodies(text: str) -> list:
             index += 1
             continue
         script, after = run_script(lines, index, places)
-        if RUN.match(lines[index]):
-            found.append((index + 1, script))
+        found.append((index + 1, lines[index], script))
         index = after
     return found
+
+
+def run_bodies(text: str) -> list:
+    """
+    Args:
+        text: Content of a Dockerfile.
+
+    Returns:
+        (line, script) per RUN instruction, see run_script(); the heredoc
+        bodies of other instructions are passed over as data.
+    """
+    return [(row, script) for row, opening, script in instructions(text) if RUN.match(opening)]
 
 
 def exec_form(script: str) -> list | None:

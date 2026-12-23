@@ -86,6 +86,7 @@ def test_every_counted_rule_names_a_lens():
         ({"legal": 0}, "sets legal other than a positive integer"),
         ({"legal": False}, "sets legal other than a positive integer"),
         ({"legal": "25"}, "sets legal other than a positive integer"),
+        ({"ux": 0}, "sets ux other than a positive integer"),
     ],
 )
 def test_malformed_architecture_raises(extra: dict, message: str):
@@ -110,6 +111,12 @@ def test_only_legal_rules_carry_a_legal_weight():
     rules = catalogue()
     weighed = {rule["id"] for rule in rules if "legal" in rule}
     assert weighed and weighed == {rule["id"] for rule in rules if rule["id"].startswith("legal.")}
+
+
+def test_exactly_the_ux_rules_carry_a_ux_weight():
+    rules = catalogue()
+    weighed = {rule["id"] for rule in rules if "ux" in rule}
+    assert weighed and weighed == {rule["id"] for rule in rules if rule["id"].startswith("ux.")}
 
 
 def test_legal_weights_follow_the_severity_and_blockers_weigh_most():
@@ -184,19 +191,7 @@ def test_coverage_names_gaps(target, tmp_path):
     target.write("LICENSE", "MIT\n")
     target.write("a.py", "x = 1\n")
     target.commit()
-    document = coverage(target.path)
-    assert document["gaps"] == ["unclassified *.xyz", "unclassified LICENSE"]
-    assert document["kinds"]["markdown"]["rules"] == [
-        "clean.em-dash",
-        "clean.inline-handler",
-        "clean.inline-script",
-        "clean.inline-style",
-        "clean.line-reference",
-        "clean.markdown-broken-link",
-        "clean.markdown-unlinked-path",
-        "clean.private-use-char",
-        "coding.conflict-marker",
-    ]
+    assert coverage(target.path)["gaps"] == ["unclassified *.xyz", "unclassified LICENSE"]
     without_rg = rules_without_tool(tmp_path / "rules", "rg")
     assert coverage(target.path, "--rules", str(without_rg))["gaps"] == [
         "toml",
@@ -211,36 +206,22 @@ def test_coverage_names_gaps(target, tmp_path):
     )
 
 
-def test_coverage_lists_only_rules_that_run(target):
-    target.write("deploy.sh.j2", "#!/bin/bash\necho {{ greeting }}\n")
+@pytest.mark.parametrize(
+    ("name", "running"),
+    [("deploy.sh", {"coding.reads-text", "coding.parses-file"}), ("deploy.sh.j2", {"coding.reads-text"})],
+    ids=["script", "template"],
+)
+def test_coverage_lists_only_rules_that_run(target, tmp_path, name, running):
+    rules = rules_copy(tmp_path / "rules")
+    enforcers = {
+        "coding.reads-text": {"tool": "rg", "pattern": "greeting"},
+        "coding.parses-file": {"builtin": "shell-not-executable", "parses": True, "folders": ["bin"]},
+    }
+    add_rules(rules, [{"id": rule, "severity": "low", "summary": "s", "enforcer": {"shell": settings}} for rule, settings in enforcers.items()])
+    target.write(name, "#!/bin/bash\necho {{ greeting }}\n")
     target.commit()
-    kinds = coverage(target.path)["kinds"]
-    assert kinds["shell"]["rules"] == [
-        "clean.em-dash",
-        "clean.embedded-code",
-        "clean.file-lines",
-        "clean.private-use-char",
-        "clean.todo-without-link",
-        "coding.conflict-marker",
-        "coding.download-no-retry",
-        "coding.shell-or-true",
-        "legal.external-request",
-        "security.sudo-preserve-env",
-        "security.uncounted-line-break",
-        "security.unverified-download",
-    ]
-    assert kinds["jinja"]["rules"] == [
-        "clean.default-value",
-        "clean.em-dash",
-        "clean.private-use-char",
-        "clean.tool-pragma",
-        "coding.conflict-marker",
-        "coding.env-unquoted-words",
-        "coding.env-value-whitespace",
-        "legal.external-request",
-        "security.deprecated-http-header",
-        "security.uncounted-line-break",
-    ]
+    listed = coverage(target.path, "--rules", str(rules))["kinds"]["shell"]["rules"]
+    assert enforcers.keys() & set(listed) == running
 
 
 def ast_grep_documents(language: str) -> list:

@@ -48,15 +48,6 @@
     - {path: "{{ QUALITY_CHECK_SECRETS_DIR }}", mode: "0700"}
     - {path: "{{ QUALITY_CHECK_LAUNCHER_DIR }}", mode: "0755"}
 
-- name: "📋 Copy the modules beside the launcher of '{{ application_id }}'"
-  ansible.builtin.copy:
-    src: "python/{{ item }}"
-    dest: "{{ [QUALITY_CHECK_LAUNCHER_DIR, item] | path_join }}"
-    mode: "0644"
-  loop:
-    - job_storage.py
-    - reports.py
-
 - name: "⚙️ Write the configuration of '{{ application_id }}'"
   ansible.builtin.copy: # nocheck: stack-host-consumer (compose only: the assert above refuses every other mode, so this host is the stack host)
     content: "{{ item.content | to_nice_json }}\n"
@@ -114,6 +105,15 @@
     or quality_check_legal is changed
     or quality_check_secret is changed
     or (quality_check_build_images | bool and quality_check_build_context is changed)
+
+- name: "📋 Copy the modules beside the launcher of '{{ application_id }}'"
+  ansible.builtin.copy:
+    src: "python/{{ item }}"
+    dest: "{{ [QUALITY_CHECK_LAUNCHER_DIR, item] | path_join }}"
+    mode: "0644"
+  loop:
+    - job_storage.py
+    - reports.py
 
 - name: "🚿 Flush the compose handlers of '{{ application_id }}'"
   meta: flush_handlers

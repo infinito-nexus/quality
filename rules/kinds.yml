@@ -80,6 +80,8 @@ globs:
     - Makefile
     - makefile
     - GNUmakefile
+    - "!**/makefile/**"
+    - "**/makefile/Makefile"
   env:
     - .env
     - .env.*

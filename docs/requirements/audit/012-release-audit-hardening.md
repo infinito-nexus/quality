@@ -56,6 +56,30 @@ flowchart TD
 
 - [x] With an unowned file after wave 1, the quick profile runs one coverage wave whose units list only unowned files, and attest passes the reviewed-path gate; a second hunt wave is refused.
 
+### Evidence (issue 65)
+
+Each refusal has its clean case in the same test or beside it.
+
+- [x] prepare and attest take the MEDUSA report themselves, of a private raw checkout of the range end and without the scan cache, and take none handed in; its sha256, seed count and waived count stand in the attestation: `test_the_report_is_taken_of_the_range_end_and_never_of_the_work_tree`, `test_an_attribute_of_the_range_never_rewrites_what_medusa_reads`, `test_a_scan_cache_the_agents_can_write_never_answers`, `test_the_attestation_binds_the_report_and_holds_only_for_it`.
+- [x] A changed regular file MEDUSA never reads is a seed whose record must name it, unless the range only moved it, and it alone keeps no documentation range from being skipped: `test_a_file_the_range_only_moved_is_no_seed`, `test_a_picture_among_documents_keeps_the_range_documentation`, `test_a_changed_file_medusa_never_reads_is_a_seed_and_an_unchanged_one_is_none`, `test_a_file_medusa_never_reads_needs_a_record_that_names_it_and_no_accept_row`.
+- [x] A changed or moved symbolic link and a changed submodule are seeds whose record must name them, and either one makes a documentation range a full audit: `test_a_changed_link_or_submodule_needs_a_record_that_names_it`, `test_a_moved_link_is_a_seed_since_it_may_point_elsewhere_and_a_deleted_one_is_none`, `test_a_link_or_submodule_among_documents_is_no_documentation`.
+- [x] A budget that funds no hunter or no verifier per MEDUSA finding starts no audit and attests none: `test_a_budget_below_a_verifier_per_seed_starts_no_audit`, `test_a_run_whose_budget_never_funded_its_seeds_does_not_attest`.
+- [x] The claimed invocations are at least the agents the run names and what its records take: `test_invocations_below_the_agents_the_run_names_are_refused`, `test_invocations_stay_between_what_the_records_take_and_the_budget`.
+- [x] The record of a MEDUSA finding names its path and line, whatever its verdict: `test_a_confirmed_seed_has_to_name_its_place_too`.
+- [x] A run its `run-metadata.json` does not call complete, or calls one of another tree, is refused, and a deferred unit gives `partial` with exit 1: `test_a_run_its_metadata_calls_incomplete_is_refused`, `test_a_deferred_unit_leaves_the_audit_partial`.
+- [x] A rejected MEDUSA finding stays `partial` until its accept command ran and a fresh report no longer lists it: `test_a_rejected_seed_passes_only_once_its_accept_command_ran`.
+- [x] A MEDUSA finding confirmed below the severity MEDUSA gave it stays `partial` like a rejected one: `test_a_finding_confirmed_below_what_medusa_gave_it_waits_for_the_operator`, `test_only_a_rating_below_the_one_of_medusa_waits`.
+- [x] The report comes from the medusa release `lock.json` names by version and sha256, started from a private copy of its package: `test_a_medusa_other_than_the_one_the_lock_names_is_refused`, `test_a_medusa_script_planted_first_on_path_hides_no_finding`.
+- [x] The attestation holds the sha256 of every run file it judged, and a file changed since refuses its reuse: `test_the_attestation_binds_every_file_it_judged`, `test_a_file_changed_after_the_attestation_refuses_its_reuse`.
+- [x] The plan and the accept commands name installed files only, and an install that differs from the running copy is refused: `test_every_path_handed_out_outlives_the_private_copy_the_audit_ran_from`, `test_an_install_that_differs_from_the_running_copy_is_refused`.
+- [ ] The audit agents run as a second user who can write neither `--out`, the accepted ledger, the MEDUSA install with its Python and libraries, a folder of the `PATH` it is found on nor the installed skills, so that the digests also say who wrote the bytes. Needs an account the operator creates.
+
+A `needs_validation` record blocks even when its source is unchanged since an earlier audit confirmed it as low: decision 9 of requirement 011 holds, and no signed waiver passes one.
+
+A range in which MEDUSA reads no file at all stays refused, as before.
+
+This section departs from requirement 011 in four places. The report is taken without the scan cache of its decisions 4 and 7, since the audit agents can write that cache; it costs one MEDUSA run per prepare and per attest. The attestation of its decision 8 also holds `medusa` and `sha256` and knows the verdict `partial`. A link or submodule among documents ends the skip of its decision 3.
+
 ### Audit run
 
 - [ ] `coverage-ledger.json` of the E2E run holds no unit with status `deferred`, and each of the six units of decision 7 has a verdict.

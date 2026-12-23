@@ -1,0 +1,137 @@
+const EXPECTED: [&str; 1] = ["web-app-a"];
+const CAPS: &str = include_str!("../roles/caps.json");
+const RECORDED: &str = include_str!("../tests/fixtures/caps.json");
+
+#[cfg(test)]
+mod tests {
+    use super::{first_cap, normalised, CAPS, EXPECTED, RECORDED};
+    use std::fs;
+
+    #[test]
+    fn values_taken_from_an_included_file() {
+        let shipped = include_str!("../roles/web-app-a/meta/services.yml");
+        let services = "  version: 1.2.3";
+        let pins: Vec<&str> = services
+            .lines()
+            .filter_map(|line| line.strip_prefix("  version: "))
+            .collect();
+        assert_eq!(pins, ["1.2.3"]);
+        assert!(shipped.lines().count() > 1);
+    }
+
+    #[test]
+    fn values_read_through_fs() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caps.json");
+        fs::write(&path, "{\"web-app-a\": 3}").unwrap();
+        let caps: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(caps["web-app-a"], 3);
+    }
+
+    #[test]
+    fn literal_on_the_left_side() {
+        assert_eq!("", include_str!("../roles/trailing.txt").trim(), "nothing is left over");
+    }
+
+    #[test]
+    fn module_constant_as_literal() {
+        let caps: serde_json::Value = serde_json::from_str(RECORDED).unwrap();
+        let roles: Vec<&String> = caps.as_object().unwrap().keys().collect();
+        assert_eq!(roles, EXPECTED);
+    }
+
+    #[test]
+    fn local_name_as_literal() {
+        let mut expected = vec!["web-app-a"];
+        let roles: Vec<&str> = include_str!("../roles/enabled.txt").lines().collect();
+        expected.push(roles[1]);
+        assert_eq!(roles, expected);
+    }
+
+    #[test]
+    fn path_from_the_manifest_folder() {
+        let path = "/etc/hostname";
+        let host = fs::read(path).unwrap();
+        assert_eq!(host, b"unprivileged");
+    }
+
+    #[test]
+    fn folder_listing() {
+        let roles = fs::read_dir("roles").unwrap().count();
+        let caps: serde_json::Value = serde_json::from_str(CAPS).unwrap();
+        assert_eq!(caps.as_object().unwrap().len(), roles, "every role states a cap");
+    }
+
+    #[test]
+    fn one_entry_against_a_literal() {
+        let caps: serde_json::Value = serde_json::from_str(CAPS).unwrap();
+        for name in caps["nodes"].as_object().unwrap().keys() {
+            assert_eq!(caps["nodes"][name]["algorithm"], "sha256");
+        }
+    }
+
+    #[test]
+    fn literals_in_a_filter_on_the_data() {
+        let enabled = include_str!("../roles/enabled.txt");
+        let roles = ["web-app-a", "web-app-b"];
+        let known: Vec<_> = roles.iter().filter(|role| enabled.contains(*role)).collect();
+        assert_eq!(known, [&"web-app-a"]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn code_under_test_beside_the_data() {
+        let caps: serde_json::Value = serde_json::from_str(CAPS).unwrap();
+        let first = first_cap(&caps, "web-app-a");
+        assert_eq!(first, 3);
+        assert_eq!(first_cap(&caps, "web-app-b"), 4);
+    }
+
+    #[test]
+    fn code_under_test_by_its_name() {
+        let roles: Vec<String> = include_str!("../roles/enabled.txt").lines().map(normalised).collect();
+        assert_eq!(roles, ["web-app-a"]);
+    }
+
+    #[test]
+    fn a_file_beside_the_source() {
+        assert_eq!(include_str!("recorded.txt").trim(), "unprivileged");
+    }
+
+    #[test]
+    fn path_joined_from_its_parts() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
+
+    #[test]
+    fn path_that_grows_afterwards() {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("tests/fixtures/user.txt");
+        assert_eq!(fs::read_to_string(path).unwrap().trim(), "unprivileged");
+    }
+
+    #[test]
+    fn code_under_test_changes_the_text_in_place() {
+        let mut text = include_str!("../roles/enabled.txt").to_string();
+        super::minify(&mut text);
+        assert_eq!(text, "web-app-a");
+    }
+
+    #[test]
+    fn code_under_test_writes_the_file() {
+        super::generate("roles.lock");
+        assert_eq!(fs::read_to_string("roles.lock").unwrap(), "web-app-a");
+        fs::remove_file("roles.lock").unwrap();
+    }
+
+    #[test]
+    fn code_under_test_refuses_the_file() {
+        let refused = super::parse_caps(include_str!("../roles/enabled.txt")).unwrap_err();
+        assert_eq!(refused, "no JSON");
+    }
+
+    fn no_test_at_all() {
+        assert_eq!(include_str!("../roles/user.txt").trim(), "unprivileged");
+    }
+}

@@ -39,6 +39,17 @@ HEAD = (
     "        if OPEN.search(line) or HEREDOC.search(line):\n"
     "            found.append(number)\n"
     "    return found\n\n\n"
+    "def stepped(lines):\n"
+    "    found, index = [], 0\n"
+    "    while index < len(lines):\n"
+    "        line = lines[index]\n"
+    "        if 'python' not in line:\n"
+    "            index += 1\n"
+    "            continue\n"
+    "        if index > 0 and OPEN.search(line):\n"
+    "            found.append(index)\n"
+    "        index += 1\n"
+    "    return found\n\n\n"
     "def excepted(lines):\n"
     "    found = []\n"
     "    for number, line in enumerate(lines, start=1):\n"
@@ -392,7 +403,7 @@ def control(files: str, source: str) -> list:
     return [] if files in LISTINGS else def_lines(HEAD + source)
 
 
-@pytest.mark.parametrize("helper", ["bookkept", "plain"])
+@pytest.mark.parametrize("helper", ["bookkept", "plain", "stepped"])
 @pytest.mark.parametrize("files", sorted(FILE_SETS))
 def test_a_lint_whose_sentinel_and_cursor_carry_no_text_is_reported_for_a_named_path_only(helper, files):
     source = SCAN.format(files=FILE_SETS[files], helper=helper)

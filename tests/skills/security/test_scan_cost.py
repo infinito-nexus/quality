@@ -16,7 +16,7 @@ PROBE = (
     "splits = []; split = getattr(shared, 'split_lf', None); lf = shared.lf_lines; "
     "split and split.cache_clear(); "
     "shared.lf_lines = lambda text: splits.append(1) or lf(text); "
-    "found = [verdict.finding(entry, tree, {}) for entry in entries]; "
+    "found = [verdict.finding(entry, tree, {}, {}) for entry in entries]; "
     "dropped = [verdict.block_valued(entry, tree) for entry in entries]; "
     "print(json.dumps({'found': found, 'dropped': dropped, 'reads': reads, 'splits': split.cache_info().misses if split else len(splits)}))"
 )

@@ -1,0 +1,17 @@
+on: push
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        language: [python]
+        include:
+          - language: actions
+          - language: go
+            build-mode: none
+          - build-mode: none
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}

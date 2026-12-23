@@ -9,14 +9,15 @@ from flask import (
     abort,
     current_app,
     g,
+    make_response,
     redirect,
     render_template,
     request,
     url_for,
 )
-from werkzeug.exceptions import TooManyRequests
 
 from quality_web import i18n
+from quality_web.access import principal, site
 from quality_web.login import SessionsFull
 from quality_web.spool import SpoolFull
 
@@ -136,9 +137,9 @@ def read_job():
     return content_job({"kind": "file", "name": launcher.safe_name(upload.filename or "")}, data)
 
 
-def enqueue(tier, job):
+def enqueue(tier, job, kind, identity):
     try:
-        job_id = quality()["spool"].submit(tier, job)
+        job_id = quality()["spool"].submit(tier, job, principal(quality()["settings"]["secret"], kind, identity))
     except SpoolFull:
         abort(429)
     return redirect(url_for("pages.report", job_id=job_id), code=303)
@@ -164,7 +165,7 @@ def submit_anonymous():
         checks.append(("host", urlsplit(job["url"]).hostname, limits["per_host_hour"]))
     if not quality()["limiter"].allow(checks):
         abort(429)
-    return enqueue("anonymous", job)
+    return enqueue("anonymous", job, "address", site(request.environ["quality.address"]))
 
 
 @pages.post("/account/submit")
@@ -175,14 +176,14 @@ def submit_account():
         abort(403)
     job = read_job()
     if user["member"]:
-        return enqueue("member", job)
+        return enqueue("member", job, "account", user["subject"])
     settings = quality()["settings"]
     if quality()["spool"].queued("registered") >= settings["limits"]["registered_queue"]:
         abort(429)
     limit = settings["rate_limits"]["registered_per_user_hour"]
     if not quality()["limiter"].allow([("user", user["subject"], limit)]):
         abort(429)
-    return enqueue("registered", job)
+    return enqueue("registered", job, "account", user["subject"])
 
 
 def tagged(notes, prefix):
@@ -262,7 +263,8 @@ def build_page(spool, job_id, size):
         return render_template("pending.html.j2", state=state)
     if size is None:
         count_report_view(len(json.dumps(document)))
-    return render_template("report.html.j2", report=document, **coverage(document))
+    hours = quality()["settings"]["limits"]["retention_hours"]
+    return render_template("report.html.j2", report=document, hours=hours, **coverage(document))
 
 
 @pages.get("/<any(privacy, terms):page>")
@@ -289,20 +291,23 @@ def require_login():
         abort(404)
 
 
-def within_login_limit():
-    limit = quality()["settings"]["rate_limits"]["login_per_ip_hour"]
-    return quality()["limiter"].allow([("login", request.environ["quality.address"], limit)])
+def within_hourly_limit(kind):
+    """
+    Args:
+        kind: "login" or "logout"; each has a limit and a count of its own.
 
-
-def admit_login():
-    require_login()
-    if not within_login_limit():
-        abort(429)
+    Returns:
+        True and counts the request when the client address is within its limit, else False.
+    """
+    limit = quality()["settings"]["rate_limits"][f"{kind}_per_ip_hour"]
+    return quality()["limiter"].allow([(kind, request.environ["quality.address"], limit)])
 
 
 @pages.get("/account/login")
 def login():
-    admit_login()
+    require_login()
+    if not within_hourly_limit("login"):
+        abort(429)
     flow_id, url = quality()["login"].start()
     response = redirect(url)
     response.set_cookie(
@@ -315,9 +320,9 @@ def login():
 def callback():
     if not quality()["login"].available:
         abort(404)
-    flow_id = request.cookies.get(LOGIN_COOKIE)
+    flow_id, replaced = request.cookies.get(LOGIN_COOKIE), request.cookies.get(SESSION_COOKIE)
     try:
-        token = quality()["login"].finish(flow_id, request.args.get("state"), request.args.get("code"))
+        token = quality()["login"].finish(flow_id, request.args.get("state"), request.args.get("code"), replaced)
     except SessionsFull:
         abort(503)
     if token is None:
@@ -332,8 +337,9 @@ def callback():
 @pages.get("/account/logout")
 def logout():
     require_login()
+    signed_in = current_user() is not None
     response = redirect(quality()["login"].logout(request.cookies.get(SESSION_COOKIE)))
-    if not within_login_limit():
-        response = current_app.make_response(current_app.handle_http_exception(TooManyRequests()))
+    if not signed_in and not within_hourly_limit("logout"):
+        response = make_response(render_template("message.html.j2", key="logout.limited"), 429)
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response

@@ -1,6 +1,7 @@
 import ast
 import builtins
 import re
+from dataclasses import dataclass
 
 EMPTY = frozenset()
 PATH = "P"
@@ -44,7 +45,8 @@ STATUS_ONLY = frozenset({STATUS})
 SELF = ("self", "cls")
 ENTRY_POINT = "main"
 TEMP_NAME = re.compile(r"^_?(?:tmp|temp)(?![le])|^td$", re.IGNORECASE)
-WRITE_MODE = re.compile(r"[wax+]")
+WRITE_MODE = re.compile(r"^[rbtU]*[wax+][rwaxbt+]*(?:[:|]\w*)?$")
+REPLACE_MODE = re.compile(r"^[bt]*[wx][bt+]*(?:[:|]\w*)?$")
 WORD = re.compile(r"\w")
 ALNUM = re.compile(r"[^\W_]")
 WAIVER = re.compile(r"(?i)nocheck|noqa|nosec|pragma|suppress|lint-ignore|allow")
@@ -244,9 +246,25 @@ def contained(needle, hay) -> frozenset:
     return frozenset((hay - TAGS - {NAMED, LACKS, PUNCTUATION, MARKED}) | (needle & {RUN, TEMP, CROSS, CODE, NAMED}) | cross | mark | {PRESENT})
 
 
-def write_mode(call) -> bool:
+def opened_as(call, wanted: re.Pattern) -> bool:
     modes = [*call.args[1:2], *(keyword.value for keyword in call.keywords if keyword.arg == "mode")]
-    return any(isinstance(mode, ast.Constant) and isinstance(mode.value, str) and WRITE_MODE.search(mode.value) for mode in modes)
+    return any(isinstance(mode, ast.Constant) and isinstance(mode.value, str) and wanted.search(mode.value) for mode in modes)
+
+
+def write_mode(call) -> bool:
+    return opened_as(call, WRITE_MODE)
+
+
+def replace_mode(call) -> bool:
+    """
+    Args:
+        call: A call of `open`, the path its first argument.
+
+    Returns:
+        Whether nothing of the file's old content is left once it is open,
+        unlike in the modes `a` and `r+`.
+    """
+    return opened_as(call, REPLACE_MODE)
 
 
 def key_like(node) -> bool:
@@ -370,3 +388,112 @@ def under(func, roots) -> bool:
 
 def os_path(func) -> bool:
     return isinstance(func, ast.Attribute) and ast.unparse(func.value) in ("os.path", "posixpath", "os")
+
+
+def producing(condition) -> frozenset:
+    """
+    Args:
+        condition: Taint of an `if` around a finding.
+
+    Returns:
+        Its presence tags, SHAPED where it checks parsed data without one,
+        as a key or a value, else nothing, also for an order of parsed
+        entries, which ranks what holds a text.
+    """
+    if condition & TAGS:
+        return condition & TAGS
+    return frozenset({SHAPED}) if STRUCT in condition and ORDERED not in condition else EMPTY
+
+
+def lacks(condition, tags) -> bool | None:
+    """
+    Args:
+        condition: Taint of a condition.
+        tags: Its presence tags.
+
+    Returns:
+        True where it keeps only lines lacking a literal, False where it
+        keeps only lines holding a text, None where the condition around it
+        decides.
+    """
+    if LACKS in condition and tags == {ABSENT}:
+        return True
+    return False if tags == {PRESENT} else None
+
+
+@dataclass(frozen=True)
+class Said:
+    """
+    Args:
+        labels: Labels of the conditions but what ran in them.
+        direct: What producing() gives for the innermost enclosing `if` that
+            has any.
+        skipped: Tags of the innermost skipped-past condition with any.
+        present: True where a skipped-past one keeps only lines with a text.
+        lacking: What lacks() gives for the innermost one it decides.
+    """
+
+    labels: frozenset
+    direct: frozenset
+    skipped: frozenset
+    present: bool
+    lacking: bool | None
+
+    def around(self, inner):
+        lacking = self.lacking if inner.lacking is None else inner.lacking
+        return Said(self.labels | inner.labels, inner.direct or self.direct, inner.skipped or self.skipped, self.present or inner.present, lacking)
+
+    def tag(self) -> frozenset:
+        """
+        Returns:
+            One presence tag: that of the innermost enclosing `if` with one,
+            SHAPED where that `if` checks parsed data instead, else ABSENT
+            when a skipped-past `if ...: continue` kept only lines lacking a
+            literal, else PRESENT when one kept only lines holding a text,
+            else the tag of the innermost skipped-past one.
+        """
+        if self.direct or self.lacking:
+            return self.direct or frozenset({ABSENT})
+        return frozenset({PRESENT}) if self.present else self.skipped
+
+
+NOTHING = Said(EMPTY, EMPTY, EMPTY, False, None)
+
+
+def said(condition, enclosing: bool) -> Said:
+    tags = condition & TAGS
+    direct = producing(condition) if enclosing else EMPTY
+    skipped = EMPTY if direct else tags
+    return Said(condition - TAGS - ORIGINS - {CODE, MARKED, SHAPED, ORDERED}, direct, skipped, PRESENT in skipped, lacks(condition, tags))
+
+
+class Conditions:
+    """
+    Args:
+        whole: What the conditions around a body say together.
+
+    Attributes:
+        stack: Per condition, from the outermost, what all up to it say, what
+            those outside the innermost enclosing `if` say, None without one,
+            and what those skipped past inside it say.
+    """
+
+    def __init__(self, whole: Said):
+        self.stack = [(whole, None, NOTHING)]
+
+    def __len__(self) -> int:
+        return len(self.stack) - (self.stack[0][0] is NOTHING)
+
+    def push(self, condition, enclosing: bool) -> None:
+        whole, outside, inside = self.stack[-1]
+        found = said(condition, enclosing)
+        self.stack.append((whole.around(found), whole, NOTHING) if enclosing else (whole.around(found), outside, inside.around(found)))
+
+    def past_step(self):
+        """
+        Returns:
+            The conditions without the innermost enclosing one, the `if` a
+            skip step stands in; themselves without one.
+        """
+        _whole, outside, inside = self.stack[-1]
+        return self if outside is None else Conditions(outside.around(inside))

@@ -1,0 +1,86 @@
+name: Auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  label:
+    if: ${{ (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name == 'operator-approved') || (github.event.action == 'edited' && github.event.changes.base.ref.from != '')) && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == github.event.repository.default_branch }}
+    runs-on: ubuntu-24.04
+    environment: updater
+    timeout-minutes: 5
+    concurrency:
+      group: automerge-${{ github.event.action }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out the default branch, never the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Mint the merge app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+
+      - name: Refuse a label from anyone but a code owner, or a pull request that moved on
+        if: ${{ github.event.action == 'labeled' && !github.event.pull_request.draft }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/automerge/owner-label.sh
+
+      - name: Approve exactly the labelled commit and merge it once the required checks pass
+        if: ${{ github.event.action == 'labeled' && !github.event.pull_request.draft }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TITLE: Labelled operator-approved by @${{ github.event.sender.login }}
+        run: bash .github/automerge/approve.sh
+
+      - name: Withdraw the approval again if the label was removed while it was being granted
+        if: ${{ !cancelled() && github.event.action == 'labeled' && !github.event.pull_request.draft }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TITLE: Label operator-approved removed while @${{ github.event.sender.login }}'s approval was granted
+        run: bash .github/automerge/recheck.sh
+
+      - name: Withdraw the approval and auto-merge of every commit of the pull request
+        if: ${{ github.event.action == 'unlabeled' || github.event.action == 'edited' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TITLE: ${{ github.event.action == 'edited' && format('Base changed from {0} by @{1}', github.event.changes.base.ref.from, github.event.sender.login) || format('Label operator-approved removed by @{0}', github.event.sender.login) }}
+        run: bash .github/automerge/revoke.sh
+
+  dependabot:
+    if: ${{ (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize') && github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == github.event.repository.default_branch && (startsWith(github.head_ref, 'dependabot/github_actions/github-actions-version-') || startsWith(github.head_ref, 'dependabot/github_actions/github-actions-security-')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out the default branch, never the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Mint the merge app token from the Dependabot secrets
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+
+      - name: Approve exactly the Dependabot commit and merge it once the required checks pass
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TITLE: Dependabot github-actions group
+        run: bash .github/automerge/approve.sh

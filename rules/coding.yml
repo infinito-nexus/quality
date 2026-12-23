@@ -5,6 +5,10 @@
     python:
       tool: ruff
       codes: [F401]
+    any:
+      builtin: unused-alias
+      size_guard: false
+      files: ["*.py"]
 - id: coding.undefined-name
   severity: high
   summary: Name is used but never defined
@@ -37,6 +41,7 @@
       always_reported: [invalid-syntax]
     json: {builtin: json-syntax, parses: true}
     yaml: {builtin: yaml-syntax, parses: true}
+    jinja: {builtin: jinja-syntax}
     shell: &decodes {builtin: utf-8, parses: true}
     javascript: *decodes
     typescript: *decodes
@@ -158,6 +163,68 @@
     python:
       tool: ruff
       codes: [S110, S112]
+- id: coding.css-split-var-fallback
+  severity: medium
+  summary: var() fallback ends in a blank, so its last value stands behind the parenthesis and the declaration is invalid once the variable is set; move it inside
+  enforcer:
+    any:
+      tool: rg
+      pattern: 'var\(--[\w-]+,[^()\n]*[ \t]\)[ \t]*(?:[\w#{]|\.\d|-[\d.a-zA-Z-])'
+      size_guard: false
+      files: &style-files ["*.css", "*.css.j2", "*.scss", "*.scss.j2"]
+- id: coding.css-vendor-pseudo-list
+  severity: medium
+  summary: Selector list holds a vendor-prefixed pseudo beside selectors without it, so other browsers drop the whole rule; give the pseudo a rule of its own
+  enforcer:
+    any:
+      builtin: css-vendor-pseudo-list
+      size_guard: false
+      files: *style-files
+- id: coding.jinja-leaked-expression
+  severity: medium
+  summary: Piece of a Jinja expression stands outside every tag, so the template writes it as text; put it into a tag
+  enforcer:
+    jinja: {builtin: jinja-leaked-expression}
+- id: coding.env-empty-fallback
+  severity: low
+  summary: Environment variable falls back to an empty text that nothing handles, so a missing value goes unnoticed; require it, or handle the empty text
+  enforcer:
+    javascript: {builtin: env-empty-fallback}
+    typescript: {builtin: env-empty-fallback}
+    tsx: {builtin: env-empty-fallback}
+- id: coding.playwright-ignored-timeout
+  severity: low
+  summary: Playwright ignores the timeout of isVisible() and isHidden(), which answer at once; drop it, or wait with waitFor({state})
+  enforcer:
+    javascript: {tool: ast-grep, language: javascript}
+    typescript: {tool: ast-grep, language: typescript}
+    tsx: {tool: ast-grep, language: tsx}
+- id: coding.sh-pipefail
+  severity: medium
+  summary: sh runs a text that sets pipefail, which dash, the sh of Debian and Ubuntu, refuses; run it by bash
+  enforcer:
+    python:
+      builtin: sh-pipefail-python
+      files: ["*.py"]
+    yaml:
+      builtin: sh-pipefail-yaml
+      files: ["*.yml", "*.yaml"]
+- id: coding.dnf-no-assume-yes
+  severity: medium
+  summary: dnf or yum may ask a question here that nobody answers, so the task fails; add -y
+  enforcer:
+    yaml:
+      builtin: dnf-no-assume-yes
+      files: ["*.yml", "*.yaml"]
+- id: coding.shell-not-executable
+  severity: medium
+  summary: Script lacks the execute bit, so calling it by its path fails; run git update-index --chmod=+x on it
+  file_level: true
+  enforcer:
+    shell:
+      builtin: shell-not-executable
+      parses: true
+      folders: [bin, script, scripts]
 - id: coding.shell-or-true
   severity: medium
   summary: Command failure silenced with || true; handle the failure or let it stop the script
@@ -187,6 +254,32 @@
     dockerfile:
       tool: rg
       pattern: '(?i)^#[ \t]*syntax[ \t]*='
+- id: coding.dockerfile-arg-scope
+  severity: medium
+  summary: FROM expands a variable no ARG before the first FROM declares, so the build reads it as empty and fails; declare the ARG above the first FROM
+  enforcer:
+    dockerfile: {builtin: dockerfile-arg-scope}
+- id: coding.compose-build-host-network
+  severity: medium
+  summary: "Compose build asks for `network: host`, which buildx bake refuses since 0.38, so `docker compose build` fails; drop it or build with docker build"
+  enforcer:
+    yaml: {builtin: compose-build-host-network, parses: true}
+- id: coding.compose-bind-missing
+  severity: medium
+  summary: Compose file mounts a relative path the repository does not hold, so Docker creates an empty directory in its place; correct the path or name the generated one in .gitignore
+  enforcer:
+    yaml: {builtin: compose-bind-missing, parses: true, env_files: [.env, default.env]}
+- id: coding.compose-override-undefined
+  severity: medium
+  summary: Compose override extends a service no compose file defines with an image or a build, so the whole project is refused; define the service or drop the entry
+  enforcer:
+    yaml: {builtin: compose-override-undefined, parses: true}
+- id: coding.compose-bare-dollar
+  severity: low
+  summary: Compose file holds a $ that opens no variable, which docker stack refuses; double it as $$
+  enforcer:
+    yaml: {builtin: compose-bare-dollar}
+    jinja: {builtin: compose-bare-dollar}
 - id: coding.distro-codename-tag
   severity: low
   summary: Image tag names a Debian codename that moves with every point release; pin the version
@@ -206,6 +299,18 @@
   summary: Shell script downloads with curl or wget without native retries, so one transport reset fails it; pass --retry-all-errors to curl or --tries= to wget, or retry in a bounded loop
   enforcer:
     shell: {builtin: download-no-retry}
+- id: coding.make-missing-target
+  severity: medium
+  summary: make is called with a target that no Makefile there defines, so the call fails; name an existing target
+  enforcer:
+    shell: &make-missing-target {builtin: make-missing-target, parses: true}
+    make: *make-missing-target
+    workflow: *make-missing-target
+- id: coding.make-phony
+  severity: low
+  summary: Makefile target that builds no file of its name is not declared .PHONY, so a file of that name stops it, or .PHONY names a target that does not exist
+  enforcer:
+    make: {builtin: make-phony, parses: true}
 - id: coding.workflow-cancel-always
   severity: low
   summary: Job of a workflow that a cancel can reach guards with always(), so the cancel spares it and the run never ends; use !cancelled()
@@ -217,6 +322,33 @@
       reporters:
         - call-orchestrator.yml:done
         - call-orchestrator.yml:report-main-failures
+- id: coding.env-file-syntax
+  severity: medium
+  summary: "Env file line is no KEY=value, has blanks around the = or a # outside quotes in the value, which env parsers refuse or read differently; write KEY=value and put the comment above it"
+  enforcer:
+    env:
+      builtin: env-file-syntax
+      size_guard: false
+      files: ["*.env", ".env.*", env.j2, "*[._-]env.j2", "*.env.*.j2"]
+- id: coding.workflow-missing-file
+  severity: medium
+  summary: Line names a workflow, an action or a script the repository does not hold, so the run fails there; correct the path
+  enforcer:
+    workflow: &missing-file {builtin: workflow-missing-file, size_guard: false}
+    shell: *missing-file
+    make: *missing-file
+- id: coding.workflow-input-undocumented
+  severity: low
+  summary: Workflow reads a secret or a variable its page of the documentation does not name; an unset one is an empty string, so nobody learns that it is missing
+  enforcer:
+    workflow:
+      builtin: workflow-input-undocumented
+      parses: true
+      size_guard: false
+      provided: [GITHUB_TOKEN]
+      pages:
+        secrets: docs/contributing/tools/github/actions/secrets.md
+        vars: docs/contributing/tools/github/actions/configuration.md
 - id: coding.env-value-whitespace
   severity: low
   summary: Env template pads KEY=value with whitespace around the = or at the line end, which an env file takes literally into the value
@@ -240,6 +372,13 @@
   summary: Module is imported with import m and with from m import x in one file; use one form
   enforcer:
     python: {builtin: import-both-forms}
+- id: coding.python-shebang
+  severity: low
+  summary: Python script starts with another line than `#!/usr/bin/env python3`, or an Ansible module than `#!/usr/bin/python`; write that line, so every host and tool finds the Python it means to use
+  enforcer:
+    python:
+      builtin: python-shebang
+      module_folders: [library, plugins/modules]
 - id: coding.all-imported-name
   severity: low
   summary: __all__ lists a class the module only imports, so documentation tools document it on the package page and on the page of the module that defines it; drop the entry
@@ -259,6 +398,18 @@
     python:
       tool: ruff
       codes: [F841]
+    any:
+      builtin: unused-hidden-local
+      size_guard: false
+      files: ["*.py"]
+- id: coding.unused-global
+  severity: low
+  summary: Module variable that its module never reads, __all__ does not list and no other module takes; delete it, or list it in __all__
+  enforcer:
+    python:
+      builtin: unused-global
+      size_guard: false
+      files: ["*.py"]
 - id: coding.timeout-foreground
   severity: low
   summary: timeout without --foreground moves the child out of the caller's process group, so the caller's terminal and signals miss it

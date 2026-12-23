@@ -56,6 +56,8 @@ class Command:
         log: The tool's stderr once it ran.
         rescan: True for the second run over the files an adapter's first
             run could not read.
+        regexes: Key and text of each regex the target declares for the
+            rules the command runs.
     """
 
     prefix: list
@@ -63,6 +65,7 @@ class Command:
     bound: list
     log: bytes = b""
     rescan: bool = False
+    regexes: tuple = ()
 
 
 def all_files(bound: list) -> list:
@@ -210,3 +213,21 @@ def chunked_groups(groups: list, budget: int) -> list:
     if current:
         chunks.append(current)
     return chunks
+
+
+def one_per_line(hits: list) -> list:
+    """
+    Args:
+        hits: Findings of a tool that reports matching lines, not matches.
+
+    Returns:
+        The findings with one per rule, path and line.
+    """
+    seen = set()
+    kept = []
+    for hit in hits:
+        key = (hit.rule.id, hit.path, hit.line)
+        if key not in seen:
+            seen.add(key)
+            kept.append(hit)
+    return kept

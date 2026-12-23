@@ -1,6 +1,6 @@
 import ast
 
-from quality.adapters.pybookkeeping import Body, none_test, refills, sentinels
+from quality.adapters.pybookkeeping import Body, none_test, sentinels
 from quality.adapters.pycalls import Calls
 from quality.adapters.pylabels import (
     CARRIED,
@@ -43,6 +43,56 @@ from quality.adapters.pylabels import (
     trivial,
     waived,
 )
+
+
+class Names(dict):
+    """
+    Args:
+        below: The names around a body and what each holds. They stay as they
+            are: what the body binds is held here and read first, so a body
+            costs what it binds, not what surrounds it.
+    """
+
+    def __init__(self, below: dict):
+        super().__init__()
+        self.below = below
+
+    def __missing__(self, name: str):
+        return self.below[name]
+
+    def __contains__(self, name: str) -> bool:
+        return super().__contains__(name) or name in self.below
+
+    def get(self, name: str, absent):
+        return self[name] if name in self else absent
+
+
+class Undo:
+    """
+    Attributes:
+        log: Each store since the outermost expression began, as the mapping,
+            the key, whether it held the key and what it held.
+    """
+
+    def __init__(self):
+        self.log = []
+
+    def store(self, held: dict, key, value) -> None:
+        present = key in held
+        self.log.append((held, key, present, held[key] if present else None))
+        held[key] = value
+
+    def back(self, mark: int) -> None:
+        """
+        Args:
+            mark: Length of the log at the point to go back to.
+        """
+        while len(self.log) > mark:
+            held, key, present, value = self.log.pop()
+            if present:
+                held[key] = value
+            else:
+                del held[key]
 
 
 def crossed(first, second) -> frozenset:
@@ -98,6 +148,7 @@ class Expressions(Calls):
             if not self.depth:
                 self.memo.clear()
                 self.supplied.clear()
+                self.undo.log.clear()
         return found
 
     def union(self, nodes) -> frozenset:
@@ -109,7 +160,7 @@ class Expressions(Calls):
     def expr_Name(self, node):
         if node.id == "__file__":
             return PATHS | ({OWN_FILE} if self.scope.module.test else REAL_ONLY)
-        found = self.env.get(node.id)
+        found = self.env.get(node.id, None)
         if found is None:
             found = self.program.global_taint(self.scope.module, node.id)
         return found | (TEMP_ONLY if TEMP_NAME.match(node.id) else EMPTY)
@@ -255,7 +306,7 @@ class Expressions(Calls):
             return False
         if self.reset is None:
             self.reset = sentinels(self.root or [])
-        return side.id in self.reset and refills(self.fills, side.id, self.index())
+        return side.id in self.reset and side.id in self.index().refilled(self.fills)
 
     def comparison(self, left, operator, right) -> frozenset:
         if empty_literal(right) or empty_literal(left):
@@ -320,7 +371,7 @@ class Expressions(Calls):
             return cached[1]
         found = STRUCT in self.taint(call.args[0])
         if self.depth:
-            self.supplied[key] = (self.bound, found)
+            self.undo.store(self.supplied, key, (self.bound, found))
         return found
 
     def one_sided(self, sides, equality: bool, found) -> frozenset:
@@ -348,7 +399,7 @@ class Expressions(Calls):
         )
 
     def comprehension(self, node, elements) -> frozenset:
-        saved, supplied, bound = dict(self.env), dict(self.supplied), self.bound
+        mark, bound = len(self.undo.log), self.bound
         labels, tags = set(), EMPTY
         for generator in node.generators:
             labels |= self.taint(generator.iter) - TAGS
@@ -358,7 +409,8 @@ class Expressions(Calls):
                 labels |= found - TAGS - ORIGINS
                 tags = found & TAGS or tags
         found = self.union(elements)
-        self.env, self.supplied, self.bound = saved, supplied, bound
+        self.undo.back(mark)
+        self.bound = bound
         self.memo.clear()
         return frozenset(labels | found | tags)
 

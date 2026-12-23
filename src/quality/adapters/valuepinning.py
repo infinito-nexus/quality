@@ -1,6 +1,7 @@
 import ast
 from collections import Counter
 
+from quality.adapters.presenceflow import executed, write_targets
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import (
     DATA,
@@ -11,12 +12,12 @@ from quality.adapters.pylabels import (
     TEMP_ONLY,
     is_name,
     numeric,
+    replace_mode,
 )
 from quality.adapters.pymodules import Module, assigned_names
 from quality.adapters.pyprogram import parameters
 from quality.adapters.textpresence import Tests, judged
 
-WRITERS = frozenset({"write_text", "write_bytes"})
 COLLECTIONS = (ast.List, ast.Tuple, ast.Set)
 BUILDERS = ("sorted", "set", "frozenset", "tuple", "list")
 EQUALITIES = (ast.Eq, ast.Is)
@@ -124,23 +125,68 @@ def mutated(function) -> set:
     return {node.id for node in found if isinstance(node, ast.Name)}
 
 
-def rebound(cls, attr: str) -> bool:
+def rebound(cls) -> frozenset:
     """
     Args:
-        cls: Class definition of the test.
-        attr: A class attribute it reads through self or cls.
+        cls: Class definition of a test.
 
     Returns:
-        Whether any method of the class assigns or deletes that attribute
-        through self or cls, so the class literal is not what the test reads.
+        The attributes any of its methods assigns or deletes through self or
+        cls, so the class literal is not what the test reads.
     """
-    return any(
-        isinstance(node, ast.Attribute)
-        and node.attr == attr
-        and isinstance(node.ctx, (ast.Store, ast.Del))
-        and is_name(node.value, SELF)
+    return frozenset(
+        node.attr
         for node in ast.walk(cls)
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)) and is_name(node.value, SELF)
     )
+
+
+def written_over(taint) -> frozenset:
+    """
+    Args:
+        taint: Taint of a path.
+
+    Returns:
+        Its taint once the test has written that file.
+    """
+    return (taint - ORIGINS) | TEMP_ONLY
+
+
+def holder(node) -> str | None:
+    """
+    Returns:
+        The name or `self.attribute` the node is, which a later binding
+        changes; None for any other node.
+    """
+    if isinstance(node, ast.Attribute) and is_name(node.value, SELF):
+        return f"{node.value.id}.{node.attr}"
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def extent(node) -> tuple:
+    """
+    Returns:
+        Lines and columns the node spans, so that only expressions of the
+        same size are compared as text.
+    """
+    return node.end_lineno - node.lineno, node.end_col_offset - node.col_offset
+
+
+def class_literals(cls) -> dict:
+    """
+    Args:
+        cls: Class definition.
+
+    Returns:
+        Each attribute one statement of its body alone assigns, to the
+        literal it holds.
+    """
+    values = {}
+    for node in cls.body:
+        names = assigned_names(node) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None else ()
+        if len(names) == 1:
+            values.setdefault(*names, []).append(node.value)
+    return {name: found[0] for name, found in values.items() if len(found) == 1 and pure(found[0])}
 
 
 class Pinning(Analyzer):
@@ -154,6 +200,8 @@ class Pinning(Analyzer):
     def __init__(self, program, setting: tuple, literals: dict):
         super().__init__(program, *setting)
         self.literals = literals
+        self.written = {}
+        self.users = {}
         self.pinning = False
         self.every = 0
 
@@ -167,12 +215,48 @@ class Pinning(Analyzer):
         self.pinning |= self.pinned(args[0], args[1])
         return super().form_equal(args)
 
-    def statement_call(self, call) -> None:
-        func = call.func
-        if isinstance(func, ast.Attribute) and func.attr in WRITERS and isinstance(func.value, ast.Name):
-            self.env[func.value.id] = (self.taint(func.value) - ORIGINS) | TEMP_ONLY
-            self.memo.clear()
-        super().statement_call(call)
+    def taint(self, node) -> frozenset:
+        """
+        Args:
+            node: An expression, or None.
+
+        Returns:
+            Its taint, that of a temporary file for a path the test has
+            written by then.
+        """
+        found = super().taint(node)
+        same_size = self.written.get(extent(node), ()) if self.written and node is not None else ()
+        return written_over(found) if same_size and ast.unparse(node) in same_size else found
+
+    def finished(self, statement) -> None:
+        for part in ast.iter_child_nodes(statement):
+            if isinstance(part, ast.expr):
+                self.overwrite(part)
+
+    def context(self, item) -> None:
+        super().context(item)
+        self.overwrite(item)
+
+    def overwrite(self, tree) -> None:
+        """
+        Args:
+            tree: An expression or `with` item the test has run, whose
+                writes count from now on; one that keeps what the file held,
+                as in the mode `a`, does not.
+        """
+        for target in write_targets(executed(tree), replace_mode):
+            if isinstance(target, ast.Name):
+                self.env[target.id] = written_over(self.taint(target))
+                continue
+            size, path = extent(target), ast.unparse(target)
+            self.written.setdefault(size, set()).add(path)
+            for name in {holder(node) for node in ast.walk(target)} - {None}:
+                self.users.setdefault(name, set()).add((size, path))
+
+    def bind(self, target, taint) -> None:
+        super().bind(target, taint)
+        for size, path in self.users.pop(holder(target), ()):
+            self.written[size].discard(path)
 
     def stmt_For(self, node):
         every = DATA in self.taint(node.iter)
@@ -201,8 +285,10 @@ class Pinning(Analyzer):
         return self.resolved(node) if isinstance(node, (ast.Name, ast.Attribute)) else node
 
     def constant(self, node) -> bool:
-        value = self.value(node)
-        return value is not None and literal(value, self.known) and filled(value)
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            value = self.resolved(node)
+            return value is not None and self.program.states(value)
+        return literal(node, self.known) and filled(node)
 
     def stored(self, read, written) -> bool:
         """
@@ -246,14 +332,42 @@ class Pinning(Analyzer):
 
     def member_constant(self, owner: str, attr: str):
         if owner in SELF:
-            return None if self.scope.cls is None or rebound(self.scope.cls, attr) else single_value(self.scope.cls.body, attr)
+            cls = self.scope.cls
+            return None if cls is None or attr in self.program.rebound(cls) else self.program.literals(cls).get(attr)
         found = self.program.index.lookup(self.scope.module, owner, 0)
         if found is not None and found[0] == "class":
-            return single_value(found[2].body, attr)
+            return self.program.literals(found[2]).get(attr)
         return self.module_constant(found[1], attr) if found is not None and found[0] == "module" else None
 
 
 class Pins(Tests):
+    def __init__(self, index):
+        super().__init__(index)
+        self.facts = {}
+
+    def fact(self, of, node):
+        """
+        Args:
+            of: Function of a syntax node.
+            node: The node, which the index keeps as long as this program.
+
+        Returns:
+            What the function gives for it, computed once.
+        """
+        key = (of, id(node))
+        if key not in self.facts:
+            self.facts[key] = of(node)
+        return self.facts[key]
+
+    def rebound(self, cls) -> frozenset:
+        return self.fact(rebound, cls)
+
+    def literals(self, cls) -> dict:
+        return self.fact(class_literals, cls)
+
+    def states(self, value) -> bool:
+        return self.fact(filled, value)
+
     def hit(self, module: Module, cls, function) -> bool:
         """
         Returns:

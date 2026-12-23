@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in</title>
+<link rel="stylesheet" href="/ordinary.css">
+</head>
+<body>
+<main>
+  <h1>Sign in</h1>
+  <div class="row">
+    <label>Name <input type="text" autocomplete="username"></label>
+    <button type="button">Look up the account</button>
+  </div>
+  <div class="field">
+    <input type="password" aria-label="Password" autocomplete="current-password">
+    <button type="button" class="inner" aria-label="Show the password" title="Show the password"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4"></circle></svg></button>
+  </div>
+  <div class="field">
+    <span class="inner" aria-hidden="true">@</span>
+    <input type="search" aria-label="Search an address">
+  </div>
+  <div class="log" tabindex="0" role="log" aria-label="Last sign-ins">
+    <p>Monday</p><p>Tuesday</p><p>Wednesday</p><p>Thursday</p><p>Friday</p>
+  </div>
+  <p>Nobody else is signed in.</p>
+  <div class="row">
+    <span class="cut">a-very-long-file-name-that-does-not-fit-its-column.txt</span>
+    <span>12 KiB</span>
+  </div>
+</main>
+</body>
+</html>

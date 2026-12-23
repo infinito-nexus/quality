@@ -203,7 +203,7 @@ def test_workflow_pins_cover_containers_and_uses(tmp_path):
     assert pins_of(tmp_path, {path: WORKFLOW}) == [
         Pin(path, 4, "workflow-container", "node", "20", None, False),
         Pin(path, 6, "workflow-uses", "actions/checkout", "v4", None, False),
-        Pin(path, 8, "workflow-uses", "alpine", "3.20", None, False),
+        Pin(path, 8, "workflow-container", "alpine", "3.20", None, False),
         Pin(path, 12, "workflow-container", "python", "3.12", None, False),
         Pin(path, 14, "workflow-uses", "org/repo/.github/workflows/x.yml", "0123abc", None, False),
     ]
@@ -236,6 +236,7 @@ def test_the_waiver_also_marks_builtin_pins(tmp_path):
         "sources: [{files: [a.yml]}]\n",
         "sources: [{files: [a.yml], image: [x]}]\n",
         "sources: [{files: [a.yml], version: version, tag: tag}]\n",
+        "sources: [{files: [a.yml], version: version, updater: update}]\n",
         "sources: [{files: [a.yml], version: version}]\nwaiver: '['\n",
         "sources: [\n",
     ],

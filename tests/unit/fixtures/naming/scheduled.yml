@@ -1,0 +1,7 @@
+name: ♻️ Update pins
+run-name: "${{ github.event_name == 'schedule' && '⏰' || '👤' }} Update pins"
+on:
+  schedule:
+    - cron: "7 3 * * *"
+  workflow_call:
+jobs: {}

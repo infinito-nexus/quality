@@ -1,7 +1,12 @@
-from tests.integration.support import quality, report
+from quality.bots.automerge.online import ONLINE_CHECKS
+from quality.bots.catalogue import MISSING_EVIDENCE, SETTING_OFF
+from quality.ruledata import load
+from tests.integration.support import RULES, quality, report
 
+BOT_RULES = {rule.id: rule.enforcer for rule in load(RULES).rules if rule.id.startswith("repo.bots.") and isinstance(rule.enforcer, str)}
 MISSING = "repo.bots.missing-config"
 DRIFT = "repo.bots.config-drift"
+COVERAGE = "repo.bots.dependabot-coverage"
 VISIBILITY_NOTE = (
     "not_covered: repo.bots.missing-config: coderabbit: "
     "the visibility is unknown without `quality check --github` and a token"
@@ -9,6 +14,25 @@ VISIBILITY_NOTE = (
 OWNERS = "* @infinito-nexus/maintainers\n"
 GITHUB_REMOTE = "git@github.com:example/app.git"
 NOT_ON_GITHUB = "no github.com remote, so the GitHub bots do not apply"
+GATE, PIN, OWNER = "repo.bots.automerge-gate", "repo.bots.merge-pin", "repo.bots.workflow-owner"
+WORKFLOW = ".github/workflows/merge.yml"
+MERGE = """on:
+  pull_request_target:
+    types: [labeled]
+jobs:
+  merge:
+    if: {condition}
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh pr merge {pin} "$URL"
+        env:
+          URL: ${{{{ github.event.pull_request.html_url }}}}
+"""
+APPROVED = (
+    "github.event.label.name == 'operator-approved' && github.event.sender.login == 'kevinveenbirkenbach'"
+    " && github.event.pull_request.base.ref == github.event.repository.default_branch"
+)
+HEAD = "--match-head-commit ${{ github.event.pull_request.head.sha }}"
 
 
 def on_github(target) -> None:
@@ -41,8 +65,8 @@ def test_repository_without_github_remote_gets_no_bot_finding(target):
     result = target.check("--all", "--json", "--github")
     assert bot_findings(result) == []
     notes = report(result)["notes"]
-    for rule in (MISSING, DRIFT, "repo.bots.missing-evidence", "repo.bots.setting-off"):
-        assert f"not_covered: {rule}: {NOT_ON_GITHUB}" in notes
+    for rule in BOT_RULES:
+        assert notes.count(f"not_covered: {rule}: {NOT_ON_GITHUB}") == 1
 
 
 def test_exported_files_are_clean_and_an_edit_drifts(target):
@@ -56,7 +80,7 @@ def test_exported_files_are_clean_and_an_edit_drifts(target):
     target.git("checkout", "-q", "-b", "feature")
     target.write(".github/dependabot.yml", "version: 2\nupdates: []\n")
     target.commit()
-    assert bot_findings(target.check("--base", "main", "--json")) == [(DRIFT, ".github/dependabot.yml")]
+    assert bot_findings(target.check("--base", "main", "--json")) == [(DRIFT, ".github/dependabot.yml"), (COVERAGE, "pyproject.toml")]
 
 
 def test_export_write_puts_the_file_at_its_path(target):
@@ -105,6 +129,58 @@ def test_github_without_token_reports_every_online_rule_not_covered(target):
     target.write("app.py", "x = 1\n")
     target.commit()
     notes = report(target.check("--all", "--json", "--github"))["notes"]
-    assert "not_covered: repo.bots.missing-evidence: no GITHUB_TOKEN or GH_TOKEN in the environment" in notes
-    assert "not_covered: repo.bots.setting-off: no GITHUB_TOKEN or GH_TOKEN in the environment" in notes
+    for rule, check in BOT_RULES.items():
+        asks_github = check in (MISSING_EVIDENCE, SETTING_OFF, *ONLINE_CHECKS)
+        assert (f"not_covered: {rule}: no GITHUB_TOKEN or GH_TOKEN in the environment" in notes) is asks_github
     assert VISIBILITY_NOTE in notes
+
+
+def test_merge_the_operator_never_approved_is_reported_once_it_is_new(target):
+    on_github(target)
+    target.write(".github/CODEOWNERS", "* @kevinveenbirkenbach\n")
+    target.write(WORKFLOW, MERGE.format(condition=APPROVED, pin=HEAD))
+    target.commit()
+    assert [rule for rule, path in bot_findings(target.check("--all", "--json")) if path == WORKFLOW] == []
+    target.git("checkout", "-q", "-b", "feature")
+    target.write(".github/CODEOWNERS", f"* @kevinveenbirkenbach\n/{WORKFLOW} @someone-else\n")
+    target.write(WORKFLOW, MERGE.format(condition="github.actor != 'x'", pin="--auto"))
+    target.commit()
+    assert bot_findings(target.check("--base", "main", "--json")) == [(GATE, WORKFLOW), (PIN, WORKFLOW), (OWNER, ".github/CODEOWNERS")]
+
+
+def test_an_update_taken_out_leaves_its_manifest_uncovered(target):
+    held = "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /web\n"
+    target.write("web/package.json", "{}\n")
+    target.write("old/go.mod", "module a\n")
+    target.write(".github/dependabot.yml", held)
+    target.commit()
+    assert bot_findings(target.check("--all", "--json")) == [(COVERAGE, "old/go.mod")]
+    target.git("checkout", "-q", "-b", "feature")
+    target.write(".github/dependabot.yml", held.replace("/web", "/gone"))
+    target.commit()
+    assert bot_findings(target.check("--base", "main", "--json")) == [(COVERAGE, "web/package.json")]
+
+
+def test_a_new_gap_counts_though_another_one_is_gone(target):
+    target.write("old/go.mod", "module a\n")
+    target.write(".github/dependabot.yml", "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n")
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    target.git("rm", "-q", "old/go.mod")
+    target.write("new/go.mod", "module b\n\ngo 1.24\n")
+    target.commit()
+    assert bot_findings(target.check("--base", "main", "--json")) == [(COVERAGE, "new/go.mod")]
+
+
+def test_a_language_codeql_leaves_out_is_found_at_its_step(target):
+    steps = "    steps:\n      - uses: github/codeql-action/init@v4\n        with:\n          languages: "
+    text = f"on: push\njobs:\n  scan:\n    runs-on: ubuntu-24.04\n{steps}"
+    target.write("app.py", "x = 1\n")
+    target.write("run.go", "package main\n")
+    target.write(".github/workflows/codeql.yml", f"{text}python,actions\n")
+    target.commit()
+    found = report(target.check("--all", "--json"))["findings"]
+    assert [(item["path"], item["line"]) for item in found if item["rule"] == "repo.bots.codeql-languages"] == [(".github/workflows/codeql.yml", 6)]
+    target.write(".github/workflows/codeql.yml", f"{text}python,actions,go\n")
+    target.commit()
+    assert bot_findings(target.check("--all", "--json")) == []

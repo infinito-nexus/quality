@@ -4,8 +4,6 @@ import secrets
 
 import launcher
 
-TIER_DIGITS = "012"
-
 
 class SpoolFull(Exception):
     pass
@@ -19,11 +17,12 @@ class Spool:
     def queued(self, tier):
         return launcher.queued(self.spool, tier)
 
-    def submit(self, tier, job):
+    def submit(self, tier, job, principal):
         """
         Args:
             tier: member, registered or anonymous.
             job: The job as parse_job of the launcher reads it.
+            principal: The submitter as access.principal names it, whose share the report takes.
 
         Returns:
             The new job id, which is also the report link.
@@ -34,7 +33,7 @@ class Spool:
             handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(handle, "w", encoding="utf-8") as stream:
                 json.dump(job, stream)
-            os.rename(temporary, os.path.join(self.spool, launcher.job_file_name(tier, job_id)))
+            os.rename(temporary, os.path.join(self.spool, launcher.job_file_name(tier, job_id, principal)))
         except OSError as error:
             if os.path.lexists(temporary):
                 os.unlink(temporary)
@@ -90,7 +89,7 @@ class Spool:
             pass
         except ValueError:
             return "report", launcher.failed("not checked")
-        if any(os.path.exists(os.path.join(self.spool, f"{digit}-{job_id}.json")) for digit in TIER_DIGITS):
+        if any(launcher.job_id_of(name) == job_id for name in os.listdir(self.spool)):
             return "queued", None
         if os.path.exists(os.path.join(self.reports, f"{job_id}.running")):
             return "running", None

@@ -92,8 +92,8 @@ def test_a_scancode_run_without_a_report_aborts_the_run_naming_its_last_error(tm
     assert str(raised.value) == f"scancode wrote no report, so its files stay unchecked: {cause}"
 
 
-def scancode_prefix(threads) -> list:
-    bound = [bound_of(ORIGIN, "scancode", {"a.py": "python"})]
+def scancode_prefix(threads: int, files: int) -> list:
+    bound = [bound_of(ORIGIN, "scancode", {f"{index}.py": "python" for index in range(files)})]
     [command] = scancode.commands(bound, {**DATA.tool("scancode"), "threads": threads}, None)
     return command.prefix
 
@@ -105,16 +105,16 @@ def refused(*_args):
 @pytest.mark.parametrize(("owner", "name"), [(socket, "socket"), (socket.socket, "bind")], ids=["create", "bind"])
 def test_scancode_runs_in_process_where_no_unix_listener_opens(monkeypatch, owner, name):
     monkeypatch.setattr(owner, name, refused)
-    prefix = scancode_prefix(2)
+    prefix = scancode_prefix(2, 100)
     assert prefix.count("--processes") == 1
     assert prefix[prefix.index("--processes") + 1] == "0"
 
 
-@pytest.mark.parametrize("threads", [1, 3])
-def test_scancode_keeps_its_process_pool_where_a_unix_socket_opens(monkeypatch, threads):
+@pytest.mark.parametrize(("threads", "files", "expected"), [(1, 100, "0"), (3, 100, "3"), (3, 9, "0")])
+def test_scancode_keeps_a_process_pool_only_where_two_workers_have_enough_files(monkeypatch, threads, files, expected):
     monkeypatch.setattr(scancode, "unix_sockets", lambda: True)
-    prefix = scancode_prefix(threads)
-    assert [prefix[index + 1] for index, arg in enumerate(prefix) if arg == "--processes"] == [str(threads)]
+    prefix = scancode_prefix(threads, files)
+    assert [prefix[index + 1] for index, arg in enumerate(prefix) if arg == "--processes"] == [expected]
 
 
 def holding(index: int, name: str, statement: str, holder: str) -> dict:

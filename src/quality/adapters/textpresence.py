@@ -3,9 +3,10 @@ import posixpath
 
 from quality import QualityError
 from quality.adapters.pychecks import DIFFERENT, POSITIVE, Analyzer, classify
-from quality.adapters.pylabels import PATH, TEMP, TEMP_NAME, call_name
+from quality.adapters.pylabels import PATH, TEMP, TEMP_NAME, TEXT, call_name
 from quality.adapters.pymodules import TEST_FILE, Index, Module
 from quality.adapters.pyprogram import Program, Scope, parameters
+from quality.adapters.pytaint import Names
 from quality.gate import code_hit
 
 PATCHES = ("patch", "mock")
@@ -35,23 +36,47 @@ def patched(function) -> bool:
 
 
 class Tests(Program):
+    def __init__(self, index: Index):
+        super().__init__(index)
+        self.own_fixtures = {}
+        self.fixture_owners = {}
 
-    def fixtures(self, module: Module) -> dict:
-        folder = posixpath.dirname(module.path)
-        chain = [module]
-        while True:
-            conftest = self.index.module(posixpath.join(folder, "conftest.py"))
-            chain += [conftest] if conftest is not None else []
-            if not folder:
-                break
-            folder = posixpath.dirname(folder)
-        found = {}
-        for owner in reversed(chain):
-            found.update({name: (owner, node) for name, node in owner.functions.items() if fixture(node)})
-        return found
+    def owners(self, module: Module) -> list:
+        """
+        Args:
+            module: A test module.
+
+        Returns:
+            The modules whose fixtures its tests may take, itself first, then
+            each conftest.py from its folder up.
+        """
+        if module.path not in self.fixture_owners:
+            folders = [posixpath.dirname(module.path)]
+            while folders[-1]:
+                folders.append(posixpath.dirname(folders[-1]))
+            found = [self.index.module(posixpath.join(folder, "conftest.py")) for folder in folders]
+            self.fixture_owners[module.path] = [module, *(owner for owner in found if owner is not None)]
+        return self.fixture_owners[module.path]
+
+    def fixture_of(self, module: Module, name: str) -> tuple | None:
+        """
+        Args:
+            module: A test module.
+            name: A parameter of one of its tests.
+
+        Returns:
+            The module defining the fixture of that name nearest to it, and
+            the fixture; None without one.
+        """
+        for owner in self.owners(module):
+            if owner.path not in self.own_fixtures:
+                self.own_fixtures[owner.path] = {key: node for key, node in owner.functions.items() if fixture(node)}
+            if name in self.own_fixtures[owner.path]:
+                return owner, self.own_fixtures[owner.path][name]
+        return None
 
     def parametrize_taints(self, module: Module, function) -> dict:
-        analyzer = Analyzer(self, Scope(module, None, 0), dict(self.module_env(module)), {})
+        analyzer = Analyzer(self, Scope(module, None, 0), Names(self.module_env(module)), {})
         found = {}
         for decorator in function.decorator_list:
             if isinstance(decorator, ast.Call) and call_name(decorator.func) == "parametrize" and len(decorator.args) > 1:
@@ -60,11 +85,12 @@ class Tests(Program):
 
     def parameter_taints(self, module: Module, function) -> dict:
         found = self.parametrize_taints(module, function)
-        fixtures = self.fixtures(module)
         for name in parameters(function):
-            if name in fixtures and name not in found:
-                owner, node = fixtures[name]
-                found[name] = self.summary(Scope(owner, None, 1), node, ()).ret
+            defined = None if name in found else self.fixture_of(module, name)
+            if defined is not None:
+                owner, node = defined
+                given = self.summary(Scope(owner, None, 1), node, ())
+                found[name] = given.ret - {TEXT} | given.read
             elif TEMP_NAME.match(name):
                 found[name] = frozenset({TEMP, PATH})
         return found
@@ -95,7 +121,8 @@ class Tests(Program):
             The scope, the name taints and the class attribute taints a
             test's body is analysed with.
         """
-        env = dict(self.module_env(module))
+        self.work.reach(function)
+        env = Names(self.module_env(module))
         env.update(self.parameter_taints(module, function))
         attrs = self.class_attrs(module, cls) if cls is not None else {}
         return Scope(module, cls, 0), env, attrs

@@ -56,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--audit", metavar="DIR")
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
+    check.add_argument("--online", action="store_true")
     export = commands.add_parser("export", allow_abbrev=False)
     export.add_argument("tool", metavar="NAME")
     export.add_argument("--write", action="store_true")
@@ -127,6 +128,7 @@ def execute_bots(args: argparse.Namespace) -> int:
 
 def execute_check(args: argparse.Namespace) -> int:
     from quality.modes import Options, check
+    from quality.online.outcome import online_outcome, prepared
     from quality.report import exit_code, render_json, render_text
 
     mode = selected_mode(args)
@@ -141,11 +143,13 @@ def execute_check(args: argparse.Namespace) -> int:
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
     options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, not args.no_db_update, visibility, args.waivers_from)
+    requests = prepared(args.online, options, os.environ)
     outcome = check(options)
     if args.github:
-        from quality.bots.online import online_outcome
+        from quality.bots.online import online_outcome as bot_outcome
 
-        outcome = online_outcome(outcome, connection, args.rules, args.rule, on_github)
+        outcome = bot_outcome(outcome, connection, args.rules, args.rule, on_github)
+    outcome = online_outcome(outcome, requests)
     if args.sarif is not None:
         from quality.sarif import save
 
@@ -162,16 +166,19 @@ def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
 
     Raises:
         QualityError: --sarif comes without --all, whose full scan alone may
-            replace a tool's earlier upload, or with --rule, or --audit
-            without --sarif, or --waivers-from without --all.
+            replace a tool's earlier upload, or with --rule or --online, or
+            --audit without --sarif, or --waivers-from without --all.
     """
     if args.waivers_from is not None and mode != "all":
         raise QualityError("--waivers-from needs --all: --base already takes hard-rule waivers from the base")
     if args.sarif is not None and mode != "all":
         message = "--sarif needs --all: an upload replaces the tool's earlier results, so a differential one would close every alert outside the diff"
         raise QualityError(message)
-    if args.sarif is not None and args.rule is not None:
-        message = "--sarif refuses --rule: an upload replaces the tool's earlier results, so a filtered one would close the alerts of every rule left out"
+    if args.sarif is not None and (args.rule is not None or args.online):
+        message = (
+            "--sarif refuses --rule and --online: an upload replaces the tool's earlier results, so a filtered one would close "
+            "the alerts of every rule left out, and one that gets no answer that of a dead link"
+        )
         raise QualityError(message)
     if args.audit is not None and args.sarif is None:
         raise QualityError("--audit needs --sarif")

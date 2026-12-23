@@ -5,16 +5,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality.bots.catalogue import NOT_ON_GITHUB
+from quality.bots.automerge.offline import OFFLINE_CHECKS
+from quality.bots.catalogue import CONFIG_DRIFT, MISSING_CONFIG, NOT_ON_GITHUB
 from quality.bots.github import github_url, hosted
 from quality.bots.offline import off_github, snapshot_hits
 from quality.gate import baseline_of, new_hits
 from quality.repo import Repo, hardened_env
 from quality.ruledata import load
-from tests.unit.bots.support import RULES, synthetic_rules
+from tests.unit.bots.support import RULES, synthetic_rules, uncovered
 
 MISSING = "repo.bots.missing-config"
-DRIFT = "repo.bots.config-drift"
 OWNERS = b"* @infinito-nexus/maintainers\n"
 GITHUB_REMOTES = (
     "https://github.com/infinito-nexus/quality.git",
@@ -38,10 +38,8 @@ def snapshot(files: dict) -> SimpleNamespace:
     return SimpleNamespace(files=files, data=files.__getitem__, irregular=set(), unchecked=[])
 
 
-def side(files: dict, head_side: bool, on_github: bool, rules) -> tuple:
-    if not on_github:
-        return [], off_github(load(rules))
-    return snapshot_hits(load(rules), rules.resolve(), snapshot(files), None, head_side)
+def side(files: dict, head_side: bool, rules) -> list:
+    return snapshot_hits(load(rules), rules.resolve(), snapshot(files), None, head_side)[0]
 
 
 def findings(hits: list) -> list:
@@ -82,27 +80,25 @@ def test_only_non_github_remotes_are_not_hosted(tmp_path):
     assert not hosted(repository(tmp_path, OTHER_REMOTES[0], OTHER_REMOTES[1]))
 
 
-def test_without_github_remote_no_finding_and_one_note_per_rule():
-    hits, notes = side({"app.py": b"x = 1\n"}, True, False, RULES)
-    assert hits == []
-    assert notes == [f"not_covered: {MISSING}: {NOT_ON_GITHUB}", f"not_covered: {DRIFT}: {NOT_ON_GITHUB}"]
+def test_without_github_remote_every_offline_rule_is_not_covered():
+    assert off_github(load(RULES)) == uncovered((MISSING_CONFIG, CONFIG_DRIFT, *OFFLINE_CHECKS), NOT_ON_GITHUB)
 
 
 def test_github_remote_reports_the_missing_files_of_bots_required_everywhere(tmp_path):
     rules = synthetic_rules(tmp_path)
-    hits = side({"app.py": b"x = 1\n"}, True, True, rules)[0]
+    hits = side({"app.py": b"x = 1\n"}, True, rules)
     assert findings(hits) == [(MISSING, ".github/CODEOWNERS"), (MISSING, ".github/dependabot.yml")]
-    hits = side({"app.py": b"x = 1\n", "CODEOWNERS": OWNERS}, True, True, rules)[0]
+    hits = side({"app.py": b"x = 1\n", "CODEOWNERS": OWNERS}, True, rules)
     assert findings(hits) == [(MISSING, ".github/dependabot.yml")]
 
 
 def test_file_missing_on_both_sides_is_not_new():
     files = {"app.py": b"x = 1\n"}
-    head = side(files, True, True, RULES)[0]
-    assert new_hits(head, baseline_of(side(files, False, True, RULES)[0], {}), {}) == []
+    head = side(files, True, RULES)
+    assert new_hits(head, baseline_of(side(files, False, RULES), {}), {}) == []
 
 
 def test_file_the_change_removes_is_new():
-    head = side({"app.py": b"x = 1\n"}, True, True, RULES)[0]
-    base = side({"app.py": b"x = 1\n", ".github/CODEOWNERS": OWNERS}, False, True, RULES)[0]
+    head = side({"app.py": b"x = 1\n"}, True, RULES)
+    base = side({"app.py": b"x = 1\n", ".github/CODEOWNERS": OWNERS}, False, RULES)
     assert findings(new_hits(head, baseline_of(base, {}), {})) == [(MISSING, ".github/CODEOWNERS")]

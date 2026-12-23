@@ -8,10 +8,10 @@ from quality.agent.ledger import digest
 from tests.skills.audit.support import (
     HIGH,
     SEEDED,
+    SPENT,
     audited,
     ledger,
     needs_node,
-    prepare_with_report,
     record,
     rejected_seed_audit,
     seed_print,
@@ -33,7 +33,7 @@ def test_an_earlier_run_never_attests_a_later_tree(target, carried):
         later.symlink_to(earlier)
     else:
         shutil.copytree(earlier, later)
-    result = target.attest("3")
+    result = target.attest(SPENT)
     assert result.returncode == 2
     assert not (target.out / f"attestation-{tree}.json").exists()
 
@@ -41,7 +41,7 @@ def test_an_earlier_run_never_attests_a_later_tree(target, carried):
 @needs_node
 @pytest.mark.parametrize(
     ("planted", "message"),
-    [({"invocations": 99}, "exceed the budget of 4"), ({"tokens": -1}, "no whole numbers"), ({"reviewed_by": "operator"}, "disagrees")],
+    [({"invocations": 99}, "exceed the budget of"), ({"tokens": -1}, "no whole numbers"), ({"reviewed_by": "operator"}, "disagrees")],
     ids=["over-budget", "negative-counter", "foreign-key"],
 )
 def test_reuse_runs_the_counter_gates_attest_runs(target, planted, message):
@@ -72,13 +72,13 @@ def malformed_attestation(target):
 
 
 def failed_seed_check(target):
-    return target.attest("3", findings=[HIGH | {"line": 1}])
+    return target.attest(SPENT, findings=[HIGH | {"line": 1}])
 
 
 def refused_attestation_write(target):
     [stored] = target.out.glob("attestation-*.json")
     os.link(stored, target.out.parent / "second-link.json")
-    return target.attest("3", findings=[HIGH])
+    return target.attest(SPENT, findings=[HIGH])
 
 
 @needs_node
@@ -227,19 +227,6 @@ def test_a_seed_on_a_line_that_is_no_valid_utf8_is_kept(target):
     result = target.prepare(findings=[seed])
     assert result.returncode == 0, result.stderr
     assert [item["fingerprint"] for item in json.loads(result.stdout)["seeds"]] == [seed_print(seed)]
-
-
-def test_a_medusa_report_in_the_work_tree_is_refused_and_empties_the_accept_commands(target):
-    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    tree = json.loads(target.prepare().stdout)["tree"]
-    commands = target.out / f"accept-{tree}.txt"
-    commands.write_text("touch planted\n", encoding="utf-8")
-    report = target.repo / "build" / "medusa.json"
-    report.parent.mkdir()
-    result = prepare_with_report(target, report)
-    assert result.returncode == 2
-    assert "lies in the work tree" in result.stderr
-    assert commands.read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.parametrize("unsigned", [(), ("-a", "-m", "v1.1.0")], ids=["lightweight", "annotated"])

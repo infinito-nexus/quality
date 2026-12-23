@@ -1,0 +1,11 @@
+fix = true
+fix-only = true
+unsafe-fixes = true
+show-fixes = true
+output-format = "github"
+cache-dir = "planted-cache"
+force-exclude = true
+exclude = ["head", "tree"]
+
+[lint]
+select = ["SIM"]

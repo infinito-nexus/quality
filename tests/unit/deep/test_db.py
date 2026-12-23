@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from quality import QualityError, db, modes
+from quality import QualityError, db, dbhome, modes
 from quality.environment import tool_environment
 from quality.legal import index
 from quality.process import Completed
@@ -282,19 +282,31 @@ def test_default_cache_is_created_private(tmp_path):
     assert cache.stat().st_mode & 0o777 == db.CACHE_MODE
 
 
-@pytest.mark.parametrize("unsafe", ["link", "shared"])
-def test_default_cache_refuses_a_link_or_shared_directory(tmp_path, unsafe):
+def test_default_cache_refuses_a_link(tmp_path):
     target = tmp_path / "elsewhere"
     target.mkdir()
     cache = tmp_path / "quality"
-    if unsafe == "link":
-        cache.symlink_to(target)
-    else:
-        cache.mkdir()
-        cache.chmod(0o777)
+    cache.symlink_to(target)
     with pytest.raises(QualityError, match="link, belongs to another user or is writable by others"):
         db.guard_cache(cache)
     assert list(target.iterdir()) == []
+
+
+@pytest.mark.parametrize("mode", [0o720, 0o702], ids=["group", "others"])
+def test_default_cache_refuses_a_directory_others_may_write(tmp_path, mode):
+    tmp_path.chmod(0o755)
+    db.guard_cache(tmp_path)
+    tmp_path.chmod(mode)
+    with pytest.raises(QualityError, match="writable by others"):
+        db.guard_cache(tmp_path)
+
+
+def test_default_cache_refuses_the_directory_of_another_user(tmp_path, monkeypatch):
+    db.guard_cache(tmp_path)
+    stranger = os.getuid() + 1
+    monkeypatch.setattr(os, "getuid", lambda: stranger)
+    with pytest.raises(QualityError, match="belongs to another user"):
+        db.guard_cache(tmp_path)
 
 
 def test_update_without_db_guards_the_default_cache(tmp_path, monkeypatch):
@@ -356,13 +368,28 @@ def test_license_index_is_absent_without_a_bundle_or_an_index(tmp_path):
     assert index.read_index(bundle_at(tmp_path / "old", NOW)) is None
 
 
-def test_license_index_source_reads_a_legacy_bundle_after_copying_it(tmp_path):
-    cache = tmp_path / "cache"
-    licensed_bundle(cache / "quality" / "db", PACKAGES)
-    state = tmp_path / "state"
-    environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(state), "HOME": str(tmp_path)}
+def legacy_environment(root: Path) -> dict:
+    return {"XDG_CACHE_HOME": str(root / "cache"), "XDG_STATE_HOME": str(root / "state"), "HOME": str(root)}
+
+
+def test_license_index_source_reads_a_legacy_bundle_before_and_after_its_copy(tmp_path, monkeypatch):
+    licensed_bundle(tmp_path / "cache" / "quality" / "db", PACKAGES)
+    environ = legacy_environment(tmp_path)
+    with monkeypatch.context() as patched:
+        patched.setattr(db, "tree_digest", lambda root: pytest.fail(f"hashed every database at {root}"))
+        assert index.source(None, environ)() == PACKAGES
+    assert not (tmp_path / "state").exists()
+    copied = dbhome.bundle_root(None, environ)
+    assert index.read_index(copied) == PACKAGES
+    index.write_index(tmp_path / "cache" / "quality" / "db", {})
     assert index.source(None, environ)() == PACKAGES
-    assert index.read_index(state / "quality" / "db") == PACKAGES
+
+
+@pytest.mark.parametrize("home", ["cache", "state"])
+def test_a_changed_license_index_is_refused_at_the_legacy_and_the_default_place(tmp_path, home):
+    index.write_index(licensed_bundle(tmp_path / home / "quality" / "db", PACKAGES), {})
+    with pytest.raises(QualityError, match="licence index .* does not match its digest"):
+        index.source(None, legacy_environment(tmp_path))()
 
 
 def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):

@@ -1,6 +1,14 @@
 import base64
+from dataclasses import replace
 
-from quality.bots.catalogue import NOT_ON_GITHUB, load_catalogue
+from quality.bots.automerge.online import ONLINE_CHECKS
+from quality.bots.catalogue import (
+    MERGE_PIN,
+    MISSING_EVIDENCE,
+    NOT_ON_GITHUB,
+    SETTING_OFF,
+    load_catalogue,
+)
 from quality.bots.online import (
     NO_PULL,
     NO_STATE,
@@ -25,21 +33,16 @@ from tests.unit.bots.support import (
     repository_with,
     settings_off,
     synthetic_rules,
+    uncovered,
     variant,
 )
 
+ONLINE = (MISSING_EVIDENCE, SETTING_OFF, *ONLINE_CHECKS)
 PULLS = f"GET {REPO}/pulls?state=all&sort=created&direction=desc&per_page=1"
-SETTINGS = (
-    "vulnerability-alerts",
-    "dependabot-security-updates",
-    "secret-scanning",
-    "push-protection",
-    "private-vulnerability-reporting",
-)
 
 
 def empty_outcome() -> Outcome:
-    return Outcome([], [], [], [], [], [], [], None, None, None)
+    return Outcome([], [], [], [], [], [], [], None, None, None, None)
 
 
 def checked(responses: dict) -> tuple:
@@ -61,10 +64,7 @@ def test_without_token_every_online_rule_is_not_covered(tmp_path):
     assert connect({"GITHUB_REPOSITORY": SLUG}, None, rules) is None
     outcome = online_outcome(empty_outcome(), None, rules, None, True)
     assert outcome.findings == []
-    assert outcome.notes == [
-        "not_covered: repo.bots.missing-evidence: no GITHUB_TOKEN or GH_TOKEN in the environment",
-        "not_covered: repo.bots.setting-off: no GITHUB_TOKEN or GH_TOKEN in the environment",
-    ]
+    assert outcome.notes == uncovered(ONLINE, "no GITHUB_TOKEN or GH_TOKEN in the environment")
     assert exit_code(outcome) == 0
 
 
@@ -72,12 +72,10 @@ def test_without_github_remote_every_online_rule_is_not_covered_even_with_a_conn
     github, transport = fake_github(recorded())
     connection = Connection(github, remote_of(github, SLUG), catalogue())
     asked = len(transport.calls)
-    outcome = online_outcome(empty_outcome(), connection, str(RULES), None, False)
+    told = uncovered((MERGE_PIN,), NOT_ON_GITHUB)
+    outcome = online_outcome(replace(empty_outcome(), notes=told), connection, str(RULES), None, False)
     assert outcome.findings == []
-    assert outcome.notes == [
-        f"not_covered: repo.bots.missing-evidence: {NOT_ON_GITHUB}",
-        f"not_covered: repo.bots.setting-off: {NOT_ON_GITHUB}",
-    ]
+    assert outcome.notes == told + uncovered(tuple(check for check in ONLINE if check != MERGE_PIN), NOT_ON_GITHUB)
     assert len(transport.calls) == asked
 
 
@@ -134,7 +132,7 @@ def test_missing_app_check_run_is_reported():
 def test_every_security_setting_that_is_off_is_reported():
     outcome = checked(add_scorecard_run(settings_off()))[0]
     where = f"github.com/{SLUG}/settings"
-    assert findings(outcome) == sorted(("repo.bots.setting-off", f"{where}/{name}") for name in SETTINGS)
+    assert findings(outcome) == sorted(("repo.bots.setting-off", f"{where}/{setting['name']}") for setting in catalogue().settings)
 
 
 def test_settings_without_admin_view_are_not_covered():

@@ -17,7 +17,7 @@ from quality.db import (
     read_manifest,
     unreadable,
 )
-from quality.dbhome import bundle_root
+from quality.dbhome import location, uncopied
 
 LATEST = "*"
 REBUILD_HINT = "run `quality db update --licenses <repo>`, which rebuilds it"
@@ -138,10 +138,30 @@ def source(option: str | None, environ: dict):
         environ: The caller's environment.
 
     Returns:
-        A function without arguments that reads the index there on its first
+        A function without arguments that runs found_index() on its first
         call and returns the same result on every later one.
     """
-    return functools.cache(lambda: read_index(bundle_root(option, environ)))
+    return functools.cache(lambda: found_index(option, environ))
+
+
+def found_index(option: str | None, environ: dict) -> dict | None:
+    """
+    Args:
+        option: The --db value, or None for the default location.
+        environ: The caller's environment.
+
+    Returns:
+        read_index() of the bundle there or, while the default location does
+        not exist, of the legacy bundle. Only the index is read and verified:
+        copying the legacy bundle and hashing its databases is left to a
+        check that opens them.
+
+    Raises:
+        QualityError: As location() and read_index().
+    """
+    root = location(option, environ)
+    old = None if option else uncopied(root, environ)
+    return read_index(old or root)
 
 
 def entry(mapping, key: str):

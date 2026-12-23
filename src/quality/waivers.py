@@ -1,10 +1,11 @@
 import posixpath
+from dataclasses import replace
 from pathlib import Path
 
 from quality import QualityError
 from quality.adapters.astgrep import SHARED_FILE
 from quality.adapters.unbundled import uncovered_ids
-from quality.directives import declared_comment, declares
+from quality.directives import declared_comment
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
 from quality.ignorefile import entry_lines, folder_entries, folder_lines, split_ignored
@@ -127,7 +128,7 @@ def unused_nochecks(data: RuleData, snapshot, paths: list, applied: list) -> lis
         for line, comment in waiver_comments(snapshot, path, own).items()
         if (path, line) not in used
         and nocheck_rule(comment) not in refused
-        and idle(nocheck_rule(comment), snapshot.ran.get(path, set()), able.get(path, set()) | uncovered)
+        and idle(nocheck_rule(comment), snapshot.ran.get(path, set()) - uncovered, able.get(path, set()) | uncovered)
     ]
 
 
@@ -151,7 +152,7 @@ def declared_directives(data: RuleData, snapshot):
         return lambda *_: False
     settings = data.tool(AST_GREP)
     shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
-    entries = declared_comment(
+    declared = declared_comment(
         require(settings, COMMENTS, "tools.yml ast-grep"),
         snapshot.data(DECLARATION_FILE),
         set(require(shared, "languages", SHARED_FILE)),
@@ -162,8 +163,11 @@ def declared_directives(data: RuleData, snapshot):
     def own(path: str, line: int, comment: str) -> bool:
         if path not in held:
             held[path] = ast_languages(data, path, snapshot.kinds_of(path))
-        lines = snapshot.lines(path)
-        return declares(entries, comment, (line - 1, max(lines[line - 1].rfind(comment), 0), lines), held[path])
+        start = (line - 1, max(snapshot.lines(path)[line - 1].rfind(comment), 0))
+        return any(
+            entry["languages"] is None or held[path] & set(entry["languages"])
+            for entry in declared.placed(comment, start, snapshot, path)
+        )
 
     return own
 
@@ -312,7 +316,7 @@ def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple
     kept, ignored = split_ignored(hits, *entries)
     kept, nocheck, withheld = split_nocheck(kept, snapshot, added)
     unused, waived = split_ignored(waiver_findings(data, snapshot, paths, nocheck + withheld), *entries)
-    return kept, unused, ignored + [entry for entry in waived if entry not in ignored], nocheck
+    return kept, unused, list(dict.fromkeys([*ignored, *waived])), nocheck
 
 
 def waiver_findings(data: RuleData, snapshot, paths: list, applied: list) -> list:
@@ -326,7 +330,8 @@ def unwaived(data: RuleData, snapshot, paths: list, hits: list, head: tuple) -> 
         snapshot: Snapshot of one parent.
         paths: Files of this run.
         hits: Its findings.
-        head: The soft and the hard entries the head side applies.
+        head: The soft and the hard entries the head side applies, and the
+            map of a renamed file's old path to its new one.
 
     Returns:
         The findings the gate compares, those on its waivers included, that
@@ -334,7 +339,7 @@ def unwaived(data: RuleData, snapshot, paths: list, hits: list, head: tuple) -> 
         a note per kind of waiver of the parent that could not be judged.
     """
     notes = []
-    soft, hard = head
+    soft, hard, _ = head
     try:
         soft = soft + side_entries(data, snapshot)[1]
     except QualityError as error:
@@ -345,4 +350,21 @@ def unwaived(data: RuleData, snapshot, paths: list, hits: list, head: tuple) -> 
         kept += split_ignored(waiver_findings(data, snapshot, paths, nocheck + withheld), soft, hard)[0]
     except QualityError as error:
         notes.append(f"base side failed, so its unused nochecks are not judged: {error}")
-    return [hit for hit in without_changed_only(kept) if not hit.rule.hard], notes
+    return [hit for hit in without_changed_only(open_where_moved(kept, head)) if not hit.rule.hard], notes
+
+
+def open_where_moved(hits: list, head: tuple) -> list:
+    """
+    Args:
+        hits: Findings of one parent.
+        head: As for unwaived().
+
+    Returns:
+        Those the entries of the head side do not clear at the path the head
+        side gives their file.
+    """
+    soft, hard, renames = head
+    moved = [(hit, replace(hit, path=renames[hit.path])) for hit in hits if hit.path in renames]
+    still_open = {id(copy) for copy in split_ignored([copy for _, copy in moved], soft, hard)[0]}
+    cleared = {id(hit) for hit, copy in moved if id(copy) not in still_open}
+    return [hit for hit in hits if id(hit) not in cleared]

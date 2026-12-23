@@ -1,0 +1,24 @@
+on: push
+jobs:
+  a:
+    steps:
+      - run: make gone
+      - run: |
+          make build
+          make gone
+      - run: >
+          make
+          gone
+      - run: make gone
+        working-directory: web
+      - run: make gone
+        working-directory: docs
+      - run: make gone
+        shell: python
+      - run: make apps=${{ matrix.apps }} gone
+  foreign:
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: other/repo
+      - run: make gone
