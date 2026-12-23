@@ -11,6 +11,8 @@ ACCEPTED = re.compile(r"_+|__.*|.*unused.*|.*dummy.*|empty|_rich_traceback_(?:gu
 CONSTANT = re.compile(r"_*[A-Z][A-Z0-9_]*")
 REFERENCE_MARK = re.compile(r"[.:]")
 TYPED = "py.typed"
+STARTED = re.compile(rb"\w:([A-Za-z_]\w*)")
+STARTERS = re.compile(r"(?:.*/)?(?:Procfile|Dockerfile|Containerfile|Makefile)[^/]*|.*\.(?:cfg|conf|ini|json|mk|service|sh|toml|ya?ml)(?:\.j2)?")
 HIDDEN = re.compile(r"_[A-Za-z0-9_]*[A-Za-z0-9]")
 WORD = re.compile(r"[A-Za-z_]\w*")
 REDUNDANT_ALIAS = re.compile(r"\b(\w+)[ \t]+as[ \t]+\1\b")
@@ -368,21 +370,37 @@ def taken_elsewhere(snapshot, unread: dict) -> set:
         unread: Path to the (name, line) pairs its own module does not read.
 
     Returns:
-        names_taken() of every other Python file of the tree; only a file
-        that spells one of the names is parsed.
+        names_taken() of every other Python file of the tree, of which only
+        one that spells a name is parsed, and started_names().
     """
     wanted = {name for pairs in unread.values() for name, _ in pairs}
     if not wanted:
         return set()
     paths = [path for path in snapshot.files if path.endswith(SUFFIX)]
     snapshot.export(paths)
-    found = set()
+    found = started_names(snapshot, wanted)
     for path in paths:
         text = snapshot.data(path).decode("utf-8", "replace")
         tree = None if wanted.isdisjoint(WORD.findall(text)) else parsed(text)
         if tree is not None:
             found |= names_taken(tree, path, wanted)
     return found
+
+
+def started_names(snapshot, wanted: set) -> set:
+    """
+    Args:
+        snapshot: Snapshot of the whole tree or index.
+        wanted: Names modules define.
+
+    Returns:
+        (ATTRIBUTE, name) per one a container, service, script or project
+        file starts as `module:name`.
+    """
+    paths = [path for path in snapshot.files if STARTERS.fullmatch(path)]
+    snapshot.export(paths)
+    names = {name.decode() for path in paths for name in STARTED.findall(snapshot.data(path))}
+    return {(ATTRIBUTE, name) for name in names & wanted}
 
 
 def no_folders(_snapshot) -> tuple:

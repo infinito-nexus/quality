@@ -92,7 +92,8 @@ def test_a_typed_package_hands_a_repeated_name_on(target):
 
 
 def test_an_object_a_program_looks_up_by_name_is_used(target):
-    target.write("pkg/web.py", "__all__ = ['build']\napp = build()\nother = build()\n")
+    target.write("pkg/web.py", "__all__ = ['build']\napp = build()\nother = build()\nserved = build()\n")
+    target.write("Dockerfile", 'CMD ["gunicorn", "pkg.web:served"]\n')
     target.write("run.py", "import uvicorn\n\nuvicorn.run('pkg.web:app')\n")
     target.stage()
     assert findings_of_rule(target.check("--staged", "--json"), "coding.unused-global") == [("pkg/web.py", 3)]
