@@ -54,7 +54,7 @@ WRITTEN_OUT = {
 FORGOTTEN = {
     "name": "name=$1\necho 'Hello $name'\n",
     "json": """name=$1\necho '{"name": "$name"}'\n""",
-    "json-list": """name=$1\\necho '{"names": [ "$name" ]}'\\n""",
+    "json-list": """name=$1\necho '{"names": [ "$name" ]}'\n""",
     "assignment": "name=$1\necho 'NAME=$name'\n",
     "substitution": "echo 'built on $(date)'\n",
     "backticks": "echo 'built on `date`'\n",
@@ -83,7 +83,7 @@ CONDITIONS = [
 ]
 FALLBACKS = [
     "options.edge || 'top'",
-    "options.wait || 3 * 60000",
+    "options.wait || 2 * 45000",
     "options.label || ['a', 'b'].join(',')",
     "options.label || `size ${options.size === 1}`",
     "options.edge || 'top' || 'left' === edge",
@@ -103,8 +103,8 @@ LOOKUPS = (
     'page = client.get(f"/item/{number}", f"http://{host}")\n'
     "owner = session.get(Owner, owner_id)\n"
     "owner = self.db.get(models.Owner, 7)\n"
-    'if parser.has_option("cache", "folder"):\n'
-    '    folder = parser.get("cache", "folder")\n'
+    'if parser.has_option("mail", "sender"):\n'
+    '    sender = parser.get("mail", "sender")\n'
 )
 MAPPINGS = (
     'link = settings.get("link", "https://shop.example")\n'
@@ -127,8 +127,8 @@ def test_a_get_that_reads_a_mapping_reports_its_default_value(target):
 
 PASSING_ON = {
     "src/shop/__init__.py": "from .cart import Cart\n",
-    "src/shop/pay/__init__.py": "from shop.pay.card import Card\\n",
-    "src/shop/pay/card.py": "class Card:\\n    pass\\n",
+    "src/shop/pay/__init__.py": "from shop.pay.card import Card\n",
+    "src/shop/pay/card.py": "class Card:\n    pass\n",
     "src/shop/cart.py": "class Cart:\n    pass\n",
     "src/shop/portable.py": "from json import (\n    dumps,  # (compact)\n    loads as parse,\n)\n",
     "src/shop/order.py": "from .portable import dumps\n\nprint(dumps(1))\n",
