@@ -3,7 +3,6 @@ import bisect
 import re
 
 from quality.embedded.shell import argv_findings, embedded_bodies
-from quality.pysource import tree_of
 
 ARGV_CALLS = frozenset(("subprocess", name) for name in ("run", "call", "check_call", "check_output", "Popen"))
 SPREAD_CALLS = frozenset({("asyncio", "create_subprocess_exec")})
@@ -99,7 +98,7 @@ def python_bodies(data: bytes) -> list:
         calls hand to an interpreter; none when it does not parse.
     """
     try:
-        tree = tree_of(data)
+        tree = ast.parse(data)
     except (SyntaxError, ValueError, RecursionError):
         return []
     return [found for node in ast.walk(tree) if isinstance(node, ast.Call) for found in call_bodies(node)]

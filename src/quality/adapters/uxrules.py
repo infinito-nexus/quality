@@ -3,7 +3,6 @@ import html
 import re
 
 from quality.gate import code_hit
-from quality.pysource import tree_of
 
 CONTROLS = r"(?:button|input|select|textarea|\.btn[\w-]*)"
 RAW_SIZE = re.compile(r"(?<![\w.-])(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)px\b")
@@ -273,7 +272,7 @@ def vague_messages(text: str) -> list:
         `SystemExit` or a print to `sys.stderr` that names no next step.
     """
     try:
-        tree = tree_of(text)
+        tree = ast.parse(text)
     except SyntaxError:
         return []
     return [message_line(node) for node in ast.walk(tree) if vague(node)]

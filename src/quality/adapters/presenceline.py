@@ -249,11 +249,9 @@ class Presence(Tests):
             return []
         analyzer = Lines(self, *self.setting(module, cls, function))
         analyzer.block(function.body)
-        positive = {line for line, verdict in analyzer.lines if verdict == POSITIVE}
-        if not positive:
-            return []
         skipped = guards(function) | generated_lines(function) | patched_lines(function) | negative_lines(function)
-        return sorted((positive & form_lines(function)) - skipped)
+        forms = form_lines(function)
+        return sorted({line for line, verdict in analyzer.lines if verdict == POSITIVE and line in forms and line not in skipped})
 
     def flagged(self, path: str) -> list:
         """

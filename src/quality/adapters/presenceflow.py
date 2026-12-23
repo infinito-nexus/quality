@@ -171,8 +171,6 @@ def generated_lines(function) -> set:
         writes, straight or through a name assigned from it.
     """
     paths = aliases(function, written(function))
-    if not paths:
-        return set()
     origins = {id(node) for node in ast.walk(function) if isinstance(node, ast.expr) and ast.unparse(node) in paths}
     names = derived_names(function, origins)
     return {node.lineno for node in ast.walk(function) if isinstance(node, (ast.Assert, ast.Expr)) and uses(node, origins, names)}

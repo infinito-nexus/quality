@@ -1,7 +1,5 @@
 import ast
 
-from quality.pysource import tree_of
-
 
 def parsed(text: str) -> ast.Module | None:
     """
@@ -13,7 +11,7 @@ def parsed(text: str) -> ast.Module | None:
         that finding.
     """
     try:
-        return tree_of(text)
+        return ast.parse(text)
     except (SyntaxError, ValueError, RecursionError):
         return None
 
