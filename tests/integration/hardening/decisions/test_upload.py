@@ -1,6 +1,8 @@
 import gzip
 import json
+import os
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -163,3 +165,11 @@ def test_an_audit_folder_without_a_tree_in_its_name_is_refused_by_that_name(targ
     assert result.returncode == 2
     assert "names no run-<tree> directory" in result.stderr
     assert not sarif.exists()
+
+
+def test_a_finding_in_a_file_whose_name_is_no_utf8_is_uploaded(target, tmp_path):
+    name = b"caf\xe9.py"
+    (target.path / os.fsdecode(name)).write_text("import os\n", encoding="utf-8")
+    target.commit()
+    _document, _sarif, runs = uploaded(target, tmp_path / "out.sarif")
+    assert [place_of(result) for run in runs.values() for result in run["results"]] == [(quote(name), 1)]

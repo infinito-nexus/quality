@@ -1,5 +1,6 @@
 import gzip
 import json
+import os
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
@@ -56,7 +57,7 @@ def level_of(severity: str) -> str:
 
 
 def location(path: str, line: int) -> dict:
-    artifact = {"uri": quote(path, safe="/"), "uriBaseId": SOURCE_ROOT}
+    artifact = {"uri": quote(os.fsencode(path), safe="/"), "uriBaseId": SOURCE_ROOT}
     return {"physicalLocation": {"artifactLocation": artifact, "region": {"startLine": line}}}
 
 
