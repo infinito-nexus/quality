@@ -2,12 +2,13 @@ import os
 import signal
 import subprocess
 import sys
-import unittest
+from types import SimpleNamespace
+from unittest import TestCase, mock
 
 from . import support
 
 
-class TestScanWorkers(unittest.TestCase):
+class TestScanWorkers(TestCase):
     def test_medusa_takes_95_percent_of_the_physical_cores_and_leaves_one_free(self):
         launch = support.launch()
         for cores, workers in ((1, 1), (2, 1), (4, 3), (14, 13), (20, 19), (40, 38), (100, 95)):
@@ -34,6 +35,15 @@ class TestScanWorkers(unittest.TestCase):
         cpuinfo = "".join(block.format(n=n, socket=n // 4, core=n % 2) for n in range(8))
         self.assertEqual(launch.physical_cores(cpuinfo), 4)
         self.assertEqual(launch.physical_cores(""), os.cpu_count())
+
+    def test_a_pinned_scan_takes_at_most_the_cores_it_was_granted(self):
+        launch = support.launch()
+        with mock.patch.object(launch, "physical_cores", return_value=20), mock.patch.object(launch, "host_busy", return_value=0.0):
+            for granted, workers in ((1, 1), (3, 3), (40, 19)):
+                with self.subTest(granted=granted), mock.patch.object(launch.os, "sched_getaffinity", return_value=set(range(granted))):
+                    self.assertEqual(launch.host_workers(), workers)
+            with mock.patch.object(launch, "os", SimpleNamespace()):
+                self.assertEqual(launch.host_workers(), 19)
 
     def test_the_first_stop_signal_ignores_the_others_and_kills_the_group(self):
         launch = support.launch()
