@@ -12,7 +12,10 @@ UX = "ux"
 KEYS = ("rule", "severity", "path", "line", "message")
 WEIGHTS = {"high": 25, "medium": 10, "low": 5}
 MESSAGE_LENGTH = 300
-LIVE = re.compile(r"\][(:]|<[A-Za-z/!?]|@\w|://|www\.")
+BLANKS = {0xA0: " ", 0xAD: " "}
+NUMBER = r"\d+(?![0-9A-Za-z])"
+CLOSES = rf"(?i:(?<![0-9A-Za-z])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:#|GH-){NUMBER})"
+LIVE = re.compile(rf"\][(:]|<[A-Za-z/!?]|@\w|://|www\.|\\[^\w\s]|\w#{NUMBER}|{CLOSES}")
 PRINCIPLES = (
     "nielsen.visible-status",
     "nielsen.familiar-words",
@@ -94,10 +97,12 @@ def message_fault(message) -> str | None:
     Returns:
         Why it is refused and what it must be instead, or None.
     """
-    if not isinstance(message, str) or not message.isprintable() or not message.strip() or len(message) > MESSAGE_LENGTH:
+    fits = isinstance(message, str) and len(message) <= MESSAGE_LENGTH
+    shown = html.unescape(message).translate(BLANKS) if fits else ""
+    if not shown.strip() or not shown.isprintable():
         return f"message must be one printable line of at most {MESSAGE_LENGTH} characters"
-    if LIVE.search(html.unescape(message)):
-        return "message must hold no link, tag or @name; write 'the img tag' or 'the media rule'"
+    if LIVE.search(shown):
+        return "message must hold no link, tag, @name, escaped sign or issue to close; write 'the img tag' or 'the media rule'"
     return None
 
 

@@ -114,6 +114,12 @@ def test_an_accepted_row_hides_a_rule_finding_and_never_a_judged_one(target, tmp
         ([{**JUDGED, "message": "Ask &#64;somebody what it means"}], "message must hold no link"),
         ([{**JUDGED, "message": "[page]: page.html"}], "message must hold no link"),
         ([{**JUDGED, "message": "Sends people to _www.example.org/x_"}], "message must hold no link"),
+        ([{**JUDGED, "message": "Fixes #1 of the page"}], "message must hold no link"),
+        ([{**JUDGED, "message": "_Fixes #1_"}], "message must hold no link"),
+        ([{**JUDGED, "message": "_See owner/repo#1_"}], "message must hold no link"),
+        ([{**JUDGED, "message": "Sends people to www\\.example.org"}], "message must hold no link"),
+        ([{**JUDGED, "message": "The name &#x202E;turns around"}], "message must be one printable line"),
+        ([{**JUDGED, "message": f"&#{'1' * 5000};"}], "message must be one printable line"),
         ({"findings": []}, "must hold a JSON list"),
     ],
 )
@@ -125,6 +131,13 @@ def test_a_wrong_answer_is_refused_whole(target, tmp_path, answer: object, cause
     assert cause in result.stderr
     assert rows(document, "ux") == [("ux.icon-only-control", PAGE)]
     assert document["scores"]["ux"] is None
+
+
+def test_a_message_may_name_a_blank_and_a_colour(target, tmp_path):
+    changed(target, ("Files", "All files"))
+    message = "The &nbsp; in the label keeps a fixed #3a3a3a grey"
+    document = parsed(answered(target, tmp_path, [{**JUDGED, "message": message}]))
+    assert [item["message"] for item in document["findings"] if item["lens"] == "ux"] == [message]
 
 
 def test_an_answer_that_is_no_json_or_missing_is_refused(target, tmp_path):

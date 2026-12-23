@@ -2,13 +2,13 @@ import contextlib
 import errno
 import json
 import os
-import shutil
 import threading
 import time
 
 import pytest
 
 from tests.service.support import REPORT, TEXT_JOB, ident, load_launcher
+from tests.unit.stubs import install_stub
 
 launcher = load_launcher()
 PAD = "x" * 1000
@@ -204,7 +204,7 @@ def test_a_deep_folder_named_like_a_job_stops_no_other_job(harness, place):
 
 def test_a_folder_that_stays_ends_no_run(harness, monkeypatch, capsys):
     monkeypatch.setattr(launcher.job_storage, "CLEAN_ENV", {"PATH": str(harness.root)})
-    (harness.root / "rm").symlink_to(shutil.which("false"))
+    install_stub(harness.root, "rm", "shell/tool.sh", {"exit": 1})
     folder = harness.state / "spool" / f"2-{ident(1)}.json"
     folder.mkdir()
     assert launcher.Launcher(harness.config).waiting() == []

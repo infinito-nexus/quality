@@ -7,6 +7,7 @@ from quality.gate import code_hit
 
 NOT_FOLLOWED = 1091
 SOURCED = re.compile(r"Not following: (.+) was not specified as input")
+SCRIPT_FOLDER = "SCRIPTDIR/"
 UNUSED_VARIABLE = 2034
 UNUSED_FUNCTION = 2329
 VARIABLE = re.compile(r"\w+")
@@ -87,7 +88,7 @@ class Sourced:
             script and from the root; a link is none, since its content is its
             target's path.
         """
-        beside = posixpath.join(posixpath.dirname(script), name)
+        beside = posixpath.join(posixpath.dirname(script), name.removeprefix(SCRIPT_FOLDER))
         places = {posixpath.normpath(place) for place in (beside, name)}
         return {place for place in places if place in self.snapshot.files and place not in self.snapshot.links}
 
