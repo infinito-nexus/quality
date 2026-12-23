@@ -1,6 +1,5 @@
 import itertools
 import sys
-import time
 from re import _constants as sre
 from re import _parser, fullmatch
 
@@ -12,11 +11,10 @@ from quality.embedded.logic import logic_lines, shell_logic
 from quality.embedded.shell import Scanner, argv_findings, embedded_bodies
 from quality.embedded.workflow import shell_runs
 from quality.shellview import continued
+from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 GROWTH_LIMIT = 6
 LEVEL_GROWTH_LIMIT = 1.5
-TIMED_GROWTH_LIMIT = 8
-CPU_FLOOR = 0.005
 LONG_WORD = "/" + "x" * 10000 + "/sh"
 
 
@@ -47,28 +45,9 @@ def lines_run(call) -> int:
     return count
 
 
-def cpu_seconds(call) -> float:
-    """
-    Args:
-        call: Function to run.
-
-    Returns:
-        The least CPU time of three runs.
-    """
-    least = None
-    for _ in range(3):
-        start = time.process_time()
-        call()
-        spent = time.process_time() - start
-        least = spent if least is None or spent < least else least
-    return least
-
-
-def test_a_long_run_of_semicolons_or_blanks_before_the_last_character_is_trimmed_in_linear_time():
-    for run in (b";", b" "):
-        small = cpu_seconds(lambda: continued(b"bash -c \"" + run * 5000 + b"x"))
-        large = cpu_seconds(lambda: continued(b"bash -c \"" + run * 20000 + b"x"))
-        assert large < max(small, CPU_FLOOR) * TIMED_GROWTH_LIMIT
+@pytest.mark.parametrize("filler", [b";", b" "])
+def test_a_long_run_of_semicolons_or_blanks_before_the_last_character_is_trimmed_in_linear_time(filler):
+    assert min(slowdowns(continued, 1250, lambda size: b"bash -c \"" + filler * size + b"x")) < SLOWDOWN_LIMIT
 
 
 @pytest.mark.parametrize(
@@ -113,8 +92,7 @@ def test_a_quote_after_option_values_goes_to_the_interpreter_holding_the_code_fl
 
 
 def test_many_unclosed_braced_parameters_on_one_line_are_scanned_in_linear_time():
-    small = cpu_seconds(lambda: Scanner("${" * 5000).scan())
-    assert cpu_seconds(lambda: Scanner("${" * 20000).scan()) < max(small, CPU_FLOOR) * TIMED_GROWTH_LIMIT
+    assert min(slowdowns(lambda source: Scanner(source).scan(), 1250, lambda size: "${" * size)) < SLOWDOWN_LIMIT
 
 
 def test_a_braced_parameter_closed_on_a_later_line_is_not_one_and_a_closed_one_is():
