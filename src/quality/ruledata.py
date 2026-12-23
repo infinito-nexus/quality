@@ -8,6 +8,7 @@ import yaml
 
 from quality import QualityError, comment_patterns, suppress
 from quality.kinds import CODE_KIND, TEMPLATE_KIND, KindMap
+from quality.uniqueyaml import YAML_LOADER
 
 BOTS_FILE = "bots.yml"
 RESERVED_FILES = ("tools.yml", "limits.yml", "kinds.yml", suppress.COMMENTS_FILE, BOTS_FILE)
@@ -29,7 +30,6 @@ COMMENTS = "comments"
 NOCHECK_NAMES = "nocheck_names"
 PARSES = "parses"
 LENSES = ("SRP", "DRY", "KISS", "KISS/YAGNI", "fail fast")
-YAML_LOADER = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
 
 
 def require(mapping: dict, key: str, where: str):

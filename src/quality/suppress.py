@@ -8,6 +8,7 @@ import yaml
 
 from quality import QualityError
 from quality.linearre import Unsupported, program
+from quality.uniqueyaml import load_yaml
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -66,7 +67,7 @@ def declared_group(group: object, position: int, languages: set | None) -> dict:
 
 def top_level(data: bytes) -> dict:
     try:
-        raw = yaml.safe_load(data)
+        raw = load_yaml(data)
     except yaml.YAMLError:
         refuse("content", "is not valid YAML")
     if not isinstance(raw, dict):

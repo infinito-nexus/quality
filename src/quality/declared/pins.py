@@ -6,6 +6,7 @@ import yaml
 
 from quality import QualityError
 from quality.declared import pinfile
+from quality.uniqueyaml import Merged
 
 DOCKERFILE = "dockerfile"
 COMPOSE = "compose"
@@ -23,7 +24,6 @@ FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECAS
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
 HEREDOC = re.compile(r"(?<!\S)\d*<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
 HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:ONBUILD\s+)?(?:RUN|COPY|ADD)(?:\s|$)", re.IGNORECASE)
-MERGE_TAG = "tag:yaml.org,2002:merge"
 COMMENT = re.compile(r"^\s*#")
 CONTINUED = re.compile(r"\\\s*$")
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
@@ -257,44 +257,6 @@ def usable(scanned: Scanned, match: re.Match, offset: int, stages: set) -> bool:
     return plain(reference) and reference.lower() not in stages and scanned.literal(start, start + len(reference))
 
 
-def children(node) -> list:
-    if isinstance(node, yaml.MappingNode):
-        return list(entries(node, set()).items())
-    if isinstance(node, yaml.SequenceNode):
-        return list(enumerate(node.value))
-    return []
-
-
-def entries(node: yaml.MappingNode, merged: set) -> dict:
-    """
-    Args:
-        node: A composed YAML mapping node.
-        merged: Ids of the mappings already expanded into the result. A
-            merge cycle, or a mapping merged twice, adds nothing again,
-            since its keys are already there.
-
-    Returns:
-        Key to value node of the mapping's effective entries by YAML merge
-        precedence: its own keys win over merged ones, and of the mappings
-        a `<<` key names, singly or as a sequence, the earlier one wins.
-    """
-    merged.add(id(node))
-    own = {key.value: value for key, value in node.value if isinstance(key, yaml.ScalarNode) and key.tag != MERGE_TAG}
-    inherited = {}
-    for source in merge_sources(node):
-        if id(source) not in merged:
-            inherited = entries(source, merged) | inherited
-    return inherited | own
-
-
-def merge_sources(node: yaml.MappingNode) -> list:
-    found = []
-    for key, value in node.value:
-        if isinstance(key, yaml.ScalarNode) and key.tag == MERGE_TAG:
-            found += value.value if isinstance(value, yaml.SequenceNode) else [value]
-    return [source for source in found if isinstance(source, yaml.MappingNode)]
-
-
 def context(keys: tuple, patterns: tuple) -> frozenset:
     """
     Args:
@@ -312,7 +274,7 @@ def context(keys: tuple, patterns: tuple) -> frozenset:
     )
 
 
-def walked(node, keys: tuple, patterns: tuple, seen: set) -> list:
+def walked(node, keys: tuple, patterns: tuple, seen: set, merged: Merged) -> list:
     """
     Args:
         node: A composed YAML node.
@@ -322,18 +284,19 @@ def walked(node, keys: tuple, patterns: tuple, seen: set) -> list:
         seen: (id, context) pairs already walked. The contexts are finite,
             so an alias cycle or alias bomb is walked a bounded number of
             times.
+        merged: Reads the entries of the file's mappings.
 
     Returns:
         (keys, node) for the node and every node below it, a mapping's
-        entries resolved through its merge keys as entries() does.
+        entries resolved through its merge keys as Merged.entries() does.
     """
     visit = (id(node), context(keys, patterns))
     if visit in seen:
         return []
     seen.add(visit)
     found = [(keys, node)]
-    for key, child in children(node):
-        found += walked(child, (*keys, key), patterns, seen)
+    for key, child in merged.children(node):
+        found += walked(child, (*keys, key), patterns, seen, merged)
     return found
 
 
@@ -350,10 +313,10 @@ def yaml_nodes(scanned: Scanned, patterns: tuple) -> list:
     Raises:
         QualityError: The file nests too deep to parse.
     """
-    seen = set()
+    seen, merged = set(), Merged(scanned.path)
     try:
         documents = list(yaml.compose_all(scanned.masked, Loader=yaml.SafeLoader))
-        return [found for document in documents for found in walked(document, (), patterns, seen)]
+        return [found for document in documents for found in walked(document, (), patterns, seen, merged)]
     except yaml.YAMLError:
         return []
     except RecursionError:
@@ -406,10 +369,11 @@ def keyed_pins(patterns: dict, scanned: Scanned) -> list:
 
 
 def declared_pins(source: pinfile.Source, scanned: Scanned) -> list:
+    merged = Merged(scanned.path)
     return [
         pin
         for _keys, node in yaml_nodes(scanned, ())
-        if isinstance(node, yaml.MappingNode) and (pin := declared_pin(source, scanned, dict(children(node)))) is not None
+        if isinstance(node, yaml.MappingNode) and (pin := declared_pin(source, scanned, merged.entries(node))) is not None
     ]
 
 

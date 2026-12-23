@@ -16,6 +16,7 @@ from quality.declared.pins import (
 )
 from quality.gate import code_hit
 from quality.ruledata import require
+from quality.uniqueyaml import load_yaml
 
 FLOATING = frozenset({"latest", "stable", "edge", "main", "master", "nightly", "lts", "current", "rolling"})
 DEPENDABOT = (".github/dependabot.yml", ".github/dependabot.yaml")
@@ -53,7 +54,7 @@ def built_images(data: bytes) -> set:
         what the build produces and pin nothing; merge keys are resolved.
     """
     try:
-        document = yaml.safe_load(data)
+        document = load_yaml(data)
     except yaml.YAMLError:
         return set()
     services = document.get("services") if isinstance(document, dict) else None
@@ -129,7 +130,7 @@ def watched_folders(data: bytes) -> dict:
         watches; empty where the file is no valid update list.
     """
     try:
-        document = yaml.safe_load(data)
+        document = load_yaml(data)
     except yaml.YAMLError:
         return {}
     updates = document.get("updates") if isinstance(document, dict) else None

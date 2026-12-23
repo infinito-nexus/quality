@@ -10,6 +10,7 @@ from quality.linearglob import glob_spec
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.ruledata import RuleData
 from quality.suppress import nocheck_names, rule_matches
+from quality.uniqueyaml import MergeLoader, load_yaml
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
 GLOB_CHARACTERS = re.compile(r"[*?\[\\]")
@@ -130,7 +131,7 @@ def parse(content: bytes | None, data: RuleData) -> list:
     if content is None:
         return []
     try:
-        document = yaml.safe_load(content)
+        document = load_yaml(content)
     except yaml.YAMLError:
         raise QualityError(f"{IGNORE_FILE}: not valid YAML") from None
     if document is None:
@@ -223,7 +224,7 @@ def merged_entries(content: bytes) -> list:
         none for content that is not YAML.
     """
     try:
-        loader = yaml.SafeLoader(content)
+        loader = MergeLoader(content)
     except yaml.YAMLError:
         return []
     try:
