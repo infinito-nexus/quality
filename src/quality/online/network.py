@@ -18,7 +18,8 @@ from quality.online.address import public
 
 AGENT = "quality-check"
 PORTS = {"http": 80, "https": 443}
-HOST = re.compile(r"[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?")
+HOST = re.compile(r"[a-z0-9_](?:[a-z0-9._-]*[a-z0-9])?")
+LONGEST_HOST = 253
 SAFE = "/%:@!$&'()*+,;=~?[]"
 UNPROXIED = "no_proxy"
 MALFORMED = "a malformed address"
@@ -143,6 +144,27 @@ def addresses_of(host: str, port: int) -> list:
     return list(dict.fromkeys(found[4][0] for found in socket.getaddrinfo(f"{host}.", port, type=socket.SOCK_STREAM)))
 
 
+def host_of(parts: SplitResult) -> str:
+    """
+    Args:
+        parts: A split URL.
+
+    Returns:
+        Its host as the DNS spells it: lower case, ASCII, no dot at the end.
+
+    Raises:
+        Unanswered: The DNS can hold no such name.
+    """
+    host = (parts.hostname or "").rstrip(".")
+    try:
+        name = host.encode("idna").decode("ascii") if len(host) <= LONGEST_HOST else ""
+    except UnicodeError:
+        name = ""
+    if HOST.fullmatch(name) is None and not literal(name):
+        raise Unanswered(MALFORMED)
+    return name
+
+
 def target_of(url: str) -> Target:
     """
     Args:
@@ -153,11 +175,11 @@ def target_of(url: str) -> Target:
 
     Raises:
         Unanswered: It is no http or https URL, names a user or a port
-            other than 80 and 443, or its host is no ASCII name or address.
+            other than 80 and 443, or see host_of().
     """
     try:
         parts = urlsplit(url)
-        host, port = (parts.hostname or "").rstrip("."), parts.port
+        port = parts.port
     except ValueError:
         raise Unanswered(MALFORMED) from None
     if parts.scheme not in PORTS:
@@ -167,9 +189,7 @@ def target_of(url: str) -> Target:
     ports = {None: PORTS[parts.scheme], **{number: number for number in PORTS.values()}}
     if port not in ports:
         raise Unanswered("a port other than 80 and 443")
-    if HOST.fullmatch(host) is None and not literal(host):
-        raise Unanswered(MALFORMED)
-    return Target(parts.scheme, host, ports[port], request_path(parts))
+    return Target(parts.scheme, host_of(parts), ports[port], request_path(parts))
 
 
 def request_path(parts: SplitResult) -> str:

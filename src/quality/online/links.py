@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from quality.online.address import public
 from quality.online.client import Client, served
-from quality.online.network import Call, NoEntry, literal
+from quality.online.network import Call, NoEntry, Unanswered, host_of, literal
 from quality.ruledata import require
 
 HTTP = b"http"
@@ -13,7 +13,6 @@ ESCAPED_END = re.compile(r"\\[nrt\"'\\]")
 PLACEHOLDER = re.compile("[{}$*^\\\\\N{HORIZONTAL ELLIPSIS}]|%(?![0-9A-Fa-f]{2})")
 SENTENCE_END = ".,;:"
 EMPHASIS = "*"
-NAME = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 EXAMPLE = "example"
 LONGEST = 2048
 
@@ -57,18 +56,16 @@ def enclosed(text: str) -> str | None:
 def public_name(host: str, reserved: list) -> bool:
     """
     Args:
-        host: Host of a URL, in lower case.
+        host: Host of a URL, see host_of().
         reserved: Names that stand for no public host, with every name
             below them.
 
     Returns:
-        False for a name without a dot, an address that is not public, a
-        reserved or example name and text no host name can hold.
+        False for a name without a dot, an address that is not public and a
+        reserved or example name.
     """
     if literal(host):
         return public(host)
-    if host.isascii() and NAME.fullmatch(host) is None:
-        return False
     labels = host.split(".")
     below = {".".join(labels[index:]) for index in range(len(labels))}
     return len(labels) > 1 and labels[0] != EXAMPLE and not labels[-1].isdigit() and below.isdisjoint(reserved)
@@ -106,9 +103,11 @@ def link_of(text: str, before: str, reserved: list) -> tuple | None:
         host.
     """
     url = literal_url(text, before)
+    if url is None:
+        return None
     try:
-        host = "" if url is None else (urlsplit(url).hostname or "").rstrip(".")
-    except ValueError:
+        host = host_of(urlsplit(url))
+    except (ValueError, Unanswered):
         return None
     return (host, url) if public_name(host, reserved) else None
 

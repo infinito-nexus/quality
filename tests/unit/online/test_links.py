@@ -60,11 +60,19 @@ def test_literal_url_is_read_without_what_surrounds_it(tmp_path, text: str, url:
         "https://<host>/a",
         f"https://{HOST}/\N{HORIZONTAL ELLIPSIS}",
         "https://1.2.3/a",
+        "https://a..dev/b",
         f"ftp://{HOST}/a",
     ],
 )
 def test_placeholder_or_a_host_that_is_not_public_is_no_link(tmp_path, text: str):
     assert links(tmp_path, text) == []
+
+
+def test_host_outside_ascii_is_asked_under_its_dns_name(tmp_path, serve):
+    site = serve({"xn--mller-kva.dev/a": (200, {}, b"")})
+    (place,) = places(tmp_path, {"a.md": "https://m\N{LATIN SMALL LETTER U WITH DIAERESIS}ller.dev/a\n"})
+    assert place.host == "xn--mller-kva.dev"
+    assert link_judge(Client(network_to(site, {}), BOUNDS), None)(place.target) is True
 
 
 def test_each_line_of_a_url_is_a_place(tmp_path):
