@@ -159,6 +159,24 @@ waiver: 'nocheck:\s*docker-version'
 
 The `dockerfile` kind holds `Dockerfile`, `Containerfile`, `<name>.Dockerfile`, `Dockerfile.<variant>` such as `Dockerfile.ci` or `Containerfile.base`, and their `.j2` templates (decision 8). hadolint reads plain files only; quality's own Dockerfile enforcers read a template with every Jinja tag blanked, so its lines and columns stay those of the template.
 
+## Online checks
+
+A dead link and a deleted image look fine in a file; only a request shows them. `quality check --online`, with `--all`, `--staged` or `--base REF`, sends those requests for three rules ([requirement 017](docs/requirements/rules/017-generic-checks-from-core.md), wave 2):
+
+| Rule | Asks | Finding |
+| --- | --- | --- |
+| `clean.unreachable-url` | the server of each literal URL in a tracked text file | 404, 410, or a host without a DNS entry |
+| `version.image-missing` | the registry of each pinned image, `.quality/pins.yml` included | the registry does not serve the tag or digest |
+| `version.image-pin-class` | the registry of each image pinned by a digest without a tag | the registry publishes a version tag |
+
+- **No verdict is no finding**: without `--online`, without a network and behind a proxy each rule is `not_covered`. So is a host that times out or answers 401, 403, 429 or 5xx, with the reason and the number of its links or images. The DNS counts as reachable once one of the `canaries` in the rule answers.
+- **A change answers for what it adds**: `--staged` and `--base` ask only for targets that the side before the change does not hold.
+- **Waivers**: `.qualityignore.yml` and a nocheck keep a target from being asked for. No check without `--online` calls a waiver of `clean.unreachable-url` or `version.image-missing` unused. Keep a digest that is meant with the `waiver` marker of `.quality/pins.yml`, because the offline half of `version.image-pin-class` finds nothing there and calls its nocheck unused.
+- **The files choose the addresses, so they are not trusted**: only http and https on ports 80 and 443, only public addresses, checked on the connection itself and again after each of at most five redirects. No token, cookie, `.netrc` or user name leaves; a registry gets the anonymous token it hands to anybody. One request at a time goes to a host, HEAD first, and only status and headers are read, apart from the token and the tag list of a registry.
+- **Bounds**: the `online` settings of each rule in `rules/clean.yml` and `rules/version.yml` limit the time per request and per run, the number of requests and the size of an answer. What a bound cuts off is `not_covered`, with the count.
+- **Behind a proxy**: when one of `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set, nothing is asked. The proxy would look up the name itself, so nothing could check which address a request reaches.
+- **Hosted scan**: it never sends these requests. Only the command line sets the flag, no file of the repository and no variable, and its scan container has no network.
+
 ## Conventions
 
 The `convention.*` rules check house style and run in every repository (decision 6). `.quality/conventions.yml` turns them off: `enabled: false` silences all of them, `disabled` lists single rule ids, each of which must name a catalogue `convention.*` rule. Each side of a `--base` check reads its own file, and a malformed one stops the check with exit 2:
