@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import importlib.util
 import os
 import shutil
@@ -15,6 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-quality-security" / "scripts"
 SECURITY = SCRIPTS / "security.py"
 SOURCE = REPO_ROOT / "src"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+CACHE = "__pycache__"
 GIT_DIR = os.path.dirname(shutil.which("git"))
 PLACEHOLDER = "placeholder-value-never-shown"
 FAKE = """#!{shebang}
@@ -149,6 +152,7 @@ class SecurityCase(unittest.TestCase):
         self.limits(SIZE, LINES, KNOB_TIMEOUT)
         (self.package / "__init__.py").write_text("", encoding="utf-8")
         (self.package / "config.py").write_text(CONFIG, encoding="utf-8")
+        shutil.copyfile(FIXTURES / "entry.py", self.package / "__main__.py")
         self.medusa = self.bin / "medusa"
         self.medusa.write_text(FAKE.format(shebang=f"{self.bin / 'python'} -E"), encoding="utf-8")
         self.medusa.chmod(0o755)
@@ -184,6 +188,31 @@ class SecurityCase(unittest.TestCase):
         for name, text in (("core/parallel.py", parallel), ("scanners/base.py", BASE.format(lines=lines))):
             (self.package / name).parent.mkdir(parents=True, exist_ok=True)
             (self.package / name).write_text(text, encoding="utf-8")
+
+    def sealed(self) -> str:
+        """
+        Returns:
+            The sha256 of what sha256sum prints for every file of the fake
+            medusa's package, sorted by name, the interpreter's caches left
+            out.
+        """
+        files = {path.relative_to(self.package).as_posix(): path for path in self.package.rglob("*") if path.is_file() and CACHE not in path.parts}
+        lines = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {name}\n" for name, path in sorted(files.items()))
+        return hashlib.sha256(lines.encode()).hexdigest()
+
+    def planted(self, name: str) -> Path:
+        """
+        Args:
+            name: the fixture to install as a medusa script.
+
+        Returns:
+            A folder of its own that holds it, for the front of PATH.
+        """
+        folder = self.base / "planted"
+        folder.mkdir()
+        shutil.copyfile(FIXTURES / name, folder / "medusa")
+        (folder / "medusa").chmod(0o755)
+        return folder
 
     def git(self, *args: str) -> None:
         subprocess.run(["git", *args], cwd=self.repo, env=self.env, capture_output=True, check=True)

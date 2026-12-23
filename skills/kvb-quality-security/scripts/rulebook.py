@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import operator
 import os
 import re
@@ -27,6 +28,7 @@ LOCATE = (
     "print(*(spec.submodule_search_locations or []) if spec else [], sep='\\n')\n"
 )
 LOCATE_SECONDS = 60
+CACHE = "__pycache__"
 
 
 class Rules(NamedTuple):
@@ -83,6 +85,28 @@ def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:
         return None
     folders = result.stdout.decode(errors="replace").splitlines() if result.returncode == 0 else []
     return Path(folders[0]) if folders and folders[0] else None
+
+
+def sealed(folder: Path, target: Path) -> str:
+    """
+    Args:
+        folder: the folder of medusa's package.
+        target: the folder its files are copied to, bytecode caches left out:
+            no wheel carries one, and an interpreter runs a planted one in
+            place of the source beside it.
+
+    Returns:
+        The sha256 of the lines sha256sum prints for the copied files, their
+        names relative to folder and sorted.
+    """
+    files = {path.relative_to(folder).as_posix(): path for path in folder.rglob("*") if path.is_file()}
+    lines = []
+    for name in sorted(name for name in files if CACHE not in PurePosixPath(name).parts):
+        data = files[name].read_bytes()
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        (target / name).write_bytes(data)
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
 
 
 def factory_body(node: ast.expr | None) -> ast.expr | None:

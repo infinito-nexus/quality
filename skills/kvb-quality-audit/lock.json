@@ -3,6 +3,11 @@
   "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
   "license": "MIT",
   "source": "skills/security-audit",
+  "medusa": {
+    "package": "medusa-security",
+    "version": "2026.7.0",
+    "sha256": "778405bfb83b571a23e23dfbb94a1d9f3ad0c435ef572154739226a021a9cf1e"
+  },
   "files": [
     {
       "name": "AI-AND-LLM.md",

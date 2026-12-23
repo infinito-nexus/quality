@@ -10,7 +10,7 @@ MEDUSA is a defensive AI-first security scanner (40,000+ patterns: CVEs, prompt 
 ## Setup
 
 Check availability with `medusa --version`.
-`security.py` takes medusa from Quality's pinned tool set when it names one, else from `PATH`, and names the one it ran on stderr; when neither has it, `pipx install medusa-security` is the operator's step.
+`security.py` takes medusa from Quality's pinned tool set when it names one, else from `PATH`, and names the one it ran on stderr; `--package-sha256` refuses every medusa but the one whose package has that digest; when neither has it, `pipx install medusa-security` is the operator's step.
 
 ## Commands
 

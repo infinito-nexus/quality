@@ -123,9 +123,10 @@ def test_an_agents_folder_that_is_a_link_is_refused(target, tmp_path):
 @needs_node
 def test_a_stored_attestation_below_the_floor_is_refused_on_reuse(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
-    result = audited(target, [record("confirmed", seed_print(HIGH), "low")], ledger(["app.py"]), findings=[HIGH])
+    seed = HIGH | {"severity": "low"}
+    result = audited(target, [record("confirmed", seed_print(seed), "low")], ledger(["app.py"]), findings=[seed])
     document = json.loads(result.stdout)
     (target.out / f"attestation-{document['tree']}.json").write_text(json.dumps(document | {"invocations": 1}), encoding="utf-8")
-    again = target.prepare(findings=[HIGH])
+    again = target.prepare(findings=[seed])
     assert again.returncode == 2
     assert "1 agent invocations are fewer than the 7" in again.stderr

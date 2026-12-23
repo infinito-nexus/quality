@@ -45,17 +45,22 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    of the range end and keep the report as `<dir>/medusa-<tree>.json`. Its
    findings in changed files are the `seeds`, as is every changed regular
    file MEDUSA never reads (rule `NOT-COVERED`), unless the range only moved
-   it. A range in which MEDUSA reads no file at all is refused. The budget has to fund four
+   it, and every changed or moved symbolic link and submodule. A range in
+   which MEDUSA reads no file at all is refused. The budget has to fund four
    reconnaissance agents, one hunter, one critic (two past `quick`) and one
-   verifier (two past `quick`) per MEDUSA finding, at least one. Which
-   `medusa` ran, and from where, goes to stderr.
+   verifier (two past `quick`) per MEDUSA finding, at least one. Only the
+   medusa whose package has the version and sha256 `lock.json` names counts,
+   and a private copy of that package runs, never the `medusa` script found:
+   any other is refused with the version to install. Which one was found, and
+   where, goes to stderr.
 
    A printed document with a `verdict` key means this request has its
    verdict; start no agent. It is one of two things:
    - the stored attestation of the same tree, range, upstream, profile and
      budget, once it is still exactly what attest would write from its
      `run-<tree>` and today's MEDUSA report through the gates of step 3;
-   - a `skipped: docs-only` attestation: a range without a MEDUSA finding whose added,
+   - a `skipped: docs-only` attestation: a range without a MEDUSA finding,
+     a changed symbolic link or a changed submodule, whose added,
      changed, deleted and renamed paths are all documentation: images, texts
      under `docs/`, `doc/` or `documentation/`, and top-level README,
      CHANGELOG, LICENSE-style files with a `.md`, `.txt` or `.rst` suffix
@@ -141,7 +146,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 
    A `blocked` unit or archived attempt blocks like a `needs_validation`
    record. An audit that does not block is `partial` while a unit is
-   `deferred` or a rejected MEDUSA finding is still reported. It lists each
+   `deferred` or a MEDUSA finding is still reported that the audit rejected
+   or confirmed below the severity MEDUSA gave it. It lists each
    of those findings and records none, since an acceptance is the operator's waiver: each seed's
    `security.py accept` command, with the verdict's reason stripped of
    control and format characters and this run's council root, goes to
@@ -166,7 +172,7 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 confirmed ones: `critical` to `informational`), `coverage` (live unit status
 counts), `sha256` (of `findings.json`, `coverage-ledger.json` and
 `run-metadata.json` as judged), `accepted` (rule, path, line,
-sha1 per refuted seed, for the operator to accept), `tokens`, `minutes` and
+sha1 per seed rejected or rated below MEDUSA, for the operator to accept), `tokens`, `minutes` and
 `verdict`: `pass`, `partial`, `blocked` or `skipped: docs-only`.
 
 The digests show which bytes were judged, not who wrote them: every audit
@@ -177,7 +183,7 @@ agent runs as the user who owns `<dir>` and the accepted ledger.
 - 0: plan written, `pass` or `skipped: docs-only`.
 - 1: `blocked`: a confirmed critical or high finding, any
   `needs_validation` record, or any `blocked` ledger unit or archived
-  attempt; or `partial`: a deferred unit or a rejected MEDUSA finding the
-  operator has not accepted. The release stops.
+  attempt; or `partial`: a deferred unit, or a MEDUSA finding rejected or
+  rated lower that the operator has not accepted. The release stops.
 - 2: usage, lock, install, range, MEDUSA, budget, ownership, binding,
   validation, unfinished-audit or stored-attestation error.

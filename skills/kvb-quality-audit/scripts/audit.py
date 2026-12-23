@@ -14,8 +14,9 @@ Args:
         `skipped: docs-only` attestation, or refuses a budget that funds no
         verifier per MEDUSA finding, creates <out>/run-<tree> bound to the
         request and writes the audit plan <out>/plan-<tree>.json. Its seeds
-        are the MEDUSA findings of the changed files and the changed files
-        MEDUSA never reads. DIR must be yours, writable by no one else,
+        are the MEDUSA findings of the changed files and the changed files,
+        symbolic links and submodules MEDUSA never reads; only the medusa
+        lock.json names counts. DIR must be yours, writable by no one else,
         reached through no symbolic link and under directories no other
         user can change.
     attest --repo DIR --out DIR --budget N [--range A..B] [--profile NAME] --invocations N --tokens N --minutes N:
@@ -27,9 +28,9 @@ Args:
         does not call complete, an audit that left a seed, a candidate or a
         unit unfinished, fewer invocations than its agents and records take
         or a seed whose sha1 `security.py accept` would refuse, lists every
-        rejected MEDUSA finding of a non-blocked audit under `accepted`,
-        records none itself, prints each one's `security.py accept` command
-        of the installed script, its reason stripped of control and format
+        MEDUSA finding a non-blocked audit rejected or rated below MEDUSA
+        under `accepted`, records none itself, prints each one's
+        `security.py accept` command of the installed script, its reason stripped of control and format
         characters, under this run's council root on stderr and in
         <out>/accept-<tree>.txt for the operator, which a refused run leaves
         empty, and writes <out>/attestation-<tree>.json with the sha256 of
@@ -88,6 +89,7 @@ REUSED = ("tree", "range", "upstream", "profile", "budget")
 COUNTERS = ("invocations", "tokens", "minutes")
 REASON_CHARS = 200
 CONTROL = frozenset({"Cc", "Cf"})
+LOWEST = {"info": "informational"}
 
 
 def verified_upstream(folder: Path) -> dict:
@@ -177,7 +179,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         if not plan["files"]:
             raise Usage(f"{start}..{end} changes no file")
         plan["deleted"] = deleted(root, first, last)
-        report = scanned(root, first, last)
+        report = scanned(root, first, last, lock["medusa"])
         plan["seeds"] = seeds(report, root, first, last, plan["files"])
         plan["medusa"] = bound(report, plan["seeds"])
         put(folder, f"medusa-{plan['tree']}.json", canonical(report))
@@ -244,7 +246,7 @@ def supported(root: Path, folder: Path, plan: dict, invocations: int) -> tuple[s
         The verdict, the counts, digests and `accepted` rows, and the accept
         commands run-<tree> supports, through the gates attest and reuse
         share. A run that does not block stays partial while a unit is
-        deferred or a rejected MEDUSA seed waits for the operator: only a
+        deferred or a MEDUSA seed it rejected or rated lower waits for the operator: only a
         report that no longer lists the seed, since its row is recorded,
         turns it into a pass.
     """
@@ -340,6 +342,27 @@ def traced(item: dict, seed: dict) -> bool:
     return any(place.get("file") == seed["path"] and seed["line"] in (None, place.get("line")) for place in places)
 
 
+def waived(item: dict, seed: dict) -> str | None:
+    """
+    Args:
+        item: The record of a MEDUSA seed.
+        seed: The seed.
+
+    Returns:
+        Why the record asks the operator to accept the finding: the reason
+        of a rejection, or that of the impact when it confirms the finding
+        below the severity MEDUSA gave it; None when it does neither.
+    """
+    if item["verdict"] == "rejected":
+        return item["reason"]
+    if item["verdict"] != "confirmed":
+        return None
+    rated, given = item["severity"]["overall_severity"], LOWEST.get(seed["severity"], seed["severity"])
+    if SEVERITIES.index(rated) <= SEVERITIES.index(given):
+        return None
+    return f"confirmed as {rated}, MEDUSA says {given}: {item['severity']['impact']['reason']}"
+
+
 def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[str]]:
     """
     Args:
@@ -348,8 +371,8 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
         findings: The validated findings.
 
     Returns:
-        The seeds a rejected verdict refuted and, per seed, the
-        `security.py accept` command that records it under this run's
+        The seeds a record rejects or rates below MEDUSA, as waived() tells,
+        and, per seed, the `security.py accept` command that records it under this run's
         council root; nothing is recorded here. A record of a seed whose trace
         and evidence never name its path and line, or a seed whose sha1
         `security.py accept` would refuse, is refused. The seed of a file
@@ -364,12 +387,13 @@ def accepted(root: Path, plan: dict, findings: list) -> tuple[list[dict], list[s
             continue
         if not traced(item, seed):
             raise Usage(f"the {item['verdict']} record of {seed['fingerprint']} never names {seed['path']}:{seed['line']} in its trace or evidence")
-        if item["verdict"] != "rejected" or seed["rule"] == UNSCANNED:
+        why = None if seed["rule"] == UNSCANNED else waived(item, seed)
+        if why is None:
             continue
         problem = shared.refusal(shared.readable(root / seed["path"]), seed["path"], seed["line"], seed["sha1"])
         if problem is not None:
             raise Usage(f"security.py accept would refuse {seed['fingerprint']}: {problem}")
-        reason = plain(item["reason"])[:REASON_CHARS]
+        reason = plain(why)[:REASON_CHARS]
         flags = ["--rule", seed["rule"], "--path", seed["path"], "--sha1", seed["sha1"], "--reason", printable(f"audit: {reason}")]
         if seed["line"] is not None:
             flags += ["--line", str(seed["line"])]

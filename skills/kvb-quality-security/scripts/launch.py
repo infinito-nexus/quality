@@ -43,6 +43,10 @@ class Incomplete(Exception):
     pass
 
 
+class Foreign(Exception):
+    pass
+
+
 class Stopped(BaseException):
     pass
 

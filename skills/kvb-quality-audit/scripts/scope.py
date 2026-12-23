@@ -8,6 +8,8 @@ from pathlib import Path
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 MOVE_FIELDS = 3
+CHANGE_FIELDS = 2
+POINTERS = frozenset({"120000", "160000"})
 UNSCANNED = "NOT-COVERED"
 SHARED_WRITE = 0o022
 PRIVATE = 0o700
@@ -296,6 +298,18 @@ def changed(root: Path, start: str, end: str) -> list[str]:
 
 def deleted(root: Path, start: str, end: str) -> list[str]:
     return names(git(root, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "--diff-filter=D", "-z", start, end))
+
+
+def pointers(root: Path, start: str, end: str) -> dict[str, str]:
+    """
+    Returns:
+        Every symbolic link and submodule the range adds or changes, moved
+        ones too since a link may point elsewhere from its new place, with
+        the id of the object it holds.
+    """
+    output = git(root, "diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none", "-z", start, end)
+    rows = [(change.split(), name) for change, name in zip(*[iter(output.split("\0"))] * CHANGE_FIELDS)]
+    return {name: change[3] for change, name in rows if change[1] in POINTERS}
 
 
 def moved(root: Path, start: str, end: str) -> set[str]:

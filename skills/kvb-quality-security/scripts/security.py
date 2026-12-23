@@ -5,6 +5,11 @@ Args:
     --base: git ref the change starts from.
     --json: print the figures as JSON instead of the line.
     --no-cache: run medusa even when a cached scan answers, and keep none.
+    --package-sha256: scan only with the medusa whose package has this
+        sha256, that of the lines sha256sum prints for its files, bytecode
+        caches left out, sorted by name. A private copy of the package runs,
+        started as `python -E -m medusa` by the interpreter of medusa's
+        shebang, never the script itself; without it any medusa runs.
     --timeout: whole seconds, 1 to CEILING, each medusa scanner may spend on
         one file, handed to medusa as KNOB in place of any the caller set;
         default TIMEOUT.
@@ -125,7 +130,8 @@ Exit codes:
     0 security 100, 1 a critical finding, 2 usage error, 3 under 100 without a
     critical finding, 4 medusa missing, its report or RULES unreadable, its
     run incomplete (RERUN, CAPPED, ERRED or past --deadline), a scanned file it never
-    covers or a diff of files not covered only: review the diff by hand.
+    covers, a diff of files not covered only or a medusa other than
+    --package-sha256 names: review the diff by hand.
 """
 
 from __future__ import annotations
@@ -138,11 +144,20 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from launch import CEILING, DEADLINE, TIMEOUT, Budget, Incomplete, Stopped, medusa
+from launch import (
+    CEILING,
+    DEADLINE,
+    TIMEOUT,
+    Budget,
+    Foreign,
+    Incomplete,
+    Stopped,
+    medusa,
+)
 from ledger import accept, accepted, separated
 from shelf import shelf
 from staging import fail, git
-from sweep import scan
+from sweep import Tool, scan
 from verdict import Result, Uncovered, Unreadable, document, exit_code, summary_line
 
 import quality
@@ -190,6 +205,7 @@ def options() -> argparse.Namespace:
     parser.add_argument("--base", required=True)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--package-sha256")
     parser.add_argument("--timeout", type=seconds, default=TIMEOUT)  # nocheck: clean.default-value -- --timeout is optional by contract, TIMEOUT its documented value
     parser.add_argument("--deadline", type=seconds, default=DEADLINE)  # nocheck: clean.default-value -- --deadline is optional by contract, DEADLINE its documented value
     return parser.parse_args()
@@ -227,7 +243,9 @@ def main() -> int:
         return problem("medusa missing", args.json)
     print(f"security: medusa {tool[0]} from {tool[1]}", file=sys.stderr)
     try:
-        scanned, every, missed = scan(tool[0], root, args.base, cache, Budget(args.timeout, args.deadline))
+        scanned, every, missed = scan(Tool(tool[0], args.package_sha256), root, args.base, cache, Budget(args.timeout, args.deadline))
+    except Foreign as error:
+        return problem(f"medusa refused: {error}", args.json)
     except Unreadable as error:
         return problem(f"medusa report unreadable: {error}", args.json)
     except Incomplete as error:

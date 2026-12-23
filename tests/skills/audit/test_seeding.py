@@ -14,6 +14,7 @@ from tests.skills.audit.support import (
     HIGH,
     SCANNER,
     SEEDED,
+    SKILL,
     SPENT,
     audited,
     ledger,
@@ -26,8 +27,10 @@ from tests.skills.audit.support import (
 from tests.skills.security.support import SecurityCase
 
 EARLIER = "print(0)\n"
+MODULE = "a" * 40
 HOLE = f"print(1)\n{SEEDED}\n"
 TEMPLATE = "token {{ token }}\n"
+LOW = HIGH | {"severity": "low"}
 UNREAD = {"rule": "NOT-COVERED", "path": "site.conf.j2", "line": None, "sha1": digest(TEMPLATE)}
 
 
@@ -36,13 +39,18 @@ def scanning(target):
     """
     Returns:
         The target with the real kvb-quality-security scripts installed, a
-        fake medusa on its PATH, and the file that medusa writes per run.
+        fake medusa on its PATH that its lock.json names, and that fake's
+        SecurityCase.
     """
     case = SecurityCase()
     case.setUp()
     shutil.copytree(SCANNER / "scripts", target.scripts, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     target.env["PATH"] = f"{case.bin}{os.pathsep}{target.env['PATH']}"
-    yield target, case.bin / "argv.json"
+    lock = target.skills / SKILL.name / "lock.json"
+    document = json.loads(lock.read_text(encoding="utf-8"))
+    document["medusa"]["sha256"] = case.sealed()
+    lock.write_text(json.dumps(document), encoding="utf-8")
+    yield target, case
     case.doCleanups()
 
 
@@ -75,7 +83,8 @@ def test_an_attribute_of_the_range_never_rewrites_what_medusa_reads(scanning):
 
 
 def test_a_scan_cache_the_agents_can_write_never_answers(scanning):
-    target, ran = scanning
+    target, case = scanning
+    ran = case.bin / "argv.json"
     target.commit({"app.py": HOLE})
     script = [sys.executable, str(target.scripts / "security.py"), "--repo", str(target.repo), "--base", "v1.0.0"]
     subprocess.run(script, env=target.env, capture_output=True, check=False)
@@ -116,14 +125,14 @@ def test_a_rejected_seed_passes_only_once_its_accept_command_ran(scanning):
 @needs_node
 def test_the_attestation_binds_the_report_and_holds_only_for_it(target):
     target.commit({"app.py": HOLE})
-    kept = [record("confirmed", seed_print(HIGH), "low")]
-    result = audited(target, kept, ledger(["app.py"]), findings=[HIGH])
+    kept = [record("confirmed", seed_print(LOW), "low")]
+    result = audited(target, kept, ledger(["app.py"]), findings=[LOW])
     assert result.returncode == 0, result.stderr
     document = json.loads(result.stdout)
     report = (target.out / f"medusa-{document['tree']}.json").read_bytes()
-    assert json.loads(report)["findings"] == [HIGH]
+    assert json.loads(report)["findings"] == [LOW]
     assert document["medusa"] == {"sha256": hashlib.sha256(report).hexdigest(), "seeds": 1, "not_covered": 0, "accepted": 0}
-    again = target.prepare(findings=[HIGH])
+    again = target.prepare(findings=[LOW])
     assert (again.returncode, json.loads(again.stdout)) == (0, document)
     filtered = target.prepare(findings=[])
     assert filtered.returncode == 2
@@ -179,6 +188,16 @@ def test_a_picture_among_documents_keeps_the_range_documentation(target):
     assert "verdict" not in json.loads(target.prepare().stdout)
 
 
+@pytest.mark.parametrize("mode", ["120000", "160000"])
+def test_a_link_or_submodule_among_documents_is_no_documentation(target, mode):
+    target.commit({"docs/note.txt": "Read me.\n"})
+    assert json.loads(target.prepare().stdout)["verdict"] == "skipped: docs-only"
+    held = target.git("rev-parse", "HEAD:README.md").strip() if mode == "120000" else MODULE
+    target.git("update-index", "--add", "--cacheinfo", f"{mode},{held},docs/more.txt")
+    target.git("commit", "-q", "-m", "pointer")
+    assert [seed["path"] for seed in json.loads(target.prepare().stdout)["seeds"]] == ["docs/more.txt"]
+
+
 def test_a_range_medusa_reads_no_file_of_stays_refused(scanning):
     target, _run = scanning
     target.commit({UNREAD["path"]: TEMPLATE})
@@ -219,12 +238,85 @@ def read_by_hand(verdict: str, place: str) -> dict:
 def test_a_confirmed_seed_has_to_name_its_place_too(target):
     target.commit({"app.py": HOLE})
     elsewhere = {"file": "app.py", "line": 1, "description": "Read in the audit."}
-    confirmed = record("confirmed", seed_print(HIGH), "low")
+    confirmed = record("confirmed", seed_print(LOW), "low")
     wrong = confirmed | {"trace": [{**elsewhere, "kind": "entrypoint", "scope": "main"}], "evidence": [elsewhere]}
-    refused = audited(target, [wrong], ledger(["app.py"]), findings=[HIGH])
+    refused = audited(target, [wrong], ledger(["app.py"]), findings=[LOW])
     assert refused.returncode == 2
     assert "never names app.py:2" in refused.stderr
-    assert audited(target, [confirmed], ledger(["app.py"]), findings=[HIGH]).returncode == 0
+    assert audited(target, [confirmed], ledger(["app.py"]), findings=[LOW]).returncode == 0
+
+
+@needs_node
+def test_a_finding_confirmed_below_what_medusa_gave_it_waits_for_the_operator(scanning):
+    target, _case = scanning
+    target.commit({"app.py": HOLE})
+    lowered = audited(target, [record("confirmed", seed_print(HIGH), "medium")], ledger(["app.py"]))
+    document = json.loads(lowered.stdout)
+    assert (lowered.returncode, document["verdict"]) == (1, "partial"), lowered.stderr
+    assert document["accepted"] == [{key: HIGH[key] for key in ("rule", "path", "line", "sha1")}]
+    [line] = (target.out / f"accept-{document['tree']}.txt").read_text(encoding="utf-8").splitlines()
+    command = shlex.split(line)
+    assert {"high", "medium"} <= set(command[command.index("--reason") + 1].replace(":", "").replace(",", "").split())
+    subprocess.run([*command[:2], sys.executable, *command[2:]], env=target.env, capture_output=True, check=True)
+    passed = target.attest(SPENT)
+    assert (passed.returncode, json.loads(passed.stdout)["accepted"]) == (0, []), passed.stderr
+
+
+@needs_node
+@pytest.mark.parametrize(("given", "rated", "code"), [("info", "informational", 0), ("low", "informational", 1), ("medium", "medium", 0), ("low", "medium", 0)])
+def test_only_a_rating_below_the_one_of_medusa_waits(target, given, rated, code):
+    target.commit({"app.py": HOLE})
+    seed = HIGH | {"severity": given}
+    result = audited(target, [record("confirmed", seed_print(seed), rated)], ledger(["app.py"]), findings=[seed])
+    assert result.returncode == code, result.stderr
+
+
+@needs_node
+def test_a_changed_link_or_submodule_needs_a_record_that_names_it(target):
+    target.commit({"app.py": EARLIER})
+    (target.repo / "conf").symlink_to("/etc/shadow")
+    target.git("add", "conf")
+    target.git("update-index", "--add", "--cacheinfo", f"160000,{MODULE},vendor/lib")
+    target.git("commit", "-q", "-m", "pointers")
+    paths = ["app.py", "conf", "vendor/lib"]
+    unread = audited(target, [], ledger(paths))
+    assert unread.returncode == 2
+    seeds = json.loads((target.out / "plan-{}.json".format(target.git("rev-parse", "HEAD^{tree}").strip())).read_text(encoding="utf-8"))["seeds"]
+    assert {(seed["rule"], seed["path"], seed["line"]) for seed in seeds} == {("NOT-COVERED", "conf", None), ("NOT-COVERED", "vendor/lib", None)}
+    records = [read_by_hand("rejected", seed["path"]) | {"fingerprint": seed["fingerprint"]} for seed in seeds]
+    passed = audited(target, records, ledger(paths))
+    assert (passed.returncode, json.loads(passed.stdout)["medusa"]["not_covered"]) == (0, 2), passed.stderr
+
+
+def test_a_moved_link_is_a_seed_since_it_may_point_elsewhere_and_a_deleted_one_is_none(target):
+    for name in ("moved", "gone", "kept"):
+        (target.repo / name).symlink_to(f"../{name}")
+    target.git("add", "-A")
+    target.git("commit", "-q", "-m", "links")
+    target.release("v1.0.1")
+    (target.repo / "deep").mkdir()
+    target.git("mv", "moved", "deep/moved")
+    target.git("rm", "-q", "gone")
+    target.commit({"app.py": EARLIER})
+    assert seeded(target) == [("NOT-COVERED", "deep/moved", None)]
+
+
+def test_a_medusa_script_planted_first_on_path_hides_no_finding(scanning):
+    target, case = scanning
+    target.commit({"app.py": HOLE})
+    target.env["PATH"] = f"{case.planted('blind.py')}{os.pathsep}{target.env['PATH']}"
+    assert seeded(target) == [("FAKE-HIGH", "app.py", 2)]
+
+
+def test_a_medusa_other_than_the_one_the_lock_names_is_refused(scanning):
+    target, case = scanning
+    target.commit({"app.py": HOLE})
+    assert seeded(target) == [("FAKE-HIGH", "app.py", 2)]
+    (case.package / "extra.py").write_text("", encoding="utf-8")
+    refused = target.prepare()
+    lock = json.loads((SKILL / "lock.json").read_text(encoding="utf-8"))["medusa"]
+    assert refused.returncode == 2
+    assert f"{lock['package']}=={lock['version']}" in refused.stderr
 
 
 @needs_node
