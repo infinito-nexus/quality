@@ -74,6 +74,11 @@ def checked(capsys, *args: str) -> tuple:
     return reported(capsys, *args, *(part for rule in (*ONLINE_RULES, UNUSED) for part in ("--rule", rule)))
 
 
+def advanced(target: Target, capsys, mode: str) -> tuple:
+    target.advance(mode)
+    return checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+
+
 def reported(capsys, *args: str) -> tuple:
     code = main(["check", *args, "--json"])
     return code, json.loads(capsys.readouterr().out)
@@ -182,8 +187,7 @@ def test_change_answers_for_the_targets_it_adds_only(target, online, serve, caps
     target.start_feature(mode)
     target.write("a.md", f"{PAGE}\nhttps://{HOST}/new-gone\nhttps://{HOST}/there\n")
     target.write("Dockerfile", f"{IMAGES}FROM {REGISTRY}/app:8.8.8 AS e\nFROM {REGISTRY}/app:1.2.3 AS f\n")
-    target.advance(mode)
-    code, report = checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+    code, report = advanced(target, capsys, mode)
     assert (code, hits(report)) == (1, [(LINK, "a.md", 5), (MISSING, "Dockerfile", 5)])
     assert {line.split(" ")[1] for line in site.beside_canaries()} == {f"{HOST}/new-gone", f"{REGISTRY}/v2/app/manifests/8.8.8"}
 
@@ -195,8 +199,7 @@ def test_change_that_moves_a_dead_link_adds_none(target, online, serve, capsys, 
     target.start_feature(mode)
     target.git("mv", "a.md", "b.md")
     target.write("b.md", f"one more line\n{PAGE}")
-    target.advance(mode)
-    code, report = checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+    code, report = advanced(target, capsys, mode)
     assert (code, hits(report)) == (0, [])
     assert site.asked == []
 
@@ -273,8 +276,7 @@ def test_change_that_repairs_a_broken_file_is_judged(target, online, serve, caps
     target.start_feature(mode)
     target.write(".quality/pins.yml", "sources:\n  - files: [none.yml]\n    image: image\n")
     target.write("Dockerfile", f"FROM {REGISTRY}/app:9.9.9\nFROM {REGISTRY}/app:1.2.3\n")
-    target.advance(mode)
-    code, report = checked(capsys, *(("--staged",) if mode == "staged" else ("--base", "main")), "--online")
+    code, report = advanced(target, capsys, mode)
     assert (code, hits(report)) == (1, [(MISSING, "Dockerfile", 1)])
     assert any(note.startswith("base side failed") and MISSING in note for note in report["notes"])
 
