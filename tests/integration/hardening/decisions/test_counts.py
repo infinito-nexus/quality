@@ -73,7 +73,7 @@ def test_a_merge_may_keep_the_packages_of_both_parents_and_no_more(target):
 
 
 def test_tools_failing_on_a_parent_are_named_in_the_order_of_the_parents(target):
-    deep = "def test_deep():\n    assert 'b' in Path('a').read_text()" + " + 'c'" * 3000 + "\n"
+    deep = "def test_deep():\n    assert 'b' in Path('a').read_text()" + " + 'c'" * 1500 + "\n"
     shallow = "from pathlib import Path\n\n\ndef test_shallow():\n    assert 'b' in Path('a').read_text()\n"
     ours, theirs = {'a"b.py': functions(12)}, {"tests/test_a.py": deep}
     document = merged(target, ours, theirs, {'a"b.py': None, "ab.py": functions(12), "tests/test_a.py": shallow})
