@@ -41,3 +41,31 @@ def test_a_name_the_sourced_script_only_defines_or_mentions_is_reported_unused(t
 def test_an_unused_name_beside_a_source_outside_the_repository_is_reported(target, source):
     found = hits(target, SHELL_LINT, {"lib/tool.sh": LIBRARY, "run.sh": SOURCING.format(source=source)})
     assert {("run.sh", 3), ("run.sh", 4)} <= set(found)
+
+
+WRITTEN_OUT = {
+    "test-and-call": """printf '%s\\n' '[ -r "$HOME/.toolrc" ] && . "$HOME/.toolrc"' >> "$1"\n""",
+    "exported": """echo 'export TOOL_HOME="$HOME/.tool"' >> "$1"\n""",
+    "stub-script": """printf '%s' '#!/bin/sh\nfor word in "$@"; do\n  echo "$word"\ndone\nexit "${CODE:-0}"\n' > "$1"\n""",
+    "markdown-quotes": """today="$(date)"\necho 'run `tool list` first' "$today"\n""",
+}
+FORGOTTEN = {
+    "name": "name=$1\necho 'Hello $name'\n",
+    "json": """name=$1\necho '{"name": "$name"}'\n""",
+    "assignment": "name=$1\necho 'NAME=$name'\n",
+    "substitution": "echo 'built on $(date)'\n",
+    "backticks": "echo 'built on `date`'\n",
+    "backtick-script": "day=`date`\necho 'built on `date`' \"$day\" \"$(id)\"\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(WRITTEN_OUT))
+def test_shell_code_and_markdown_in_single_quotes_are_no_forgotten_expansion(target, name):
+    assert hits(target, SHELL_LINT, {"run.sh": "#!/bin/bash\n" + WRITTEN_OUT[name]}) == []
+
+
+@pytest.mark.parametrize("name", sorted(FORGOTTEN))
+def test_a_message_that_misses_its_expansion_is_reported(target, name):
+    script = "#!/bin/bash\n" + FORGOTTEN[name]
+    line = 1 + next(row for row, text in enumerate(script.split("\n")) if "echo '" in text)
+    assert ("run.sh", line) in hits(target, SHELL_LINT, {"run.sh": script})

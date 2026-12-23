@@ -2,6 +2,8 @@ import json
 import re
 from types import SimpleNamespace
 
+import pytest
+
 from quality.adapters import shellcheck
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
@@ -47,6 +49,37 @@ def sourcing(size: int) -> tuple:
     return json.dumps({"comments": found}).encode(), Files(contents)
 
 
+def quoting(texts: list) -> tuple:
+    """
+    Args:
+        texts: Single-quoted texts, one per line of a script.
+
+    Returns:
+        The output of shellcheck and the script, whose last line holds its
+        only `$(`.
+    """
+    found = [
+        comment(2016, row, "Expressions don't expand in single quotes.") | {"endLine": row, "endColumn": len(text) + 1}
+        for row, text in enumerate(texts, 1)
+    ]
+    return json.dumps({"comments": found}).encode(), Files({"run.sh": "\n".join([*texts, "$(id)"])})
+
+
 def test_unused_names_beside_a_sourced_script_are_judged_in_linear_time():
     assert len(shellcheck.parse(sourcing(10)[0], COMMAND, sourcing(10)[1])) == 5
     assert min(slowdowns(lambda built: shellcheck.parse(built[0], COMMAND, built[1]), 1500, sourcing)) < SLOWDOWN_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("size", "texts"),
+    [
+        (1500, lambda size: ["'a `name`'", "'to $name'"] * size),
+        (20000, lambda size: ["'$name" + "[" + " " * size + "x'"]),
+        (20000, lambda size: ["'$name" + "[ ! " * size + "x'"]),
+    ],
+    ids=["many", "blanks", "brackets"],
+)
+def test_single_quoted_texts_are_judged_in_linear_time(size, texts):
+    assert len(shellcheck.parse(quoting(texts(1))[0], COMMAND, quoting(texts(1))[1])) == 1
+    slower = slowdowns(lambda built: shellcheck.parse(built[0], COMMAND, built[1]), size, lambda length: quoting(texts(length)))
+    assert min(slower) < SLOWDOWN_LIMIT

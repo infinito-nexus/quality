@@ -14,6 +14,14 @@ FUNCTION = re.compile(r"(?:function[ \t]+)?(\w+)[ \t]*[({]")
 WHOLE_LINE_COMMENT = re.compile(r"(?m)^[ \t]*#.*$")
 USED_NAME = re.compile(r"(?<!function )\b[A-Za-z_]\w*\b(?![ \t]*\([ \t]*\)|\+?=(?!=))")
 
+SINGLE_QUOTED = 2016
+BACKTICK_COMMAND = 2006
+EXPANSION = re.compile(r"\$[\w{(@*#?!$-]")
+SHELL_CODE = re.compile(
+    r"&&|\|\||;;|;[ \t]*(?:then|do|exit)\b|\[[ \t]+(?:![ \t]+)?(?:-[a-z][ \t]|\")"
+    r"|(?m:^)[ \t]*(?:export[ \t]+\w+=|(?:echo|eval|exec|exit|printf|\\?\.)[ \t]+[\"$-]|:[ \t]*>)"
+)
+
 
 def commands(bound: list, _settings: dict, _empty_file) -> list:
     """
@@ -89,10 +97,59 @@ class Sourced:
         return self.used[library]
 
 
+def quoted_text(item: dict, snapshot) -> str:
+    """
+    Args:
+        item: One comment of shellcheck on a single-quoted string.
+        snapshot: Snapshot the script lies in.
+
+    Returns:
+        The string without its quotes.
+    """
+    rows = snapshot.lines(item["file"])[item["line"] - 1 : item["endLine"]]
+    rows[-1] = rows[-1][: item["endColumn"] - 1]
+    rows[0] = rows[0][item["column"] - 1 :]
+    return "\n".join(rows)[1:-1]
+
+
+def dollar_scripts(comments: list, snapshot) -> set:
+    """
+    Args:
+        comments: Every comment of one shellcheck run.
+        snapshot: Snapshot the scripts lie in.
+
+    Returns:
+        The scripts with a single-quoted comment that substitute commands as
+        `$(...)` and never in backticks.
+    """
+    backticks = {item["file"] for item in comments if item["code"] == BACKTICK_COMMAND}
+    quoting = {item["file"] for item in comments if item["code"] == SINGLE_QUOTED}
+    return {path for path in quoting - backticks if b"$(" in snapshot.data(path)}
+
+
+def written_out(item: dict, dollars: set, snapshot) -> bool:
+    """
+    Args:
+        item: One comment of shellcheck.
+        dollars: The dollar_scripts() of the run.
+        snapshot: Snapshot the script lies in.
+
+    Returns:
+        Whether it takes a single-quoted text for a forgotten expansion that
+        is shell code for another file, or that only quotes a name in
+        backticks where the script substitutes with `$(...)`.
+    """
+    if item["code"] != SINGLE_QUOTED:
+        return False
+    text = quoted_text(item, snapshot)
+    return SHELL_CODE.search(text) is not None if EXPANSION.search(text) else item["file"] in dollars
+
+
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     rule = command.bound[0].binding.rule
     comments = [item | {"file": known_path(item["file"], snapshot)} for item in json.loads(stdout)["comments"]]
     sourced = Sourced(comments, snapshot)
+    dollars = dollar_scripts(comments, snapshot)
     return [
         code_hit(
             rule,
@@ -102,5 +159,5 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
             snapshot,
         )
         for item in comments
-        if item["code"] != NOT_FOLLOWED and not sourced.uses(item)
+        if item["code"] != NOT_FOLLOWED and not sourced.uses(item) and not written_out(item, dollars, snapshot)
     ]
