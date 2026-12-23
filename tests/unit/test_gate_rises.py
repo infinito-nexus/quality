@@ -37,12 +37,12 @@ def drawn(draw: random.Random) -> tuple:
         own, so a rise has limits no single pair shows.
     """
     new = Counter({pair: draw.choice((0, 0, 1, 3)) for pair in product(SOURCES, FILES)})
-    old = Counter({pair: draw.choice((0, 0, 1)) for pair in product(SOURCES, FILES)})
+    old = Counter({pair: draw.choice((0, 1, 2)) for pair in product(SOURCES, FILES)})
     old.update({(source, GONE): draw.randrange(6) for source in SOURCES})
     old.update({(GONE, file): draw.randrange(6) for file in FILES})
     added = {}
     for hit in side(new):
-        if draw.random() < 0.3:
+        if draw.random() < 0.6:
             added.setdefault(hit.path, set()).add(hit.line)
     return old, new, added
 

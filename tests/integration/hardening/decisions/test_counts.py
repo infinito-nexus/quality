@@ -1,10 +1,8 @@
-import json
-
 import pytest
 
 from tests.integration.hardening.decisions.support import apply, judged, places
-from tests.integration.rules.test_legal import MIT
-from tests.integration.support import branchy, report
+from tests.integration.rules.test_legal import MIT, lockfile
+from tests.integration.support import branchy, edit_yaml, report, rule_ids, rules_copy
 
 COMMENT = "clean.comment"
 COMPLEXITY = "clean.complexity"
@@ -15,11 +13,6 @@ PACKAGES = "package-lock.json"
 
 def functions(*branches: int) -> str:
     return "\n\n".join(branchy("work", count) for count in branches)
-
-
-def lockfile(*names: str) -> str:
-    packages = {f"node_modules/{name}": {"version": "1.0.0", "license": "GPL-3.0-only"} for name in names}
-    return json.dumps({"lockfileVersion": 3, "packages": {"": {"name": "app"}, **packages}}, indent=1) + "\n"
 
 
 def row_of(text: str, name: str) -> int:
@@ -117,3 +110,19 @@ def test_an_old_comment_on_a_rewritten_line_counts_as_old(target, mode):
 def test_a_finding_of_a_whole_file_stands_beside_one_of_a_line(target, mode):
     document = judged(target, mode, {"pkg/__init__.py": ""}, {"loose/a.py": "a = 1\n# new note\n"})
     assert (places(document, "coding.implicit-namespace"), places(document, COMMENT)) == ([("loose/a.py", None)], [("loose/a.py", 2)])
+
+
+def judge_only_new_lines(rules: list) -> None:
+    for rule in rules:
+        if rule["id"] == "coding.implicit-namespace":
+            rule.update(changed_only=True, changed_lines=True)
+
+
+def test_a_rule_for_new_lines_keeps_a_finding_without_a_line(target, tmp_path):
+    rules = rules_copy(tmp_path / "rules")
+    edit_yaml(rules / "coding.yml", judge_only_new_lines)
+    target.write("pkg/__init__.py", "")
+    target.commit()
+    target.write("loose/a.py", "a = 1\n")
+    target.stage()
+    assert rule_ids(target.check("--staged", "--json", "--rules", str(rules))) == ["coding.implicit-namespace"]
