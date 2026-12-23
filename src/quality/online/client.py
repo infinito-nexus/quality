@@ -17,7 +17,6 @@ from quality.online.network import (
 )
 from quality.ruledata import require
 
-MAX_REDIRECTS = 5
 MOVED = frozenset({301, 302, 303, 307, 308})
 GONE = frozenset({404, 410})
 ALIVE = frozenset({405, 406, 415})
@@ -40,6 +39,7 @@ class Bounds:
         timeout: Seconds one request may take, name lookup included.
         seconds: Seconds the whole run of a rule may take.
         requests: Requests the whole run of a rule may send.
+        redirects: Redirects one question may follow.
         head_bytes: Bytes of status and headers to read at most.
         body_bytes: Bytes of a registry's answer to read at most.
         patience: Failures in a row after which a host is left alone.
@@ -49,6 +49,7 @@ class Bounds:
     timeout: float
     seconds: float
     requests: int
+    redirects: int
     head_bytes: int
     body_bytes: int
     patience: int
@@ -145,10 +146,10 @@ class Client:
             leaves the first host.
 
         Raises:
-            Unanswered: See send(); or more than MAX_REDIRECTS redirects.
+            Unanswered: See send(); or it was redirected too often.
         """
         first = target_of(call.url).authority()
-        for _hop in range(MAX_REDIRECTS + 1):
+        for _hop in range(self.bounds.redirects + 1):
             reply = self.send(call)
             place = reply.headers.get("Location")
             if reply.status not in MOVED or place is None:
@@ -156,7 +157,7 @@ class Client:
             url = moved_to(call.url, place)
             same = target_of(url).authority() == first and url.startswith("https:")
             call = replace(call, url=url, headers=call.headers if same else {})
-        raise Unanswered(f"more than {MAX_REDIRECTS} redirects")
+        raise Unanswered(f"more than {self.bounds.redirects} redirects")
 
     def connects(self, canaries: list) -> bool:
         """

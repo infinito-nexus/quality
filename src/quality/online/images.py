@@ -24,7 +24,6 @@ PARAMETER = re.compile(r'(\w+)="([^"]*)"')
 BEARER = "bearer "
 TOKEN_KEYS = ("token", "access_token")
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
-MAX_PAGES = 30
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
 
@@ -166,21 +165,21 @@ class Registry:
         reply = self.client.follow(Call(GET, url, {}, self.client.bounds.body_bytes))
         return token_in(document_of(reply.body)) if reply.status == OK else None
 
-    def tag_pages(self, image: Image):
+    def tag_pages(self, image: Image, most: int):
         """
         Args:
             image: An image of the registry.
+            most: The most pages to read.
 
         Yields:
             The tags of the image, page by page.
 
         Raises:
             Unanswered: The registry lists none, sends no list of tags,
-                names a next page on another host or has more than
-                MAX_PAGES of them.
+                names a next page on another host or has more pages.
         """
         path = "tags/list?n=1000"
-        for _page in range(MAX_PAGES):
+        for _page in range(most):
             reply = self.ask(GET, image, path, self.client.bounds.body_bytes)
             document = document_of(reply.body) if reply.status == OK else None
             if reply.status != OK:
@@ -191,7 +190,7 @@ class Registry:
             path = next_path(reply.headers.get("Link"), image)
             if path is None:
                 return
-        raise Unanswered(f"more than {MAX_PAGES} pages of tags")
+        raise Unanswered(f"more than {most} pages of tags")
 
 
 def token_address(challenge: str | None, repository: str) -> str | None:
@@ -279,16 +278,19 @@ def digest_judge(client: Client, item):
     Args:
         client: The client of the run.
         item: Bound rule whose `version_tag` setting matches in full what
-            names a version.
+            names a version, and whose `tag_pages` setting is the most
+            pages of tags to read.
 
     Returns:
         A function from an Image pinned by digest to whether the digest is
         right: its registry lists no tag that names a version.
     """
     registry = Registry(client)
-    version = re.compile(require(item.binding.settings, "version_tag", f"enforcer of {item.binding.rule.id}"))
+    where = f"enforcer of {item.binding.rule.id}"
+    version = re.compile(require(item.binding.settings, "version_tag", where))
+    most = require(item.binding.settings, "tag_pages", where)
 
     def judge(image: Image) -> bool:
-        return not any(version.fullmatch(tag) for tags in registry.tag_pages(image) for tag in tags)
+        return not any(version.fullmatch(tag) for tags in registry.tag_pages(image, most) for tag in tags)
 
     return judge

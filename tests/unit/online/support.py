@@ -13,7 +13,7 @@ RULES = Path(__file__).resolve().parents[3] / "rules"
 LOCAL = "127.0.0.1"
 OUTSIDE = "93.184.215.14"
 ROOTS = ("/", "/v2/")
-BOUNDS = Bounds(workers=4, timeout=5, seconds=60, requests=100, head_bytes=65536, body_bytes=65536, patience=3)
+BOUNDS = Bounds(workers=4, timeout=5, seconds=60, requests=100, redirects=5, head_bytes=65536, body_bytes=65536, patience=3)
 
 
 class Handler(BaseHTTPRequestHandler):

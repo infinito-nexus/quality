@@ -17,12 +17,14 @@
       size_guard: false
       files: ["**"]
       version_tag: '(?:[A-Za-z][A-Za-z0-9]*-)?v?\d+(?:\.\d+){0,4}(?:[A-Za-z]\d+)?(?:-\S+)?'
+      tag_pages: 30
       online: &registry
         canaries: ["https://registry-1.docker.io/v2/", "https://ghcr.io/v2/", "https://quay.io/v2/"]
         workers: 8
         timeout: 15
         seconds: 900
         requests: 5000
+        redirects: 5
         head_bytes: 65536
         body_bytes: 4194304
         patience: 3

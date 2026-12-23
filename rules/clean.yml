@@ -406,6 +406,7 @@
         timeout: 10
         seconds: 1800
         requests: 20000
+        redirects: 5
         head_bytes: 65536
         body_bytes: 0
         patience: 3
