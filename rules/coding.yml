@@ -243,6 +243,13 @@
       reporters:
         - call-orchestrator.yml:done
         - call-orchestrator.yml:report-main-failures
+- id: coding.workflow-missing-file
+  severity: medium
+  summary: Line names a workflow, an action or a script the repository does not hold, so the run fails there; correct the path
+  enforcer:
+    workflow: &missing-file {builtin: workflow-missing-file, size_guard: false}
+    shell: *missing-file
+    make: *missing-file
 - id: coding.env-value-whitespace
   severity: low
   summary: Env template pads KEY=value with whitespace around the = or at the line end, which an env file takes literally into the value

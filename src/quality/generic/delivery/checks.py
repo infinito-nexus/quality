@@ -3,12 +3,15 @@ import re
 
 from quality.declared.pins import COMPOSE_NAME
 from quality.gate import code_hit
-from quality.generic.delivery import compose
-from quality.generic.delivery.mounts import Tree, missing_sources
+from quality.generic.delivery import compose, references
+from quality.generic.delivery.mounts import missing_sources, variables
+from quality.generic.delivery.tree import Tree
+from quality.kinds import TEMPLATE_KIND, lower_suffix
 from quality.ruledata import require
 
 OVERRIDE_NAME = re.compile(r"(?:.+\.)?override\.ya?ml", re.IGNORECASE)
 YAML_SUFFIXES = (".yml", ".yaml")
+WORKFLOW, SHELL = "workflow", "shell"
 
 
 def parsed_text(snapshot, path: str) -> str:
@@ -70,11 +73,16 @@ def bind_missing(item, snapshot) -> list:
     Returns:
         One finding per line of missing_sources() in each compose file.
     """
-    tree = Tree(snapshot, require(item.binding.settings, "env_files", f"enforcer of {item.binding.rule.id}"))
+    env_files = require(item.binding.settings, "env_files", f"enforcer of {item.binding.rule.id}")
+    tree = Tree(snapshot)
+    tables = {}
     hits = []
     for path in item.files:
         sources = compose.bind_sources(parsed_text(snapshot, path))
-        rows = missing_sources(sources, posixpath.dirname(path), tree) if sources else []
+        folder = posixpath.dirname(path)
+        if sources and folder not in tables:
+            tables[folder] = variables(folder, env_files, tree)
+        rows = missing_sources(sources, folder, tables[folder], tree) if sources else []
         hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in rows]
     return hits
 
@@ -110,7 +118,35 @@ def override_undefined(item, snapshot) -> list:
     ]
 
 
+def workflow_missing_file(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule with its workflows, shell scripts and Makefiles.
+        snapshot: Snapshot of the whole tree or index.
+
+    Returns:
+        One finding per line that names a workflow, an action or a script
+        the repository does not hold. A template is left out, since it may
+        become a file of another repository.
+    """
+    tree = Tree(snapshot)
+    hits = []
+    for path in item.files:
+        if lower_suffix(path) in snapshot.kind_map.known[TEMPLATE_KIND]:
+            continue
+        text = parsed_text(snapshot, path)
+        rows = references.stale_workflows(text, tree)
+        if WORKFLOW in item.kinds[path]:
+            jobs = references.composed_jobs(text)
+            rows += references.missing_actions(jobs, tree) + references.missing_scripts(text, jobs, tree)
+        if SHELL in item.kinds[path]:
+            rows += references.missing_helpers(text, posixpath.dirname(path), tree)
+        hits += [code_hit(item.binding.rule, path, row, "", snapshot) for row in sorted(set(rows))]
+    return hits
+
+
 BUILTINS = {
+    "workflow-missing-file": workflow_missing_file,
     "compose-build-host-network": per_text(compose.host_network_builds),
     "compose-bare-dollar": bare_dollar,
     "compose-bind-missing": bind_missing,

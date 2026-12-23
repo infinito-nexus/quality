@@ -1,0 +1,48 @@
+on: push
+jobs:
+  own:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: other/tools, path: tools}
+      - run: ./scripts/run.sh
+      - run: bash -e scripts/gone.sh
+      - run: |
+          set -e
+          name=$(scripts/gone.sh "$1")
+
+          python3 scripts/run.sh --file=scripts/lost.py
+      - run: >-
+          true &&
+          node scripts/gone.mjs
+      - run: |
+          curl -o scripts/fetched.sh https://example.org/a
+          bash scripts/fetched.sh
+          [ ! -f scripts/maybe.sh ] || scripts/maybe.sh
+          echo done > scripts/written.sh
+          bash scripts/written.sh
+      - run: |
+          bash scripts/made/any.sh
+          bash dist/any.sh
+          bash /usr/lib/scripts/gone.sh
+          bash "$HOME/scripts/gone.sh"
+          bash scripts/*.sh
+          bash tools/a.sh
+          cd web && node lib/app.js
+      - run: import scripts/gone.py
+        shell: python
+      - uses: ./.github/actions/held
+      - uses: ./.github/actions/gone
+      - uses: ./tools/action
+  calls:
+    uses: ./.github/workflows/scripts.yml
+  lost:
+    uses: ./.github/workflows/lost.yml
+  other:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: other/tools}
+      - run: scripts/theirs.sh
+      - uses: ./action
