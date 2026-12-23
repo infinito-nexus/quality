@@ -5,8 +5,7 @@ import unicodedata
 
 RUN = re.compile(r"`+")
 OPENER = re.compile(r"\\[\\`<]|(?P<ticks>`+)|(?P<whole><!---?>)|(?P<alone>^ {0,3})?(?P<comment><!--(?!-?>))", re.MULTILINE)
-COMMENT_CLOSE = "-->"
-COMMENT_END = re.compile(COMMENT_CLOSE)
+COMMENT_END = re.compile("--!?>")
 BLOCK_END = re.compile(r"^[ \t]*#{1,6}[ \t].*$|\n(?=[> \t]*(?:\n|[#|]|(?:[-*+]|\d{1,9}[.)])[ \t]))", re.MULTILINE)
 LITERAL = "\0"
 EDGE = "\1"
@@ -75,6 +74,20 @@ class Hidden:
         self.comment_ends = [found.start() for found in COMMENT_END.finditer(text)]
         self.block_ends = [*(found.end() for found in BLOCK_END.finditer(text)), len(text)]
 
+    def closed(self, mark: re.Match) -> int | None:
+        """
+        Args:
+            mark: A match of OPENER on a run of backticks or a comment.
+
+        Returns:
+            The offset behind the next mark that closes it, or None.
+        """
+        if mark["ticks"]:
+            start = self.spans.closing(mark.end(), len(mark["ticks"]))
+            return None if start is None else start + len(mark["ticks"])
+        start = following(self.comment_ends, mark.end())
+        return None if start is None else COMMENT_END.match(self.text, start).end()
+
     def end(self, mark: re.Match) -> int | None:
         """
         Args:
@@ -85,15 +98,12 @@ class Hidden:
             it opens none. A comment that starts a line runs on without an end
             mark; any other one, and a span, ends in its paragraph.
         """
-        ticks = mark["ticks"]
-        if not ticks and not mark["comment"]:
+        if not mark["ticks"] and not mark["comment"]:
             return mark.end() if mark["whole"] else None
-        width = len(ticks or COMMENT_CLOSE)
-        closing = self.spans.closing(mark.end(), width) if ticks else following(self.comment_ends, mark.end())
+        end = self.closed(mark)
         if mark["alone"] is not None:
-            return len(self.text) if closing is None else closing + width
-        inside = closing is not None and closing < following(self.block_ends, mark.end())
-        return closing + width if inside else None
+            return len(self.text) if end is None else end
+        return end if end is not None and end <= following(self.block_ends, mark.end()) else None
 
     def ranges(self) -> list:
         """

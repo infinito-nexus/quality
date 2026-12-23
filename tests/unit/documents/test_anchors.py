@@ -116,10 +116,11 @@ def test_the_destination_of_a_link_is_read_without_its_title(line, targets):
         ("a\u2028b\fc\r\n[x](b.md)\r\n", [2]),
         ("Write <!-- and \\<!-- there\n\n[x](b.md)\n", [3]),
         ("<!-->\n[x](b.md)\n<!-- `a\n\n[x](b.md) -->\n[x](b.md) and `c`\n<!--\n\n[x](b.md)\n", [2, 6]),
+        ("<!-- [x](b.md)\n--!>\n[x](b.md) and <!-- [x](b.md) --!> [x](b.md)\n", [3, 3]),
         ("## The ` key\nuse [x](b.md) and `d`\n", [2]),
         ("> a `b\n> c` [x](b.md) `d`\n", [2]),
     ],
-    ids=["span-over-lines", "span-ends-with-paragraph", "span-ends-with-item", "escaped", "backslash-in-span", "comment", "fence-between", "line-breaks", "lone-comment-marks", "comments-that-start-a-line", "heading-ends-block", "quoted-span"],
+    ids=["span-over-lines", "span-ends-with-paragraph", "span-ends-with-item", "escaped", "backslash-in-span", "comment", "fence-between", "line-breaks", "lone-comment-marks", "comments-that-start-a-line", "other-comment-end", "heading-ends-block", "quoted-span"],
 )
 def test_a_link_is_found_outside_code_and_comments_on_its_line(text, lines):
     assert markdown.link_targets(text) == [(line, "b.md") for line in lines]
