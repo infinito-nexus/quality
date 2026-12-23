@@ -3,30 +3,13 @@ import time
 import pytest
 
 from quality.shellview import code_view
+from tests.unit.timing import CPU_FLOOR, cpu_seconds
 
 LEVELS = 8
 WINDOW = 256
 HEREDOCS = 20000
 QUOTES = 2000
-CPU_FLOOR = 0.005
 REFERENCE_LIMIT = 1.5
-
-
-def cpu_seconds(call) -> float:
-    """
-    Args:
-        call: Function to run.
-
-    Returns:
-        The least CPU time of three runs.
-    """
-    return min(spent(call) for _ in range(3))
-
-
-def spent(call) -> float:
-    started = time.process_time()
-    call()
-    return time.process_time() - started
 
 
 @pytest.mark.parametrize(
