@@ -83,6 +83,7 @@ def test_link_nobody_can_ask_for_is_named_and_never_asked(tmp_path, serve, url: 
     with pytest.raises(Unanswered):
         link_judge(Client(network_to(site, {}), BOUNDS), None)(place.target)
     assert site.asked == []
+    assert len(place.target) < 2100
 
 
 def test_each_line_of_a_url_is_a_place(tmp_path):

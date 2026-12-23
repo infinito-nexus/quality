@@ -170,11 +170,11 @@ def parent_entries(data: RuleData, parent) -> list:
 def unwaived(check: Check, binding, snapshot, paths: list, entries: list) -> tuple:
     files = [path for path in paths if not binding.rule.excludes(path)]
     places = check.places(Bound(binding, files, {}), snapshot)
-    hits = {row: code_hit(binding.rule, *row, "", snapshot) for row in dict.fromkeys((place.path, place.line) for place in places)}
-    kept, ignored = split_ignored(list(hits.values()), entries, entries)
-    kept, nocheck, _ = split_nocheck(kept, snapshot, None)
-    left = {(hit.path, hit.line): hit for hit in kept}
-    return [(place, left[place.path, place.line]) for place in places if (place.path, place.line) in left], ignored, nocheck
+    pairs = [(place, code_hit(binding.rule, place.path, place.line, "", snapshot)) for place in places]
+    hits, ignored = split_ignored([hit for _, hit in pairs], entries, entries)
+    hits, nocheck, _ = split_nocheck(hits, snapshot, None)
+    left = {id(hit) for hit in hits}
+    return [(place, hit) for place, hit in pairs if id(hit) in left], ignored, nocheck
 
 
 def answered(check: Check, binding, asked: list, network: Network) -> tuple:
