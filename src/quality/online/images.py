@@ -22,6 +22,7 @@ MANIFESTS = ", ".join(
 )
 PARAMETER = re.compile(r'(\w+)="([^"]*)"')
 BEARER = "bearer "
+TOKEN_KEYS = ("token", "access_token")
 NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
@@ -143,24 +144,18 @@ class Registry:
     def token(self, challenge: str | None, repository: str) -> str | None:
         """
         Args:
-            challenge: The registry's WWW-Authenticate header.
-            repository: Name of the image below its registry.
+            challenge: See token_address().
+            repository: See token_address().
 
         Returns:
             The token its token service gives without credentials for pulling
             that image, or None.
         """
-        if challenge is None or not challenge.lower().startswith(BEARER):
+        url = token_address(challenge, repository)
+        if url is None:
             return None
-        named = dict(PARAMETER.findall(challenge))
-        realm = named.get("realm")
-        if realm is None or not realm.startswith("https://"):
-            return None
-        query = {"scope": f"repository:{repository}:pull", **({"service": named["service"]} if "service" in named else {})}
-        reply = self.client.follow(Call(GET, f"{realm}{'&' if '?' in realm else '?'}{urlencode(query)}", {}, self.client.bounds.body_bytes))
-        document = document_of(reply.body) if reply.status == OK else None
-        found = [document[name] for name in ("token", "access_token") if isinstance(document, dict) and document.get(name)]
-        return found[0] if found and isinstance(found[0], str) and found[0].isascii() and found[0].isprintable() else None
+        reply = self.client.follow(Call(GET, url, {}, self.client.bounds.body_bytes))
+        return token_in(document_of(reply.body)) if reply.status == OK else None
 
     def tag_pages(self, image: Image):
         """
@@ -184,6 +179,38 @@ class Registry:
                 raise Unanswered(UNREADABLE)
             yield [tag for tag in document.get("tags") or [] if isinstance(tag, str)]
             path = next_path(reply.headers.get("Link"), image)
+
+
+def token_address(challenge: str | None, repository: str) -> str | None:
+    """
+    Args:
+        challenge: The registry's WWW-Authenticate header.
+        repository: Name of the image below its registry.
+
+    Returns:
+        The https URL that hands out a token for pulling that image and for
+        nothing else the challenge may name, or None for another challenge.
+    """
+    if challenge is None or not challenge.lower().startswith(BEARER):
+        return None
+    named = dict(PARAMETER.findall(challenge))
+    realm = named.get("realm")
+    if realm is None or not realm.startswith("https://"):
+        return None
+    query = {"scope": f"repository:{repository}:pull", **{name: value for name, value in named.items() if name == "service"}}
+    return f"{realm}{'&' if '?' in realm else '?'}{urlencode(query)}"
+
+
+def token_in(document) -> str | None:
+    """
+    Args:
+        document: The answer of a token service.
+
+    Returns:
+        The token in it, or None where it holds none a header can carry.
+    """
+    found = [document[name] for name in TOKEN_KEYS if name in document] if isinstance(document, dict) else []
+    return next((token for token in found if isinstance(token, str) and token.isascii() and token.isprintable()), None)
 
 
 def document_of(body: bytes):

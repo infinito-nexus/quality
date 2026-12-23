@@ -52,7 +52,7 @@ class Site(ThreadingHTTPServer):
         key = f"{handler.headers['Host']}{handler.path}"
         self.asked.append(f"{handler.command} {key}")
         self.headers.append(dict(handler.headers.items()))
-        found = self.answers.get(key, (200 if handler.path in ROOTS else 404, {}, b""))
+        found = self.answers[key] if key in self.answers else (200 if handler.path in ROOTS else 404, {}, b"")
         if callable(found):
             found(handler)
         else:
@@ -117,7 +117,7 @@ def network_to(site: Site, addresses: dict) -> Network:
     """
 
     def lookup(host: str, _port: int) -> list:
-        found = addresses.get(host, [OUTSIDE])
+        found = addresses[host] if host in addresses else [OUTSIDE]
         if isinstance(found, Exception):
             raise found
         return found

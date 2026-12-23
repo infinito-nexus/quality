@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import quote, urlsplit
+from urllib.parse import SplitResult, quote, urlsplit
 
 from quality.db import network_variables
 from quality.legal.registry import CA_DIR, CA_FILES, PROXY_SUFFIX
@@ -164,12 +164,17 @@ def target_of(url: str) -> Target:
         raise Unanswered("a scheme other than http and https")
     if "@" in parts.netloc:
         raise Unanswered("a user name in the address")
-    if port not in (None, *PORTS.values()):
+    ports = {None: PORTS[parts.scheme], **{number: number for number in PORTS.values()}}
+    if port not in ports:
         raise Unanswered("a port other than 80 and 443")
     if HOST.fullmatch(host) is None and not literal(host):
         raise Unanswered(MALFORMED)
+    return Target(parts.scheme, host, ports[port], request_path(parts))
+
+
+def request_path(parts: SplitResult) -> str:
     query = f"?{parts.query}" if parts.query else ""
-    return Target(parts.scheme, host, PORTS[parts.scheme] if port is None else port, quote(f"{parts.path or '/'}{query}", safe=SAFE))
+    return quote(f"/{parts.path.removeprefix('/')}{query}", safe=SAFE)
 
 
 def seconds_left(deadline: float) -> float:
@@ -262,7 +267,7 @@ class Wire:
         return io.BufferedReader(Bounded(self.sock, self.deadline, self.limit))
 
     def close(self) -> None:
-        """Leaves the socket open: http.client closes it before the answer is read, and exchange() closes it after."""
+        """Leaves the socket to exchange(), since http.client closes it before the answer is read."""
 
 
 def checked_addresses(network: Network, target: Target, deadline: float) -> list:

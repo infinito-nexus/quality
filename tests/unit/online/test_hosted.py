@@ -7,8 +7,8 @@ from quality.cli import build_parser
 from quality.online.network import Network
 from quality.online.outcome import opened
 from tests.service.support import TEXT_JOB, Harness, step_of
+from tests.unit.stubs import install_stub
 
-SHIM = '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.argv"\n'
 URL = "https://git.example.org/owner/repo"
 WISHES = {"online": True, "args": ["--online"], "threads": "2 --online"}
 JOBS = [{"kind": "url", "url": URL}, TEXT_JOB]
@@ -38,12 +38,11 @@ def quality_arguments(folder: Path, scan: list) -> list:
         What the command of that container hands to `quality`, read by
         running it with a `quality` that writes its arguments down.
     """
-    shim = folder / "quality"
-    shim.write_text(SHIM, encoding="utf-8")
-    shim.chmod(0o755)
+    log = folder / "quality.log"
+    install_stub(folder, "quality", "shell/tool.sh", {"log": log, "log_format": "pwd"})
     command = [str(folder) if part == "/src/repo" else part for part in scan[scan.index("sh") :]]
     subprocess.run(command, env={"PATH": f"{folder}:/usr/bin:/bin"}, check=True)
-    return Path(f"{shim}.argv").read_text(encoding="utf-8").splitlines()
+    return log.read_text(encoding="utf-8").splitlines()[1:]
 
 
 @pytest.mark.parametrize("wishes", [{}, WISHES])
