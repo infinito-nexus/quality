@@ -94,3 +94,29 @@ def test_a_condition_behind_or_is_no_default_value(target, suffix):
     path = f"web.{suffix}"
     expected = [(path, len(CONDITIONS) + index) for index in range(1, len(FALLBACKS) + 1)]
     assert hits(target, DEFAULT_VALUE, {path: "".join(rows)}) == expected
+
+
+LOOKUPS = (
+    'page = client.get("/start", "https://shop.example")\n'
+    "owner = session.get(Owner, owner_id)\n"
+    "owner = self.db.get(models.Owner, 7)\n"
+    'if parser.has_option("cache", "folder"):\n'
+    '    folder = parser.get("cache", "folder")\n'
+)
+MAPPINGS = (
+    'link = settings.get("link", "https://shop.example")\n'
+    'visits = web.session.get("visits", 0)\n'
+    "handler = handlers.get(Owner, fallback)\n"
+    'mode = parser.get("mode", "fast")\n'
+    'page = pages.get("/start", "home")\n'
+)
+
+
+def test_a_get_that_reads_no_mapping_has_no_default_value(target):
+    assert hits(target, DEFAULT_VALUE, {"app.py": LOOKUPS}) == []
+
+
+def test_a_get_that_reads_a_mapping_reports_its_default_value(target):
+    found = hits(target, DEFAULT_VALUE, {"app.py": LOOKUPS + MAPPINGS})
+    first = LOOKUPS.count("\n") + 1
+    assert found == [("app.py", row) for row in range(first, first + MAPPINGS.count("\n"))]

@@ -78,6 +78,63 @@ utils:
         has:
           field: attribute
           regex: '^(?:get|getenv)$'
+  request-base:
+    kind: string
+    regex: '^["'']https?://'
+    follows:
+      kind: string
+      regex: '^["'']/'
+      stopBy: end
+  class-name:
+    kind: identifier
+    regex: '^[A-Z]\w*[a-z]\w*$'
+  model-class:
+    any:
+      - matches: class-name
+      - kind: attribute
+        has:
+          field: attribute
+          matches: class-name
+  session-name:
+    kind: identifier
+    regex: '^(?:\w*_)?(?:db|session)$'
+  database-session:
+    any:
+      - matches: session-name
+      - kind: attribute
+        has:
+          field: attribute
+          matches: session-name
+  primary-key:
+    follows:
+      matches: model-class
+      stopBy: end
+    inside:
+      kind: argument_list
+      inside:
+        kind: call
+        has:
+          field: function
+          has:
+            field: object
+            matches: database-session
+  parser-option:
+    kind: string
+    inside:
+      stopBy:
+        kind: block
+      kind: block
+      inside:
+        kind: if_statement
+        has:
+          field: condition
+          kind: call
+          has:
+            field: function
+            kind: attribute
+            has:
+              field: attribute
+              regex: '^has_option$'
   second-of-two:
     matches: positional
     all:
@@ -136,6 +193,11 @@ rule:
   all:
     - any:
         - matches: second-of-two
+          not:
+            any:
+              - matches: request-base
+              - matches: primary-key
+              - matches: parser-option
           inside:
             kind: argument_list
             inside:
