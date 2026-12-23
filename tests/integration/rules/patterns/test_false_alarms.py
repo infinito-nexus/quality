@@ -48,6 +48,12 @@ def test_a_variable_the_sourced_script_does_not_read_is_reported_unused(target, 
     assert ("check/run.sh", 3) in hits(target, SHELL_LINT, {"lib/tool.sh": library, "check/run.sh": script})
 
 
+def test_the_target_path_of_a_sourced_link_uses_no_name(target):
+    (target.path / "lib").mkdir()
+    (target.path / "lib" / "tool.sh").symlink_to("$mode/tool.sh")
+    assert hits(target, SHELL_LINT, {"check/run.sh": "#!/bin/bash\n. ../lib/tool.sh\nmode=fast\n"}) == [("check/run.sh", 3)]
+
+
 @pytest.mark.parametrize("line", ['echo "greet done"', "greet() { echo hello; }", "echo ready # greet"])
 def test_a_function_the_sourced_script_does_not_call_is_reported_unused(target, line):
     script = "#!/bin/bash\n. ../lib/tool.sh\ngreet() { echo hi; }\nexit 0\n"
@@ -165,6 +171,11 @@ PASSING_ON = {
 
 def test_an_import_another_file_takes_from_there_is_used(target):
     assert hits(target, UNUSED_IMPORT, PASSING_ON) == []
+
+
+def test_an_import_a_file_with_a_byte_order_mark_takes_is_used(target):
+    order = "\ufeff" + PASSING_ON["src/shop/order.py"]
+    assert hits(target, UNUSED_IMPORT, PASSING_ON | {"src/shop/order.py": order}) == []
 
 
 def test_an_import_nobody_takes_from_there_is_reported(target):
