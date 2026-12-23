@@ -94,9 +94,7 @@ def test_a_version_older_than_the_base_a_merge_keeps_is_reported_beside_the_secr
     target.commit()
     target.git("checkout", "-q", "feature")
     target.git("merge", "-q", "--no-edit", "-s", "ours", "main", "side")
-    assert sorted(committed(target), key=str) == sorted(
-        [(SECRET_RULE, "new.env", added), (SECRET_RULE, "old.env", None), (SECRET_RULE, "old.env", edited)], key=str
-    )
+    assert committed(target) == [(SECRET_RULE, "new.env", added), (SECRET_RULE, "old.env", None), (SECRET_RULE, "old.env", edited)]
 
 
 def test_what_only_a_commit_of_the_range_held_unread_is_named_when_the_history_is_scanned(target):

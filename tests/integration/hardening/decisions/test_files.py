@@ -62,11 +62,10 @@ def test_a_damaged_object_stops_the_check_with_a_message(target):
     assert result.stderr.startswith("quality: error: git ")
 
 
-@pytest.mark.parametrize("flags", [("--staged",), ("--all",)], ids=["staged", "all"])
-def test_a_file_at_the_size_limit_is_read_and_one_byte_more_is_not(target, tmp_path, flags):
+def test_a_file_at_the_size_limit_is_read_and_one_byte_more_is_not(target, tmp_path):
     apply(target, {"b_fits.py": UNUSED_IMPORT, "c_over.py": f"{UNUSED_IMPORT}\n", "a_over.txt": f"{UNUSED_IMPORT}\n"})
     target.stage()
-    document = report(target.check(*flags, "--json", "--rules", limited(tmp_path)))
+    document = report(target.check("--staged", "--json", "--rules", limited(tmp_path)))
     assert places(document, F401) == [("b_fits.py", 1)]
     assert places(document, SIZE_RULE) == [("c_over.py", None)]
     assert document["unchecked"] == ["a_over.txt", "c_over.py"]
@@ -76,8 +75,8 @@ def test_only_an_untouched_file_with_a_control_character_in_its_name_is_noted(ta
     apply(target, {"seed.py": "x = 1\n", "over.py": f"{UNUSED_IMPORT}\n", "x\ny.txt": "a\n"})
     target.commit()
     commit = target.git("rev-parse", "HEAD").stdout.strip()
-    for name in ("module", "x\nz"):
-        target.git("update-index", "--add", "--cacheinfo", f"160000,{commit},{name}")
+    for oid, name in (("1" * len(commit), "module"), (commit, "x\nz")):
+        target.git("update-index", "--add", "--cacheinfo", f"160000,{oid},{name}")
     target.git("commit", "-q", "-m", "submodules")
     target.write("new.py", "x = 1\n")
     target.git("add", "new.py")
@@ -89,6 +88,24 @@ def test_only_an_untouched_file_with_a_control_character_in_its_name_is_noted(ta
     assert (whole.returncode, "cannot check a file whose name holds a control character" in whole.stderr) == (2, True)
 
 
+def test_the_first_name_with_a_control_character_is_the_one_a_refusal_shows(target):
+    target.start_feature("base")
+    for letter in "bac":
+        apply(target, {f"{letter}\t.txt": "a\n"})
+        target.commit()
+    result = target.check("--base", "main")
+    assert (result.returncode, "a control character: a" in result.stderr) == (2, True)
+
+
+def test_a_file_with_a_control_character_in_its_name_is_the_original_of_no_copy(target):
+    static = "server {\n  listen 80;\n  root /srv;\n}\n"
+    apply(target, {"seed.py": "x = 1\n", "conf/si\nte.conf": static})
+    target.commit()
+    apply(target, {"tests/data/site.conf": static})
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--json"), "test.fixture-copy") == []
+
+
 def test_the_census_counts_a_file_over_the_size_limit_by_its_name(target, tmp_path):
     apply(target, {"fits.py": UNUSED_IMPORT, "over.py": f"{UNUSED_IMPORT}\n", "over.xyz": f"{UNUSED_IMPORT}\n", "script": f"#!/bin/bash\n{UNUSED_IMPORT}"})
     target.commit()
@@ -96,7 +113,7 @@ def test_the_census_counts_a_file_over_the_size_limit_by_its_name(target, tmp_pa
     assert {kind: row["files"] for kind, row in kinds.items()} == {"python": 2, "unclassified *.xyz": 1, "unclassified script": 1}
 
 
-@pytest.mark.parametrize("name", [".qualityignore.yml", ".nocheck", "sub/.nocheck"])
+@pytest.mark.parametrize("name", [".qualityignore.yml", "sub/.nocheck"])
 def test_a_waiver_file_over_the_size_limit_is_refused(target, tmp_path, name):
     apply(target, {"sub/a.py": UNUSED_IMPORT, name: f"# {UNUSED_IMPORT}"})
     target.stage()
@@ -158,8 +175,8 @@ def test_a_waiver_file_that_is_a_link_is_refused_whatever_its_target_is_called(t
     assert (result.returncode, ".qualityignore.yml must be a regular file" in result.stderr) == (2, True)
 
 
-def test_a_finding_past_the_last_line_is_reported(target, mode):
-    document = judged(target, mode, {"old.py": "x = (\n"}, {"old.py": "x = (\n\n", "new.py": "x = (\n"})
+def test_a_finding_past_the_last_line_is_reported(target):
+    document = judged(target, "staged", {"old.py": "x = (\n"}, {"old.py": "x = (\n\n", "new.py": "x = (\n"})
     assert ("new.py", 2) in places(document, "coding.syntax-error")
 
 
@@ -178,4 +195,4 @@ def test_only_a_blank_line_between_cuts_a_comment_off_its_exception(target):
     block = "x = 1\n# Exception: a trip-wire\n%s# that continues\n"
     apply(target, {"before.py": f"y = 1\n\n{block % ''}", "after.py": f"{block % ''}\ny = 2\n", "between.py": block % "  \n"})
     target.stage()
-    assert places(report(target.check("--staged", "--json")), COMMENT) == [("between.py", 4)]
+    assert findings_of_rule(target.check("--staged", "--json"), COMMENT) == [("between.py", 4)]

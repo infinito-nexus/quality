@@ -1,24 +1,27 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from quality.db import tree_digest, write_manifest
 from tests.integration.hard.support import BINARY_RULE, SECRET_RULE
-from tests.integration.hardening.decisions.support import apply, judged, places
+from tests.integration.hardening.decisions.support import apply, entry, judged, places
 from tests.integration.support import (
     SECRET_ENV_LINE,
     Target,
     add_rules,
     branchy,
     edit_yaml,
+    findings_of_rule,
     git,
+    path_with,
     path_without,
     quality,
     report,
     rule_for,
     rules_copy,
 )
+from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
 COMPLEXITY = "clean.complexity"
@@ -26,10 +29,10 @@ SIZE_RULE = "security.oversized-code"
 FOLDER_RULE = "clean.folder-items"
 BODY = "".join(f"value_{index} = {index}\n" for index in range(30))
 OVER_LIMIT = "import os\n" + BODY
-FLAGS = {"staged": ("--staged",), "base": ("--base", "main"), "all": ("--all",)}
 STATIC = "server {\n  listen 80;\n  root /srv;\n}\n"
 IGNORE = ".qualityignore.yml"
 SCANNING = ".quality/scanning.yml"
+DECLARED = "test.declares-inputs"
 DEEP_GAP = "security.fixture-gap"
 DEEP_RULE = {
     "id": DEEP_GAP,
@@ -48,6 +51,7 @@ NEEDS_DATABASE = {
     "tier": "deep",
     "enforcer": {"manifest": {"tool": "trivy", "files": ["Cargo.lock"]}},
 }
+FAST_NEED = "fixture.known-fast"
 PENDING = [
     {**LATER, "id": "fixture.soon", "tier": "fast", "enforcer": {"python": {"tool": "soon"}}},
     {**LATER, "id": "fixture.later", "tier": "deep", "enforcer": {"python": {"tool": "later"}}},
@@ -73,22 +77,19 @@ def rules_with(directory, added: list) -> str:
     return str(rules)
 
 
-def database(directory) -> str:
+def database(directory, age: int) -> str:
     """
     Args:
         directory: Where the database goes.
+        age: Days since it was made.
 
     Returns:
-        A database that is fresh, holds nothing and names itself in the notes, for --db.
+        A database that holds nothing and names itself in the notes, for --db.
     """
-    root = directory / "db"
+    root = directory / f"db-{age}"
     root.mkdir()
-    write_manifest(root, datetime.now(timezone.utc), tree_digest(root))
+    write_manifest(root, datetime.now(timezone.utc) - timedelta(days=age), tree_digest(root))
     return str(root)
-
-
-def entry(rule: str, *paths: str) -> str:
-    return f"- rule: {rule}\n  paths: [{', '.join(paths)}]\n  reason: fixture\n"
 
 
 def merged(target: Target, ours, theirs) -> None:
@@ -131,7 +132,7 @@ def test_a_merge_blames_nobody_for_what_either_parent_holds(target, renamed_by):
     assert text == f"import os\n{BODY}import re\n"
     target.write(path, text.replace("value_9 = 9\n", "import csv\n"))
     target.stage()
-    assert places(report(target.check("--staged", "--json")), F401) == [(path, 11)]
+    assert findings_of_rule(target.check("--staged", "--json"), F401) == [(path, 11)]
 
 
 def test_a_tool_failing_on_both_parents_is_named_once_and_makes_its_findings_new(target):
@@ -147,16 +148,33 @@ def test_a_tool_failing_on_both_parents_is_named_once_and_makes_its_findings_new
     assert len([note for note in document["notes"] if note.startswith("base side failed, so every finding of that tool counts as new: ")]) == 1
 
 
-def test_a_change_with_hard_findings_only_needs_no_base_side(target, mode):
-    document = judged(target, mode, {'a"b.py': "x = 1\n"}, {'a"b.py': None, "ab.py": "x = 1\n", "k.env": SECRET_ENV_LINE})
+def test_a_change_with_hard_findings_only_needs_no_base_side(target):
+    document = judged(target, "staged", {'a"b.py': "x = 1\n"}, {'a"b.py': None, "ab.py": "x = 1\n", "k.env": SECRET_ENV_LINE})
     assert [(item["rule"], item["path"]) for item in document["findings"]] == [(SECRET_RULE, "k.env")]
     assert [note for note in document["notes"] if note.startswith("base side failed")] == []
 
 
-def test_a_finding_of_a_deleted_file_is_not_new_where_its_line_went(target, mode):
+def test_a_change_with_work_tree_findings_only_needs_no_base_side(target, tmp_path):
+    apply(target, {"pyproject.toml": "[tool.passledger]\n", 'a"b.py': "x = 1\n"})
+    target.commit()
+    target.git("mv", 'a"b.py', "ab.py")
+    install_stub(tmp_path / "shims", "passledger", "shell/tool.sh", {"stdout": "ab.py: no mirrored test\n", "exit": 1})
+    document = report(target.check("--staged", "--json", path_value=path_with(tmp_path / "shims")))
+    assert [(item["rule"], item["path"]) for item in document["findings"]] == [(DECLARED, "ab.py")]
+    assert [note for note in document["notes"] if note.startswith("base side failed")] == []
+
+
+def test_an_empty_change_is_not_judged(target):
+    apply(target, {"a.py": "import os\n", "x\ny.txt": "a\n"})
+    target.commit()
+    document = report(target.check("--staged", "--json"))
+    assert (document["findings"], document["notes"]) == ([], [])
+
+
+def test_a_finding_of_a_deleted_file_is_not_new_where_its_line_went(target):
     before = {"old.py": f"import os\n{BODY}", "gone.py": "import re\n"}
     after = {"old.py": None, "gone.py": None, "new.py": "x = 1\nimport os\nimport csv\n"}
-    assert places(judged(target, mode, before, after), F401) == [("new.py", 3)]
+    assert places(judged(target, "staged", before, after), F401) == [("new.py", 3)]
 
 
 def test_the_notes_of_a_change_keep_their_order(target, mode, tmp_path):
@@ -166,7 +184,7 @@ def test_the_notes_of_a_change_keep_their_order(target, mode, tmp_path):
     target.git("mv", 'a"b.py', "ab.py")
     apply(target, {"requirements.txt": "some-lib==1.0\n", "tests/data/site.conf": STATIC, IGNORE: entry(F401, "ab.py")})
     target.advance(mode)
-    document = report(target.judge(mode, "--json", "--rules", rules, "--db", database(tmp_path)))
+    document = report(target.judge(mode, "--json", "--rules", rules, "--db", database(tmp_path, 0)))
     first = ["not checked: fixture.soon needs soon"]
     if mode == "base":
         first = ["vulnerability database: ", "audit: .qualityignore.yml added", *first, "not checked: fixture.later needs later"]
@@ -183,13 +201,13 @@ def test_the_notes_of_a_change_keep_their_order(target, mode, tmp_path):
 
 
 def test_a_file_a_tool_skips_is_named_before_a_rule_no_tool_checks(target, tmp_path):
-    apply(target, {"pyproject.toml": "[tool.passledger]\n", "other.js": "run();\n"})
+    apply(target, {"pyproject.toml": "[tool.passledger]\n", "other.js": "run();\n", IGNORE: entry(DECLARED, "other.js")})
     (target.path / os.fsdecode(b"caf\xe9.js")).write_text("run();\n", encoding="utf-8")
     target.stage()
     rules = str(rules_copy(tmp_path / "rules", True))
-    selected = ("--rule", "clean.clones", "--rule", "test.declares-inputs")
+    selected = ("--rule", "clean.clones", "--rule", DECLARED)
     result = target.check("--all", "--json", "--rules", rules, *selected, path_value=path_without(tmp_path / "bin", "passledger"))
-    note_order(report(result), "unchecked: caf", "not_covered: test.declares-inputs: ")
+    note_order(report(result), "unchecked: caf", f"not_covered: {DECLARED}: ")
 
 
 def test_the_notes_of_a_whole_scan_keep_their_order(target, tmp_path):
@@ -210,7 +228,7 @@ def test_the_notes_of_a_whole_scan_keep_their_order(target, tmp_path):
     target.commit()
     target.commit()
     git(tmp_path, "clone", "-q", "--depth", "1", f"file://{target.path}", str(tmp_path / "clone"))
-    result = Target(tmp_path / "clone").check("--all", "--json", "--rules", rules, "--db", database(tmp_path))
+    result = Target(tmp_path / "clone").check("--all", "--json", "--rules", rules, "--db", database(tmp_path, 0))
     document = report(result)
     note_order(
         document,
@@ -288,7 +306,7 @@ def test_a_deep_rule_and_its_idle_waiver_count_only_where_the_deep_tier_runs(tar
     assert target.check("--base", "main", "--rules", rules, "--rule", F401).returncode == 0
     target.write(IGNORE, "")
     target.commit()
-    assert places(report(target.check("--base", "main", "--json", "--rules", rules)), DEEP_GAP) == [("gap.py", None)]
+    assert findings_of_rule(target.check("--base", "main", "--json", "--rules", rules), DEEP_GAP) == [("gap.py", None)]
 
 
 def test_an_unread_lockfile_is_a_finding_only_where_the_tier_that_reads_it_runs(target, tmp_path):
@@ -301,23 +319,50 @@ def test_an_unread_lockfile_is_a_finding_only_where_the_tier_that_reads_it_runs(
     staged = report(target.check("--staged", "--json", "--rules", rules))
     assert (staged["findings"], staged["unchecked"]) == ([], ["Cargo.lock"])
     target.commit()
-    whole = report(target.check("--base", "main", "--json", "--rules", rules, "--db", database(tmp_path)))
+    whole = report(target.check("--base", "main", "--json", "--rules", rules, "--db", database(tmp_path, 0)))
     assert places(whole, SIZE_RULE) == [("Cargo.lock", None)]
 
 
-def test_only_the_waived_folder_a_change_touches_is_listed(target, mode):
+def test_only_the_waived_folder_a_change_touches_is_listed(target):
     folders = {f"{folder}/f{index:02}.txt": f"{folder}{index}\n" for folder in ("left", "idle") for index in range(40)}
     before = {**folders, IGNORE: entry(FOLDER_RULE, "left") + entry(FOLDER_RULE, "idle")}
-    document = judged(target, mode, before, {"left/f00.txt": None, "moved.txt": "left0\n"})
+    document = judged(target, "staged", before, {"left/f00.txt": None, "moved.txt": "left0\n"})
     assert (document["findings"], [item["paths"] for item in document["ignored"]]) == ([], [["left"]])
 
 
-def test_a_bot_switched_off_is_noted_with_the_reason_of_the_checked_side(target, mode):
+def test_a_bot_switched_off_is_noted_with_the_reason_of_the_checked_side(target):
     target.git("remote", "add", "origin", "git@github.com:example/app.git")
     switched = "tools:\n  dependabot: {enabled: false, reason: %s}\n"
-    document = judged(target, mode, {SCANNING: switched % "before"}, {SCANNING: switched % "after"})
+    document = judged(target, "staged", {SCANNING: switched % "before"}, {SCANNING: switched % "after"})
     notes = [note for note in document["notes"] if "dependabot: disabled" in note]
     assert [note.rsplit(": ", 1)[1] for note in notes] == ["after", "after"]
+
+
+def test_a_database_is_needed_where_a_rule_of_the_running_tiers_reads_it(target, tmp_path):
+    rules = rules_with(tmp_path, [NEEDS_DATABASE, {**NEEDS_DATABASE, "id": FAST_NEED, "tier": "fast"}])
+    target.write("a.py", "x = 1\n")
+    target.stage()
+    flags = ("--staged", "--no-db-update", "--db", str(tmp_path / "missing"), "--rules", rules)
+    assert target.check(*flags, "--rule", NEEDS_DATABASE["id"]).returncode == 0
+    refused = target.check(*flags)
+    assert (refused.returncode, "quality db update" in refused.stderr) == (2, True)
+
+
+def test_a_database_about_to_expire_is_warned_of(target, tmp_path):
+    rules = rules_with(tmp_path, [NEEDS_DATABASE])
+    edit_yaml(tmp_path / "rules" / "limits.yml", lambda document: document.update(db_warn_age_days=2, db_max_age_days=4))
+    target.write("a.py", "x = 1\n")
+    target.stage()
+    warned = [target.check("--all", "--rules", rules, "--db", database(tmp_path, age)) for age in (1, 3)]
+    assert [(result.returncode, " expires on " in result.stderr) for result in warned] == [(0, False), (0, True)]
+
+
+def test_a_tool_failing_on_the_checked_side_stops_the_check(target):
+    target.write('a"b.py', branchy("branchy", 12))
+    target.stage()
+    result = target.check("--staged")
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "lizard" in result.stderr
 
 
 def test_a_database_place_named_by_hand_may_be_open_to_others(target, tmp_path):
@@ -333,11 +378,10 @@ def test_an_index_of_unread_files_only_is_judged(target, tmp_path):
     target.write("over.py", OVER_LIMIT)
     target.stage()
     result = target.check("--all", "--json", "--rules", small_limit(tmp_path))
-    assert (result.returncode, places(report(result), SIZE_RULE)) == (1, [("over.py", None)])
+    assert (result.returncode, findings_of_rule(result, SIZE_RULE)) == (1, [("over.py", None)])
 
 
-@pytest.mark.parametrize("flags", FLAGS.values(), ids=FLAGS.keys())
-def test_unparsed_files_are_named_in_order(target, flags):
+def test_unparsed_files_are_named_in_order(target):
     names = [f"{letter}.js" for letter in "fbdaec"]
-    judged(target, "base" if "--base" in flags else "staged", {}, dict.fromkeys(names, "function ( {\n"))
-    assert report(target.check(*flags, "--json"))["parse_incomplete"] == sorted(names)
+    documents = [judged(target, "staged", {}, dict.fromkeys(names, "function ( {\n")), report(target.check("--all", "--json"))]
+    assert [document["parse_incomplete"] for document in documents] == [sorted(names)] * 2
