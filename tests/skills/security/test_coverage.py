@@ -53,7 +53,7 @@ class TestCoverage(support.SecurityCase):
         self.assertFalse(argv.exists())
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((found["files"], found["not_covered"]), (1, ["tpl.conf.j2"]))
-        self.medusa.write_text(support.FAKE.format(shebang="/usr/bin/env -S python -E"), encoding="utf-8")
+        self.install_medusa("/usr/bin/env -S python")
         result = self.scan(env=self.env)
         self.assertEqual((result.stdout, result.returncode), scored)
         self.assertTrue(argv.exists())

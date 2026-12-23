@@ -11,6 +11,7 @@ from quality.legal import index
 from quality.process import Completed
 from quality.ruledata import load
 from tests.unit.deep.support import DATA, NOW, RULES, bundle_at
+from tests.unit.stubs import install_stub
 
 
 def test_missing_bundle_names_the_update_command(tmp_path):
@@ -214,10 +215,7 @@ def test_failed_fetch_keeps_the_old_bundle(tmp_path):
     root = bundle_at(tmp_path / "db", NOW)
     before = db.tree_digest(root)
     shims = tmp_path / "shims"
-    shims.mkdir()
-    trivy = shims / "trivy"
-    trivy.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    trivy.chmod(0o755)
+    install_stub(shims, "trivy", "shell/tool.sh", {"exit": 1})
     with pytest.raises(QualityError, match="trivy could not fetch"):
         db.update(root, load(RULES), str(shims), {})
     assert db.tree_digest(root) == before
@@ -226,12 +224,9 @@ def test_failed_fetch_keeps_the_old_bundle(tmp_path):
 
 def test_fetch_trivy_loads_the_vulnerability_and_the_java_database(tmp_path):
     shims, work = tmp_path / "shims", tmp_path / "work"
-    shims.mkdir()
     work.mkdir()
     log = tmp_path / "calls.log"
-    trivy = shims / "trivy"
-    trivy.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n', encoding="utf-8")
-    trivy.chmod(0o755)
+    install_stub(shims, "trivy", "shell/tool.sh", {"log": log, "log_format": "args"})
     data = load(RULES)
     db.fetch_trivy(work, data, str(shims), {})
     calls = [line.split() for line in log.read_text(encoding="utf-8").splitlines()]
@@ -244,10 +239,8 @@ def test_fetch_trivy_loads_the_vulnerability_and_the_java_database(tmp_path):
 
 def test_failed_fetch_names_the_tail_of_trivy_stderr_without_credentials(tmp_path, monkeypatch):
     shims, work = tmp_path / "shims", tmp_path / "work"
-    shims.mkdir()
     work.mkdir()
-    (shims / "trivy").write_text("#!/bin/sh\n", encoding="utf-8")
-    (shims / "trivy").chmod(0o755)
+    install_stub(shims, "trivy", "shell/tool.sh", {})
     noise = [f"INFO\tline {number:02d}" for number in range(30)]
     fatal = [
         "FATAL\tFatal error\trun error: failed to download artifact from ghcr.io/aquasecurity/trivy-java-db:1:",

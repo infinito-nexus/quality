@@ -23,9 +23,9 @@ from tests.integration.support import (
     report,
     rules_with_enforcers,
     rules_without_pending,
-    write_shim,
 )
 from tests.service.support import load_launcher
+from tests.unit.stubs import install_stub
 
 
 def max_age_days() -> int:
@@ -116,7 +116,7 @@ def test_bundle_content_must_match_its_digest(target, tmp_path, linked, refusal)
 @pytest.mark.deep
 def test_hosted_scan_command_reads_the_bundle_it_names(target, tmp_path):
     note = open_bundle(TEST_DB, max_age_days(), datetime.now(timezone.utc)).note()
-    write_shim(tmp_path / "shims", "quality", 'exec "$PYTHON" -I -B -c "$LAUNCHER" "$@"')
+    install_stub(tmp_path / "shims", "quality", "shell/launcher.sh", {})
     target.write("a.py", "import os\n")
     target.commit()
     env = {

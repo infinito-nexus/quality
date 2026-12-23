@@ -324,13 +324,6 @@ def add_rules(directory: Path, rules: list) -> None:
     (directory / "fixture.yml").write_text(yaml.safe_dump(rules), encoding="utf-8")
 
 
-def write_shim(directory: Path, name: str, body: str) -> None:
-    directory.mkdir(exist_ok=True)
-    shim = directory / name
-    shim.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
-    shim.chmod(0o755)
-
-
 def path_with(directory: Path) -> str:
     return f"{directory}{os.pathsep}{os.environ['PATH']}"
 
