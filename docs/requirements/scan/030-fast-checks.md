@@ -50,12 +50,12 @@ flowchart TD
 - [x] Opening a bundle hashes each file once, side by side, and refuses a change of any of them (`tests/unit/speed/test_digest.py`).
 - [x] A licence lookup hashes no database, and a changed licence index is refused at the old and the new place (`tests/unit/deep/test_db.py`).
 - [x] scancode starts a pool only where two workers get enough files (`tests/unit/test_threads.py`, `tests/unit/deep/test_scancode.py`).
-- [ ] The old and the new code report the same on real commits of this repository, under `--staged`, `--base` and `--all`.
+- [x] The old and the new code report the same on real commits of this repository, under `--staged`, `--base` and `--all`.
 
 ### CI
 
 - [x] Every test of the integration suite is in exactly one shard (`tests/unit/speed/test_sharding.py`), and `tests.yml` starts every shard and suite (`tests/workflows/test_workflows.py`).
-- [ ] The tests of a pull request finish in about ten minutes.
+- [x] The tests of a pull request finish in about ten minutes.
 
 ### Docs
 
