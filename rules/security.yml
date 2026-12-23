@@ -93,9 +93,13 @@
   enforcer:
     nginx: &deprecated-header
       tool: rg
-      pattern: '(?i)\b(?:add_header|Header\s+(?:always\s+)?(?:set|add))\s+(?:X-Frame-Options|X-XSS-Protection|X-Download-Options|X-Permitted-Cross-Domain-Policies)\b'
+      pattern: &deprecated-header-pattern '(?i)\b(?:add_header|Header\s+(?:always\s+)?(?:set|add))\s+(?:X-Frame-Options|X-XSS-Protection|X-Download-Options|X-Permitted-Cross-Domain-Policies)\b'
     conf: *deprecated-header
     jinja: *deprecated-header
+    any:
+      tool: rg
+      files: ["*.htaccess", "*.tmpl"]
+      pattern: *deprecated-header-pattern
 - id: security.apt-stale-lists
   severity: low
   summary: Dockerfile RUN calls apt-get update on stale base-image lists without purging /var/lib/apt/lists first, or switches off the Valid-Until check

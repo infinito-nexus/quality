@@ -174,9 +174,13 @@ def test_deprecated_headers_are_found_only_in_header_directives(target):
     target.write("nginx.conf", "events {}\nhttp {\n  add_header X-Frame-Options DENY;\n  # X-XSS-Protection is gone\n}\n")
     target.write("site.conf.j2", "Header always set X-Download-Options noopen\nHeader set Referrer-Policy no-referrer\n")
     target.write("notes.py", "ADD = 'add_header X-Frame-Options DENY'\n")
+    target.write(".htaccess", "Header unset X-Frame-Options\nheader set X-Frame-Options DENY\n")
+    waiver = "# nocheck: security.deprecated-http-header -- the embedding client reads no policy"
+    target.write("held.conf", f"add_header X-Frame-Options DENY; {waiver}\n")
+    target.write("site.tmpl", "add_header X-Frame-Options DENY;\n")
     target.stage()
     found = findings_of_rule(target.check("--staged", "--json"), "security.deprecated-http-header")
-    assert found == [("nginx.conf", 3), ("site.conf.j2", 1)]
+    assert found == [(".htaccess", 2), ("nginx.conf", 3), ("site.conf.j2", 1), ("site.tmpl", 1)]
 
 
 def test_a_workflow_input_is_named_on_the_page_of_its_kind(target):

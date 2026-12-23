@@ -73,7 +73,7 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `integration/meta/workflows/test_dependabot_coverage.py` → `repo.bots.dependabot-coverage`.
 - [x] `integration/meta/workflows/test_security_coverage.py` → `repo.bots.codeql-languages`; workflow file and matrix path are settings.
 - [x] `lint/docker/dockerfile/apt/test_update_purge_lists.py` → `security.apt-stale-lists`.
-- [ ] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
+- [x] `lint/repository/network/test_no_deprecated_http_security_headers.py` → `security.deprecated-http-header`.
 
 ### Sub-wave 1b: workflows, compose, Dockerfile
 
