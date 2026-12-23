@@ -148,6 +148,7 @@ def test_registry_that_wants_a_login_gives_no_verdict(serve, answer: tuple):
     site = serve({MANIFEST: guarded("https://auth.test/token", FOUND), "auth.test/token?scope=repository%3Ateam%2Fapp%3Apull&service=registry.test": answer})
     with pytest.raises(Unanswered, match="401"):
         served(site, APP)
+    assert not any("Authorization" in headers for headers in site.headers)
 
 
 @pytest.mark.parametrize("status", [403, 429, 500, 503])
@@ -171,6 +172,7 @@ def test_endless_challenge_costs_no_time_and_gives_no_verdict(serve, challenge: 
     with pytest.raises(Unanswered, match="401"):
         served(site, APP)
     assert time.monotonic() - started < 3
+    assert not any("auth.test" in line for line in site.asked)
 
 
 def test_token_never_goes_to_a_registry_that_asked_for_none(serve):

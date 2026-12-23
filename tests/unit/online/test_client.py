@@ -73,8 +73,9 @@ def test_header_of_a_call_stays_with_its_host(serve):
     assert ["Authorization" in headers for headers in site.headers] == [True, True, False, False]
 
 
-def test_header_of_a_call_never_goes_over_plain_http(serve):
-    site = serve({"one.test/a": moved("http://one.test/b"), "one.test/b": FOUND})
+@pytest.mark.parametrize("host", ["one.test", "one.test:443"])
+def test_header_of_a_call_never_goes_over_plain_http(serve, host: str):
+    site = serve({"one.test/a": moved(f"http://{host}/b"), f"{host}/b": FOUND})
     client_to(site).follow(Call("GET", "https://one.test/a", {"Authorization": "Bearer word"}, 0))
     assert ["Authorization" in headers for headers in site.headers] == [True, False]
 

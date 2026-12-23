@@ -184,6 +184,7 @@ def test_body_over_the_size_limit_is_cut_and_one_below_it_is_read(serve):
     site = serve({"site.test/small": (200, {}, b"small"), "site.test/big": (200, {}, b"x" * (2 * LIMIT))})
     network = network_to(site, {})
     assert asked(network, Call("GET", "http://site.test/small", {}, 10), 5).body == b"small"
+    assert len(asked(network, Call("GET", "http://site.test/big", {}, 2 * LIMIT), 5).body) == 2 * LIMIT
     with pytest.raises(Unanswered, match="size limit"):
         asked(network, Call("GET", "http://site.test/big", {}, 10), 5)
 
