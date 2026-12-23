@@ -1,8 +1,8 @@
 import pytest
 import yaml
 
-from tests.integration.hardening.decisions.support import apply, judged, places
-from tests.integration.support import RULES, Target, report
+from tests.integration.hardening.decisions.support import judged, places
+from tests.integration.support import RULES
 
 COMMENT = "clean.comment"
 DECLARATION = ".quality/comments.yml"
@@ -18,23 +18,6 @@ STEP = "on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - na
 GAP_LINES = "".join(f"{line} // nocheck: {GAP} -- grammar gap\n" for line in ("export function run( {", "  go();", "}"))
 
 
-def staged(target: Target, files: dict, *args: str) -> dict:
-    """
-    Args:
-        target: Empty repository.
-        files: Files the staged change adds.
-        args: Further options of the check.
-
-    Returns:
-        The JSON report of `--staged`.
-    """
-    target.write("seed.py", "x = 1\n")
-    target.commit()
-    apply(target, files)
-    target.stage()
-    return report(target.check("--staged", "--json", *args))
-
-
 def applied(document: dict) -> list:
     return [(item["path"], item["line"]) for item in document["nocheck"]]
 
@@ -48,7 +31,7 @@ def test_a_nocheck_reaches_the_line_below_only_from_a_line_of_its_own(target):
         "page.html": f"<!-- nocheck: {STYLE} -- this block only -->{LONG_STYLE}{LONG_STYLE}",
         ".github/workflows/w.yml": f"{STEP}        # nocheck: {LOGIC} -- above\n        run: a | b  # nocheck: {LOGIC} -- own\n",
     }
-    document = staged(target, files)
+    document = judged(target, "staged", {}, files)
     assert places(document, EMBEDDED) == [("behind.sh", 3), ("other.sh", 3)]
     assert places(document, STYLE) == [("page.html", 2)]
     assert places(document, LOGIC) == []
@@ -64,7 +47,7 @@ def test_a_nocheck_counts_wherever_a_comment_starts(target):
         "quoted.sh": '#!/bin/bash\necho $1  # nocheck: coding.shell-lint -- prints "a"\n',
         "hidden.py": f"# coding: undefined\nimport os  # nocheck: {UNUSED_IMPORT} -- no reader decodes this\n",
     }
-    document = staged(target, files)
+    document = judged(target, "staged", {}, files)
     assert [(item["rule"], item["path"], item["line"]) for item in document["findings"]] == [
         (UNUSED, "bom.yml", 1),
         (UNUSED_IMPORT, "hidden.py", 2),
@@ -73,13 +56,13 @@ def test_a_nocheck_counts_wherever_a_comment_starts(target):
 
 
 def test_a_file_without_a_nocheck_is_judged_without_its_comments(target):
-    assert staged(target, {"a.py": "# coding: rot13\nx = 1\n"})["findings"] == []
+    assert judged(target, "staged", {}, {"a.py": "# coding: rot13\nx = 1\n"})["findings"] == []
 
 
 def test_a_nocheck_is_no_narration_only_when_it_names_a_rule_or_a_group(target):
     names = (UNUSED_IMPORT, "coding", "", "coding.no-such-rule")
     source = "".join(f"x = {index}\n# nocheck: {name} -- reason\n" for index, name in enumerate(names))
-    assert places(staged(target, {"a.py": f"{source}y = 1\n"}), COMMENT) == [("a.py", 6), ("a.py", 8)]
+    assert places(judged(target, "staged", {}, {"a.py": f"{source}y = 1\n"}), COMMENT) == [("a.py", 6), ("a.py", 8)]
 
 
 def test_a_nocheck_is_unused_only_where_no_other_run_can_need_it(target):
@@ -87,13 +70,13 @@ def test_a_nocheck_is_unused_only_where_no_other_run_can_need_it(target):
         "app.js": "f(); // nocheck: security.static-analysis -- deep\ng(); // nocheck: security -- a deep member\nh(); // nocheck: security.eval-exec -- ran\n",
         "deploy.sh.j2": "#!/bin/bash\necho a  # nocheck: coding.env-unquoted-words -- reads env templates only\n",
     }
-    document = staged(target, files, "--rules", str(RULES))
+    document = judged(target, "staged", {}, files, "--rules", str(RULES))
     assert places(document, UNUSED) == [("app.js", 3), ("deploy.sh.j2", 2)]
 
 
 def test_a_rule_selection_without_the_check_judges_no_nocheck(target):
     files = {"a.py": f"import os\nx = 1  # nocheck: {UNUSED_IMPORT} -- idle\n"}
-    document = staged(target, files, "--rule", UNUSED_IMPORT)
+    document = judged(target, "staged", {}, files, "--rule", UNUSED_IMPORT)
     assert [(item["rule"], item["line"]) for item in document["findings"]] == [(UNUSED_IMPORT, 1)]
 
 
@@ -102,7 +85,7 @@ def test_the_check_alone_judges_only_a_nocheck_no_rule_answers_to(target):
         "a.py": f"x = 1  # nocheck: coding.no-such-rule -- idle\ny = 2  # nocheck: {UNUSED_IMPORT} -- not run\n",
         "app.env.j2": "A={{ a }} # nocheck: coding.env-unquoted-words -- not run\n",
     }
-    document = staged(target, files, "--rule", UNUSED)
+    document = judged(target, "staged", {}, files, "--rule", UNUSED)
     assert places(document, UNUSED) == [("a.py", 1)]
 
 
@@ -131,7 +114,7 @@ def test_a_declared_directive_counts_only_in_its_place(target):
         ),
         "latin.py": "# coding: latin-1\n# nocheck: tail -- gr\N{LATIN SMALL LETTER U WITH DIAERESIS}n\nx = 1\n",
     }
-    document = staged(target, files)
+    document = judged(target, "staged", {}, files)
     assert places(document, UNUSED) == [("a.py", 3), ("a.py", 4), ("latin.py", 2)]
 
 
@@ -150,7 +133,7 @@ def test_a_declared_group_may_set_every_key(target):
         "a.js": "f(); /*own-mark*/\nf(); /* own-mark */\nf(); //own-mark\n/*own-mark*/\nf();\n",
         "deploy.sh.j2": "#!/bin/bash\necho {{ a }}\n",
     }
-    assert places(staged(target, files), COMMENT) == [("a.js", 2), ("a.js", 3), ("a.js", 4)]
+    assert places(judged(target, "staged", {}, files), COMMENT) == [("a.js", 2), ("a.js", 3), ("a.js", 4)]
 
 
 @pytest.mark.parametrize(

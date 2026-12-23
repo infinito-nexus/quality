@@ -7,7 +7,7 @@ from urllib.parse import quote
 import pytest
 
 from quality import __version__
-from quality.sarif import AUDIT_TOOL
+from quality.sarif import AUDIT_TOOL, INFORMATION_URI, SCHEMA
 from tests.integration.support import Target, edit_yaml, path_with, report, rules_copy
 from tests.unit.stubs import install_stub
 
@@ -59,7 +59,7 @@ def test_every_run_names_quality_its_version_and_the_rules_found_in_order(scanne
     document, sarif, runs = scanned
     drivers = [run["tool"]["driver"] for run in runs.values()]
     assert {driver["version"] for driver in drivers} == {__version__}
-    assert sarif["$schema"] and all(driver["informationUri"] for driver in drivers)
+    assert (sarif["$schema"], {driver["informationUri"] for driver in drivers}) == (SCHEMA, {INFORMATION_URI})
     summaries = {item["rule"]: item["summary"] for item in document["findings"]}
     assert {rule["id"]: rule["shortDescription"]["text"] for driver in drivers for rule in driver["rules"]} == summaries
     assert [rule["id"] for rule in runs["ruff"]["tool"]["driver"]["rules"]] == ["coding.unused-import", "security.eval-exec"]

@@ -105,7 +105,7 @@ def added_lines_first(head: list, found: list, added: dict) -> bool:
 
 
 @pytest.mark.parametrize(("held", "share"), [((0,), 0.3), ((0, 0, 1), 0.6)], ids=["new places only", "places with old findings"])
-def test_the_gate_reports_as_many_findings_as_the_rises_allow_and_added_lines_first(held, share):
+def test_the_gate_reports_as_many_findings_as_the_rises_allow_and_of_equal_ones_the_added(held, share):
     draw = random.Random(20261223)
     for _ in range(300):
         old, new, added = drawn(draw, held, share)

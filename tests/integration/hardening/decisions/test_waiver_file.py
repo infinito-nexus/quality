@@ -1,7 +1,13 @@
 import pytest
 
-from tests.integration.hardening.decisions.support import apply, judged, places
-from tests.integration.support import add_rules, report, rule_for, rules_copy
+from tests.integration.hardening.decisions.support import apply, entry, judged, places
+from tests.integration.support import (
+    add_rules,
+    findings_of_rule,
+    report,
+    rule_for,
+    rules_copy,
+)
 
 F401 = rule_for("F401")
 COMPLEXITY = "clean.complexity"
@@ -19,11 +25,6 @@ GAP_RULE = {
     "file_level": True,
     "enforcer": {"python": {"tool": "rg", "pattern": "FIXTUREGAP"}},
 }
-
-
-def entry(rule: str, *paths: str) -> str:
-    listed = f"  paths: [{', '.join(paths)}]\n" if paths else ""
-    return f"- rule: {rule}\n{listed}  reason: fixture\n"
 
 
 @pytest.mark.parametrize(
@@ -91,10 +92,10 @@ def test_a_gap_of_a_whole_file_is_waived_by_its_own_rule_and_literal_path_only(t
     target.commit()
     apply(target, {"gap.py": "FIXTUREGAP = 1\n", "whole.py": "x = 1\n", IGNORE: entry("coding", "gap.py")})
     target.stage()
-    assert places(report(target.check(*flags)), GAP) == [("gap.py", None)]
+    assert findings_of_rule(target.check(*flags), GAP) == [("gap.py", None)]
     target.write(IGNORE, entry("security", "gap.py"))
     target.stage()
-    assert places(report(target.check(*flags)), GAP) == []
+    assert findings_of_rule(target.check(*flags), GAP) == []
     target.write(IGNORE, entry(GAP, "gap.py", "whole.py"))
     target.stage()
     stale = target.check(*flags)
@@ -108,7 +109,8 @@ def test_an_entry_counts_as_stale_only_when_every_rule_it_names_ran(target):
     assert target.check("--all", "--rule", F401).returncode == 0
     target.write(IGNORE, entry(F401))
     target.stage()
-    assert target.check("--all", "--rule", F401).returncode == 2
+    stale = target.check("--all", "--rule", F401)
+    assert (stale.returncode, f"stale {IGNORE} entry" in stale.stderr) == (2, True)
 
 
 def test_tools_switched_off_are_listed_by_name_and_a_malformed_list_stops_the_check(target):

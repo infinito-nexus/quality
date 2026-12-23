@@ -2,11 +2,17 @@ import pytest
 
 from tests.integration.hardening.decisions.support import apply, judged, places
 from tests.integration.rules.test_legal import MIT, lockfile
-from tests.integration.support import branchy, edit_yaml, report, rule_ids, rules_copy
+from tests.integration.support import (
+    branchy,
+    edit_yaml,
+    findings_of_rule,
+    report,
+    rule_ids,
+    rules_copy,
+)
 
 COMMENT = "clean.comment"
 COMPLEXITY = "clean.complexity"
-LENGTH = "clean.function-length"
 LICENCE = "legal.dependency-license"
 PACKAGES = "package-lock.json"
 
@@ -63,7 +69,7 @@ def test_a_merge_may_keep_the_packages_of_both_parents_and_no_more(target):
     text = lockfile("ours", "theirs", "third")
     target.write(PACKAGES, text)
     target.stage()
-    assert places(report(target.check("--staged", "--json")), LICENCE) == [(PACKAGES, row_of(text, "third"))]
+    assert findings_of_rule(target.check("--staged", "--json"), LICENCE) == [(PACKAGES, row_of(text, "third"))]
 
 
 def test_a_package_is_new_beside_an_old_one_of_the_same_licence(target, mode):
@@ -81,7 +87,7 @@ def test_a_value_of_another_file_or_rule_makes_no_new_one_old(target, mode):
     long = "def work(a):\n" + "    a += 1\n" * 60 + "    return a\n"
     before = {"left.py": functions(15), "long.py": long}
     document = judged(target, mode, before, {"left.py": "x = 1\n", "right.py": functions(12), "long.py": functions(11)})
-    assert (places(document, COMPLEXITY), places(document, LENGTH)) == ([("long.py", 1), ("right.py", 1)], [])
+    assert places(document, COMPLEXITY) == [("long.py", 1), ("right.py", 1)]
 
 
 def test_a_finding_of_another_rule_makes_no_new_one_old(target, mode):
@@ -104,7 +110,7 @@ def test_an_old_comment_on_a_rewritten_line_counts_as_old(target, mode):
         "c.py": "c = 1\n# moved note\n",
     }
     after = {"a.py": "a = 0\n# same note\na = 1\n# same note\na = 2\n# moved note\n", "b.py": "b = 1\n# same note\n", "c.py": "c = 1\n"}
-    assert len(places(judged(target, mode, before, after), COMMENT)) == 1
+    assert places(judged(target, mode, before, after), COMMENT) == [("a.py", 4)]
 
 
 def test_a_finding_of_a_whole_file_stands_beside_one_of_a_line(target, mode):

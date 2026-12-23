@@ -2,11 +2,12 @@ import os
 
 import pytest
 
-from tests.integration.hardening.decisions.support import places
+from tests.integration.hard.support import BINARY_RULE, SECRET_RULE
 from tests.integration.support import (
     SECRET,
     SECRET_ENV_LINE,
     edit_yaml,
+    findings_of_rule,
     path_with,
     report,
     rule_for,
@@ -15,8 +16,6 @@ from tests.integration.support import (
 from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
-SECRET_RULE = "security.secret"
-BINARY_RULE = "security.binary-code"
 RAW = "ux.raw-value"
 CLONES = "clean.clones"
 BINARY = b"\x7fELF\x00\x01\x02\x03" * 64
@@ -149,7 +148,7 @@ def test_a_finding_counts_on_the_lines_the_change_adds(target, mode, tmp_path, b
     target.advance(mode)
     result = target.judge(mode, "--json", "--rules", str(rules), "--rule", RAW)
     last = len((OLD_RULE + PADDING).splitlines()) + 2
-    assert places(report(result), RAW) == [("added.css", 2), ("after.css", last), ("edited.css", last)]
+    assert findings_of_rule(result, RAW) == [("added.css", 2), ("after.css", last), ("edited.css", last)]
 
 
 def test_a_copy_added_to_a_waived_file_is_reported_at_its_other_half(target, tmp_path):
@@ -162,4 +161,4 @@ def test_a_copy_added_to_a_waived_file_is_reported_at_its_other_half(target, tmp
     target.advance("base")
     rules = rules_copy(tmp_path / "rules", True)
     result = target.judge("base", "--json", "--rules", str(rules), "--rule", CLONES)
-    assert places(report(result), CLONES) == [("known.js", 1)]
+    assert findings_of_rule(result, CLONES) == [("known.js", 1)]

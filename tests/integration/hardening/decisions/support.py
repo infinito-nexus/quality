@@ -14,13 +14,27 @@ def apply(target: Target, files: dict) -> None:
             target.write(path, text)
 
 
-def judged(target: Target, mode: str, before: dict, after: dict) -> dict:
+def entry(rule: str, *paths: str) -> str:
+    """
+    Args:
+        rule: A rule id or a group.
+        paths: Where the entry waives it, or nothing for everywhere.
+
+    Returns:
+        One entry of the ignore file.
+    """
+    listed = f"  paths: [{', '.join(paths)}]\n" if paths else ""
+    return f"- rule: {rule}\n{listed}  reason: fixture\n"
+
+
+def judged(target: Target, mode: str, before: dict, after: dict, *flags: str) -> dict:
     """
     Args:
         target: Empty repository.
         mode: `staged` or `base`.
         before: Files of the old side, as apply() reads them.
         after: What the change does to them, as apply() reads them.
+        flags: Further options of the check.
 
     Returns:
         The JSON report of that mode on the change.
@@ -30,7 +44,7 @@ def judged(target: Target, mode: str, before: dict, after: dict) -> dict:
     target.start_feature(mode)
     apply(target, after)
     target.advance(mode)
-    return report(target.judge(mode, "--json"))
+    return report(target.judge(mode, "--json", *flags))
 
 
 def places(document: dict, rule: str) -> list:
