@@ -1,7 +1,9 @@
 import ast
 from collections import Counter
 
+from quality.adapters.pinproofs import Frame, Proofs
 from quality.adapters.presenceflow import executed, write_targets
+from quality.adapters.pybindings import bindings
 from quality.adapters.pychecks import Analyzer
 from quality.adapters.pylabels import (
     DATA,
@@ -194,12 +196,14 @@ class Pinning(Analyzer):
     Args:
         program: Resolves calls, module constants and class attributes.
         setting: Scope, name taints and attribute taints of the test body.
-        literals: What local_literals() returns for the test.
+        function: The test.
     """
 
-    def __init__(self, program, setting: tuple, literals: dict):
+    def __init__(self, program, setting: tuple, function):
         super().__init__(program, *setting)
-        self.literals = literals
+        self.literals = local_literals(function)
+        self.proofs = Proofs(program)
+        self.frame = Frame(self.scope.module, (self.scope.module, self.scope.cls), bindings(function), {}, 0)
         self.written = {}
         self.users = {}
         self.pinning = False
@@ -297,12 +301,13 @@ class Pinning(Analyzer):
             written: The constant on the other side.
 
         Returns:
-            Whether the side holds data read from the repository. What a
-            program's main() returns is its exit status where the constant is
-            a number, and data otherwise.
+            Whether the side holds data read from the repository, and is not
+            what the test itself had a hand in. What a program's main()
+            returns is its exit status where the constant is a number, and
+            data otherwise.
         """
         found = self.taint(read)
-        return DATA in found and not (STATUS in found and numeric(self.value(written)))
+        return DATA in found and not (STATUS in found and numeric(self.value(written))) and not self.proofs.hold(read, self.frame)
 
     def known(self, node) -> bool:
         return self.resolved(node) is not None
@@ -374,7 +379,7 @@ class Pins(Tests):
             True where the test asserts that data read from a repository
             path equals a literal, a constant or a collection of them.
         """
-        analyzer = Pinning(self, self.setting(module, cls, function), local_literals(function))
+        analyzer = Pinning(self, self.setting(module, cls, function), function)
         analyzer.block(function.body)
         return analyzer.pinning
 
