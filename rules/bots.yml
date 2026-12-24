@@ -146,35 +146,14 @@ exports:
     interval: weekly
     grouped_update_types: [minor, patch]
     cooldown_days: 7
+    updates: version
     ecosystems:
-      - name: pip
-        updates: version
-        manifests: ["requirements*.txt", pyproject.toml, setup.py, setup.cfg, Pipfile]
-      - name: npm
-        updates: version
-        manifests: [package.json]
-      - name: composer
-        updates: version
-        manifests: [composer.json]
-      - name: gomod
-        updates: version
-        manifests: [go.mod]
-      - name: cargo
-        updates: version
-        manifests: [Cargo.toml]
-      - name: bundler
-        updates: version
-        manifests: [Gemfile]
-      - name: github-actions
-        updates: version
-        manifests: [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+      github-actions:
         directories: ["/"]
-      - name: docker
-        updates: version
-        manifests: [Dockerfile, "*.Dockerfile", Containerfile]
+      docker:
         directories: ["**/*"]
-      - name: docker-compose
-        updates: version
-        manifests: [compose.yml, compose.yaml, docker-compose.yml, docker-compose.yaml]
+      docker-compose:
         directories: ["**/*"]
         exclude: ["*.j2", "**/*.j2"]
+      devcontainers:
+        directories: ["/"]

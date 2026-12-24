@@ -7,7 +7,9 @@ import yaml
 from quality import QualityError
 from quality.bots.catalogue import load_catalogue
 from quality.bots.export import drifted, execute_export, render
+from quality.ruledata import load
 from tests.unit.bots.support import RULES, catalogue, synthetic_rules
+from tests.unit.delivery.support import rows
 
 QUALITY_PATHS = [
     ".github/workflows/quality.yml",
@@ -21,6 +23,67 @@ QUALITY_PATHS = [
     "src/quality/cli.py",
 ]
 ROOT = Path(__file__).resolve().parents[3]
+COVERAGE = "repo.bots.dependabot-coverage"
+CONFIG = ".github/dependabot.yml"
+
+
+def samples() -> list:
+    """
+    Returns:
+        (ecosystem, path) per manifest pattern the coverage rule knows.
+    """
+    rule = next(rule for rule in load(RULES).rules if rule.id == COVERAGE)
+    patterns = rule.enforcer["any"]["ecosystems"].items()
+    return [(name, one.lstrip("/").replace("*", "x")) for name, listed in patterns for one in listed if not one.startswith("!")]
+
+
+def updates_for(paths: list) -> dict:
+    updates = yaml.safe_load(render(catalogue(), "dependabot", paths)[1])["updates"]
+    return {entry["package-ecosystem"]: entry["directories"] for entry in updates}
+
+
+@pytest.mark.parametrize(("ecosystem", "path"), samples())
+def test_the_export_leaves_no_manifest_of_the_coverage_rule_without_an_update(tmp_path, ecosystem, path):
+    assert ecosystem in updates_for([path])
+    files = {CONFIG: render(catalogue(), "dependabot", [path])[1], path: "a\n"}
+    assert rows(tmp_path, COVERAGE, files, list(files)) == []
+
+
+@pytest.mark.parametrize(
+    ("paths", "expected"),
+    [
+        (["README.md", "src/a.py"], {}),
+        (["node_modules/a/package.json", "Dockerfile.j2", "Dockerfile.dockerignore", ".cache/go.mod"], {}),
+        (["pyproject.toml", "uv.lock", "web/requirements.txt"], {"pip": ["/web"], "uv": ["/"]}),
+        (["package.json", "bun.lock"], {"bun": ["/"]}),
+        (["pyproject.toml", "uv.lock", "packages/a/pyproject.toml"], {"uv": ["/"]}),
+        (["web/package.json", "web/bun.lock", "web/app/package.json", "package.json"], {"npm": ["/"], "bun": ["/web"]}),
+        (["package.json", "bun.lockb"], {"npm": ["/"]}),
+        (["infra/a/main.tf", "infra/b/main.tf"], {"terraform": ["/infra/a", "/infra/b"]}),
+        ([".devcontainer/api/devcontainer.json"], {"devcontainers": ["/"]}),
+    ],
+    ids=["no-manifest", "skipped", "uv-beside-pip", "bun-beside-npm", "uv-workspace", "bun-workspace", "bun-binary-lock", "folders", "devcontainers"],
+)
+def test_the_export_names_one_package_manager_per_folder(paths, expected):
+    assert updates_for(paths) == expected
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "message"),
+    [
+        ("      github-actions:\n", "      github-action:\n", "github-action is no ecosystem of repo.bots.dependabot-coverage"),
+        ("      github-actions:\n        updates: version\n        directories", "      - name: github-actions\n        directories", "ecosystems must map"),
+    ],
+    ids=["unknown", "list"],
+)
+def test_settings_for_an_ecosystem_the_coverage_rule_does_not_know_are_refused(tmp_path, before, after, message):
+    rules = synthetic_rules(tmp_path)
+    bots = rules / "bots.yml"
+    text = bots.read_text(encoding="utf-8")
+    assert before in text
+    bots.write_text(text.replace(before, after), encoding="utf-8")
+    with pytest.raises(QualityError, match=message):
+        render(load_catalogue(rules), "update-config", ["go.mod"])
 
 
 def test_dependabot_export_reproduces_the_committed_file_of_the_quality_repository():

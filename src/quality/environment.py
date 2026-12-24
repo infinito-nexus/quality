@@ -46,7 +46,7 @@ def tool_environment(path_value: str, home: Path, bundle: db.Bundle | None) -> d
     """
     Args:
         path_value: Validated PATH.
-        home: Scratch directory every tool gets as HOME and cache.
+        home: Scratch directory every tool gets as HOME, cache and folder of scancode's temporary files.
         bundle: Vulnerability database of the deep tier, or None.
 
     Returns:
@@ -58,6 +58,7 @@ def tool_environment(path_value: str, home: Path, bundle: db.Bundle | None) -> d
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home),
         "XDG_CACHE_HOME": str(home),
+        "SCANCODE_TEMP": str(home),
         "LC_ALL": "C.UTF-8",
         "PYTHONSAFEPATH": "1",
         "PYTHONDONTWRITEBYTECODE": "1",

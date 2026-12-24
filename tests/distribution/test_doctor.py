@@ -7,8 +7,9 @@ import pytest
 
 from quality.db import tree_digest, write_manifest
 from quality.doctor import diagnose
-from tests.distribution.support import ROOT, built, needs_nix
+from tests.distribution.support import ROOT, built
 from tests.integration.support import bundled_tools, quality, tools
+from tests.unit.needs import needs_flake
 from tests.unit.stubs import install_stub
 
 VERSION = "1.2.3"
@@ -132,7 +133,7 @@ def test_doctor_without_path_names_every_tool_missing(setup):
     assert lines[0].startswith("quality ")
 
 
-@needs_nix
+@needs_flake
 def test_built_doctor_runs_under_env_i(tmp_path):
     quality = built("default") / "bin" / "quality"
     bundle = fresh_bundle(tmp_path / "db")

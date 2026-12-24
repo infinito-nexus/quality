@@ -12,6 +12,11 @@ FIXTURES = {
         '        SELECT id FROM orders ORDER BY id DESC"#).fetch_all(pool).await;\n'
         '    conn.execute("DELETE FROM orders").await;\n'
         '    client.query("UPDATE orders SET paid = true", &[]).await;\n'
+        "    sqlx::query(\n"
+        '        "INSERT INTO orders (id, item)\n'
+        '         VALUES ($1, $2)",\n'
+        "    )\n"
+        "    .bind(1);\n"
         "}\n"
         "async fn clean(pool: &PgPool) {\n"
         '    sqlx::query_file!("queries/insert_order.sql", 1).execute(pool).await;\n'
@@ -126,7 +131,7 @@ FIXTURES = {
     "queries/insert_order.sql": "INSERT INTO orders (id) VALUES ($1);\n",
 }
 HITS = {
-    "lib.rs": [2, 3, 4, 5, 8, 9],
+    "lib.rs": [2, 3, 4, 5, 8, 9, 10],
     "app.py": [3, 4, 7, 8, 9],
     "db.js": [1, 2, 4, 5],
     "db.ts": [1],

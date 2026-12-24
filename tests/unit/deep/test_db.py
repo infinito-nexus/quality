@@ -123,6 +123,7 @@ def fake_fetch(work: Path, *_args) -> None:
     (work / db.OSV_DIR).mkdir(exist_ok=True)
 
 
+@pytest.mark.needs("a user bound by file modes")
 def test_update_stages_beside_the_bundle_inside_a_read_only_tree(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "fetch_trivy", fake_fetch)
     monkeypatch.setattr(db, "fetch_osv", fake_fetch)
@@ -338,7 +339,7 @@ def test_scan_environment_has_no_network_and_no_semgrep_metrics(tmp_path):
     assert env["SEMGREP_ENABLE_VERSION_CHECK"] == "0"
     assert env["SEMGREP_SEND_METRICS"] == "off"
     assert env["EIO_BACKEND"] == "posix"
-    assert env["HOME"] == str(tmp_path / "home")
+    assert env["HOME"] == env["SCANCODE_TEMP"] == str(tmp_path / "home")
     assert env["OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY"] == str(tmp_path / db.OSV_DIR)
     assert "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY" not in tool_environment("/bin", tmp_path, None)
 

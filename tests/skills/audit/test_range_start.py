@@ -11,6 +11,16 @@ def test_the_range_starts_at_the_newest_release_tag(target):
     assert plan["profile"] == "quick"
 
 
+def test_the_newest_release_is_the_highest_version_and_not_the_last_name(target):
+    for name in ("v1.9.0", "v1.10.0"):
+        target.commit({"app.py": f"print('{name}')\n"})
+        target.release(name)
+    target.commit({"lib.py": "x = 1\n"})
+    plan = json.loads(target.prepare().stdout)
+    assert plan["range"] == f"{target.git('rev-parse', 'refs/tags/v1.10.0^{commit}').strip()}..HEAD"
+    assert plan["files"] == ["lib.py"]
+
+
 def test_a_release_tag_whose_message_is_not_utf8_still_starts_the_range(target):
     target.commit({"app.py": "print(2)\n"})
     message = target.repo.parent / "message"

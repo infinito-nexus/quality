@@ -194,9 +194,10 @@ def test_the_notes_of_a_change_keep_their_order(target, mode, tmp_path):
     apply(target, {"requirements.txt": "some-lib==1.0\n", "tests/data/site.conf": STATIC, IGNORE: entry(F401, "ab.py")})
     target.advance(mode)
     document = report(target.judge(mode, "--json", "--rules", rules, "--db", database(tmp_path, 0)))
-    first = ["not checked: fixture.soon needs soon"]
+    first = ["not checked: fixture.soon needs soon", "not_covered: fixture.known: runs only with --base or --all"]
     if mode == "base":
-        first = ["vulnerability database: ", "audit: .qualityignore.yml added", *first, "not checked: fixture.later needs later"]
+        later = [*first[:1], "not checked: fixture.later needs later"]
+        first = ["vulnerability database: ", "audit: .qualityignore.yml added", *later]
     note_order(
         document,
         *first,

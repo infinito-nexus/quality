@@ -16,6 +16,7 @@ from tests.integration.support import (
     rules_copy,
     rules_with_enforcers,
 )
+from tests.unit.needs import demand
 from tests.unit.stubs import install_stub
 
 SECRET_RULE = "security.secret"
@@ -39,9 +40,10 @@ def test_vuln_offline(target, tmp_path, enforcer, tool, line):
     assert result.returncode == 1, result.stderr
     assert findings_of(result, VULNERABLE) == [("requirements.txt", line)]
     assert f"tool {tool}:" in result.stderr
-    assert not os.access(TEST_DB, os.W_OK)
     other = {"trivy": "osv-scanner", "osv-scanner": "trivy"}[tool]
     assert f"tool {other}:" not in result.stderr
+    demand("a user bound by file modes")
+    assert not os.access(TEST_DB, os.W_OK)
 
 
 def poetry_lock(*packages: tuple) -> str:
@@ -305,6 +307,7 @@ def test_a_lockfile_osv_scanner_does_not_confirm_is_a_partial_scan(target):
     ],
     ids=["its-own-line", "its-include-line"],
 )
+@pytest.mark.needs("osv-scanner")
 def test_a_lockfile_osv_scanner_neither_confirms_nor_names_is_a_partial_scan(target, tmp_path, files, silent):
     shims = tmp_path / "shims"
     real = shutil.which("osv-scanner")

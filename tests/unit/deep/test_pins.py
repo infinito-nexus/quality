@@ -1,9 +1,14 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from quality import QualityError
 from quality.declared.pins import Pin, discover
 from tests.unit.deep.support import snapshot_of
 
+SERVICE = Path(__file__).resolve().parents[3] / "service"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 PINS_FILE = ".quality/pins.yml"
 SERVICES = "roles/app/meta/services.yml"
 DOCKERFILE = (
@@ -246,3 +251,25 @@ def test_the_waiver_also_marks_builtin_pins(tmp_path):
 def test_a_malformed_pins_file_is_refused(tmp_path, text):
     with pytest.raises(QualityError, match=r"^\.quality/pins\.yml"):
         pins_of(tmp_path, {PINS_FILE: text, "Dockerfile": "FROM alpine:3.20\n"})
+
+
+def service_pins(root) -> list:
+    paths = [*SERVICE.glob("*/Dockerfile"), SERVICE / "compose.yml"]
+    return pins_of(root, {path.relative_to(SERVICE).as_posix(): path.read_text(encoding="utf-8") for path in paths})
+
+
+def unpinned(pins: list) -> list:
+    return [pin for pin in pins if pin.version is None or DIGEST.fullmatch(pin.digest or "") is None]
+
+
+def test_a_service_dockerfile_names_each_base_image_once_by_tag_and_digest(tmp_path):
+    pins = [pin for pin in service_pins(tmp_path) if pin.origin == "dockerfile"]
+    assert {SERVICE / pin.path for pin in pins} == set(SERVICE.glob("*/Dockerfile"))
+    assert unpinned(pins) == []
+    assert len({(pin.path, pin.name) for pin in pins}) == len(pins)
+
+
+def test_the_dev_stack_names_a_base_image_by_tag_and_digest_too(tmp_path):
+    pins = service_pins(tmp_path)
+    base_images = {pin.name for pin in pins if pin.origin == "dockerfile"}
+    assert unpinned([pin for pin in pins if pin.origin == "compose" and pin.name in base_images]) == []

@@ -1,15 +1,21 @@
+import bisect
+import functools
 import posixpath
 import re
 
 import yaml
 
-from quality.gate import code_hit
+from quality.gate import code_hit, row_hits
 from quality.ruledata import require
 from quality.uniqueyaml import document
+from quality.yamltree import below
 
 FOLDER = ".github/workflows/"
 LOCAL_PREFIX = "./.github/workflows/"
 ALWAYS = re.compile(r"\balways\(\s*\)")
+STATUS_CHECK = re.compile(r"\b(?:always|cancelled|failure|success)\s*\(", re.IGNORECASE)
+FORK_HEAD = re.compile(r"\n|(?P<trigger>\bpull_request_target\b)|(?P<head>\bgithub\.event\.pull_request\.head\.(?:sha|ref)\b)")
+SOFT = "continue-on-error"
 
 
 def entries(node) -> dict:
@@ -129,4 +135,138 @@ def cancel_always(item, snapshot) -> list:
     return hits
 
 
-BUILTINS = {"workflow-cancel-always": cancel_always}
+def refuses(job: dict) -> bool:
+    """
+    Args:
+        job: Entries of a gate.
+
+    Returns:
+        Whether a red step of it stops the jobs that need it: it has steps,
+        and neither it nor one of them sets continue-on-error to anything
+        but false. A step is read once, however many aliases it has.
+    """
+    listed = job.get("steps")
+    steps = [entries(step) for step in set(listed.value)] if isinstance(listed, yaml.SequenceNode) else []
+    soft = [part[SOFT] for part in (job, *steps) if SOFT in part]
+    return bool(steps) and all(text_of(node).lower() == "false" for node in soft)
+
+
+def scalars_of(nodes) -> dict:
+    """
+    Args:
+        nodes: YAML nodes.
+
+    Returns:
+        Start to end offset of every scalar they hold, aliases included.
+        Each node is visited once.
+    """
+    pending = list(nodes)
+    seen, found = set(), {}
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        if isinstance(node, yaml.ScalarNode):
+            found[node.start_mark.index] = node.end_mark.index
+        else:
+            pending += below(node)
+    return found
+
+
+def gated_jobs(listed: yaml.MappingNode, jobs: dict, gates: list) -> set:
+    """
+    Args:
+        listed: The `jobs:` mapping of a workflow.
+        jobs: The jobs_of() that workflow.
+        gates: Ids of the jobs that refuse the code of an untrusted fork.
+
+    Returns:
+        The nodes of the jobs that run only after a green gate: they need
+        one that refuses(), and their `if:` asks for no status itself, which
+        would replace the check for the needed jobs. Each `needs:` and `if:`
+        is read once, however many jobs share it.
+    """
+    strict = {gate for gate in gates if gate in jobs and refuses(jobs[gate])}
+
+    @functools.cache
+    def guarded(needs) -> bool:
+        return any(text_of(node) in strict for node in (needs.value if isinstance(needs, yaml.SequenceNode) else [needs]))
+
+    @functools.cache
+    def asks(condition) -> bool:
+        return STATUS_CHECK.search(text_of(condition)) is not None
+
+    read = {node: entries(node) for node in {node for _, node in listed.value}}
+    return {node for node, job in read.items() if guarded(job.get("needs")) and not asks(job.get("if"))}
+
+
+def gated_spans(data: bytes, gates: list) -> list:
+    """
+    Args:
+        data: Content of a workflow.
+        gates: As for gated_jobs().
+
+    Returns:
+        (start, end) offsets of each scalar the workflow holds only in jobs
+        behind a gate, sorted; none overlap. One that another job or a key
+        beside `jobs:` shares through an alias is none of them.
+    """
+    root = composed(data)
+    listed = entries(root).get("jobs")
+    if not isinstance(listed, yaml.MappingNode):
+        return []
+    gated = gated_jobs(listed, jobs_of(root), gates)
+    others = [node for _, node in listed.value if node not in gated] + [node for _, node in root.value if node is not listed]
+    free = scalars_of(others)
+    return sorted((start, end) for start, end in scalars_of(gated).items() if start not in free)
+
+
+def fork_heads(data: bytes, gates: list) -> list:
+    """
+    Args:
+        data: Content of a workflow.
+        gates: As for gated_jobs().
+
+    Returns:
+        The line of the first use of the fork's head behind each mention of
+        pull_request_target, without those in gated_spans().
+    """
+    spans = gated_spans(data, gates)
+    rows, line, armed = [], 1, False
+    for match in FORK_HEAD.finditer(data.decode("utf-8", "replace")):
+        if match["trigger"]:
+            armed = True
+        elif not match["head"]:
+            line += 1
+        elif armed and not inside(spans, match):
+            rows.append(line)
+            armed = False
+    return rows
+
+
+def inside(spans: list, match) -> bool:
+    place = bisect.bisect_right(spans, match.start(), key=lambda span: span[0]) - 1
+    return place >= 0 and match.end() <= spans[place][1]
+
+
+def fork_checkouts(item, snapshot) -> list:
+    """
+    Args:
+        item: Bound rule whose `gates` setting lists the ids of the jobs
+            that refuse the code of an untrusted fork.
+        snapshot: Snapshot holding the workflows.
+
+    Returns:
+        One finding per line of fork_heads().
+    """
+    gates = require(item.binding.settings, "gates", f"enforcer of {item.binding.rule.id}")
+
+    def rows(path: str) -> list:
+        data = snapshot.text(path)
+        return [] if data is None else fork_heads(data, gates)
+
+    return row_hits(item, snapshot, rows)
+
+
+BUILTINS = {"workflow-cancel-always": cancel_always, "workflow-fork-checkout": fork_checkouts}

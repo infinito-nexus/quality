@@ -1,7 +1,5 @@
 import json
-import os
 import re
-import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +18,7 @@ from tests.integration.support import (
     rule_for,
     rules_with_enforcers,
 )
+from tests.unit.needs import demand, demand_variable, lacking
 
 BINARY_VARIABLE = "QUALITY_E2E_BINARY"
 IMAGE_VARIABLE = "QUALITY_E2E_IMAGE"
@@ -36,9 +35,7 @@ UMASK = 0o022
 
 
 def built(variable: str) -> str:
-    if variable not in os.environ:
-        pytest.skip(f"{variable} names no output of the flake: make test-e2e builds packages.default and packages.image and sets it")
-    path = os.environ[variable]
+    path = demand_variable(variable, "`make test-e2e` builds that output of the flake and names it")
     assert Path(path).exists(), f"{variable} names {path}, which does not exist"
     return path
 
@@ -51,10 +48,7 @@ def binary():
 @pytest.fixture(scope="module")
 def image():
     archive = built(IMAGE_VARIABLE)
-    if shutil.which("docker") is None:
-        pytest.fail("docker is not on PATH, so the image cannot run")
-    if subprocess.run(["docker", "info"], capture_output=True, check=False).returncode != 0:
-        pytest.fail("the docker daemon does not answer, so the image cannot run")
+    demand("docker")
     result = subprocess.run(["docker", "load", "--input", archive], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     loaded = LOADED.search(result.stdout)
@@ -64,9 +58,7 @@ def image():
 
 @pytest.fixture(scope="module")
 def runtime():
-    if not os.environ.get(RUNTIME_VARIABLE):
-        pytest.fail(f"{RUNTIME_VARIABLE} is required: the docker runtime the image runs under, core's SANDBOX_RUNTIME on a sandbox host")
-    return os.environ[RUNTIME_VARIABLE]
+    return demand_variable(RUNTIME_VARIABLE, "it names the docker runtime the image runs under, core's SANDBOX_RUNTIME on a sandbox host")
 
 
 @pytest.fixture(scope="module")
@@ -75,16 +67,13 @@ def bundle():
     try:
         opened = open_bundle(TEST_DB, limit, datetime.now(timezone.utc))
     except QualityError as error:
-        pytest.fail(f"needs the shared test bundle, which make test-integration fetches: {error}")
+        lacking("the shared test bundle", f"`make test-integration` fetches it: {error}")
     opened.handle.close()
     return opened
 
 
 def source(name: str) -> str:
-    variable = REPOSITORIES[name]
-    if variable not in os.environ:
-        pytest.fail(f"{variable} is required: path or URL of the {name} repository that make test-e2e clones")
-    return os.environ[variable]
+    return demand_variable(REPOSITORIES[name], f"it is the path or URL of the {name} repository that `make test-e2e` clones")
 
 
 def git(cwd: Path, *args: str) -> str:

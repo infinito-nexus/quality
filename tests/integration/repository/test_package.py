@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import pytest
 import yaml
 
-from tests.distribution.support import SYSTEM, copy_of, needs_nix, nix_eval
+from tests.distribution.support import SYSTEM, copy_of, nix_eval
 from tests.integration.support import (
     DEEP_TOOLS,
     ROOT,
@@ -25,6 +25,7 @@ from tests.integration.support import (
     pending_tools,
     report,
 )
+from tests.unit.needs import demand_blamed, lacking, needs_flake
 
 SERVICE_PATHS = ("service/web/", "ansible/roles/web-app-cst-quality-check/")
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -174,7 +175,7 @@ def test_package_excludes_service(wheel):
     assert leaked == []
 
 
-@needs_nix
+@needs_flake
 def test_package_excludes_service_from_image(tmp_path):
     attribute = f"packages.{SYSTEM}.image.drvPath"
     image = nix_eval(ROOT, attribute)
@@ -216,6 +217,7 @@ def test_wheel_runs_from_its_packaged_rules(wheel, target, tmp_path):
         text=True,
         check=False,
     )
+    demand_blamed(result.returncode, result.stderr, os.environ["PATH"])
     assert result.returncode == 1, result.stderr
     assert "coding.unused-import" in result.stdout
     assert "security.static-analysis" in result.stdout
@@ -225,7 +227,7 @@ def test_wheel_runs_from_its_packaged_rules(wheel, target, tmp_path):
 def test_all_on_this_repository(target):
     pending = pending_tools()
     if pending:
-        pytest.skip(f"pending rules need {', '.join(pending)}: phase C adds their adapters")
+        lacking("an adapter for every rule", f"pending rules still wait for {', '.join(pending)}")
     copy_of_this_repository(target.path)
     target.commit()
     assert target.check("--all").returncode == 0

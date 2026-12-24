@@ -1,6 +1,5 @@
 import html
 import json
-import os
 import re
 import secrets
 import time
@@ -22,6 +21,7 @@ from tests.e2e.support import (
     role_meta,
 )
 from tests.service.support import load_launcher
+from tests.unit.needs import FREE_HOUR, LIVE_STACK, demand_variable, lacking
 
 MEMBER_VARIABLE = "QUALITY_LIVE_MEMBER"
 MEMBER_PASSWORD_VARIABLE = "QUALITY_LIVE_MEMBER_PASSWORD_FILE"
@@ -39,19 +39,15 @@ ACTION = re.compile(r'\baction="([^"]+)"')
 
 @pytest.fixture(scope="module")
 def stack():
-    if CORE_VARIABLE not in os.environ:
-        pytest.skip(f"{CORE_VARIABLE} names no core checkout, so no stack of make verify-compose is at hand")
-    core = Core(Path(os.environ[CORE_VARIABLE]))
+    core = Core(Path(demand_variable(CORE_VARIABLE, "`make test-live` names the core checkout whose stack `make verify-compose` deployed")))
     probe = core.make("compose-exec", cmd=command("docker", "inspect", WEB))
     if probe.returncode != 0:
-        pytest.skip(f"core's stack runs no {WEB}: make verify-compose {CORE_VARIABLE}={core.directory} deploys it")
+        lacking(LIVE_STACK, f"core runs no {WEB}, `make verify-compose {CORE_VARIABLE}={core.directory}` deploys it")
     return Stack(core, json.loads(probe.stdout)[0])
 
 
 def required(variable: str) -> str:
-    if variable not in os.environ:
-        pytest.fail(f"{variable} is required: the account of the member group that test_add_to_existing_realm logs in as")
-    return os.environ[variable]
+    return demand_variable(variable, "it stands for the account of the member group that test_add_to_existing_realm logs in as")
 
 
 def hour() -> int:
@@ -193,9 +189,9 @@ def test_forwarded_for_ignored(stack):
     spoofed = [client.submit(TEXT_JOB, *header).status for header in [*headers, headers[0] + headers[1]]]
     control = Client(stack).submit(TEXT_JOB).status
     if hour() != started:
-        pytest.skip("the hour turned during the test, which empties every rate limit bucket")
+        lacking(FREE_HOUR, "the hour turned during the test, which empties every rate limit bucket")
     if control == 429:
-        pytest.skip("the anonymous hourly total or queue cap is reached, so no bucket can be told apart; rerun after the hour")
+        lacking(FREE_HOUR, "the anonymous hourly total or queue cap is reached, so no bucket can be told apart; rerun after the hour")
     assert codes == [303] * limit + [429]
     assert spoofed == [429, 429, 429]
 
@@ -205,7 +201,7 @@ def test_no_address_on_disk(stack):
     responses = exhaust(client, stack.config["rate_limits"]["anonymous_per_ip_hour"])
     ids = [report_id(response.location) for response in responses if response.status == 303]
     if not ids:
-        pytest.skip("the anonymous hourly total or queue cap is reached, so no submission created a report link")
+        lacking(FREE_HOUR, "the anonymous hourly total or queue cap is reached, so no submission created a report link")
     assert responses[-1].status == 429
     report = f"{stack.url}/r/{ids[0]}"
     assert client.abort(report, "--request", "GET", "--data-binary", "@-", "--limit-rate", "1K", "--max-time", "3", stdin=bytes(SLOW_BODY_BYTES)) != 0
@@ -249,7 +245,7 @@ def log_in(client: Client, jar: str, user: str, password: str) -> None:
 
 def test_add_to_existing_realm(stack):
     if stack.config["oidc"] is None:
-        pytest.skip("the deployed variant runs without SSO, so it has no realm; deploy variant 0")
+        lacking(LIVE_STACK, "the deployed variant runs without SSO, so it has no realm; deploy variant 0")
     user = required(MEMBER_VARIABLE)
     password = Path(required(MEMBER_PASSWORD_VARIABLE)).read_text(encoding="utf-8").strip()
     client = Client(stack)

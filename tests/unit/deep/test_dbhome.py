@@ -81,6 +81,7 @@ def test_read_only_legacy_bundle_is_copied_without_leaving_staging_behind(tmp_pa
     writable(old, None)
 
 
+@pytest.mark.needs("a user bound by file modes")
 def test_unwritable_state_directory_leaves_the_bundle_missing_without_crashing(tmp_path):
     cache = tmp_path / "cache"
     bundle_at(cache / "quality" / "db", NOW)

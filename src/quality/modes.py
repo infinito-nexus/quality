@@ -32,7 +32,12 @@ from quality.history import finding_key, history_hits
 from quality.ignorefile import audit_lines, refuse_stale, stale_names
 from quality.legal import index, registry
 from quality.legal.checks import split_unchecked, unchecked_notes
-from quality.optout import checked_entries, not_covered_notes, switch_off
+from quality.optout import (
+    checked_entries,
+    not_covered_notes,
+    switch_off,
+    tier_notes,
+)
 from quality.repo import Repo
 from quality.report import (
     Outcome,
@@ -70,10 +75,12 @@ from quality.waivers import (
 )
 
 FAST = "fast"
+DEEP = "deep"
 FAST_TIER = (FAST,)
-ALL_TIERS = (FAST, "deep")
+ALL_TIERS = (FAST, DEEP)
 COVERAGE = "coverage"
 MODE_TIERS = {"staged": FAST_TIER, "base": ALL_TIERS, "all": ALL_TIERS, COVERAGE: ()}
+DEEP_MODES = tuple(mode for mode, tiers in MODE_TIERS.items() if DEEP in tiers)
 LAZY_MODES = ("staged",)
 HEAD_ONLY_NOTE = "HEAD only: history not scanned"
 
@@ -434,7 +441,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     repo = session.repo
     first_parent = repo.head() or repo.empty_tree()
     changes = repo.staged_changes(first_parent)
-    notes = session.pending_notes(FAST_TIER)
+    notes = session.pending_notes(FAST_TIER) + tier_notes(session.data, DEEP, DEEP_MODES)
     if not changes:
         return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None, frozenset())
     head = session.checked_side(repo.index_entries())

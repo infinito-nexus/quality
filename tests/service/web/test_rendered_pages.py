@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 
@@ -49,3 +50,25 @@ def test_only_an_older_tree_may_lack_a_page(tmp_path):
     assert [path.name for path in (tmp_path / "older").glob("*.html")] == ["missing.html"]
     with pytest.raises(SystemExit):
         pages.write_pages(app, tmp_path / "now", False)
+
+
+@pytest.mark.needs("make")
+def test_the_older_state_is_unpacked_with_its_own_texts(tmp_path):
+    def run(*argv):
+        return subprocess.run(argv, cwd=repository, capture_output=True, text=True, check=True).stdout.strip()
+
+    repository, out = tmp_path / "repository", tmp_path / "out"
+    source = repository / "locale" / "quality.yml"
+    source.parent.mkdir(parents=True)
+    (repository / "service").mkdir()
+    for name in ("Makefile", "service/web.env"):
+        shutil.copyfile(ROOT / name, repository / name)
+    run("git", "init", "--quiet")
+    commits = []
+    for text in ("old", "new"):
+        source.write_text(text, encoding="utf-8")
+        run("git", "add", ".")
+        run("git", "-c", "user.name=test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "--quiet", "--message", text)
+        commits.append(run("git", "rev-parse", "HEAD"))
+    run("make", "rendered-base", f"RENDERED={out}", f"RENDERED_BASE={commits[0]}")
+    assert (out / "base" / "locale" / "quality.yml").read_text(encoding="utf-8") == "old"

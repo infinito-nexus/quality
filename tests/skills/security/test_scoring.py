@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.unit.needs import lacking
+
 from . import support
 
 BLOCK_VALUED = (
@@ -190,8 +192,9 @@ class TestScoring(support.SecurityCase):
         self.assertEqual((result.stdout, result.returncode), ("🛡️ security 100 % critical 0 (medusa: 0 findings in 1 file)\n", 0))
 
     def test_missing_medusa_asks_for_a_review_by_hand(self):
-        if shutil.which("medusa", path=support.GIT_DIR):
-            self.skipTest("a real medusa sits next to git")
+        beside = shutil.which("medusa", path=support.GIT_DIR)
+        if beside:
+            lacking("a git without medusa beside it", f"{beside} stands in the folder of git")
         self.write("app.py", "print(2)\n")
         result = self.scan(env={**self.env, "PATH": support.GIT_DIR})
         self.assertEqual((result.stdout, result.returncode), (f"🛡️ security – (medusa missing: {support.HAND})\n", 4))

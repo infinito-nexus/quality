@@ -1,18 +1,20 @@
 import contextlib
+import functools
 import json
 import os
-import posixpath
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 import yaml
 
 from quality import QualityError, printable
 from quality.bots.catalogue import load_catalogue
-from quality.ruledata import gitignore_spec, load, locate, require
+from quality.generic.delivery.coverage import package_manifests
+from quality.ruledata import load, locate, require
 from quality.uniqueyaml import load_unique
 
 SECURITY = "security"
 VERSION = "version"
+COVERAGE_RULE = "repo.bots.dependabot-coverage"
 UPDATES = (SECURITY, VERSION)
 COOLDOWN_DAYS = range(1, 91)
 ROOT_DIRECTORY = "/"
@@ -20,6 +22,11 @@ PARENT = ".."
 FILE_MODE = 0o666
 FOLDER_MODE = 0o777
 WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+
+
+@functools.cache
+def manifests_of(rules_dir: Path):
+    return package_manifests(load(rules_dir))
 
 
 def render(catalogue, name: str, paths) -> tuple:
@@ -40,21 +47,23 @@ def render(catalogue, name: str, paths) -> tuple:
     where = f"bots.yml exports.{name}"
     if "document" in spec:
         return require(spec, "path", where), document_text(spec["document"])
-    return require(spec, "path", where), dependabot_text(spec, sorted(paths), where)
+    return require(spec, "path", where), dependabot_text(spec, manifests_of(catalogue.rules_dir), paths, where)
 
 
 def document_text(document: dict) -> str:
     return "---\n" + yaml.safe_dump(document, sort_keys=False, default_flow_style=False)
 
 
-def dependabot_text(spec: dict, paths: list, where: str) -> str:
+def dependabot_text(spec: dict, manifests, paths, where: str) -> str:
     """
     Args:
         spec: The dependabot export: `interval`, the `grouped_update_types`
             a version group takes, the `cooldown_days` every version update
-            waits after a release, and the `ecosystems` in output order, each
-            with its `updates` kind and `manifests`.
-        paths: Sorted tracked paths.
+            waits after a release, the `updates` kind, and the `ecosystems`
+            that differ from it or from one directory per folder with a
+            manifest.
+        manifests: The package_manifests(), whose order is the output's.
+        paths: Tracked paths.
         where: The export, for errors.
 
     Returns:
@@ -65,51 +74,40 @@ def dependabot_text(spec: dict, paths: list, where: str) -> str:
 
     Raises:
         QualityError: `cooldown_days` is no whole number from 1 to 90, the
-            range GitHub accepts for `default-days`.
+            range GitHub accepts for `default-days`, or `ecosystems` is no
+            mapping or names one the manifests do not know.
     """
     interval = require(spec, "interval", where)
     grouped = require(spec, "grouped_update_types", where)
     cooldown = require(spec, "cooldown_days", where)
     if type(cooldown) is not int or cooldown not in COOLDOWN_DAYS:
         raise QualityError(f"{where}: cooldown_days must be a whole number from 1 to 90, not {printable(repr(cooldown))}")
+    apart = require(spec, "ecosystems", where)
+    if not isinstance(apart, dict):
+        raise QualityError(f"{where}: ecosystems must map an ecosystem of {COVERAGE_RULE} to its settings")
+    unknown = sorted(apart.keys() - manifests.specs.keys())
+    if unknown:
+        raise QualityError(f"{where}: {printable(', '.join(unknown))} is no ecosystem of {COVERAGE_RULE}")
     blocks = []
-    for entry in require(spec, "ecosystems", where):
-        found = directories(entry, paths, where)
-        if found:
-            blocks.append(ecosystem_block(entry, found, (interval, grouped, cooldown), where))
+    for name, folders in manifests.folders(paths).items():
+        entry = {"name": name, "updates": require(spec, "updates", where), "directories": rooted(folders), **apart.get(name, {})}
+        blocks.append(ecosystem_block(entry, (interval, grouped, cooldown), where))
     if not blocks:
         return "version: 2\n\nupdates: []\n"
     return "version: 2\n\nupdates:\n" + "\n".join(blocks)
 
 
-def directories(entry: dict, paths: list, where: str) -> list:
-    """
-    Args:
-        entry: One ecosystem of the export.
-        paths: Sorted tracked paths.
-        where: The export, for errors.
-
-    Returns:
-        Its fixed `directories` when one manifest exists, else the sorted
-        folders holding a manifest, `/` for the root; empty without one.
-    """
-    manifests = gitignore_spec(require(entry, "manifests", f"{where} ecosystem"))
-    matched = [path for path in paths if manifests.match_file(path)]
-    if not matched:
-        return []
-    if "directories" in entry:
-        return list(entry["directories"])
-    return sorted({ROOT_DIRECTORY + posixpath.dirname(path) for path in matched})
+def rooted(folders) -> list:
+    return sorted(ROOT_DIRECTORY + folder for folder in folders)
 
 
-def ecosystem_block(entry: dict, found: list, schedule: tuple, where: str) -> str:
+def ecosystem_block(entry: dict, schedule: tuple, where: str) -> str:
     interval, grouped, cooldown = schedule
-    name = require(entry, "name", f"{where} ecosystem")
-    updates = require(entry, "updates", f"{where} ecosystem {name}")
+    name, updates = entry["name"], entry["updates"]
     if updates not in UPDATES:
         raise QualityError(f"{where} ecosystem {name}: updates must be one of {', '.join(UPDATES)}")
     lines = [f"  - package-ecosystem: {quoted(name)}", "    directories:"]
-    lines += [f"      - {quoted(folder)}" for folder in found]
+    lines += [f"      - {quoted(folder)}" for folder in entry["directories"]]
     if entry.get("exclude"):
         lines.append("    exclude-paths:")
         lines += [f"      - {quoted(pattern)}" for pattern in entry["exclude"]]

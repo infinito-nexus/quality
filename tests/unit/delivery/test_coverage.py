@@ -83,6 +83,8 @@ def test_a_hostile_directory_takes_linear_time(build):
         (config("pip", "/"), "web/pyproject.toml", True),
         (config("pip", "/"), "web/api/requirements.txt", True),
         (config("uv", "/"), "web/pyproject.toml", False),
+        (config("uv", "/"), "requirements.txt", False),
+        (config("uv", "/"), "web/requirements.txt", True),
         (config("docker", "/"), "Dockerfile.dockerignore", False),
     ],
 )

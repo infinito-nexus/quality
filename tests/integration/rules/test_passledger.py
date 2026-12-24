@@ -1,6 +1,5 @@
 import os
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -26,8 +25,7 @@ PLAIN = "x = 1\nx = 2\nx = 3\n"
 SOURCE = "src/b.py"
 WAIVED_LINE = f"x = 3  # nocheck: {RULE} -- the fixture waives this line\n"
 CANARY = "QUALITYSHIMCANARY"
-PASSLEDGER = shutil.which("passledger")
-needs_passledger = pytest.mark.skipif(PASSLEDGER is None, reason="needs passledger 0.3.0 on PATH: quality does not bundle it, pip install passledger")
+needs_passledger = pytest.mark.needs("passledger")
 LINT_LINE = re.compile(r"(?P<path>.+?)(?::(?P<line>[1-9][0-9]*))?: (?P<message>.+)")
 
 
@@ -177,7 +175,7 @@ def test_an_index_nocheck_never_waives_a_finding_in_a_file_the_work_tree_changed
 
 
 def lint_lines(target) -> list:
-    printed = raw_tool(target.path, PASSLEDGER, "lint").stdout.splitlines()
+    printed = raw_tool(target.path, "passledger", "lint").stdout.splitlines()
     return sorted((match["path"], None if match["line"] is None else int(match["line"])) for match in map(LINT_LINE.fullmatch, printed))
 
 
@@ -219,7 +217,7 @@ def test_real_passledger_never_runs_the_fsmonitor_of_the_targets_git_config(targ
     script = plant_canary(tmp_path, "fsmonitor.sh", marker)
     committed(target, TABLE + SUITE, "x = 1\n")
     target.git("config", "core.fsmonitor", str(script))
-    raw_tool(target.path, PASSLEDGER, "lint")
+    raw_tool(target.path, "passledger", "lint")
     assert marker.exists()
     marker.unlink()
 
@@ -233,12 +231,12 @@ def test_real_passledger_never_runs_a_filter_of_the_targets_git_config_on_an_unt
     markers = {driver: tmp_path / f"fired-{driver}" for driver in ("clean", "process")}
     target.write(".gitattributes", f"src/new.py filter=clean\n{SOURCE} filter=process\n")
     committed(target, TABLE + SUITE, "x = 1\n")
+    target.write("src/new.py", "y = 1\n")
+    target.write(SOURCE, "x = 2\n")
     for driver, marker in markers.items():
         script = plant_canary(tmp_path, f"{driver}.sh", marker)
         target.git("config", f"filter.{driver}.{driver}", str(script))
-    target.write("src/new.py", "y = 1\n")
-    target.write(SOURCE, "x = 2\n")
-    raw_tool(target.path, PASSLEDGER, "lint")
+        raw_tool(target.path, "passledger", "lint")
     assert sorted(path.name for path in tmp_path.glob("fired-*")) == ["fired-clean", "fired-process"]
     for marker in markers.values():
         marker.unlink()

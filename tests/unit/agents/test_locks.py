@@ -171,6 +171,15 @@ def test_only_in_a_fork_an_update_rule_may_let_a_branch_follow_its_origin():
     assert branch(synced, NOBODY) == ([], [])
 
 
+def test_a_release_branch_of_a_fork_takes_a_merge_when_it_may_follow_its_origin():
+    lock = ruleset(9, "branch", ("update", "deletion"), ["refs/heads/release/**/*"])
+    lock["rules"] = [{**rule, "parameters": FOLLOWING} for rule in lock["rules"]]
+    listed = {**ruled(7, LOCKED, bypass_actors=[]), HEADS: answer([{"name": "main"}, {"name": "release/v1"}]), RULESETS: answer([lock]), "/rulesets/9": answer(lock)}
+    merged = ("branches", "a release branch such as release/v1 takes a merge from everybody who may push")
+    assert branch({**listed, **FORK}, NOBODY) == ([merged], [])
+    assert branch(listed, NOBODY) == ([], [])
+
+
 def test_tag_of_a_fork_never_follows_its_origin():
     lock = ruleset(9, "tag", TAG_LOCKED, ["~ALL"])
     lock["rules"] = [{**rule, "parameters": FOLLOWING} for rule in lock["rules"]]
@@ -275,6 +284,33 @@ def test_every_branch_needs_a_lock_against_overwriting_and_deletion(kinds: tuple
     assert others(("feature/shop",), (), [ruleset(9, "branch", kinds, include)], NOBODY) == (expected, [])
 
 
+@pytest.mark.parametrize(
+    ("pattern", "name", "locked"),
+    [
+        ("refs/heads/**/*", "shop", True),
+        ("refs/heads/**/*", "feature/shop/cart/v2", True),
+        ("refs/heads/feature/**/v2", "feature/shop/cart/v2", True),
+        ("refs/heads/feature/**", "feature/shop/cart", False),
+        ("refs/heads/feature/*", "feature/shop/cart", False),
+        ("refs/heads/feature", "feature/shop", False),
+        ("refs/heads/feature/?hop", "feature/shop", True),
+        ("refs/heads/feature/[a-s]hop", "feature/shop", True),
+        ("refs/heads/feature/[!s]hop", "feature/shop", False),
+        ("refs/heads/{feature,fix}/shop", "feature/shop", False),
+    ],
+)
+def test_two_stars_go_through_every_level_only_before_a_slash(pattern: str, name: str, locked: bool):
+    lock = ruleset(9, "branch", ("non_fast_forward", "deletion"), [pattern])
+    found, _notes = others((name,), (), [lock], NOBODY)
+    assert (found == []) is locked
+
+
+def test_a_finding_names_the_first_branch_it_is_true_for():
+    lock = ruleset(9, "branch", ("non_fast_forward", "deletion"), ["refs/heads/alpha"])
+    found, _notes = others(("alpha", "beta", "gamma"), (), [lock], NOBODY)
+    assert found == [("branches", f"a branch such as beta {problem}") for problem in (OVERWRITTEN, REMOVED)]
+
+
 def test_release_branch_needs_the_locks_of_the_default_branch():
     every = ruleset(9, "branch", ("non_fast_forward", "deletion"), ["~ALL"])
     release = ruleset(10, "branch", LOCKED, ["refs/heads/release/**/*"])
@@ -314,9 +350,25 @@ def test_locks_a_repository_leaves_open_on_purpose_are_not_asked_for_and_all_oth
     assert found == [("branches", f"a branch such as shop {OVERWRITTEN}"), SET_TAG, MOVED_TAG, LOST_TAG]
 
 
+@pytest.mark.parametrize(
+    ("opened", "main", "other"),
+    [("merge", [PUSHED, FORCED, DELETED], [OVERWRITTEN, REMOVED]), ("branch-deletion", [MERGED, PUSHED, FORCED, DELETED], [OVERWRITTEN])],
+)
+def test_each_open_lock_drops_no_other_lock(opened: str, main: list, other: list):
+    listed = {HEADS: answer([{"name": "main"}, {"name": "shop"}, {"name": "release/v1"}]), RULESETS: answer([])}
+    release = [("branches", f"a release branch such as release/v1 {problem}") for _path, problem in main]
+    shop = [("branches", f"a branch such as shop {problem}") for problem in other]
+    assert branch({**OPEN_BRANCH, **listed}, Agents({}, {}, {}, {opened: "on purpose"})) == ([*main, *release, *shop], [])
+
+
+def test_free_refs_change_nothing_for_the_default_branch():
+    free = Agents({}, {}, {"refs/heads/main": "no effect", "refs/heads/**/*": "bots renew them"}, {})
+    assert branch(OPEN_BRANCH, free) == ([MERGED, PUSHED, FORCED, DELETED], [])
+
+
 def test_only_the_refs_every_repository_or_the_file_leaves_free_need_no_lock():
     free = Agents({}, {}, {"refs/heads/bot/**/*": "a bot renews it", "refs/tags/v*": "a workflow sets them", "refs/heads/release/**/*": "no effect"}, {})
-    assert others(("dependabot/pip/ruff", "update/images"), (), [], NOBODY) == ([], [])
+    assert others(("dependabot/pip/ruff", "dependabot/npm/web/lodash-4", "update/images", "update/images/base"), (), [], NOBODY) == ([], [])
     assert others(("bot/lock",), ("v0.1",), [], free) == ([], [])
     found, _notes = others(("bot/lock", "release/v1"), ("v0.1",), [], NOBODY)
     assert {path for path, _problem in found} == {"branches", "tags"}

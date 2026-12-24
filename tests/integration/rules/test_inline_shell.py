@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from tests.integration.support import report
@@ -50,3 +52,39 @@ def test_a_nocheck_above_the_value_waives_it(target):
     document = report(target.check("--staged", "--json"))
     assert [item for item in document["findings"] if item["rule"] == RULE] == []
     assert [item["rule"] for item in document["nocheck"]] == [RULE]
+
+
+COMPOSE = "services:\n  app:\n    image: busybox:1.37\n    command: sh -c '{script}'\n"
+
+
+@pytest.mark.parametrize(
+    ("script", "value", "suffix"),
+    [
+        ("while true; do sleep 1; done", "while", " (value while)"),
+        ("prepare; [[ -f x ]]", "[[", " (value [[)"),
+        ("prepare; serve", None, ""),
+    ],
+)
+def test_the_keyword_of_a_script_is_the_value_in_every_report(target, tmp_path, script, value, suffix):
+    target.write("compose.yml", COMPOSE.format(script=script))
+    target.stage()
+    sarif = tmp_path / "out.sarif"
+    document = report(target.check("--all", "--json", "--sarif", str(sarif)))
+    found = [item for item in document["findings"] if item["rule"] == RULE]
+    assert [(item["line"], item["value"]) for item in found] == [(4, value)]
+    message = f"{found[0]['summary']}{suffix}"
+    results = [result for run in json.loads(sarif.read_text(encoding="utf-8"))["runs"] for result in run["results"]]
+    assert [result["message"]["text"] for result in results if result["ruleId"] == RULE] == [message]
+    assert f"compose.yml:4: {RULE} [medium] {message}" in target.check("--all").stdout.splitlines()
+
+
+def test_a_single_command_of_a_compose_file_has_no_finding(target):
+    target.write("compose.yml", COMPOSE.format(script="exec serve"))
+    target.stage()
+    assert report(target.check("--all", "--rule", RULE, "--json"))["findings"] == []
+
+
+def test_a_keyword_in_a_nested_body_is_the_value_of_the_line(target):
+    target.write("tasks/main.yml", "- shell: sh -c 'while true; do serve; done'; echo done\n")
+    target.stage()
+    assert [(item["line"], item["value"]) for item in report(target.check("--all", "--rule", RULE, "--json"))["findings"]] == [(1, "while")]

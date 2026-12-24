@@ -6,11 +6,21 @@ from pathlib import Path
 
 import pytest
 
+from tests.workflows.support import (
+    ROOT,
+    UPDATE_SUITE,
+    fails_on_a_missing_need,
+    load,
+    run_of,
+    words,
+)
+
 SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "update" / "inputs.py"
 SPEC = importlib.util.spec_from_file_location("update_inputs", SCRIPT)
 inputs = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(inputs)
 
+SCRIPTS = [path.relative_to(ROOT).as_posix() for path in sorted((ROOT / ".github" / "tests").glob("*.sh"))]
 PYPI_DIR = "https://files.pythonhosted.org/packages/ab/cd/" + "e" * 60
 OLD_WHEEL = f"{PYPI_DIR}/gizmo-3.20-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
 NEW_WHEEL = f"{PYPI_DIR}/gizmo-3.21-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
@@ -123,3 +133,24 @@ def test_a_registry_url_of_unknown_shape_and_plain_http_are_refused():
         inputs.update(FLAKE.replace(OLD_WHEEL, "https://files.pythonhosted.org/packages/source/g/gizmo/gizmo-3.20.tar.gz"), stub(answers()), prefetch)
     with pytest.raises(inputs.UpdateError, match="not https"):
         inputs.fetch("http://pypi.org/pypi/gizmo/json")
+
+
+@pytest.fixture
+def runs() -> list:
+    """
+    Returns:
+        The commands of the job that tests an update, one text per step.
+    """
+    [job] = [job for job in load("update.yml")["jobs"].values() if UPDATE_SUITE in map(run_of, job["steps"])]
+    return [run_of(step) for step in job["steps"]]
+
+
+@pytest.mark.needs("make")
+def test_a_tool_that_an_update_breaks_stops_it():
+    assert fails_on_a_missing_need(words(UPDATE_SUITE))
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_what_the_tests_need_is_fetched_with_the_tools_of_the_new_lock(runs, script):
+    [fetched] = [index for index, run in enumerate(runs) if script in words(run)]
+    assert runs.index("nix flake update") < fetched < runs.index(UPDATE_SUITE)

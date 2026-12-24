@@ -46,6 +46,10 @@ rule:
   any:
     - pattern: $LEFT ?? $RIGHT
     - pattern: $LEFT ??= $RIGHT
+      not:
+        has:
+          field: right
+          regex: '^(?:[\w$.]+\s*&&\s*)?new\s+[\w$.]+\(\s*\)$'
   all:
     - has:
         field: operator

@@ -4,6 +4,8 @@ import os
 import subprocess
 import unittest
 
+import pytest
+
 from tests.skills.score.support import (
     FIX,
     HANG,
@@ -69,24 +71,27 @@ class TestUnsafeJournal(GuardCase):
 
 
 class TestUnusableHelpers(GuardCase):
+    def assert_unusable(self, kind, site):
+        self.env = environment(self.council, site)
+        for changed, code in (({}, 0), ({"critical": "1"}, 4)):
+            with self.subTest(kind=kind, values=changed):
+                done = self.score(*values(changed), "--message-block")
+                self.assertEqual(done.returncode, code)
+                self.assertEqual(done.stderr, f"score: journal {self.council / JOURNAL_NAME}: helper quality.agent.nofollow unusable ({kind}): {FIX}\n")
+                self.assertEqual(len(done.stdout.splitlines()), BLOCK_LINES)
+                self.assertFalse(self.council.exists())
+
     def test_a_missing_or_broken_nofollow_module_is_named_in_the_one_stderr_line(self):
         state = STATE.read_text(encoding="utf-8")
-        cases = {"ModuleNotFoundError": None, "AttributeError": "VERSION = 0\n", "SyntaxError": "def (:\n"}
-        if os.geteuid() != 0:
-            cases["PermissionError"] = NOFOLLOW.read_text(encoding="utf-8")
-        for kind, text in cases.items():
+        for kind, text in {"ModuleNotFoundError": None, "AttributeError": "VERSION = 0\n", "SyntaxError": "def (:\n"}.items():
             modules = {"state.py": state} if text is None else {"state.py": state, "nofollow.py": text}
-            site = agent_tree(self.tmp / kind, modules)
-            if kind == "PermissionError":
-                (site / "quality" / "agent" / "nofollow.py").chmod(0)
-            self.env = environment(self.council, site)
-            for changed, code in (({}, 0), ({"critical": "1"}, 4)):
-                with self.subTest(kind=kind, values=changed):
-                    done = self.score(*values(changed), "--message-block")
-                    self.assertEqual(done.returncode, code)
-                    self.assertEqual(done.stderr, f"score: journal {self.council / JOURNAL_NAME}: helper quality.agent.nofollow unusable ({kind}): {FIX}\n")
-                    self.assertEqual(len(done.stdout.splitlines()), BLOCK_LINES)
-                    self.assertFalse(self.council.exists())
+            self.assert_unusable(kind, agent_tree(self.tmp / kind, modules))
+
+    @pytest.mark.needs("a user bound by file modes")
+    def test_an_unreadable_nofollow_module_is_named_in_the_one_stderr_line(self):
+        site = agent_tree(self.tmp, {"state.py": STATE.read_text(encoding="utf-8"), "nofollow.py": NOFOLLOW.read_text(encoding="utf-8")})
+        (site / "quality" / "agent" / "nofollow.py").chmod(0)
+        self.assert_unusable("PermissionError", site)
 
     def test_a_missing_state_module_is_named_in_the_one_stderr_line(self):
         self.env = environment(self.council, agent_tree(self.tmp, {"nofollow.py": NOFOLLOW.read_text(encoding="utf-8")}))

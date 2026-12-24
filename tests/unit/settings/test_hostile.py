@@ -3,7 +3,7 @@ import pytest
 from quality import QualityError
 from quality.architecture import contract
 from quality.bots.agents import switch
-from quality.declared import conventions, pinfile, ports
+from quality.declared import conventions, defaults, pinfile, ports
 from quality.ignorefile import IGNORE_FILE
 from quality.scanning import SCANNING_FILE
 from quality.suppress import DECLARATION_FILE
@@ -13,6 +13,7 @@ LONG_NUMBER = b"0x" + b"f" * 5000
 CLEAN = {
     contract.PATH: (b"javascript: {source: web, layers: [], forbidden: []}\n", lambda found: found["javascript"].source, "web"),
     conventions.PATH: (b"disabled: [convention.a]\n", set, {"convention.a"}),
+    defaults.PATH: (b"strict:\n- {paths: ['*.py'], names: [APP_KEY]}\n", lambda found: [found[0].paths.match_file("a.py"), found[0].holds("APP_KEY"), found[0].holds("PORT")], [True, True, False]),
     switch.PATH: (b"open_secrets:\n- {name: token, reason: read by all}\n", lambda found: found.open_secrets, {"TOKEN": "read by all"}),
     pinfile.PATH: (b"sources:\n- {files: ['*.lock'], image: image}\nwaiver: keep\n", lambda found: (found.waiver.pattern, found.sources[0].files.match_file("a.lock")), ("keep", True)),
     ports.PATH: (b"sources: [meta/services.yml]\n", list, ["meta/services.yml"]),
@@ -28,6 +29,7 @@ CLEAN = {
 KEYED = {
     contract.PATH: b"python:\n  %s\n",
     conventions.PATH: b"%s\n",
+    defaults.PATH: b"strict:\n- %s\n",
     switch.PATH: b"open_secrets:\n- %s\n",
     pinfile.PATH: b"sources:\n- %s\n",
     ports.PATH: b"%s\n",
@@ -51,6 +53,7 @@ KEYS = {
 WORDED = {
     contract.PATH: b"javascript: {source: %s, layers: [], forbidden: []}\n",
     conventions.PATH: b"disabled: [%s]\n",
+    defaults.PATH: b"strict:\n- {paths: [%s]}\n",
     switch.PATH: b"open_secrets:\n- {name: %s, reason: x}\n",
     pinfile.PATH: b"sources:\n- {files: [a], image: a}\nwaiver: %s\n",
     ports.PATH: b"sources: [%s]\n",

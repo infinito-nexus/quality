@@ -11,6 +11,7 @@ import pytest
 
 from quality.agent import ledger as shared
 from tests.skills.gitcase import GitCase
+from tests.unit.needs import demand
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILLS = REPO_ROOT / "skills"
@@ -31,7 +32,7 @@ def seed_print(item: dict) -> str:
     return f"medusa:{item['rule']}:{place}"
 
 
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node runs the upstream validators")
+needs_node = pytest.mark.needs("node")
 
 
 class Target(GitCase):
@@ -72,6 +73,7 @@ class Target(GitCase):
         self.release("v1.0.0")
 
     def signing(self, folder: Path) -> None:
+        demand("ssh-keygen")
         folder.mkdir()
         key = folder / "key"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", str(key)], env=self.env, capture_output=True, check=True)

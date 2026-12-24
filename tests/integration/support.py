@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from quality.adapters.base import thread_environment
+from tests.unit.needs import bundled_tools, checks, demand, demand_blamed
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
@@ -66,6 +67,8 @@ def git(cwd: Path, *args: str, tolerate_failure: bool = False) -> subprocess.Com
 
 
 def raw_tool(cwd: Path, *argv: str) -> subprocess.CompletedProcess:
+    if argv[0] in checks():
+        demand(argv[0])
     return subprocess.run(
         argv,
         cwd=cwd,
@@ -106,7 +109,7 @@ def quality(
         "XDG_STATE_HOME": str(NO_BUNDLE_CACHE),
         **(extra_env or {}),
     }
-    return subprocess.run(
+    result = subprocess.run(
         launcher_argv(*args),
         cwd=cwd,
         env=env,
@@ -115,6 +118,8 @@ def quality(
         encoding="utf-8",
         check=False,
     )
+    demand_blamed(result.returncode, result.stderr, env["PATH"])
+    return result
 
 
 class Target:
@@ -203,17 +208,6 @@ def catalogue() -> list:
 
 def tools() -> dict:
     return yaml.safe_load((RULES / "tools.yml").read_text(encoding="utf-8"))
-
-
-def bundled_tools() -> dict:
-    """
-    Returns:
-        The tools of tools.yml the flake pins and every test host carries:
-        all but those marked `unbundled`, which come from PATH or not at all,
-        and those that run the `binary` of another one.
-    """
-    catalogue = tools()
-    return {name: settings for name, settings in catalogue.items() if not settings.get("unbundled") and "binary" not in settings}
 
 
 def rule_for(code: str) -> str:
@@ -331,6 +325,7 @@ def path_with(directory: Path) -> str:
 
 def path_without(directory: Path, missing: str) -> str:
     directory.mkdir()
+    demand(*(name for name in bundled_tools() if name != missing))
     for name in ("git", *bundled_tools()):
         if name != missing:
             (directory / name).symlink_to(shutil.which(name))

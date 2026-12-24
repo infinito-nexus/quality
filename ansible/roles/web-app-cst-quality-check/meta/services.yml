@@ -101,7 +101,7 @@ quality-check:
   provides: quality-check
   name: quality-check-web
   image: ghcr.io/infinito-nexus/quality/web
-  version: "0.1.2"
+  version: "0.1.3"
   min_storage: 1GB
   cpus: 0.5
   mem_reservation: 0.128g
@@ -179,7 +179,7 @@ scan:
   shared: true
   name: quality-check-scan
   image: ghcr.io/infinito-nexus/quality/scan
-  version: "0.1.2"
+  version: "0.1.3"
   cpus: 2
   mem_reservation: 0.256g
   mem_limit: 4g
@@ -192,7 +192,7 @@ proxy:
   shared: true
   name: quality-check-proxy
   image: ghcr.io/infinito-nexus/quality/proxy
-  version: "0.1.2"
+  version: "0.1.3"
   cpus: 0.25
   mem_reservation: 0.064g
   mem_limit: 0.256g

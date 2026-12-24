@@ -19,7 +19,6 @@ from tests.distribution.support import (
     clean_env,
     flake_ref,
     image_contents,
-    needs_nix,
     nix,
     nix_eval,
     nix_json,
@@ -27,6 +26,7 @@ from tests.distribution.support import (
     repository_texts,
     tool_names,
 )
+from tests.unit.needs import NETWORK, demand, needs_flake
 
 IMAGE_LIMIT = 1 << 30
 NOBODY = "65534:65534"
@@ -120,7 +120,7 @@ def test_every_flake_input_is_locked():
         assert len(base64.b64decode(digest, validate=True)) == 32, name
 
 
-@needs_nix
+@needs_flake
 def test_every_package_evaluates_for_both_platforms():
     expression = "packages: builtins.mapAttrs (_: system: builtins.mapAttrs (_: package: package.drvPath) system) packages"
     result = nix("eval", "--json", f"{flake_ref(ROOT)}#packages", "--apply", expression)
@@ -131,7 +131,7 @@ def test_every_package_evaluates_for_both_platforms():
         assert sorted(paths[system]) == sorted([*PACKAGES, *bundled_tools()]), system
 
 
-@needs_nix
+@needs_flake
 @pytest.mark.parametrize("system", SYSTEMS)
 def test_every_bundled_tool_is_a_package_of_its_own(system):
     pins = nix_json(ROOT, f"packages.{system}.default.passthru.pins")
@@ -142,7 +142,7 @@ def test_every_bundled_tool_is_a_package_of_its_own(system):
     assert {name: pins[name]["path"] for name in bundled_tools()} == {name: f"{paths[name]}/bin/{name}" for name in bundled_tools()}
 
 
-@needs_nix
+@needs_flake
 @pytest.mark.parametrize("system", SYSTEMS)
 def test_pins_name_git_and_every_tool(system):
     pins = nix_json(ROOT, f"packages.{system}.default.passthru.pins")
@@ -152,7 +152,7 @@ def test_pins_name_git_and_every_tool(system):
         assert pin["version"] and pin["licences"], name
 
 
-@needs_nix
+@needs_flake
 def test_notices_name_every_bundled_tool_with_its_licence():
     pins = nix_json(ROOT, f"packages.{SYSTEM}.default.passthru.pins")
     lines = nix_eval(ROOT, f"packages.{SYSTEM}.default.passthru.noticesText").splitlines()
@@ -163,7 +163,7 @@ def test_notices_name_every_bundled_tool_with_its_licence():
     assert not any("medusa" in line.lower() for line in lines)
 
 
-@needs_nix
+@needs_flake
 @pytest.mark.parametrize("version, fails", [("8.0.0", True), ("7.9", False)])
 def test_proxy_version(version, fails):
     changed = f'previous.squid.overrideAttrs (_: {{ version = "{version}"; __intentionallyOverridingVersion = true; }})'
@@ -181,13 +181,18 @@ def test_proxy_version(version, fails):
         assert result.returncode == 0, result.stderr
 
 
-@needs_nix
+@needs_flake
 def test_the_dev_shell_python_runs_the_tests():
-    result = nix("develop", flake_ref(ROOT), "--command", "python3", "-c", "import build, pathspec, pytest, setuptools, wheel, yaml")
+    fetched = ("--offline", "--max-jobs", "0")
+    if nix("develop", *fetched, flake_ref(ROOT), "--command", "true").returncode != 0:
+        assert nix_eval(ROOT, f"devShells.{SYSTEM}.default.drvPath")
+        demand(f"{NETWORK}cache.nixos.org")
+        fetched = ()
+    result = nix("develop", *fetched, flake_ref(ROOT), "--command", "python3", "-c", "import build, pathspec, pytest, setuptools, wheel, yaml")
     assert result.returncode == 0, result.stderr
 
 
-@needs_nix
+@needs_flake
 def test_proxy_package_is_the_guarded_one():
     expression = (
         f'let flake = builtins.getFlake "{flake_ref(ROOT)}"; '
@@ -205,25 +210,25 @@ def image():
     return (tarball, *image_contents(tarball))
 
 
-@needs_nix
+@needs_flake
 def test_image_is_at_most_1_gib_compressed(image):
     tarball, _members, _config = image
     assert tarball.stat().st_size <= IMAGE_LIMIT
 
 
-@needs_nix
+@needs_flake
 def test_image_runs_as_nobody(image):
     _tarball, _members, config = image
     assert config["config"]["User"] == NOBODY
 
 
-@needs_nix
+@needs_flake
 def test_image_holds_the_trust_store_where_semgrep_core_looks(image):
     _tarball, members, _config = image
     assert TRUST_STORE in members
 
 
-@needs_nix
+@needs_flake
 def test_image_holds_the_notices_and_no_medusa(image):
     _tarball, members, _config = image
     assert NOTICES in members
@@ -245,7 +250,7 @@ def test_bundled_names_judges_store_paths_by_their_name_only(member: str, flagge
     assert any("medusa" in name for name in bundled_names([member])) is flagged
 
 
-@needs_nix
+@needs_flake
 def test_version_stays_within_its_budget():
     quality = built("default") / "bin" / "quality"
     durations = []

@@ -10,10 +10,39 @@ from markupsafe import Markup
 DOMAIN = "quality"
 DEFAULT = "en"
 LOCALE = next(folder / "locale" for folder in Path(__file__).resolve().parents if (folder / "locale").is_dir())
-SOURCE = json.loads((LOCALE / f"{DOMAIN}.yml").read_text(encoding="utf-8"))
+SOURCE_LINE = re.compile(r'(?P<key>[\w.]+): (?P<text>".*")')
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 RIGHT_TO_LEFT = frozenset({"R", "AL"})
 SHARED_LINKS = frozenset({"pages.report"})
+
+
+def read_source(path):
+    """
+    Args:
+        path: File of the English texts, one `key: "text"` line each, the text JSON-escaped; empty lines and comment lines are skipped.
+
+    Returns:
+        {key: text}.
+
+    Raises:
+        ValueError: A line is no such pair or repeats a key.
+    """
+    texts = {}
+    with path.open(encoding="utf-8") as lines:
+        for number, line in enumerate(lines, start=1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            pair = SOURCE_LINE.fullmatch(line.rstrip())
+            if pair is None or pair["key"] in texts:
+                raise ValueError(f'{path}:{number}: expected key: "text" with a key no other line has')
+            try:
+                texts[pair["key"]] = json.loads(pair["text"])
+            except ValueError as error:
+                raise ValueError(f"{path}:{number}: {error}") from error
+    return texts
+
+
+SOURCE = read_source(LOCALE / f"{DOMAIN}.yml")
 
 
 class Missing(gettext.NullTranslations):

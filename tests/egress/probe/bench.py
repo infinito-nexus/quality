@@ -11,6 +11,7 @@ Args:
         get <url>: requests <url> from ADDRESS and prints {"status": ..., "body": ...}.
 """
 
+import contextlib
 import http.client
 import json
 import os
@@ -79,11 +80,9 @@ def request(method, url, body=None, headers=()):
 def wait(url):
     deadline = time.monotonic() + READY_SECONDS
     while time.monotonic() < deadline:
-        try:
+        with contextlib.suppress(OSError):
             if request("GET", url)[0] == 200:
                 return
-        except OSError:
-            pass
         time.sleep(1)
     raise SystemExit(f"{url} did not answer 200 within {READY_SECONDS} seconds")
 

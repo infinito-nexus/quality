@@ -92,7 +92,8 @@ def test_file_names_each_exception_with_its_reason():
     ("text", "error"),
     [
         ("secrets: []\n", "unknown keys ['secrets']"),
-        ("open_secrets: {}\nopen_secrets: {}\n", "open_secrets"),
+        ("open_secrets: []\nopen_secrets: []\n", "found duplicate key 'open_secrets'"),
+        ("spared: []\nfree_refs: []\nspared: []\n", "found duplicate key 'spared'"),
         ("open_secrets: yes\n", "open_secrets must be a list"),
         ("open_secrets: [KEY]\n", "open_secrets entry 1 must hold name and reason"),
         ("open_secrets:\n  - name: KEY\n", "open_secrets entry 1 is missing key 'reason'"),
@@ -100,6 +101,8 @@ def test_file_names_each_exception_with_its_reason():
         ("open_secrets:\n  - {name: KEY, reason: a}\n  - {name: key, reason: b}\n", "names KEY twice"),
         ("spared:\n  - {account: Octocat, reason: a}\n  - {account: octocat, reason: b}\n", "names octocat twice"),
         ("spared:\n  - {account: octocat}\n", "spared entry 1 is missing key 'reason'"),
+        ("free_refs:\n  - {ref: refs/tags/stable, reason: a}\n  - {ref: refs/tags/nightly, reason: ' '}\n", "free_refs entry 2 is missing key 'reason'"),
+        ("open_locks:\n  - {lock: merge}\n", "open_locks entry 1 is missing key 'reason'"),
         ("open_locks:\n  - {lock: tags, reason: a}\n", "open_locks names tags; only merge and branch-deletion can stay open"),
         ("free_refs:\n  - {ref: stable, reason: a}\n", "free_refs names stable; start it with refs/heads/ or refs/tags/"),
         ("- a\n", "must be a mapping"),

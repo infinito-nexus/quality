@@ -163,6 +163,10 @@
     python:
       tool: ruff
       codes: [S110, S112]
+    any:
+      builtin: typed-pass
+      size_guard: false
+      files: ["*.py"]
 - id: coding.css-split-var-fallback
   severity: medium
   summary: var() fallback ends in a blank, so its last value stands behind the parenthesis and the declaration is invalid once the variable is set; move it inside
@@ -282,12 +286,16 @@
     jinja: {builtin: compose-bare-dollar}
 - id: coding.distro-codename-tag
   severity: low
-  summary: Image tag names a Debian codename that moves with every point release; pin the version
+  summary: Image tag or version names a Debian codename that moves with every point release; pin the version
   enforcer:
-    dockerfile: &codename-tag
+    dockerfile:
       tool: rg
-      pattern: '(?i)(?:^[ \t]*FROM[ \t]+|\bimage:[ \t]*["'']?)[^\s"'':]+:[^\s"'']*\b(?:buster|bullseye|bookworm|trixie)\b'
-    yaml: *codename-tag
+      pattern: &codename-image '(?i)(?:^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*|\bimage:[ \t]*["'']?)(?:[^\s"''/]*/)*[^\s"'':/]+:(?:[^\s"''/]*[-._:}])?(?:squeeze|wheezy|jessie|stretch|buster|bullseye|bookworm|trixie|forky|duke|sid)(?:[^a-z0-9]|$)'
+    yaml: &codename-tag
+      tool: rg
+      pattern:
+        - *codename-image
+        - '(?i)^[ \t]*(?:-[ \t]*)?["'']?[\w.-]*(?:version|tag)["'']?[ \t]*:[ \t]*["'']?(?:[^\s"''#]*[-._:}])?(?:squeeze|wheezy|jessie|stretch|buster|bullseye|bookworm|trixie|forky|duke|sid)(?:[^a-z0-9\s]|[ \t\r]*(?:[#,}]|$))'
     workflow: *codename-tag
 - id: coding.apt-no-retries
   severity: low

@@ -1,4 +1,7 @@
 import ast
+import itertools
+
+BUILTINS, FOREIGN = "builtins", "()"
 
 
 def parsed(text: str | bytes) -> ast.Module | None:
@@ -209,4 +212,229 @@ def mixed_tuple_return(text: str) -> list:
         node.lineno
         for node in ast.walk(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is None and len(returned_sizes(node)) > 1
+    )
+
+
+def imported_meaning(node: ast.Import | ast.ImportFrom, name: str) -> str:
+    """
+    Args:
+        node: An import.
+        name: One of the names it takes.
+
+    Returns:
+        The name where it stands in `builtins`, `builtins` for that module
+        itself, FOREIGN for anything else.
+    """
+    if isinstance(node, ast.Import):
+        return name if name == BUILTINS else FOREIGN
+    return name if node.module == BUILTINS and not node.level else FOREIGN
+
+
+def bound_meanings(tree: ast.Module) -> dict:
+    """
+    Args:
+        tree: A parsed module.
+
+    Returns:
+        What each name bound at module level stands for: its
+        imported_meaning(), FOREIGN for one the module defines. An
+        `import m` is left out, its name stands for itself.
+    """
+    nodes = statements(tree.body)
+    meanings = dict.fromkeys(defined_names(nodes), FOREIGN)
+    imports = [node for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))]
+    taken = [(node, alias) for node in imports for alias in node.names if alias.asname or isinstance(node, ast.ImportFrom)]
+    meanings.update((alias.asname or alias.name, imported_meaning(node, alias.name)) for node, alias in taken)
+    return meanings
+
+
+def meant_name(node: ast.expr, meanings: dict) -> str:
+    """
+    Args:
+        node: An expression that names a class or function.
+        meanings: What the names of the module stand for, see bound_meanings().
+
+    Returns:
+        `KeyError` for Python's own, in whatever way it is written, and a
+        name with a dot or FOREIGN for any other. No recursion, so a chain
+        of any length is read.
+    """
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    head = node.id if isinstance(node, ast.Name) else FOREIGN
+    parts.append(meanings[head] if head in meanings else head)
+    return ".".join(reversed(parts)).removeprefix(f"{BUILTINS}.")
+
+
+def caught_errors(clause: ast.ExceptHandler, meanings: dict) -> set:
+    """
+    Args:
+        clause: An `except` clause.
+        meanings: What the names of the module stand for, see bound_meanings().
+
+    Returns:
+        The names of the errors it catches; a bare one catches BaseException.
+    """
+    if clause.type is None:
+        return {"BaseException"}
+    named = clause.type.elts if isinstance(clause.type, ast.Tuple) else [clause.type]
+    return {meant_name(node, meanings) for node in named}
+
+
+def last_blocks(statement: ast.stmt) -> list:
+    """
+    Args:
+        statement: A statement.
+
+    Returns:
+        The blocks one of which runs last in it: none for one that leaves its
+        own block at once, an empty one where the next statement can follow.
+    """
+    match statement:
+        case ast.Return() | ast.Raise() | ast.Continue() | ast.Break():
+            return []
+        case ast.If():
+            return [statement.body, statement.orelse]
+        case ast.With() | ast.AsyncWith():
+            return [statement.body]
+        case ast.Match(cases=[*_, ast.match_case(pattern=ast.MatchAs(pattern=None), guard=None)]):
+            return [case.body for case in statement.cases]
+        case ast.Try() | ast.TryStar():
+            return [statement.orelse or statement.body, *(clause.body for clause in statement.handlers)]
+    return [[]]
+
+
+def always_leaves(body: list) -> bool:
+    """
+    Args:
+        body: The statements of a block.
+
+    Returns:
+        Whether the last one always leaves the block, by itself or at the end
+        of each way through it. No recursion, so a long `elif` chain is read.
+    """
+    pending = [body]
+    while pending:
+        block = pending.pop()
+        if not block:
+            return False
+        pending += last_blocks(block[-1])
+    return True
+
+
+def suppressible(node: ast.Try | ast.TryStar) -> bool:
+    """
+    Args:
+        node: A `try` without `else` whose clauses only pass.
+
+    Returns:
+        Whether `with contextlib.suppress(...)` could replace it as it stands:
+        one clause, no `finally`, one statement that holds no other. The
+        search ends at the second one, or nested ones would be read again
+        and again.
+    """
+    if len(node.handlers) > 1 or node.finalbody:
+        return False
+    held = (inner for statement in node.body for inner in ast.walk(statement) if isinstance(inner, ast.stmt))
+    return len(list(itertools.islice(held, 2))) == 1
+
+
+def refusals(asked: ast.expr | None, meanings: dict) -> set:
+    """
+    Args:
+        asked: The expression a statement evaluates or deletes, or None.
+        meanings: What the names of the module stand for, see bound_meanings().
+
+    Returns:
+        The errors it raises where what it asks for is not there, none where
+        it asks for nothing.
+    """
+    match asked:
+        case ast.Subscript():
+            return {"KeyError", "IndexError", "LookupError"}
+        case ast.Attribute():
+            return {"AttributeError"}
+        case ast.Call(func=ast.Attribute(attr="encode" | "decode" as codec)):
+            return {f"Unicode{codec.title()}Error"}
+        case ast.Call(func=ast.Name() as function) if meant_name(function, meanings) in {"getattr", "setattr", "delattr"}:
+            return {"AttributeError"}
+    return set()
+
+
+def expected_errors(body: list, meanings: dict) -> set:
+    """
+    Args:
+        body: The statements of a `try`.
+        meanings: What the names of the module stand for, see bound_meanings().
+
+    Returns:
+        The errors that answer no where the body is a single question whether
+        something is there, none for any other body.
+    """
+    match body:
+        case [ast.Expr(value=ast.Name())]:
+            return {"NameError"}
+        case [ast.Delete(targets=[asked])]:
+            return refusals(asked, meanings)
+        case [ast.Expr(value=asked) | ast.Assign(value=asked) | ast.AnnAssign(value=asked) | ast.AugAssign(value=asked)]:
+            return refusals(asked, meanings)
+    return set()
+
+
+def swallows(clause: ast.ExceptHandler, expected: set, meanings: dict) -> bool:
+    """
+    Args:
+        clause: An `except` clause.
+        expected: The errors its `try` asks for, see expected_errors().
+        meanings: What the names of the module stand for, see bound_meanings().
+
+    Returns:
+        Whether it only passes on an error beyond the expected ones. The end
+        of an iterator is no error, and ruff's S110 owns the single `pass` on
+        every Exception.
+    """
+    if not all(isinstance(statement, ast.Pass) for statement in clause.body):
+        return False
+    caught = caught_errors(clause, meanings)
+    if "StopIteration" in caught or (len(clause.body) == 1 and caught & {"Exception", "BaseException"}):
+        return False
+    return bool(caught - expected)
+
+
+def goes_on(node: ast.AST) -> bool:
+    """
+    Args:
+        node: Any node of a tree.
+
+    Returns:
+        Whether it is a `try` behind which the code goes on alike with and
+        without the error, and no suppress() says the same shorter.
+    """
+    return isinstance(node, (ast.Try, ast.TryStar)) and not (node.orelse or always_leaves(node.body) or suppressible(node))
+
+
+def typed_passes(text: str) -> list:
+    """
+    Args:
+        text: Python source.
+
+    Returns:
+        The line of each `except` clause that names an error and only passes
+        on it. None where the code after the `try` can tell that the error
+        happened, where the `try` only asks whether something is there,
+        where ruff's S110 reports it, and where suppress() could replace the
+        `try`. A text without both words is not parsed.
+    """
+    tree = parsed(text.removeprefix("\ufeff")) if "except" in text and "pass" in text else None
+    if tree is None:
+        return []
+    meanings = bound_meanings(tree)
+    return sorted(
+        clause.lineno
+        for node in ast.walk(tree)
+        if goes_on(node)
+        for clause in node.handlers
+        if swallows(clause, expected_errors(node.body, meanings), meanings)
     )

@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from tests.skills.score.support import (
     BACKFILL,
     ESTIMATED_BLOCK,
@@ -171,7 +173,7 @@ class TestRefusedJournal(BackfillCase):
         self.assertEqual((done.returncode, done.stdout, done.stderr), (2, "", expected))
         self.assertFalse(council.exists())
 
-    @unittest.skipIf(os.geteuid() == 0, "root writes into a mode 0500 directory")
+    @pytest.mark.needs("a user bound by file modes")
     def test_a_failed_append_prints_no_summary(self):
         council = self.council("readonly")
         council.mkdir(mode=0o500)

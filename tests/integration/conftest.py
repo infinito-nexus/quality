@@ -3,13 +3,15 @@ import os
 import stat
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
 
 from quality import QualityError
 from quality.db import NETWORK_VARIABLES, open_bundle
-from tests.integration.support import RULES, TEST_CACHE, TEST_DB, Target, quality
+from tests.integration.support import RULES, TEST_CACHE, TEST_DB, Target, quality, tools
+from tests.unit.needs import NETWORK, demand
 
 WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 RUN = os.environ.get("PYTEST_XDIST_TESTRUNUID")
@@ -26,6 +28,17 @@ def fresh(root: Path) -> bool:
     except QualityError:
         return False
     return True
+
+
+def database_hosts() -> list:
+    """
+    Returns:
+        The hosts `quality db update` fetches the databases of trivy and
+        osv-scanner from.
+    """
+    catalogue = tools()
+    trivy = catalogue["trivy"]
+    return [trivy["db_repository"].partition("/")[0], urlsplit(catalogue["osv-scanner"]["offline_url"]).hostname]
 
 
 def set_writable(root: Path, writable: bool) -> None:
@@ -49,6 +62,7 @@ def vulnerability_database():
         fcntl.flock(lock, fcntl.LOCK_EX)
         decided = RUN is not None and RUN_STAMP.is_file() and RUN_STAMP.read_text(encoding="utf-8") == RUN
         if not decided and not fresh(TEST_DB):
+            demand("trivy", *(f"{NETWORK}{host}" for host in database_hosts()))
             set_writable(TEST_DB, True)
             network = {name: os.environ[name] for name in NETWORK_VARIABLES if name in os.environ}
             result = quality(TEST_CACHE, "db", "update", "--db", str(TEST_DB), extra_env=network)

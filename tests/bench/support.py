@@ -1,8 +1,7 @@
-import os
 import time
 from pathlib import Path
 
-import pytest
+from tests.unit.needs import demand_variable, lacking
 
 CORE_VARIABLE = "QUALITY_CORE_DIR"
 STAT = Path("/proc/stat")
@@ -13,13 +12,10 @@ SAMPLE_S = 5
 def core_dir() -> Path:
     """
     Returns:
-        The core checkout QUALITY_CORE_DIR names; the test is skipped while
-        it is unset.
+        The core checkout QUALITY_CORE_DIR names; a test without it ends as
+        lacking() says.
     """
-    value = os.environ.get(CORE_VARIABLE)
-    if not value:
-        pytest.skip(f"needs {CORE_VARIABLE}, a core checkout the benchmarks only read")
-    return Path(value).resolve()
+    return Path(demand_variable(CORE_VARIABLE, "`make test-bench` names a core checkout the benchmarks only read")).resolve()
 
 
 def setting(name: str) -> str:
@@ -28,12 +24,9 @@ def setting(name: str) -> str:
         name: Environment variable a benchmark needs next to QUALITY_CORE_DIR.
 
     Returns:
-        Its value; the test fails while it is unset.
+        Its value; a test without it ends as lacking() says.
     """
-    value = os.environ.get(name)
-    if not value:
-        pytest.fail(f"{name} is required next to {CORE_VARIABLE}")
-    return value
+    return demand_variable(name, f"`make test-bench` sets it next to {CORE_VARIABLE}")
 
 
 def cpu_ticks() -> list:
@@ -66,4 +59,4 @@ def require_quiet_host(moment: str) -> None:
     """
     busy = cpu_busy(SAMPLE_S)
     if busy >= QUIET_PERCENT:
-        pytest.skip(f"host {busy:.0f} % busy {moment} the timed run, a budget holds below {QUIET_PERCENT} % only")
+        lacking("a quiet host", f"it is {busy:.0f} % busy {moment} the timed run, a budget holds below {QUIET_PERCENT} % only")

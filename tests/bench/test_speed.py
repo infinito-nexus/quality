@@ -3,11 +3,10 @@ import subprocess
 import tempfile
 import time
 
-import pytest
-
 from tests.bench.support import core_dir, require_quiet_host, setting
 from tests.distribution.support import built, clean_env
 from tests.integration.support import DEEP_TOOLS
+from tests.unit.needs import lacking
 
 BUDGET_S = 600
 CPUS = 20
@@ -18,7 +17,7 @@ def test_all_on_core_with_the_deep_tier_stays_within_its_budget():
     database = setting("QUALITY_DB_DIR")
     offered = len(os.sched_getaffinity(0))
     if offered < CPUS:
-        pytest.skip(f"the budget holds for {CPUS} CPUs, this process may use {offered}")
+        lacking(f"{CPUS} CPUs", f"the budget holds for that many, this process may use {offered}")
     quality = built("default") / "bin" / "quality"
     argv = [str(quality), "check", "--all", "--verbose", "--db", database, "--threads", str(CPUS)]
     require_quiet_host("before")

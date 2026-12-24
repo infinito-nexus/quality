@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from tests.skills.gitcase import GitCase
 from tests.unit.stubs import install_stub
 
@@ -185,7 +187,7 @@ class TestPrinciples(GitCase, unittest.TestCase):
             (0, "", "skip: ruff missing\nskip: lizard missing\nskip: jscpd missing\n"),
         )
 
-    @unittest.skipUnless(RUFF, "ruff not installed")
+    @pytest.mark.needs("ruff")
     def test_ruff_flags_added_swallow_not_the_untouched_one(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})
@@ -194,7 +196,7 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual((code, hits), (1, RUFF_HITS))
         self.assertNotIn("app.py:4", [hit[0] for hit in hits])
 
-    @unittest.skipUnless(RUFF, "ruff not installed")
+    @pytest.mark.needs("ruff")
     def test_staged_reads_the_index_snapshot(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})
@@ -204,7 +206,7 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual(self._hits("--staged"), (1, RUFF_HITS))
         self.assertEqual(self._hits(), (0, []))
 
-    @unittest.skipUnless(RUFF, "ruff not installed")
+    @pytest.mark.needs("ruff")
     def test_file_counts_every_line_of_an_untracked_file(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})

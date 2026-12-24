@@ -36,4 +36,4 @@ version = { attr = "quality.__version__" }
 addopts = "-p no:cacheprovider -rs"
 pythonpath = ["src"]
 testpaths = ["tests"]
-markers = ["deep(*tools): runs the deep tier, or only the rules of those of its tools, on the shared test bundle, which `quality db update` fetches"]
+markers = ["needs(*names): skips the test, or fails it under --missing-need fail, when one of these needs of tests/unit/needs.py does not work here", "deep(*tools): runs the deep tier, or only the rules of those of its tools, on the shared test bundle, which `quality db update` fetches"]

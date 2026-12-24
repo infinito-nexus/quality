@@ -7,15 +7,11 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-import pytest
-
 from tests.integration.support import ROOT, bundled_tools, git
+from tests.unit.needs import FLAKE_INPUTS, NIX, demand, lacking
 
-NIX = shutil.which("nix")
 SYSTEM = f"{platform.machine()}-linux"
 SYSTEMS = ("x86_64-linux", "aarch64-linux")
-NIX_FEATURES = ("--extra-experimental-features", "nix-command flakes")
-needs_nix = pytest.mark.skipif(NIX is None, reason="needs nix")
 
 TOOL_ALIASES = {"rg": ("ripgrep",), "lint-imports": ("import-linter", "import_linter"), "depcruise": ("dependency-cruiser",)}
 SEPARATOR = r'(?:_VERSION\s*(?:[:?]?=|:)\s*["\']?|\s*[=~!<>]=\s*|@|:|-|_|/v?|"?\s*[:=]\s*"[\^~>=<v]*)'
@@ -38,7 +34,7 @@ def flake_ref(root: Path) -> str:
 
 
 def nix(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([NIX, *NIX_FEATURES, *args], capture_output=True, text=True, check=False)
+    return subprocess.run([*NIX, *args], capture_output=True, text=True, check=False)
 
 
 def nix_eval(root: Path, attribute: str) -> str:
@@ -59,15 +55,15 @@ def built(attribute: str) -> Path:
         attribute: Package attribute of this system, such as `image`.
 
     Returns:
-        The output of this repository's flake, built already by
-        `nix build .#default .#image`.
+        The output of this repository's flake, built already by `make flake`;
+        a test without it ends as lacking() says. A flake that does not
+        evaluate fails.
     """
-    if NIX is None:
-        pytest.skip("needs nix")
-    result = nix("path-info", f"{flake_ref(ROOT)}#packages.{SYSTEM}.{attribute}")
-    if result.returncode != 0:
-        pytest.fail(f"the {attribute} output of this tree is not built, run `nix build .#default .#image`: {result.stderr.strip()}")
-    return Path(result.stdout.strip())
+    demand("nix", FLAKE_INPUTS)
+    output = Path(nix_eval(ROOT, f"packages.{SYSTEM}.{attribute}.outPath"))
+    if not output.exists():
+        lacking(f"the built {attribute} output", f"{output} is not there, `make flake` builds it from this tree")
+    return output
 
 
 def repository_files(root: Path) -> list:

@@ -1,9 +1,11 @@
 import itertools
 import re
+from dataclasses import replace
 from pathlib import PurePosixPath
 
 import yaml
 
+from quality.embedded.logic import KEYWORDS
 from quality.embedded.shell import (
     PLACEHOLDER,
     PRINTERS,
@@ -37,7 +39,8 @@ def inline_shell_scripts(item, snapshot) -> list:
     Returns:
         One finding per line of a YAML file, workflows aside, holding a
         shell text that runs two or more commands in sequence or a control
-        keyword; shell_texts() names what is read, waived_row() moves it.
+        keyword, which is its value; shell_texts() names what is read,
+        waived_row() moves it.
     """
     rule = item.binding.rule
     hits = []
@@ -47,10 +50,12 @@ def inline_shell_scripts(item, snapshot) -> list:
         found = {}
         for row, text in shell_texts(snapshot.data(path)):
             reason = script_reason(text)
-            if reason is not None:
-                found.setdefault(row, reason)
+            if reason is not None and found.get(row) not in KEYWORDS:
+                found[row] = reason
         taken = set(found)
-        hits += [code_hit(rule, path, waived_row(snapshot, path, row, rule.id, taken), why, snapshot) for row, why in found.items()]
+        for row, why in found.items():
+            hit = code_hit(rule, path, waived_row(snapshot, path, row, rule.id, taken), why, snapshot)
+            hits.append(replace(hit, value=why if why in KEYWORDS else None))
     return hits
 
 

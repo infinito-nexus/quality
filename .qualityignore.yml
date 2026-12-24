@@ -2,11 +2,21 @@
   paths: ["ansible/roles/web-app-cst-quality-check/meta"]
   reason: Infinito.Nexus core fixes one file per topic under a role's meta/ (utils/roles/mapping.py in core), so the folder cannot be split
 - rule: clean.folder-items
-  paths: ["rules"]
+  paths: ["/rules", "!/rules/**"]
   reason: requirement 016 decision 1 names rules/spot.yml for the version SPOT pairs as the thirteenth item and requirement 014 rules/bots.yml as the bot catalogue, and the rule data loader reads only the catalogue files directly under rules/, so no catalogue file can move into a subfolder
+- rule: clean.folder-items
+  paths: ["/docs/requirements/rules", "!/docs/requirements/rules/**"]
+  reason: one file per requirement on the rules, each named by its number and path in the README, in other requirements and in pull requests, so a subfolder breaks links outside this repository too
+- rule: clean.folder-items
+  paths:
+    - /tests/integration/rules
+    - "!/tests/integration/rules/**"
+    - /tests/integration/rules/patterns
+    - "!/tests/integration/rules/patterns/**"
+  reason: one test file per rule family, as in tests/unit; sorting them into further subfolders changes every test id, some of which requirements name as proof, and is a refactor of its own
 - rule: version.duplicate-literal
   paths: ["service/compose.yml", "service/dev/Dockerfile"]
-  reason: the state helper of the inspect stack and the dev launcher image both pin docker:29.10.0-cli, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
+  reason: the state helper of the inspect stack and the dev launcher image both pin the same docker:*-cli tag and digest, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
 - rule: coding.import-both-forms
   paths: ["ansible/roles/web-app-cst-quality-check/files/python/script.py"]
   reason: the launcher tests read the report schema and storage helpers as attributes of the launcher module (launcher.fits, launcher.REPORT) and patch the helper modules through it (monkeypatch.setattr(launcher.reports, ...) in tests/service/launcher/test_report_store.py), so script.py keeps both the module imports and the names it re-exports
@@ -27,7 +37,7 @@
     - skills/kvb-quality-score/scripts/argtypes.py
   reason: standalone scripts run by path; sys-service copies script.py alone, so a package file next to it would never ship, the update job runs inputs.py and notices.py by path, the tests and release workflows run .github/release/image_versions.py by path, the ort and update workflows run .github/ort/pin.py by path, the ort workflow runs .github/ort/excludes.py by path, and score.py imports prtable.py, awareness.py, lead.py and argtypes.py through its own scripts folder on sys.path, as it imports journal.py, since the install mirrors the skill folder without a package
 - rule: clean.folder-items
-  paths: ["src/quality"]
+  paths: ["src/quality", "src/quality/adapters"]
   reason: requirement 001 decision 24 adds db.py as the thirteenth item of the runner package, its Distribution criteria add doctor.py for `quality doctor`, and kinds.py, waivers.py and environment.py keep ruledata.py and modes.py under the file line limit as yamltree.py does for uniqueyaml.py, requirement 004 adds the legal/ subpackage, requirement 005 the architecture/ subpackage of the layer tool adapters, since src/quality/adapters is past the item limit already, and requirement 003 decision 8 the stdlib-only quality.agent subpackage under agent/, the helpers the kvb-quality-* skill scripts share, requirement 010 the image/ subpackage of `quality image`, clean.duplicate-id the ids/ subpackage of its Dockerfile owner ids, requirement 017 the declared/ subpackage that reads a repository's .quality/ settings and finds its pins and the online/ subpackage that asks for its links and images, requirement 013 sarif.py and optout.py of `quality check --all --sarif`, requirement 020 fixturecopy.py, which keeps modes.py under the file line limit, requirement 015 the export/ subpackage of `quality export` for the tool configs, and requirement 032 baseside.py; moving modules into subpackages would change every import and is a refactor of its own
 - rule: clean.clones
   paths:

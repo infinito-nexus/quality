@@ -154,10 +154,6 @@ def test_no_target_code_per_tool(target, tmp_path):
     assert (markers / "conftest").exists()
     raw_tool(target.path, "python3", "setup.py")
     assert (markers / "setup").exists()
-    if shutil.which("node"):
-        shutil.copy2(target.path / "eslint.config.js", control / "eslint.config.js")
-        raw_tool(control, "node", "eslint.config.js")
-        assert (markers / "eslint").exists()
     for marker in markers.iterdir():
         marker.unlink()
 
@@ -167,6 +163,10 @@ def test_no_target_code_per_tool(target, tmp_path):
         assert f"tool {tool}:" in result.stderr
     assert EVERY_KIND_RULES | DEEP_KIND_RULES <= set(rule_ids(result))
     assert sorted(path.name for path in markers.iterdir()) == []
+
+    shutil.copy2(target.path / "eslint.config.js", control / "eslint.config.js")
+    raw_tool(control, "node", "eslint.config.js")
+    assert (markers / "eslint").exists()
 
 
 def test_tool_inside_target_refused(target):
@@ -225,6 +225,7 @@ def test_tool_not_allowlisted(target, tmp_path):
         assert "planted-tool" in result.stderr
 
 
+@pytest.mark.needs("rg")
 def test_tools_list_names_neither_clippy_nor_cargo():
     result = subprocess.run(
         ["rg", "-n", "clippy|cargo", str(RULES / "tools.yml")],

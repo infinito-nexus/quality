@@ -5,11 +5,13 @@ from tests.integration.support import (
     AUTHOR_NAME,
     RAW_GITLEAKS,
     SECRET,
+    branchy,
     raw_tool,
     report,
 )
 
 CANARY = "QUALITYREDACTCANARY"
+FIELDS = frozenset({"rule", "path", "line", "severity", "summary", "value", "commit", "lens"})
 OUTPUT_FLAGS = [(), ("--verbose",), ("--json",), ("--json", "--verbose")]
 RUFF_FULL = ("ruff", "check", "--isolated", "--select", "ALL", "--output-format", "full")
 RUFF_CONCISE = ("ruff", "check", "--isolated", "--select", "S108", "--output-format", "concise")
@@ -150,18 +152,30 @@ def test_finding_fields(target):
     target.commit()
     target.write("a.py", "import os\n")
     target.stage()
-    fields = {"rule", "path", "line", "severity", "summary", "value", "commit", "lens"}
     for flags in (("--staged",), ("--all",)):
         findings = report(target.check(*flags, "--json"))["findings"]
         assert findings
         for finding in findings:
-            assert set(finding) == fields
+            assert set(finding) == FIELDS
     target.git("checkout", "-q", "-b", "feature")
     target.commit()
     findings = report(target.check("--base", "main", "--json"))["findings"]
     assert findings
     for finding in findings:
-        assert set(finding) == fields
+        assert set(finding) == FIELDS
+
+
+@pytest.mark.deep("jscpd")
+def test_a_clone_finding_holds_related_beside_the_other_fields(target):
+    for name in ("a.py", "b.py"):
+        target.write(name, branchy("copied", 9))
+    target.commit()
+    found = report(target.check("--all", "--rule", "clean.clones", "--json"))["findings"]
+    assert {finding["path"]: finding["related"] for finding in found} == {
+        "a.py": [{"path": "b.py", "start": 1, "end": 20}],
+        "b.py": [{"path": "a.py", "start": 1, "end": 20}],
+    }
+    assert {frozenset(finding) for finding in found} == {FIELDS | {"related"}}
 
 
 def test_no_author_data(target):

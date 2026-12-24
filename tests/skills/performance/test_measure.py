@@ -9,9 +9,10 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-from unittest import TestCase, main, mock, skipUnless
+from unittest import TestCase, main, mock
 
 from tests.skills.gitcase import GitCase
+from tests.unit.needs import lacking
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "skills" / "kvb-quality-performance" / "scripts" / "measure.py"
@@ -156,8 +157,9 @@ class TestMeasure(GitCase, TestCase):
         script = 'yes | head -n 1 > /dev/null; test "${PIPESTATUS[0]}" = 141'
         self.assertIn("ram", measure.sample(["bash", "-c", script], self.repo, "head"))
 
-    @skipUnless(measure.PROC_STAT.is_file(), "no /proc/stat on this platform")
     def test_proc_stat_yields_busy_and_total_jiffies(self):
+        if not measure.PROC_STAT.is_file():
+            lacking("/proc/stat", "this platform has none")
         busy, total = measure.cpu_ticks()
         self.assertLessEqual(0, busy)
         self.assertLessEqual(busy, total)

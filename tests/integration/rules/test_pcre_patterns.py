@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.unit.needs import demand
+
 RULES = Path(__file__).resolve().parents[3] / "rules"
 BUDGET = 5.0
 
@@ -21,6 +23,7 @@ def lines_hit(tmp_path, pattern, text: str) -> tuple:
     patterns = [pattern] if isinstance(pattern, str) else pattern
     command = ["rg", "--no-config", "--pcre2", "--line-number", "--no-heading", "--no-filename"]
     command += [part for item in patterns for part in ("--regexp", item)] + ["--", str(target)]
+    demand("rg")
     start = time.perf_counter()
     done = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
     return done.returncode, [int(line.split(":", 1)[0]) for line in done.stdout.splitlines()], time.perf_counter() - start

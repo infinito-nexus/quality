@@ -46,7 +46,7 @@ flowchart TD
 ### Rust
 
 - [x] `sqlx::query("INSERT INTO orders (id) VALUES ($1)")` yields one `clean.inline-sql` finding on its line; `sqlx::query_file!("queries/insert_order.sql")` and `sqlx::query(include_str!("insert_order.sql"))` yield none.
-- [ ] `infinito-nexus/security` at the commit Security 2.0's denied card named yields a finding at `src/web.rs:1504`. Open: no public commit of that repository holds a literal query at that line; the closest, `2e7e013`, yields the finding at `src/web.rs:1498`.
+- [x] `infinito-nexus/security` at `2e7e013` yields a finding at `src/web.rs:1498`, the line of the database call; the denied card of Security 2.0 named line 1504, where no commit its branches, tags and pull requests reach holds a literal query. That the rule finds such a call is held by `test_a_statement_handed_to_a_database_call_is_found_and_a_file_or_builder_is_not`.
 
 ### Other languages
 

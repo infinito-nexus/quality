@@ -12,6 +12,7 @@ from quality.optout import ONLINE
 from quality.ruledata import load, locate
 from tests.integration.hard.support import SECRET_LINE, SECRET_RULE
 from tests.integration.support import SRC, TEST_CACHE, TEST_DB
+from tests.unit.needs import demand, demand_blamed
 
 ROOT = Path(__file__).resolve().parents[3]
 REVIEW = ROOT / "skills" / "kvb-quality-review" / "scripts" / "review.py"
@@ -38,7 +39,8 @@ def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.
         deep: True reads the shared test bundle's cache, False one without.
 
     Returns:
-        The finished review.py run.
+        The finished review.py run; one that stops over a tool this machine
+        lacks ends the test as demand_blamed() says.
     """
     env = {
         "PATH": os.environ["PATH"],
@@ -48,7 +50,7 @@ def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.
         "XDG_STATE_HOME": str(TEST_CACHE if deep else scratch / "state"),
         "AGENTS_COUNCIL_ROOT": str(scratch / "council"),
     }
-    return subprocess.run(
+    result = subprocess.run(
         [sys.executable, "-B", str(REVIEW), "--repo", str(target.path), *argv],
         cwd=target.path,
         env=env,
@@ -57,6 +59,8 @@ def review(target, scratch: Path, *argv: str, deep: bool = False) -> subprocess.
         encoding="utf-8",
         check=False,
     )
+    demand_blamed(result.returncode, result.stderr, env["PATH"])
+    return result
 
 
 def parsed(result: subprocess.CompletedProcess) -> dict:
@@ -169,10 +173,10 @@ def test_a_security_finding_in_the_accepted_findings_ledger_is_absent(target, tm
     target.stage()
     before = parsed(review(target, tmp_path, "--staged", "--json"))
     if "security" not in before["ran"]:
-        pytest.skip(f"the security lens did not run: {before['skipped']}")
+        demand("medusa")
+    assert "security" in before["ran"], before["skipped"]
     found = [item for item in before["findings"] if item["lens"] == "security"]
-    if not found:
-        pytest.skip("MEDUSA reports nothing on the fixture secret")
+    assert found, before
     for item in found:
         accept(tmp_path, target, item["rule"], item["path"], item["line"])
     after = parsed(review(target, tmp_path, "--staged", "--json"))

@@ -157,19 +157,10 @@ exports:
     interval: daily
     grouped_update_types: [patch]
     cooldown_days: 3
+    updates: security
     ecosystems:
-      - name: pip
-        updates: security
-        manifests: ["requirements*.txt", pyproject.toml]
-      - name: npm
-        updates: security
-        manifests: [package.json]
-      - name: gomod
-        updates: security
-        manifests: [go.mod]
-      - name: github-actions
+      github-actions:
         updates: version
-        manifests: [".github/workflows/*.yml"]
         directories: ["/"]
 """
 

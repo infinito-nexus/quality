@@ -179,6 +179,25 @@ def test_defaults_parity(target):
     assert found == {(name, line) for name, lines in DEFAULTS_HITS.items() for line in lines}
 
 
+FIRST_USE = (
+    "names ??= new tools.Names();\n"
+    "names ??= tools && new tools.Names();\n"
+    "base ??= new URL('http://localhost');\n"
+    "base ??= local && 'http://localhost';\n"
+    "const held = names ?? new tools.Names();\n"
+)
+
+
+def test_an_object_made_on_its_first_use_is_no_default(target):
+    typed = f"{FIRST_USE}seen ??= new Map<string, number>();\n"
+    texts = {"a.js": FIRST_USE, "a.ts": typed, "a.tsx": typed}
+    for name, text in texts.items():
+        target.write(name, text)
+    target.commit()
+    found = set(findings_of_rule(target.check("--all", "--json"), DEFAULT_VALUE))
+    assert found == {(name, line) for name in texts for line in (3, 4, 5)}
+
+
 DEFAULT_VALUE = "clean.default-value"
 AVATAR_DEFAULTS = (
     "export const port = Number(process.env.AVATAR_PORT || 8765);\n"
@@ -303,3 +322,35 @@ def test_a_rows_pattern_reports_the_lines_it_matches_inside_the_text(text, rows)
 
 def test_without_a_rows_pattern_the_first_line_is_reported():
     assert reported_rows(astgrep_match("'a\nb=${B:-1}\nc'", 9, {})) == [10]
+
+
+STRICT_FIXTURES = {
+    "Dockerfile": 'FROM alpine:3.20\nARG TAG=\nARG MODE=""\nARG NAME\n',
+    "roles/a/templates/compose.yml.j2": 'services:\n  a:\n    image: "a:${TAG:-}"\n    command: "${RUN:?set RUN} ${TAG}"\n',
+    "a.py": 'import os\n\nA = os.environ.get("INFINITO_A", "")\nB = os.environ.get("B", "")\nC = os.environ.get("INFINITO_C")\n',
+    "run.sh": '#!/bin/bash\necho "${INFINITO_A:-}" "${B:=}"\n: "${INFINITO_C:=}"\n',
+}
+STRICT_SETTINGS = (
+    'strict:\n  - paths: [Dockerfile, "/roles/*/templates/compose*.yml.j2"]\n'
+    '  - paths: ["*.py", "*.sh"]\n    names: ["INFINITO_*"]\n'
+)
+STRICT_HITS = [("Dockerfile", 2), ("Dockerfile", 3), ("a.py", 3), ("roles/a/templates/compose.yml.j2", 3), ("run.sh", 3)]
+
+
+def test_an_empty_default_counts_only_where_the_repository_says_so(target):
+    for path, text in STRICT_FIXTURES.items():
+        target.write(path, text)
+    target.commit()
+    assert findings_of_rule(target.check("--all", "--json"), DEFAULT_VALUE) == []
+    target.write(".quality/defaults.yml", STRICT_SETTINGS)
+    target.commit()
+    assert findings_of_rule(target.check("--all", "--json"), DEFAULT_VALUE) == STRICT_HITS
+
+
+def test_a_malformed_strict_setting_stops_the_check(target):
+    target.write(".quality/defaults.yml", "strict: yes\n")
+    target.write("a.py", "x = 1\n")
+    target.stage()
+    result = target.check("--staged")
+    assert result.returncode == 2
+    assert ".quality/defaults.yml: strict must list at least one entry with paths" in result.stderr

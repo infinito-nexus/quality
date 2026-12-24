@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.support import ROOT
+from tests.unit.needs import demand_variable
 
 CHECK = ROOT / "service" / "rendered" / "check.py"
 SCORE = ROOT / "skills" / "kvb-quality-score" / "scripts" / "score.py"
@@ -22,6 +23,10 @@ def edited(folder: Path, name: str, old: str, new: str) -> None:
     text = (folder / name).read_text(encoding="utf-8")
     assert old in text
     (folder / name).write_text(text.replace(old, new), encoding="utf-8")
+
+
+def demand_browser() -> None:
+    demand_variable("QUALITY_AXE", "`make test-rendered` sets it in the dev shell that holds the browser")
 
 
 @pytest.fixture
@@ -48,6 +53,7 @@ def checked(*argv: str) -> subprocess.CompletedProcess:
 
 
 def rendered(before: Path, after: Path, out: Path) -> tuple:
+    demand_browser()
     result = checked("--before", str(before), "--after", str(after), "--out", str(out))
     assert result.returncode in (0, 1), result.stderr
     return result.returncode, json.loads((out / "report.json").read_text(encoding="utf-8"))
@@ -109,6 +115,7 @@ def test_a_control_beside_a_labelled_field_shares_its_height(tmp_path, times: st
 
 
 def test_a_hostile_page_neither_forges_its_judgement_nor_stops_the_others(sides, tmp_path):
+    demand_browser()
     clean, faulty = sides
     hostile = tmp_path / "hostile"
     shutil.copytree(HOSTILE, hostile)
@@ -153,6 +160,7 @@ def test_the_value_shows_in_the_release_score(sides, tmp_path):
 
 @pytest.mark.parametrize("empty", ["--before", "--after"])
 def test_a_side_without_pages_is_a_wrong_call(sides, tmp_path, empty: str):
+    demand_browser()
     clean, _faulty = sides
     folders = {"--before": clean, "--after": clean, "--out": tmp_path / "out", empty: tmp_path / "empty"}
     result = checked(*(word for name, folder in folders.items() for word in (name, str(folder))))
@@ -166,8 +174,9 @@ def test_a_wrong_call_names_the_next_step(sides, tmp_path, monkeypatch, missing:
     clean, _faulty = sides
     out = tmp_path / "out"
     if missing == "axe":
-        monkeypatch.delenv("QUALITY_AXE")
+        monkeypatch.delenv("QUALITY_AXE", raising=False)
     if missing == "fresh":
+        demand_browser()
         out.mkdir()
     result = checked("--after", str(clean), "--out", str(out))
     assert (result.returncode, result.stdout) == (2, "")
@@ -175,6 +184,7 @@ def test_a_wrong_call_names_the_next_step(sides, tmp_path, monkeypatch, missing:
 
 
 def test_a_browser_that_does_not_start_is_no_finding_and_leaves_no_folder(sides, tmp_path, monkeypatch):
+    demand_browser()
     clean, _faulty = sides
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "empty"))
     result = checked("--after", str(clean), "--out", str(tmp_path / "out"))
