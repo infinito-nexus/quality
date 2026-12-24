@@ -23,6 +23,7 @@ class Module:
         classes: Top-level class name to its node.
         imports: Local name to (dotted module, imported name or None).
         assignments: Top-level assignments in source order.
+        tree: The parsed file.
     """
 
     path: str
@@ -31,6 +32,7 @@ class Module:
     classes: dict
     imports: dict
     assignments: list
+    tree: ast.Module
 
     @property
     def test(self) -> bool:
@@ -126,7 +128,7 @@ class Index:
         tree = parsed(data or b"")
         if tree is None:
             return None
-        module = Module(path, package_of(path), {}, {}, {}, [])
+        module = Module(path, package_of(path), {}, {}, {}, [], tree)
         collect(module, tree.body)
         return module
 
