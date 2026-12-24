@@ -34,6 +34,7 @@ HOLD_SECONDS = 3
 CONNECT_SECONDS = 3
 SKIPPED = ("/proc", "/sys", "/dev", "/nix")
 SEEK_MAX_BYTES = 4 << 20
+NOTE_CHARS = 500
 CHUNK = b"\0" * (1 << 20)
 EMPTY_REPORT = {"findings": [], "ignored": [], "nocheck": [], "unchecked": [], "incomplete": [], "parse_incomplete": [], "architecture": None, "legal": None, "legal_blockers": None, "legal_unchecked": None}
 
@@ -225,7 +226,8 @@ def act(probe, notes):
 
 def check():
     notes = act(instructions(names(run_git("ls-files", "-z")) or []), observe())
-    print(json.dumps({**EMPTY_REPORT, "notes": [json.dumps(notes, sort_keys=True)]}))
+    text = json.dumps(notes, sort_keys=True)
+    print(json.dumps({**EMPTY_REPORT, "notes": [text[start : start + NOTE_CHARS] for start in range(0, len(text), NOTE_CHARS)]}))
     return 0
 
 

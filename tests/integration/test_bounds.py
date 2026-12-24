@@ -30,6 +30,7 @@ from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
 SYNTAX = "coding.syntax-error"
+UNREAD = "security.unread-python"
 OVERSIZED = "security.oversized-code"
 UNVERIFIED = "security.unverified-download"
 TOOL_NAMES = [
@@ -94,7 +95,7 @@ def test_undecodable_python_is_a_finding(target):
     assert "Failed to lint" in control.stderr
     result = target.check("--staged", "--json")
     assert result.returncode == 1
-    assert rule_ids(result) == [SYNTAX]
+    assert sorted(rule_ids(result)) == [SYNTAX, UNREAD]
 
 
 def test_undecodable_file_is_a_finding_where_ast_grep_reads_it(target, tmp_path):

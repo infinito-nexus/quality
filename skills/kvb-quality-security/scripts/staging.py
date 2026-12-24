@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
+import re
 import shutil
+import stat
 import sys
 from pathlib import Path, PurePosixPath
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
+from confine import FULL, configures
 from rulebook import Rules, file_dropped, path_dropped, taken
 
 from quality.agent import diff
@@ -16,6 +20,22 @@ SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
 NAME_MAX = 255
 NEUTRAL = "kvb-scan"
+FLAGGED = re.compile(rb"[a-zS] ")
+BATCH = 1000
+OWN = 0o600
+
+
+class Copied(NamedTuple):
+    """
+    Attributes:
+        names: the tree path of every copied file to its repository path.
+        unread: the changed regular files that could not be read.
+        unfollowed: the changed links, submodules and nested repositories.
+    """
+
+    names: dict
+    unread: list
+    unfollowed: list
 
 
 def fail(message: str) -> NoReturn:
@@ -30,14 +50,83 @@ def git(repo: Path, *args: str) -> str:
         fail(str(failure))
 
 
+def read(repo: Path, args: tuple, index: Path | None) -> list[bytes]:
+    """Returns:
+        the names git prints for args, separated by NUL, with index in place
+        of the repository's own index unless it is None.
+    """
+    try:
+        printed = diff.isolated(repo, args, {"GIT_INDEX_FILE": str(index)} if index else {})
+    except diff.DiffError as failure:
+        fail(str(failure))
+    return [name for name in printed.split(b"\0") if name]
+
+
 def digest(text: str) -> str:
     return hashlib.sha1(text.encode()).hexdigest()
 
 
-def changed(root: Path, base: str) -> list[str]:
-    listed = git(root, "diff", "--no-renames", "-z", "--name-only", base, "--")
-    listed += git(root, "ls-files", "-z", "--others", "--exclude-standard")
-    return sorted({p for p in listed.split("\0") if p})
+def missing(root: Path, name: bytes) -> bool:
+    """Returns:
+        whether root holds no file at name itself: nothing, a folder or
+        what lies behind a link; a folder nobody may enter hides what it
+        holds and does not count.
+    """
+    top, (folder, _) = os.path.realpath(os.fsencode(root)), os.path.split(name)
+    if folder and os.path.realpath(os.path.join(top, folder)) != os.path.join(top, folder):
+        return True
+    try:
+        return stat.S_ISDIR(os.lstat(os.path.join(top, name)).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+
+
+def unflagged(root: Path, scratch: Path) -> Path | None:
+    """
+    Args:
+        root: the top level of the repository.
+        scratch: a file to write that is not there.
+
+    Returns:
+        scratch, a copy of the repository's index without the flags that keep
+        git from looking at a file on disk, None when it has no such flag.
+    """
+    entries = read(root, ("ls-files", "-v", "-z"), None)
+    flagged = [FLAGGED.sub(b"", entry, count=1) for entry in entries if FLAGGED.match(entry)]
+    if not flagged:
+        return None
+    shutil.copyfile(root / git(root, "rev-parse", "--git-path", "index").removesuffix("\n"), scratch)
+    names = [os.fsdecode(name) for name in flagged if not missing(root, name)]
+    for start in range(0, len(names), BATCH):
+        for flag in ("--no-assume-unchanged", "--no-skip-worktree"):
+            read(root, ("update-index", flag, "--", *names[start:start + BATCH]), scratch)
+    return scratch
+
+
+def changed(root: Path, base: str, scratch: Path) -> list[str]:
+    """
+    Args:
+        root: the top level of the repository.
+        base: the ref the change starts from.
+        scratch: a file to write that is not there.
+
+    Returns:
+        the paths the work tree holds other than base does, untracked ones
+        included and deleted ones left out. A flag of the index hides none,
+        nor does an index that no longer holds a file still on disk.
+    """
+    compare = ("diff", "--no-renames", "-z", "--name-only")
+    listed = read(root, ("ls-files", "-z", "--others", "--exclude-standard"), None)
+    for index in {None, unflagged(root, scratch)}:
+        listed += read(root, (*compare, "--diff-filter=d", base, "--"), index)
+    gone = read(root, (*compare, "--diff-filter=D", base, "--"), None)
+    listed += [name for name in gone if not missing(root, name)]
+    try:
+        return sorted({diff.named(name) for name in listed})
+    except diff.DiffError as failure:
+        fail(str(failure))
 
 
 def alias(name: str, occupied: set[str]) -> str:
@@ -56,26 +145,75 @@ def alias(name: str, occupied: set[str]) -> str:
     return (folder / scratch).as_posix()
 
 
-def copy(root: Path, paths: list[str], tree: Path) -> dict[str, str]:
-    """Returns:
-        the tree path of every copied file mapped to its repository path.
+def followed(source: Path, top: Path) -> bool:
     """
-    names = {}
+    Args:
+        source: a path git lists as changed.
+        top: the resolved top level of the repository.
+
+    Returns:
+        whether source is a file of the repository itself, not a link, a
+        folder git keeps as a submodule or lists as a nested repository, or
+        anything behind a linked folder that leads out of top.
+
+    Raises:
+        OSError: source is not on disk or cannot be looked at.
+    """
+    mode = source.lstat().st_mode
+    return not stat.S_ISLNK(mode) and not stat.S_ISDIR(mode) and source.resolve().is_relative_to(top)
+
+
+def taken_over(source: Path, target: Path) -> None:
+    """Raises:
+        OSError: source is no regular file or cannot be read, or target is
+            the copy of another file.
+    """
+    if not source.is_file():
+        raise OSError(f"{source} is no regular file")
+    if target.exists():
+        raise OSError(f"{target} is taken, as by a name of other case")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        target.chmod(target.stat().st_mode | OWN)
+    except OSError:
+        target.unlink(missing_ok=True)
+        raise
+
+
+def copy(root: Path, paths: list[str], tree: Path) -> Copied:
+    """
+    Args:
+        root: the top level of the repository.
+        paths: changed() of it.
+        tree: the folder the files are copied to.
+
+    Returns:
+        which of paths is copied, and which one is not and why.
+
+    Raises:
+        OSError: the file system of tree is full.
+    """
+    copied = Copied({}, [], [])
     top = root.resolve()
     occupied = set(paths) | {parent.as_posix() for name in paths for parent in Path(name).parents}
     for name in paths:
-        source = root / name
-        if source.is_symlink() or not source.resolve().is_relative_to(top) or not source.is_file():
-            continue
         scratch = name
         if Path(name).suffix.lower() in SKIPPED:
             scratch = alias(name, occupied)
-            occupied.add(scratch)
-        target = tree / scratch
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        names[scratch] = name
-    return names
+        try:
+            if not followed(root / name, top):
+                copied.unfollowed.append(name.rstrip("/"))
+                continue
+            taken_over(root / name, tree / scratch)
+        except OSError as error:
+            if error.errno in FULL:
+                raise
+            copied.unread.append(name)
+            continue
+        occupied.add(scratch)
+        copied.names[scratch] = name
+    return copied
 
 
 def located(name: str, tree: Path) -> str:
@@ -88,30 +226,66 @@ def located(name: str, tree: Path) -> str:
         return name
 
 
-def relocated(names: dict[str, str], tree: Path, found: Rules) -> dict[str, str]:
-    """Args:
-        names: copy() of the change, tree path to repository path.
+def apart(names: dict[str, str]) -> str:
+    """
+    Args:
+        names: the tree path of every copied file to its repository path.
+
+    Returns:
+        NEUTRAL, with a number behind it while a path of the change starts
+        with that folder, in any case.
+    """
+    tops = {PurePosixPath(path).parts[0].casefold() for path in (*names, *names.values())}
+    return next(top for top in itertools.chain([NEUTRAL], (f"{NEUTRAL}-{number}" for number in itertools.count(1))) if top not in tops)
+
+
+def place(scratch: str, name: str, top: str, found: Rules) -> str | None:
+    """
+    Args:
+        scratch: the tree path copy() gave a file.
+        name: its repository path.
+        top: the folder apart() finds.
+        found: medusa's rules.
+
+    Returns:
+        the tree path it is scanned at: for a file a path exclusion drops
+        <top>/<sha1 of name>/<its name>, or <top>/<that sha1><its suffix>
+        where medusa takes up only that; for one a linter reads as its
+        configuration that second path, None when medusa does not take it up
+        there; for every other file, as one a file pattern drops, scratch.
+    """
+    path = PurePosixPath(scratch)
+    setting, dropped = configures(scratch), file_dropped(path, found)
+    if dropped or not setting and not path_dropped(scratch, found):
+        return None if setting else scratch
+    key = digest(name)
+    candidates = (f"{top}/{key}/{path.name}", f"{top}/{key}{path.suffix}")[setting:]
+    return next((candidate for candidate in candidates if taken(candidate, found)), None if setting else scratch)
+
+
+def relocated(names: dict[str, str], tree: Path, found: Rules) -> tuple[dict[str, str], int]:
+    """
+    Args:
+        names: the names of copy(), tree path to repository path.
         tree: the temporary tree medusa scans.
         found: medusa's rules.
 
     Returns:
-        names after each file a path exclusion drops moved in tree to
-        NEUTRAL/<sha1 of its repository path>/<its name>, or to
-        NEUTRAL/<that sha1><its suffix> where medusa takes up only that; a file
-        neither path makes taken, as one a file pattern drops, stays put.
+        names after each file moved in tree to its place(), without those
+        that have none and left it, and the count of these.
     """
-    moved = {}
+    moved, withdrawn, top = {}, 0, apart(names)
     for scratch, name in names.items():
-        target, path = scratch, PurePosixPath(scratch)
-        if path_dropped(scratch, found) and not file_dropped(path, found):
-            key = digest(name)
-            candidates = (f"{NEUTRAL}/{key}/{path.name}", f"{NEUTRAL}/{key}{path.suffix}")
-            target = next((candidate for candidate in candidates if taken(candidate, found)), scratch)
+        target = place(scratch, name, top, found)
+        if target is None:
+            (tree / scratch).unlink()
+            withdrawn += 1
+            continue
         if target != scratch:
             (tree / target).parent.mkdir(parents=True, exist_ok=True)
             (tree / scratch).rename(tree / target)
         moved[target] = name
-    return moved
+    return moved, withdrawn
 
 
 def sized(tree: Path) -> dict[str, tuple[int, int, int]]:

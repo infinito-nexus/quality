@@ -3,14 +3,33 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
-from quality.environment import trusted_worktree
+from quality import QualityError
+from quality.adapters import refuse_inside
+from quality.environment import (
+    NEUTRAL_FILTER,
+    enclosing_roots,
+    trusted_worktree,
+    validated_path,
+    with_overrides,
+)
 from quality.repo import hardened_env
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+OWN_TREE = "--ignore-submodules=dirty"
+SEEN = [
+    ("core.fsmonitor", "false"),
+    ("core.checkStat", "default"),
+    ("core.ignoreCase", "false"),
+    ("core.trustctime", "true"),
+    ("sparse.expectFilesOutsideOfPatterns", "false"),
+]
 OPTIONS = (
+    "--submodule=short",
+    "--inter-hunk-context=0",
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
@@ -19,7 +38,9 @@ OPTIONS = (
     "--src-prefix=a/",
     "--dst-prefix=b/",
 )
-FILTER_OVERRIDES = (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false"))
+MOVING = ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
+NO_COUNT = ("GIT_CONFIG_COUNT", "")
+QUOTED = ("-c", "core.quotepath=true")
 
 
 class DiffError(RuntimeError):
@@ -47,8 +68,83 @@ def revisions(staged: bool, base: str | None) -> list[str]:
     return ["HEAD"] if base is None else [base]
 
 
+def resolved(repo: Path) -> tuple[str, str]:
+    """
+    Args:
+        repo: Directory git runs in.
+
+    Returns:
+        PATH with absolute entries only and the git it names, which lies
+        outside that repository, as open_repository resolves it.
+
+    Raises:
+        DiffError: PATH is not set or names no git, or the git it names lies
+            inside the repository.
+    """
+    try:
+        path = validated_path(os.environ)
+        program = shutil.which("git", path=path)
+        if program is None:
+            raise DiffError("missing tool: git")
+        refuse_inside(program, "git", enclosing_roots(str(repo)))
+    except QualityError as error:
+        raise DiffError(str(error)) from None
+    return path, program
+
+
 def git(repo: Path, *args: str) -> str:
-    return output(subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False), args)
+    path, program = resolved(repo)
+    result = subprocess.run([program, *args], cwd=repo, env={**os.environ, "PATH": path}, capture_output=True, check=False)
+    return text(succeeded(result, args))
+
+
+def unfiltered(program: str, repo: Path, args: tuple, env: dict) -> bytes:
+    """
+    Args:
+        program: The git resolved() names.
+        repo: Directory git runs in.
+        args: The git command and its arguments.
+        env: The environment git runs with.
+
+    Returns:
+        git's output, a name it quotes as unquote() reads it. git tells a
+        changed file by its whole stat data whatever the config says, and every filter driver the config names is
+        blanked, so reading the work tree runs no clean, process or fsmonitor
+        command of the repository. git hands these overrides to no submodule,
+        so a diff gets OWN_TREE and never enters one.
+
+    Raises:
+        DiffError: git exits non-zero or cannot start, such as when the
+            filter overrides of a repository with very many drivers exceed
+            the process environment limit.
+    """
+    if args[0] == "diff":
+        args = ("diff", OWN_TREE, *args[1:])
+    env = without_filters(program, repo, with_overrides(env, SEEN))
+    try:
+        result = subprocess.run([program, *QUOTED, *args], cwd=repo, env=env, capture_output=True, check=False)
+    except OSError as error:
+        raise DiffError(f"git {args[0]}: {error}") from error
+    return succeeded(result, args)
+
+
+def isolated(repo: Path, args: tuple, inherited: dict) -> bytes:
+    """
+    Args:
+        repo: Directory git runs in.
+        args: The git command and its arguments.
+        inherited: Environment whose git location variables pass to git.
+
+    Returns:
+        The unfiltered() output with repo.hardened_env: git neither fetches
+        lazily nor follows replace objects. Another user's work tree is
+        trusted only when repo is its exact root, as review trusts it.
+
+    Raises:
+        DiffError: As unfiltered(), or git is not resolved().
+    """
+    path, program = resolved(repo)
+    return unfiltered(program, repo, args, hardened_env(path, inherited, trusted_worktree(str(repo))))
 
 
 def isolated_git(repo: Path, *args: str) -> str:
@@ -58,52 +154,42 @@ def isolated_git(repo: Path, *args: str) -> str:
         args: The git command and its arguments.
 
     Returns:
-        git's output for the repository at repo alone, run with
-        repo.hardened_env and nothing inherited: no GIT_DIR may point it at
-        another repository, it neither fetches lazily nor follows replace
-        objects, and every filter driver the repository's config names is
-        blanked, so reading the work tree runs no clean or process command
-        of the repository. Another user's work tree is trusted only when
-        repo is its exact root, as review trusts it.
+        The text() isolated() gives for the repository at repo alone, with
+        nothing inherited: no GIT_DIR may point it at another repository.
 
     Raises:
-        DiffError: git exits non-zero, or cannot start, such as when the
-            filter overrides of a repository with very many drivers exceed
-            the process environment limit.
+        DiffError: As isolated(), or a name git prints is no UTF-8.
     """
-    env = hardened_env(os.environ["PATH"], {}, trusted_worktree(str(repo)))
-    env = without_filters(repo, env)
-    try:
-        result = subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False)
-    except OSError as error:
-        raise DiffError(f"git {args[0]}: {error}") from error
-    return output(result, args)
+    return text(isolated(repo, args, {}))
 
 
-def filter_drivers(repo: Path, env: dict) -> set[str]:
+def filter_drivers(program: str, repo: Path, env: dict) -> set[str]:
     """
     Args:
+        program: The git resolved() names.
         repo: Directory git runs in.
         env: The hardened environment git runs with.
 
     Returns:
         The name of every filter driver the repository's config, its
-        includes followed, sets a key of.
+        includes followed, sets a key of, decoded so that the environment
+        hands git the same bytes back.
 
     Raises:
         DiffError: git config fails other than by finding no key.
     """
     args = ("config", "--includes", "--null", "--name-only", "--get-regexp", r"^filter\.")
-    result = subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=False)
+    result = subprocess.run([program, *args], cwd=repo, env=env, capture_output=True, check=False)
     if result.returncode == 1:
         return set()
-    keys = output(result, args).split("\0")
-    return {key.removeprefix("filter.").rpartition(".")[0] for key in keys if key.startswith("filter.")}
+    keys = [os.fsdecode(key) for key in succeeded(result, args).split(b"\0") if key]
+    return {key.removeprefix("filter.").rpartition(".")[0] for key in keys}
 
 
-def without_filters(repo: Path, env: dict) -> dict:
+def without_filters(program: str, repo: Path, env: dict) -> dict:
     """
     Args:
+        program: The git resolved() names.
         repo: Directory git runs in.
         env: The hardened environment git runs with.
 
@@ -113,35 +199,69 @@ def without_filters(repo: Path, env: dict) -> dict:
         it not required, so git reads the file as it is instead of failing
         on the blanked command.
     """
-    blanked = dict(env)
-    count = int(env["GIT_CONFIG_COUNT"])
-    for name in sorted(filter_drivers(repo, env)):
-        for key, value in FILTER_OVERRIDES:
-            blanked[f"GIT_CONFIG_KEY_{count}"] = f"filter.{name}.{key}"
-            blanked[f"GIT_CONFIG_VALUE_{count}"] = value
-            count += 1
-    blanked["GIT_CONFIG_COUNT"] = str(count)
-    return blanked
+    drivers = sorted(filter_drivers(program, repo, env))
+    return with_overrides(env, [(f"filter.{name}.{key}", value) for name in drivers for key, value in NEUTRAL_FILTER.items()])
 
 
-def output(result: subprocess.CompletedProcess, args: tuple) -> str:
+def command(args: tuple) -> str:
+    """
+    Returns:
+        The git command args start, whatever -c settings stand before it.
+    """
+    return next(arg for arg in args if arg != "-c" and "=" not in arg)
+
+
+def succeeded(result: subprocess.CompletedProcess, args: tuple) -> bytes:
     if result.returncode != 0:
-        raise DiffError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
-    return result.stdout.decode("utf-8", "replace")
+        raise DiffError(f"git {command(args)}: {result.stderr.decode('utf-8', 'replace').strip()}")
+    return result.stdout
 
 
-def unquote(name: str) -> str:
+def named(name: bytes) -> str:
     """
     Args:
-        name: A path as git prints it in a diff header, C-quoted when it
-            holds special bytes.
+        name: A path or another name as git holds it.
 
     Returns:
-        The path, UTF-8 decoded, undecodable bytes replaced.
+        That name as text.
+
+    Raises:
+        DiffError: The name is no UTF-8. Text with replaced bytes would be
+            the name of something else, so the name is told instead.
+    """
+    try:
+        return name.decode("utf-8")
+    except UnicodeDecodeError:
+        raise DiffError(f"the name {repr(name)[1:]} is no UTF-8, rename what bears it") from None
+
+
+def text(printed: bytes) -> str:
+    """
+    Args:
+        printed: What git printed, names only.
+
+    Returns:
+        That text, each name as named() has it.
+
+    Raises:
+        DiffError: A name is no UTF-8.
+    """
+    end = b"\0" if b"\0" in printed else b"\n"
+    return end.decode().join(map(named, printed.split(end)))
+
+
+def unquote(name: str) -> bytes:
+    """
+    Args:
+        name: A path as git prints it in a diff header with QUOTED: plain
+            ASCII, or C-quoted when it holds other bytes.
+
+    Returns:
+        The bytes of the path.
     """
     if name.startswith('"'):
-        return ast.literal_eval(f"b{name}").decode("utf-8", "replace")
-    return name
+        return ast.literal_eval(f"b{name}")
+    return name.encode("utf-8")
 
 
 def new_path(row: str) -> str | None:
@@ -151,9 +271,12 @@ def new_path(row: str) -> str | None:
 
     Returns:
         The path on the new side, None for /dev/null.
+
+    Raises:
+        DiffError: The path is no UTF-8.
     """
     target = unquote(row[4:].removesuffix("\t"))
-    return target[2:] if target.startswith("b/") else None
+    return named(target[2:]) if target.startswith(b"b/") else None
 
 
 def parse(diff: str) -> dict[str, set[int]]:
@@ -195,9 +318,17 @@ def added_lines(repo: Path, *, staged: bool, base: str | None) -> dict[str, set[
 
     Returns:
         Each changed path, relative to the work tree root, to the 1-based
-        numbers of the lines the diff adds there.
+        numbers of the lines the diff adds there; an edit inside a
+        submodule is none of them, and its work tree is never read. git runs
+        unfiltered() with the caller's own settings, such as core.autocrlf,
+        and may fetch what a partial clone left out.
 
     Raises:
-        DiffError: git fails, or base starts with `-`.
+        DiffError: git fails, base starts with `-`, or a changed path is no
+            UTF-8.
     """
-    return parse(git(repo, "diff", *OPTIONS, *revisions(staged, base), "--"))
+    path, program = resolved(repo)
+    own = {name: value for name, value in os.environ.items() if name not in MOVING and (name, value) != NO_COUNT}
+    env = {"GIT_CONFIG_COUNT": "0", **own, "PATH": path, "GIT_OPTIONAL_LOCKS": "0"}
+    args = ("diff", *OPTIONS, *revisions(staged, base), "--")
+    return parse(unfiltered(program, repo, args, env).decode("utf-8", "replace"))

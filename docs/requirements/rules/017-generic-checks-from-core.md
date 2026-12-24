@@ -17,6 +17,7 @@ As the maintainer of core, gui and the other repositories, I want every check in
 9. **Core keeps triggering** (operator order 617f2ca6): core's gate calls `quality check --all --rule <id>...` for the moved rules; gui and the other repositories get them through the reusable workflow. At no point is a check missing from core's gate: a core test goes only in the change that wires its rule in.
 10. **Online rules**: wave 2 adds `quality check --online`; without it, or without network or token, an online rule reports `not_covered`, never clean.
 11. **Co-owners**: Quality builds the rules and the parity tests, Stage 2.0 wires them into core and deletes the old tests, Store reacts in gui.
+12. **A YAML file is read or reported** (proposed by an agent on 2026-12-24, not confirmed yet): a builtin reads what `coding.syntax-error` accepts. Where it asked PyYAML's own reader alone, it now asks libyaml for text that one refuses, such as a tab behind a value, which Docker Compose reads and actionlint passes. So a file a builtin reads nothing from is a finding of `coding.syntax-error`, never silence, and `.qualityignore.yml` is read the same way by the waivers and by `clean.refused-waiver`. A file that nests too deep is refused by both. Rejected: libyaml alone, which refuses other text than PyYAML; a finding for each file one of the two refuses, since other programs run those files.
 
 ## Approach
 
@@ -63,6 +64,10 @@ Every moved row is proved by one parity test that runs the old core test and the
 - [x] `quality check --all` reports a hadolint-free finding of a quality Dockerfile rule in `Dockerfile.j2`, `Dockerfile.ci` and `Containerfile.base` fixtures, and hadolint is never called on a `.j2` file.
 - [x] A repository with `.quality/pins.yml` naming `roles/*/meta/services.yml` and the key `image`/`version` gets `version.*` findings there; without the file only built-in discovery runs.
 - [x] `.quality/conventions.yml` with `enabled: false` silences every `convention.*` rule, and with `disabled: [<id>]` only that rule.
+- [x] `test_a_tab_behind_a_value_changes_no_finding`: a workflow, a CodeQL workflow, a compose file and a task list give the same findings with a tab behind a value as without it.
+- [x] `test_text_only_the_fast_reader_takes_is_read_like_any_other` and `test_text_only_one_reader_takes_is_read_by_that_one`: text one of the two YAML readers refuses is read by the other.
+- [x] `test_an_entry_that_waives_nothing_is_reported_whatever_reads_the_file`: a tab behind a value of `.qualityignore.yml` hides no refused entry.
+- [x] `test_an_image_jinja_ends_is_no_pin`: in a template with a byte order mark a tab turns no image Jinja builds into a pin.
 
 ### Sub-wave 1a: pins, SPOT, security
 

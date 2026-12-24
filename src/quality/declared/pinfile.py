@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from quality import QualityError
 from quality.declared import document, known_keys
 from quality.ruledata import gitignore_spec
+from quality.suppress import UNCOMPILED, reason
 
 PATH = ".quality/pins.yml"
 SOURCES = "sources"
@@ -16,6 +17,7 @@ DECLARED = "declared"
 UPDATED = "declared-updated"
 TOP_KEYS = (SOURCES, WAIVER)
 SOURCE_KEYS = (FILES, IMAGE, VERSION, UPDATER)
+GLOB_SHOWN = 80
 
 
 @dataclass(frozen=True)
@@ -83,8 +85,8 @@ def source(raw, where: str) -> Source:
 
     Raises:
         QualityError: It is no mapping, holds another key, lacks `files`,
-            names neither `image` nor `version` or has an `updater` that is
-            no list of key names.
+            names neither `image` nor `version`, has an `updater` that is
+            no list of key names or a glob nobody can read.
     """
     if not isinstance(raw, dict):
         raise fail(where, f"must be a mapping of {', '.join(SOURCE_KEYS)}")
@@ -99,7 +101,18 @@ def source(raw, where: str) -> Source:
     updater = raw.get(UPDATER, [])
     if not names(updater):
         raise fail(f"{where}.{UPDATER}", "must be a list of key names")
+    for glob in files:
+        if not readable(glob):
+            raise fail(f"{where}.{FILES}", f"holds the glob {glob[:GLOB_SHOWN]!r}, which quality cannot read")
     return Source(gitignore_spec(files), image, version, tuple(updater))
+
+
+def readable(glob: str) -> bool:
+    try:
+        gitignore_spec([glob])
+    except (ValueError, re.error):
+        return False
+    return True
 
 
 def waiver(value) -> re.Pattern | None:
@@ -109,9 +122,8 @@ def waiver(value) -> re.Pattern | None:
         raise fail(WAIVER, "must be a regex string")
     try:
         return re.compile(value)
-    except re.error as error:
-        reason = f"does not compile: {error}"
-        raise fail(WAIVER, reason) from None
+    except UNCOMPILED as error:
+        raise fail(WAIVER, f"does not compile: {reason(error)}") from None
 
 
 def parse(declared: dict) -> PinFile:

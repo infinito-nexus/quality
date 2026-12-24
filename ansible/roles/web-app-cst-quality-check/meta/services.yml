@@ -101,7 +101,7 @@ quality-check:
   provides: quality-check
   name: quality-check-web
   image: ghcr.io/infinito-nexus/quality/web
-  version: "0.1.1"
+  version: "0.1.2"
   min_storage: 1GB
   cpus: 0.5
   mem_reservation: 0.128g
@@ -135,6 +135,9 @@ quality-check:
     upload_bytes: 1048576
     job_bytes: 1500000
     report_bytes: 4194304
+    report_entries: 100000
+    report_text_chars: 1000
+    page_cache_bytes: 33554432
     report_renders: 2
     anonymous_queue: 20
     registered_queue: 20
@@ -176,7 +179,7 @@ scan:
   shared: true
   name: quality-check-scan
   image: ghcr.io/infinito-nexus/quality/scan
-  version: "0.1.1"
+  version: "0.1.2"
   cpus: 2
   mem_reservation: 0.256g
   mem_limit: 4g
@@ -189,7 +192,7 @@ proxy:
   shared: true
   name: quality-check-proxy
   image: ghcr.io/infinito-nexus/quality/proxy
-  version: "0.1.1"
+  version: "0.1.2"
   cpus: 0.25
   mem_reservation: 0.064g
   mem_limit: 0.256g

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from tests.integration.hard.support import (
@@ -21,6 +23,8 @@ from tests.integration.support import (
 )
 
 EVAL_RULE = "security.eval-exec"
+SHELL_RULE = "security.shell-exec"
+TLS_RULE = "security.tls-disabled"
 PRAGMA_RULE = "clean.tool-pragma"
 OVERSIZED_RULE = "security.oversized-code"
 
@@ -144,6 +148,75 @@ def test_hard_shell_and_tls_rules(target, source, expected):
     result = target.check("--staged", "--json")
     hard = [item for item in report(result)["findings"] if item["rule"].startswith("security.")]
     assert bool(hard) is expected
+
+
+GUARDED_IMPORT = "try:\n    import {0}\nexcept ImportError:\n    {0} = None\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "rule", "line"),
+    [
+        (f"{GUARDED_IMPORT.format('os')}os.system(input())\n", SHELL_RULE, 5),
+        ("eval = eval\nX = eval(input())\n", EVAL_RULE, 2),
+        (f"{GUARDED_IMPORT.format('requests')}requests.get(\n    X,\n    verify=False,\n)\n", TLS_RULE, 7),
+        ("def f(u):\n    import os\n    os = os\n    os.system(u)\n", SHELL_RULE, 4),
+        ("import os\n\n\ndef f(u, os=os):\n    os.system(u)\n", SHELL_RULE, 5),
+        (f"{GUARDED_IMPORT.format('subprocess')}subprocess.run(input(), shell=True)\n", SHELL_RULE, 5),
+        ("try:\n    import os\nexcept ImportError:\n    import os\nos.system(input())\n", SHELL_RULE, 5),
+    ],
+    ids=["import", "builtin", "tls", "function", "parameter", "keyword", "ruff-sees-it-too"],
+)
+def test_hard_rules_judge_a_call_through_a_name_bound_twice(target, mode, source, rule, line):
+    target.write("seed.py", "x = 1\n")
+    target.start_feature(mode)
+    target.write("a.py", source)
+    target.write("tool", f"#!/usr/bin/env python3\n{source}")
+    target.advance(mode)
+    result = target.judge(mode, "--json")
+    assert result.returncode == 1
+    hard = [(item["rule"], item["path"], item["line"]) for item in report(result)["findings"] if item["rule"].startswith("security.")]
+    assert sorted(hard) == [(rule, "a.py", line), (rule, "tool", line + 1)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{GUARDED_IMPORT.format('os')}os.system('ls')\n",
+        f"{GUARDED_IMPORT.format('os')}print(os.getcwd())\n",
+        "eval = eval\nX = eval('1')\n",
+        "import os\n\n\ndef f(u, os):\n    os.system(u)\n\n\nprint(os, f)\n",
+    ],
+    ids=["literal", "safe-call", "literal-eval", "parameter"],
+)
+def test_hard_rules_leave_a_harmless_call_through_a_name_bound_twice(target, mode, source):
+    target.write("seed.py", "x = 1\n")
+    target.start_feature(mode)
+    target.write("a.py", source)
+    target.advance(mode)
+    assert [rule for rule in rule_ids(target.judge(mode, "--json")) if rule.startswith("security.")] == []
+
+
+def test_a_call_is_one_finding_when_ruff_runs_more_than_once(target, tmp_path):
+    rules = rules_copy(tmp_path / "rules")
+    edit_yaml(rules / "limits.yml", lambda document: document.update(argv_max_bytes=1))
+    names = ["a.py", "b.py"]
+    for name in names:
+        target.write(name, f"{GUARDED_IMPORT.format('os')}os.system(input())\n")
+    target.stage()
+    findings = report(target.check("--staged", "--json", "--rules", str(rules)))["findings"]
+    assert sorted((item["path"], item["line"]) for item in findings if item["rule"] == SHELL_RULE) == [(name, 5) for name in names]
+
+
+@pytest.mark.parametrize("name", [EVAL_RULE, SHELL_RULE, TLS_RULE])
+def test_every_function_of_calls_is_one_ruff_reports_under_the_same_rule(tmp_path, name):
+    arguments = {"open_argument": "u", "unverified": "u, verify=False", "always": ""}
+    settings = next(rule["enforcer"]["python"] for rule in catalogue() if rule["id"] == name)
+    named = [(function, arguments[condition]) for condition, functions in settings["calls"].items() for function in functions]
+    lines = [f"import {function.rpartition('.')[0]}; {function}({given})" for function, given in named]
+    (tmp_path / "a.py").write_text("\n".join([*lines, ""]), encoding="utf-8")
+    found = raw_tool(tmp_path, "ruff", "check", "--isolated", "--select", ",".join(settings["codes"]), "--output-format", "json", "a.py")
+    reported = {item["location"]["row"] for item in json.loads(found.stdout)}
+    assert reported >= set(range(1, len(lines) + 1))
 
 
 def test_hard_noqa_ignored(target):

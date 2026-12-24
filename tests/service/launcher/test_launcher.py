@@ -3,11 +3,13 @@ import json
 
 import pytest
 
+from tests.service import webapp
 from tests.service.support import (
     ACCEPTED_URLS,
     FINDING,
     REJECTED_URLS,
     REPORT,
+    TEXT_JOB,
     load_launcher,
 )
 
@@ -120,6 +122,49 @@ RELATED = {"path": "b.py", "start": 10, "end": 14}
 )
 def test_report_schema_refuses(document):
     assert not launcher.fits(document, launcher.REPORT)
+
+
+def scanned(harness, result):
+    """
+    Args:
+        harness: The launcher's test bench.
+        result: What the scan step prints as JSON.
+
+    Returns:
+        The stored report of one job.
+    """
+    harness.step(scan=(0, json.dumps(result)))
+    harness.submit(1, TEXT_JOB)
+    harness.run()
+    return harness.report(1)
+
+
+def test_a_report_of_a_million_empty_entries_is_invalid(harness):
+    million = report(unchecked=[""] * 1_000_000)
+    assert len(json.dumps(million)) < harness.config["limits"]["report_bytes"]
+    assert scanned(harness, million)["reason"] == "invalid report"
+
+
+@pytest.mark.parametrize(("most", "reason"), [(9, None), (8, "invalid report")], ids=["at-the-limit", "one-more"])
+def test_entries_count_over_all_lists_and_the_lists_inside_them(harness, most, reason):
+    harness.config["limits"]["report_entries"] = most
+    ignored = [{"rule": "clean.folder-items", "paths": ["a", "b", "c"], "reason": "why"}]
+    result = report(findings=[{**FINDING, "related": [RELATED, RELATED]}], ignored=ignored, notes=["n"], unchecked=["u"])
+    assert scanned(harness, result)["reason"] == reason
+
+
+def test_every_long_text_of_a_report_is_cut_and_marked(harness, tmp_path):
+    most = harness.config["limits"]["report_text_chars"]
+    long, whole = "x" * (most + 1), "y" * most
+    ignored = [{"rule": "clean.folder-items", "paths": [f"docs/{long}", whole], "reason": f"because {long}"}]
+    notes = [f"not_covered: tool gitleaks: {long}", f"unchecked: {long}"]
+    result = scanned(harness, report(findings=[{**FINDING, "path": f"src/{long}"}], ignored=ignored, notes=notes))["result"]
+    [entry] = result["ignored"]
+    cut = [entry["reason"], entry["paths"][0], *result["notes"], result["findings"][0]["path"]]
+    assert [(len(text), text.endswith("x […]")) for text in cut] == [(most, True)] * len(cut)
+    assert entry["paths"][1] == whole and result["findings"][0]["summary"] == FINDING["summary"]
+    page = webapp.report_page(tmp_path, 1)
+    assert page.count("x […]") == len(cut) and long not in page
 
 
 def test_job_file_name_orders_members_first():

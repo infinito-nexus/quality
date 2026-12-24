@@ -50,9 +50,11 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         One command per rule file with --scan-unknown-extensions, reading only
         this repository's rules. The
         environment turns metrics and the version check off, and HOME is a
-        scratch directory. --jobs carries the run's thread cap.
+        scratch directory. --jobs carries the run's thread cap, --timeout the
+        seconds a rule may take on one file.
     """
     rules_dir = require(settings, "rules_dir", "runtime")
+    file_timeout = require(settings, "file_timeout", "tools.yml semgrep")
     grouped = files_per_config(bound, require(settings, "configs", "tools.yml semgrep"))
     result = []
     for config, files in sorted(grouped.items()):
@@ -60,6 +62,7 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         prefix = [
             "scan",
             *thread_args(settings, "--jobs"),
+            f"--timeout={file_timeout}",
             "--config",
             str(rules_dir / config),
             "--scan-unknown-extensions",

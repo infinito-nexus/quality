@@ -424,11 +424,11 @@ class Launcher:
             document = json.loads(output)
         except ValueError as error:
             raise JobFailed("invalid report") from error
-        if not fits(document, REPORT):
+        if not fits(document, REPORT) or reports.entries(document) > self.limits["report_entries"]:
             raise JobFailed("invalid report")
         report = {"status": "done", "reason": None, "kind": job["kind"], "commit": commit, "history": "HEAD only: history not scanned" if job["kind"] == "url" else None}
         report.update({"quality": self.config["images"]["scan_version"], "database": self.database_header()})
-        return {**report, "result": document, "finished": int(time.time())}
+        return {**report, "result": reports.cut(document, self.limits["report_text_chars"]), "finished": int(time.time())}
 
     def database_header(self):
         raw = job_storage.read_beneath(self.database["dir"], (os.path.basename(BUNDLE_DIR), "manifest.json"), self.database["manifest_bytes"])

@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import time
 from importlib.metadata import version
@@ -14,6 +15,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    stream_template,
     url_for,
 )
 
@@ -32,6 +34,7 @@ TOOL_OFF = "not_covered: tool "
 PARSE_GAP = "parse incomplete: "
 SKIPPED = "unchecked: "
 VIEW_BYTES = 65536
+PATHS_PER_LINE = 100
 
 pages = Blueprint("pages", __name__)
 pages.url_defaults(i18n.keep_language)
@@ -270,11 +273,27 @@ def build_page(spool, job_id, size):
     if state is None:
         abort(404)
     if state != "report":
-        return render_template("pending.html.j2", state=state)
+        return encoded("pending.html.j2", state=state)
     if size is None:
         count_report_view(len(json.dumps(document)))
     hours = quality()["settings"]["limits"]["retention_hours"]
-    return render_template("report.html.j2", report=document, hours=hours, **coverage(document))
+    return encoded("report.html.j2", report=document, hours=hours, paths_per_line=PATHS_PER_LINE, **coverage(document))
+
+
+def encoded(template, **context):
+    """
+    Args:
+        template: Name of the template.
+        context: Its variables.
+
+    Returns:
+        The page as the bytes to send, encoded piece by piece, so the page never stands in memory as text; a file name
+        outside UTF-8 shows its byte as an escape.
+    """
+    page = io.BytesIO()
+    for piece in stream_template(template, **context):
+        page.write(piece.encode("utf-8", "backslashreplace"))
+    return page.getvalue()
 
 
 @pages.get("/<any(privacy, terms):page>")

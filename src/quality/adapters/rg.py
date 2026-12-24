@@ -5,6 +5,7 @@ import re
 
 from quality import QualityError
 from quality.adapters.base import Command, known_path, thread_args
+from quality.declared import content
 from quality.gate import code_hit
 from quality.linearre import Automaton, Overworked
 from quality.ruledata import require
@@ -137,10 +138,11 @@ def allowed_pragmas(settings: dict, snapshot, where: str) -> list:
         QualityError: The settings set `declared_pragmas` without
             `pattern_steps`, or suppress.declaration() refuses the file.
     """
-    if not settings.get("declared_pragmas") or DECLARATION_FILE not in snapshot.files:
+    data = content(snapshot, DECLARATION_FILE) if settings.get("declared_pragmas") else None
+    if data is None:
         return []
     cap = require(settings, PATTERN_STEPS, where)
-    return [(pattern, cap) for pattern in declaration(snapshot.data(DECLARATION_FILE), None, cap)[PRAGMAS_ALLOWED]]
+    return [(pattern, cap) for pattern in declaration(data, None, cap)[PRAGMAS_ALLOWED]]
 
 
 def pragma_automaton(settings: dict, snapshot, where: str) -> Automaton | None:

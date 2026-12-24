@@ -68,18 +68,6 @@ class Branch:
         """
         return read(self.github, f"{self.base}/rules/branches/{self.path}?per_page=100")
 
-    def protected(self) -> tuple:
-        """
-        Returns:
-            (covered, reason): whether branch protection or a ruleset covers
-            the branch, or why that cannot be told.
-        """
-        document, reason = self.classic
-        if document is not None and document.get("protected"):
-            return True, None
-        rules, refused = self.rules
-        return (True, None) if rules else (False, reason or refused)
-
     def enforcement(self) -> tuple:
         """
         Returns:

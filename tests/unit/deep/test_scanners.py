@@ -62,6 +62,17 @@ def test_semgrep_reads_scripts_but_never_shell_without_metrics(tmp_path):
         semgrep.commands(hostile, settings, tmp_path / "empty.yaml")
 
 
+def test_semgrep_takes_its_limit_per_file_from_the_rule_data(tmp_path):
+    bound = [bound_of(STATIC, "semgrep", {"a.js": "javascript"})]
+    settings = {**DATA.tool("semgrep"), **resources(tmp_path, None)}
+    assert settings["file_timeout"] < settings["timeout"]
+    (command,) = semgrep.commands(bound, {**settings, "file_timeout": 7}, tmp_path / "empty.yaml")
+    assert command.prefix.index("--timeout=7") < command.prefix.index("--")
+    del settings["file_timeout"]
+    with pytest.raises(QualityError, match="file_timeout"):
+        semgrep.commands(bound, settings, tmp_path / "empty.yaml")
+
+
 def test_the_secret_scanner_binds_every_file_by_kind_alone():
     kinds = {"a.py": frozenset({"python"}), "notes.txt": frozenset()}
     bound = bind_files(DATA, DATA.bindings()["gitleaks"], kinds, lambda _rule: True)

@@ -18,6 +18,7 @@ from quality.agent.scratch import Scratch
 from quality.baseside import comparing
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
+from quality.declared import refuse_unfit
 from quality.declared.ownruff import without_known
 from quality.environment import (
     git_hardening,
@@ -154,6 +155,11 @@ class Session:
             self.data.limit("blob_max_bytes"),
             self.data.kinds,
         )
+
+    def checked_side(self, entries: list) -> Snapshot:
+        head = self.snapshot(entries, "head")
+        refuse_unfit(head)
+        return head
 
     def oversized(self, snapshot: Snapshot, paths: list) -> list:
         """
@@ -402,7 +408,7 @@ def plan_baseline(session: Session, plan: Plan):
 
 
 def check_all(session: Session, options: Options) -> Outcome:
-    head = session.snapshot(session.repo.index_entries(), "head")
+    head = session.checked_side(session.repo.index_entries())
     tree = session.repo.index_tree()
     if not head.files and not head.unchecked:
         raise QualityError("--all found zero files in the index")
@@ -431,7 +437,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     notes = session.pending_notes(FAST_TIER)
     if not changes:
         return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None, frozenset())
-    head = session.snapshot(repo.index_entries(), "head")
+    head = session.checked_side(repo.index_entries())
     merge_head = repo.merge_head()
     parents = [first_parent, merge_head] if merge_head else [first_parent]
     entries, soft = side_entries(session.data, head)
@@ -445,7 +451,7 @@ def check_base(session: Session, options: Options) -> Outcome:
     refuse_control_names(path for commit in repo.commits(base) for path in repo.touched_paths(commit))
     changes = repo.range_changes(base, "HEAD")
     head_tree = repo.tree_entries("HEAD")
-    head = session.snapshot(head_tree, "head")
+    head = session.checked_side(head_tree)
     head_entries, soft = side_entries(session.data, head)
     base_entries = base_side_entries(repo, session.data, base)
     notes = session.database_notes() + audit_lines(base_entries, head_entries) + session.pending_notes(ALL_TIERS)

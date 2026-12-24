@@ -134,6 +134,6 @@ def policy_hits(data, github, remote, config: dict, workflows) -> tuple:
     results = {
         AUTOMERGE_GATE: lambda: label_results(github, remote.slug, config),
         MERGE_PIN: lambda: branch_results(branch, remote.branch, workflows),
-        ENVIRONMENT_POLICY: lambda: Environments(github, remote.slug, branch, workflows.uses).results(),
+        ENVIRONMENT_POLICY: lambda: Environments(github, remote.slug, workflows.uses).results(),
     }
     return answers(online_rules(data), results, remote.slug)

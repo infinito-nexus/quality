@@ -63,13 +63,13 @@ class TestCache(support.SecurityCase):
         warn = "⚠️  "
         rerun = "medusa run incomplete, nothing cached, rerun once the host is idle"
         cases = (
-            ({"FAKE_MEDUSA_STDOUT": f"Found 1 scannable files\n{warn}1 scanner error(s)/timeout(s) during scan: "
+            ({"MEDUSA_FAKE_STDOUT": f"Found 1 scannable files\n{warn}1 scanner error(s)/timeout(s) during scan: "
               "OWASPLLMScanner (1)\n"}, f"{rerun}: 1 scanner error(s)/timeout(s) during scan: OWASPLLMScanner (1)"),
-            ({"FAKE_MEDUSA_STDOUT": f"{warn}1 director(ies) could not be read and were skipped (e.g. TREE/locked)\n"},
+            ({"MEDUSA_FAKE_STDOUT": f"{warn}1 director(ies) could not be read and were skipped (e.g. TREE/locked)\n"},
              f"{rerun}: 1 director(ies) could not be read and were skipped (e.g. locked)"),
-            ({"FAKE_MEDUSA_EXIT": "3"}, f"{rerun}: medusa exit 3"),
-            ({"FAKE_MEDUSA_FILE_LIMIT": "4"}, f"{rerun}: medusa counted 0 of 2 lines"),
-            ({"FAKE_MEDUSA_SHAPE": "nocounts"},
+            ({"MEDUSA_FAKE_EXIT": "3"}, f"{rerun}: medusa exit 3"),
+            ({"MEDUSA_FAKE_FILE_LIMIT": "4"}, f"{rerun}: medusa counted 0 of 2 lines"),
+            ({"MEDUSA_FAKE_SHAPE": "nocounts"},
              ("medusa report unreadable: medusa-scan-20261104-120000.json holds no files_scanned and lines_scanned "
               "counts (medusa exit 0)")),
         )
@@ -78,7 +78,7 @@ class TestCache(support.SecurityCase):
                 result = self.scan(env={**self.env, **extra})
                 self.assertEqual((result.stdout, result.returncode), (f"🛡️ security – ({problem}: {support.HAND})\n", 4))
                 self.assertEqual(list(folder.glob("*.json")), [])
-        result = self.scan("--json", env={**self.env, "FAKE_MEDUSA_EXIT": "3"})
+        result = self.scan("--json", env={**self.env, "MEDUSA_FAKE_EXIT": "3"})
         self.assertEqual(json.loads(result.stdout), {"security": None, "problem": f"{rerun}: medusa exit 3"})
         argv.unlink()
         complete = self.scan(env=self.env)

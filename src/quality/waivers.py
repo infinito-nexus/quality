@@ -5,6 +5,7 @@ from pathlib import Path
 from quality import QualityError
 from quality.adapters.astgrep import SHARED_FILE
 from quality.adapters.unbundled import uncovered_ids
+from quality.declared import content
 from quality.directives import declared_comment
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
@@ -149,13 +150,14 @@ def declared_directives(data: RuleData, snapshot):
         QualityError: The declaration is malformed, names an unknown
             language or holds a spelling without a linear-time match.
     """
-    if DECLARATION_FILE not in snapshot.files:
+    written = content(snapshot, DECLARATION_FILE)
+    if written is None:
         return lambda *_: False
     settings = data.tool(AST_GREP)
     shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
     declared = declared_comment(
         require(settings, COMMENTS, "tools.yml ast-grep"),
-        snapshot.data(DECLARATION_FILE),
+        written,
         set(require(shared, "languages", SHARED_FILE)),
     )
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from quality import QualityError, printable
 from quality.bots.agents.guide import EXPORT, GUIDE, common_part, placed
 from quality.bots.export import execute_export, write_in_tree
+from quality.declared.reader import FILE_BYTES
 from quality.environment import open_repository, validated_path
 from quality.export.render import (
     WHERE,
@@ -31,7 +32,10 @@ def scanning_of(root: Path):
     path = root / SCANNING_FILE
     if path.is_symlink():
         raise QualityError(f"{SCANNING_FILE} must be a regular file")
-    return parse(path.read_bytes() if path.is_file() else None)
+    if not path.is_file():
+        return parse(None)
+    with path.open("rb") as file:
+        return parse(file.read(FILE_BYTES + 1))
 
 
 def execute_tool_export(name: str, write: bool, data, cwd: str) -> int:

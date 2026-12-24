@@ -6,7 +6,7 @@ import yaml
 
 from quality import QualityError
 from quality.declared import pinfile
-from quality.uniqueyaml import Merged, TooDeep, roots_of
+from quality.uniqueyaml import Merged, TooDeep, read_roots
 
 DOCKERFILE = "dockerfile"
 COMPOSE = "compose"
@@ -19,6 +19,7 @@ TEMPLATED = re.compile(r"[${}]")
 LOCAL = "./"
 DOCKER_SCHEME = "docker://"
 NULL_TAG = "tag:yaml.org,2002:null"
+BYTE_ORDER_MARK = "\ufeff"
 FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECASE)
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
 HEREDOC = re.compile(r"(?<!\S)\d*<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
@@ -308,15 +309,16 @@ def yaml_nodes(scanned: Scanned, patterns: tuple) -> list:
         patterns: Key paths the caller matches, as walked() takes them.
 
     Returns:
-        walked() of every document; nothing for text no YAML parser reads,
-        which the syntax rules report.
+        walked() of every document, its marks counted from behind a byte
+        order mark, which only one of the two readers counts; nothing for
+        text no YAML parser reads, which the syntax rules report.
 
     Raises:
         QualityError: The file nests too deep to parse.
     """
     seen, merged = set(), Merged(scanned.path)
     try:
-        documents = roots_of(scanned.masked, yaml.SafeLoader)
+        documents = read_roots(scanned.masked.removeprefix(BYTE_ORDER_MARK))
     except TooDeep:
         raise QualityError(f"{scanned.path} nests too deep to parse") from None
     except yaml.YAMLError:
@@ -332,7 +334,7 @@ def scalar_value(scanned: Scanned, node) -> str | None:
     """
     Args:
         scanned: The file the node is from.
-        node: A composed YAML node.
+        node: A node of its yaml_nodes().
 
     Returns:
         The node's text as written, `3.10` staying `3.10`, or None for a
@@ -342,7 +344,8 @@ def scalar_value(scanned: Scanned, node) -> str | None:
     if not isinstance(node, yaml.ScalarNode) or node.tag == NULL_TAG:
         return None
     value = node.value.strip()
-    return value if plain(value) and scanned.literal(node.start_mark.index, node.end_mark.index) else None
+    skipped = len(BYTE_ORDER_MARK) if scanned.masked.startswith(BYTE_ORDER_MARK) else 0
+    return value if plain(value) and scanned.literal(skipped + node.start_mark.index, skipped + node.end_mark.index) else None
 
 
 def plain(value: str) -> bool:

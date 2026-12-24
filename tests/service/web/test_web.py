@@ -377,7 +377,7 @@ def test_report_renders_beyond_the_cap_are_refused_while_the_others_run(tmp_path
     document = {"status": "failed", "reason": "timeout", "finished": 0}
     (state / "reports" / f"{'1' * 32}.json").write_text(json.dumps(document), encoding="utf-8")
     renders = HeldRenders(cap)
-    monkeypatch.setattr(importlib.import_module("quality_web.pages"), "render_template", renders.render)
+    monkeypatch.setattr(importlib.import_module("quality_web.pages"), "stream_template", renders.render)
     statuses = []
 
     def view():
@@ -470,8 +470,8 @@ def test_report_page_renders_once_for_many_views_of_one_stored_report(tmp_path, 
     path = state / "reports" / f"{'1' * 32}.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     renders = []
-    original = pages_module.render_template
-    monkeypatch.setattr(pages_module, "render_template", lambda name, **context: renders.append(name) or original(name, **context))
+    original = pages_module.stream_template
+    monkeypatch.setattr(pages_module, "stream_template", lambda name, **context: renders.append(name) or original(name, **context))
     client = app.test_client(use_cookies=False)
     for _ in range(20):
         assert client.get(f"/r/{'1' * 32}", headers=headers()).status_code == 200

@@ -15,6 +15,8 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
+from quality.environment import validated_path
+
 CORE_SHARE = 0.95
 CPUINFO = Path("/proc/cpuinfo")
 STAT = Path("/proc/stat")
@@ -71,8 +73,8 @@ def medusa(pins: Path) -> tuple[str, str] | None:
 
     Returns:
         medusa's executable and where it came from: the manifest's medusa
-        when it names an executable file (PINNED), else the medusa on PATH
-        (SEARCHED); None when neither has one.
+        when it names an executable file (PINNED), else the medusa on the
+        absolute entries of PATH (SEARCHED); None when neither has one.
     """
     try:
         pinned = json.loads(pins.read_text(encoding="utf-8")).get(MEDUSA)
@@ -81,7 +83,7 @@ def medusa(pins: Path) -> tuple[str, str] | None:
     path = pinned.get("path") if isinstance(pinned, dict) else None
     if isinstance(path, str) and os.path.isfile(path) and os.access(path, os.X_OK):
         return path, PINNED
-    found = shutil.which(MEDUSA)
+    found = shutil.which(MEDUSA, path=validated_path(os.environ))
     return (found, SEARCHED) if found else None
 
 

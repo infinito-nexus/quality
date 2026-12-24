@@ -6,7 +6,6 @@ import hashlib
 import operator
 import os
 import re
-import shutil
 import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -43,38 +42,12 @@ class Rules(NamedTuple):
     files: tuple
 
 
-def shebang(medusa: str) -> list[str]:
+def package(command: list[str], work: Path, env: dict[str, str]) -> Path | None:
     """Returns:
-        the words of the medusa script's shebang line, none for a script
-        without one or an unreadable one.
+        the folder of the medusa package that command, medusa's own
+        interpreter, imports with medusa's environment, else None.
     """
-    try:
-        head = Path(medusa).resolve().read_bytes().split(b"\n", 1)[0].decode()
-    except (OSError, UnicodeDecodeError):
-        return []
-    return head[2:].split() if head.startswith("#!") else []
-
-
-def interpreter(medusa: str) -> list[str] | None:
-    """Returns:
-        the interpreter command of the medusa script's shebang, its `env`
-        program looked up on PATH, else None.
-    """
-    words = shebang(medusa)
-    if words and Path(words[0]).name == "env":
-        named = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
-        program = shutil.which(named[0]) if named else None
-        words = [program, *words[words.index(named[0]) + 1:]] if program else []
-    return words or None
-
-
-def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:
-    """Returns:
-        the folder of the medusa package that medusa's own interpreter imports
-        with medusa's environment, else None.
-    """
-    command = interpreter(medusa)
-    if command is None:
+    if not command:
         return None
     try:
         result = subprocess.run(

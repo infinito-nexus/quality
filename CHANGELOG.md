@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.8.1] - 2026-12-24
+
+Added:
+
+- Rules: *security.unread-python* reports a changed Python file no rule can read
+- Rules: *security.python-encoding* flags a coding line that hides other text
+
+Changed:
+
+- Rules: *legal.license-declared* judges each SPDX header and whole expressions
+- Rules: *repo.bots.environment-policy* never counts "protected branches only"
+- Security: MEDUSA starts five linters only, none from inside the repository
+- Settings: a settings file over a size limit stops the check with exit 2
+- Release: *make rendered* names the release tag it compares with
+
+Fixed:
+
+- Rules: a name bound twice hides no call of *eval*, of a shell or without TLS
+- Rules: a YAML file with a tab behind a value is read, not skipped
+- Rules: a large script on a slow runner is no false *security.partial-scan*
+- Settings: a broken settings file ends in one sentence that names it
+- Security: each changed file is scanned or named as not covered
+- Security: no file and no git setting of a change steers its scan
+- Hosted scan: a submitted file is data, whatever its name is
+- Hosted scan: a report has a limit of entries, and a long text is cut
+- Web: the report pages share a fixed amount of memory
+
+Upgrade notes:
+
+- A changed Python file that is no UTF-8 or does not parse needs a repair
+- Raise Quality first, then add waivers for the two new *security* rules
+- A second licence in a header needs *allow* in *.quality/legal.yml*
+- An environment names its branches or tags, not "protected branches only"
+- *scanning.yml* and *comments.yml*: a tool named by a number needs quotes
+- *comments.yml*: a *position* is *trailing* or names *first* and *last*
+- A large *.yml* that quality does not read has to leave *.quality/*
+- The MEDUSA scan no longer runs *ansible-lint*, *eslint* or *trivy*
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, settings, hosted scan
+
 ## [1.8.0] - 2026-12-24
 
 Added:

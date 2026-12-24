@@ -1,0 +1,249 @@
+#!/usr/bin/env kvb-quality-python
+from __future__ import annotations
+
+import contextlib
+import errno
+import os
+import shlex
+import shutil
+import tempfile
+from collections.abc import Iterator
+from fnmatch import fnmatchcase
+from pathlib import Path, PurePosixPath
+
+from launch import Incomplete
+
+from quality import QualityError
+from quality.adapters import refuse_inside
+from quality.environment import tool_environment, validated_path
+
+LINTERS = ("bandit", "gitleaks", "hadolint", "semgrep", "shellcheck")
+CONFIGURING = (
+    ".ansible-lint*", ".bandit", ".eslintignore", ".eslintrc*", ".gitleaks", ".gitleaks.*", ".gitleaksignore", ".hadolint.y*ml",
+    ".semgrepignore", ".shellcheckrc", ".trivyignore*", ".yamllint*", "eslint.config.*", "shellcheckrc",
+    "trivy-secret.y*ml", "trivy.y*ml",
+)
+NOTHING_SET = {"medusa.yml": "", ".bandit": "{}\n", ".git/HEAD": "ref: refs/heads/main\n"}
+GIT_FOLDERS = (".git/objects", ".git/refs")
+WITHOUT_FILE = "--norc"
+PYTHON = "python"
+LINE_BYTES = 4096
+HANDED = frozenset({
+    "ALL_PROXY", "CURL_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "NIX_SSL_CERT_FILE", "NO_PROXY", "REQUESTS_CA_BUNDLE",
+    "SSL_CERT_DIR", "SSL_CERT_FILE",
+})
+KNOBS = "MEDUSA_"
+SEARCHED = ("LD_LIBRARY_PATH", "PYTHONPATH")
+RUN = "kvb-security-"
+FULL = (errno.ENOSPC, errno.EDQUOT)
+WRAPPER = """#!/bin/sh
+export PATH={path}
+report=
+for word in "$@"; do
+  shift
+  [ "$word" != /dev/stdout ] || word=${{report:="$TMPDIR/report-$$"}}
+  set -- "$@" "$word"
+done
+[ "$report" ] || exec {command} "$@"
+{command} "$@"
+code=$?
+[ ! -f "$report" ] || cat "$report"
+rm -f "$report"
+exit "$code"
+"""
+
+
+def configures(name: str) -> bool:
+    """
+    Args:
+        name: a path of the scan tree.
+
+    Returns:
+        whether a linter looks there for its configuration: the file or a
+        folder of its path is named like one.
+    """
+    return any(fnmatchcase(part.casefold(), pattern) for part in PurePosixPath(name).parts for pattern in CONFIGURING)
+
+
+@contextlib.contextmanager
+def room() -> Iterator[Path]:
+    """Yields:
+        the folder of one scan below TMPDIR, removed afterwards.
+
+    Raises:
+        Incomplete: the file system of TMPDIR is full, or no folder for
+            temporary files takes one.
+    """
+    try:
+        below = tempfile.gettempdir()
+    except FileNotFoundError as error:
+        raise Incomplete(f"no room for the scan: {error.strerror}") from None
+    try:
+        with tempfile.TemporaryDirectory(prefix=RUN, dir=below) as scratch:
+            yield Path(scratch)
+    except OSError as error:
+        if error.errno not in FULL:
+            raise
+        raise Incomplete(f"no room for the scan below {below}: {error.strerror}") from None
+
+
+def outside(path: str, roots: list[Path]) -> list[str]:
+    """Returns:
+        the absolute entries of path that lie in none of roots.
+    """
+    folders = [folder for folder in path.split(os.pathsep) if os.path.isabs(folder)]
+    return [folder for folder in folders if not any(Path(folder).resolve().is_relative_to(root) for root in roots)]
+
+
+def interpreter(script: str, folders: list[str]) -> list[str] | None:
+    """
+    Args:
+        script: the path of a program.
+        folders: the folders its `env` program is looked up in.
+
+    Returns:
+        the interpreter command its first line names, none for a program
+        without such a line, None when `env` finds no interpreter.
+    """
+    try:
+        with Path(script).resolve().open("rb") as handle:
+            head = handle.readline(LINE_BYTES).removesuffix(b"\n").decode()
+    except (OSError, UnicodeDecodeError):
+        return []
+    words = head[2:].split() if head.startswith("#!") else []
+    if not words or Path(words[0]).name != "env":
+        return words
+    named = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
+    program = shutil.which(named[0], path=os.pathsep.join(folders)) if named else None
+    return [program, *words[words.index(named[0]) + 1:]] if program else None
+
+
+def lead(program: str, name: str, roots: list[Path]) -> list[str]:
+    """
+    Args:
+        program: the path of a program.
+        name: its name for the error.
+        roots: the folders of the examined repository, none without one.
+
+    Returns:
+        its interpreter() on the folders of PATH outside roots.
+
+    Raises:
+        QualityError: the program or its interpreter lies inside roots, or
+            that interpreter is not found or does not start.
+    """
+    command = interpreter(program, outside(validated_path(os.environ), roots))
+    if command is None or command and not os.access(command[0], os.X_OK):
+        raise QualityError(f"tool {name} names an interpreter that does not start or is not on PATH outside the target repository")
+    for word in (program, *command[:1]):
+        refuse_inside(word, name, roots)
+    return command
+
+
+def linter(name: str, folders: list[str], roots: list[Path]) -> list[str] | None:
+    """
+    Args:
+        name: a linter of LINTERS.
+        folders: the folders to look in, in this order.
+        roots: the folders of the examined repository.
+
+    Returns:
+        the command that starts its first program in folders that has a
+        lead(), else None.
+    """
+    for folder in folders:
+        found = shutil.which(name, path=folder)
+        if found:
+            with contextlib.suppress(QualityError):
+                return [*lead(found, name, roots), found]
+    return None
+
+
+def put(wrapper: Path, command: list[str], folders: list[str]) -> None:
+    text = WRAPPER.format(path=shlex.quote(os.pathsep.join(folders)), command=shlex.join(command))
+    wrapper.write_bytes(os.fsencode(text))
+    wrapper.chmod(0o700)
+
+
+def linters(folder: Path, roots: list[Path], own: list[str]) -> dict[str, str]:
+    """
+    Args:
+        folder: where the linters are put.
+        roots: the folders of the examined repository.
+        own: medusa's lead(), whose environment may hold a linter.
+
+    Returns:
+        the name of every linter of LINTERS on this host to its program,
+        none where the file system of folder starts no program. folder then
+        starts each of them by its lead() and with the folders of PATH
+        outside the repository, and medusa's interpreter as PYTHON, without
+        which medusa leaves out some scanners of its own. It holds nothing
+        else.
+    """
+    folders = outside(validated_path(os.environ), roots)
+    found = {}
+    for name in LINTERS:
+        command = linter(name, [*(str(Path(word).parent) for word in own[:1]), *folders], roots)
+        if command:
+            put(folder / name, command, folders)
+            if os.access(folder / name, os.X_OK):
+                found[name] = command[-1]
+    if own:
+        put(folder / PYTHON, own, folders)
+    return found
+
+
+def named(found: dict[str, str]) -> str:
+    """Returns:
+        the linters linters() found, or what to do when it found none.
+    """
+    if found:
+        return f"security: linters {', '.join(found)}"
+    return (
+        f"security: no linter found or none starts below {tempfile.gettempdir()}, medusa's own rules scan alone: put any of {', '.join(LINTERS)} "
+        "on PATH, outside the repository, and set TMPDIR to a folder whose file system starts programs"
+    )
+
+
+def handed(roots: list[Path]) -> dict[str, str]:
+    """
+    Args:
+        roots: the folders of the examined repository.
+
+    Returns:
+        what medusa and its linters get of the caller's variables: HANDED in
+        any case, KNOBS and of SEARCHED the entries outside roots. A linter
+        takes a configuration from its own variables too, so those stay out.
+    """
+    taken = {name: value for name, value in os.environ.items() if name.upper() in HANDED or name.startswith(KNOBS)}
+    folders = {name: outside(os.environ[name], roots) for name in SEARCHED if name in os.environ}
+    return taken | {name: os.pathsep.join(entries) for name, entries in folders.items() if entries}
+
+
+def surroundings(work: Path, active: Path, roots: list[Path]) -> dict[str, str]:
+    """
+    Args:
+        work: the private folder of one scan.
+        active: the folder in work whose bin/ holds the linters.
+        roots: the folders of the examined repository.
+
+    Returns:
+        the environment that keeps medusa and its linters to work, beside
+        what is handed(): home, settings and temporary files lie in it, and
+        medusa, which looks for a linter in an active environment, in its own
+        and on PATH, finds those of active alone. work also gets a
+        configuration that sets nothing, as medusa and its bandit scanner
+        take the nearest one upwards, and is a git repository of its own, as
+        semgrep reads the ignore files of the one around it.
+    """
+    for name in GIT_FOLDERS:
+        (work / name).mkdir(parents=True)
+    for name, text in NOTHING_SET.items():
+        (work / name).write_text(text, encoding="utf-8")
+    home, scratch = work / "home", work / "tmp"
+    home.mkdir()
+    scratch.mkdir()
+    return {
+        **tool_environment(str(active / "bin"), home, None), **handed(roots),
+        "TMPDIR": str(scratch), "VIRTUAL_ENV": str(active), "SHELLCHECK_OPTS": WITHOUT_FILE,
+    }

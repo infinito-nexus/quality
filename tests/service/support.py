@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import os
+import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -24,6 +26,7 @@ REPORT = {
     "legal_blockers": None,
     "legal_unchecked": None,
 }
+IMAGE_SETTINGS = re.compile(r"^ENV (?P<pairs>(?:.*\\\n)*.*)$", re.MULTILINE)
 TEXT_JOB = {"kind": "text", "language": "python", "content": "aW1wb3J0IG9zCg=="}
 ACCEPTED_URLS = ["https://example.org/a/b", "https://git.example.co.uk/owner/repo.git", "https://example.org:443/a"]
 REJECTED_URLS = [
@@ -50,6 +53,18 @@ REJECTED_URLS = [
     "https://example.123/a",
     "https://EXAMPLE.org/a",
 ]
+
+
+def image_settings(stage):
+    """
+    Args:
+        stage: Lines of one stage of a Dockerfile.
+
+    Returns:
+        {name: value} its ENV instructions set, build arguments unresolved.
+    """
+    pairs = [pair for found in IMAGE_SETTINGS.finditer(stage) for pair in shlex.split(found["pairs"].replace("\\\n", " "))]
+    return dict(pair.split("=", 1) for pair in pairs)
 
 
 def load_module(name, path):

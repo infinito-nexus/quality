@@ -91,7 +91,8 @@ def test_empty_reports_use_up_the_share_of_their_visitor_like_any_other(harness,
 
 def test_a_report_larger_than_the_rest_of_the_share_is_replaced_by_its_refusal(harness):
     share = harness.config["limits"]["state_bytes"] // 2 * 50 // 100 * 10 // 100
-    harness.step(scan=(0, json.dumps({**REPORT, "notes": ["n" * (share * 6 // 10)]})))
+    most = harness.config["limits"]["report_text_chars"]
+    harness.step(scan=(0, json.dumps({**REPORT, "notes": ["n" * most] * (share * 6 // 10 // most)})))
     for number in (11, 12):
         submit_as(harness, number, ALICE)
     submit_as(harness, 13, BOB)

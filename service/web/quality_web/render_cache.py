@@ -3,20 +3,26 @@ import time
 from collections import OrderedDict
 
 RENDER_CACHE_ENTRIES = 16
+PAGE_PART = 4
 
 
 class RenderCache:
-    def __init__(self, retention_seconds):
+    def __init__(self, retention_seconds, most_bytes):
         """
         Args:
             retention_seconds: The report retention; a cached page goes when its report's own deletion deadline passes.
+            most_bytes: Bytes all cached pages may take together; one page may take a PAGE_PART-th of them.
         """
         self.lock = threading.Lock()
         self.pages = OrderedDict()
         self.retention_seconds = retention_seconds
+        self.most_bytes = most_bytes
         self.sweep_at = None
         self.timer = None
         self.generation = 0
+
+    def held(self):
+        return sum(len(page) for _deadline, page in self.pages.values())
 
     def expire(self):
         now = time.time()
@@ -65,10 +71,10 @@ class RenderCache:
         Args:
             key: Everything the page depends on, the report id first: report id, the stored file's stamp, language, language choice, viewer.
             written: Modification time of the stored report in seconds since the epoch, from which the launcher counts its retention.
-            render: Callable that builds the page; runs only when the key is not cached.
+            render: Callable that builds the page as the bytes to send; runs only when the key is not cached.
 
         Returns:
-            The page for the key; every call drops the pages whose report is past its deletion deadline, a page past it is never cached, a timer drops them at the earliest deadline without a request, and the least recently used page goes past RENDER_CACHE_ENTRIES.
+            The page for the key; every call drops the pages whose report is past its deletion deadline, a page past it or above its part of most_bytes is never cached, a timer drops them at the earliest deadline without a request, and the least recently used pages go past RENDER_CACHE_ENTRIES or most_bytes.
         """
         deadline = written + self.retention_seconds
         with self.lock:
@@ -78,9 +84,10 @@ class RenderCache:
                 return self.pages[key][1]
         page = render()
         with self.lock:
-            if time.time() < deadline:
+            if time.time() < deadline and len(page) <= self.most_bytes // PAGE_PART:
                 self.pages[key] = (deadline, page)
-            while len(self.pages) > RENDER_CACHE_ENTRIES:
+                self.pages.move_to_end(key)
+            while len(self.pages) > RENDER_CACHE_ENTRIES or self.held() > self.most_bytes:
                 self.pages.popitem(last=False)
             self.schedule()
         return page

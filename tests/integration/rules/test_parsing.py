@@ -20,6 +20,53 @@ GRAMMAR_GAPS = {
 }
 
 
+WORKFLOW = (
+    "name: ci\non: push\nconcurrency:\n  group: ci\n  cancel-in-progress: true\njobs:\n  build:\n    runs-on: ubuntu-24.04\n"
+    "    container: debian\n    steps:\n      - run: |\n          set -e\n          cd app\n          make | tee log\n"
+)
+CODEQL = (
+    "name: codeql\non: push\njobs:\n  analyze:\n    runs-on: ubuntu-24.04\n    steps:\n"
+    "      - uses: github/codeql-action/init@v4\n        with:\n          languages: go\n"
+)
+COMPOSE = (
+    "services:\n  web:\n    image: web\n    build:\n      context: .\n      network: host\n"
+    "  db:\n    image: postgres\n    volumes:\n      - ./gone.conf:/app.conf\n"
+)
+TASKS = (
+    "- name: install\n  ansible.builtin.shell: dnf install a; make; make install\n"
+    "- name: build\n  command:\n    argv: [sh, -c, 'set -o pipefail; a | b']\n"
+)
+JUDGED = {
+    ".github/workflows/ci.yml": (WORKFLOW, "name: ci"),
+    ".github/workflows/codeql.yml": (CODEQL, "name: codeql"),
+    "compose.yml": (COMPOSE, "context: ."),
+    "roles/app/tasks/main.yml": (TASKS, "- name: install"),
+}
+
+
+def judged_yaml(target, behind: str) -> set:
+    """
+    Args:
+        target: Fixture repository, whose files this writes.
+        behind: Text put behind one value of each file of JUDGED.
+
+    Returns:
+        (rule, path, line) per finding of the whole tree.
+    """
+    target.write("app.py", "x = 1\n")
+    for path, (text, value) in JUDGED.items():
+        target.write(path, text.replace(f"{value}\n", f"{value}{behind}\n", 1))
+    target.commit()
+    return {(item["rule"], item["path"], item["line"]) for item in report(target.check("--all", "--json"))["findings"]}
+
+
+@pytest.mark.parametrize("behind", ["\t", "\t# why"], ids=["tab", "tab-and-comment"])
+def test_a_tab_behind_a_value_changes_no_finding(target, behind):
+    without = judged_yaml(target, "")
+    assert {path for _, path, _ in without} == set(JUDGED)
+    assert judged_yaml(target, behind) == without
+
+
 def test_only_full_parsers_report_syntax_errors(target):
     for name, (source, _) in PARSE_ERRORS.items():
         target.write(name, source)

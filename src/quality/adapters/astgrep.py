@@ -8,6 +8,7 @@ import yaml
 from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
+from quality.declared import content
 from quality.directives import Directives
 from quality.gate import code_hit
 from quality.ruledata import (
@@ -153,12 +154,13 @@ def declared(settings: dict, snapshot) -> dict:
         comments.yml and its regexes beside it, unchanged when the snapshot
         has none.
     """
-    if DECLARATION_FILE not in snapshot.files:
+    data = content(snapshot, DECLARATION_FILE)
+    if data is None:
         return settings
     shared = read_yaml(Path(require(settings, RULE_DIR, "tools.yml ast-grep")) / SHARED_FILE)
     languages = set(require(shared, "languages", SHARED_FILE))
     comments = require(settings, COMMENTS, "tools.yml ast-grep")
-    found = declaration(snapshot.data(DECLARATION_FILE), languages, require(comments, PATTERN_STEPS, COMMENTS_FILE))
+    found = declaration(data, languages, require(comments, PATTERN_STEPS, COMMENTS_FILE))
     return {**settings, COMMENTS: with_declaration(comments, found), REGEXES: declared_regexes(found)}
 
 

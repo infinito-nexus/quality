@@ -6,6 +6,7 @@ from quality.ruledata import require
 TOKEN = re.compile(r"\(|\)|[^\s()]+")
 LICENSE_ID = re.compile(r"(?:DocumentRef-[A-Za-z0-9.-]+:)?(?:LicenseRef-)?[A-Za-z0-9][A-Za-z0-9.+-]*")
 OPERATORS = {"AND", "OR", "WITH"}
+WORDS = re.compile(r"(?i)^the\s+|(?<!\s)\s+licen[cs]e$")
 PARENTHESES = {"(", ")"}
 CONFIG_LISTS = ("allow", "deny", "vendored")
 CONFIG_FLAGS = ("reuse",)
@@ -66,8 +67,27 @@ def well_formed(expression: str, unknown: set) -> bool:
     return spdx and allowed(expression, set()) is not None
 
 
-def agrees(expression: str, ids: list) -> bool:
-    return bool(license_ids(expression) & set(ids))
+def agrees(expression: str, own: bool, project: tuple) -> bool | None:
+    """
+    Args:
+        expression: SPDX licence expression a file declares.
+        own: Whether the file declares it for itself, not for a part of it.
+        project: The casefolded ids of the project licence, those and the
+            other ones that may be distributed with it, and whether an
+            allowlist names these.
+
+    Returns:
+        False when it needs a licence outside the allowlist, or when an own
+        one names no id of the project licence, an allowed one or not. None
+        when it does not parse or needs another licence no allowlist judges.
+        Ids count in any case, and `MIT License` as `MIT`.
+    """
+    ids, permitted, listed = project
+    text = WORDS.sub("", expression).casefold()
+    if own and license_ids(text).isdisjoint(ids):
+        return False
+    verdict = allowed(text, permitted)
+    return verdict if listed or verdict else None
 
 
 def allowed(expression: str, allow: set) -> bool | None:
@@ -79,43 +99,63 @@ def allowed(expression: str, allow: set) -> bool | None:
     Returns:
         True when one choice the expression offers needs only allowed
         licences (an exception after WITH counts as its licence), False when
-        none does, None when the expression does not parse.
+        none does, None when the expression does not parse or nests deeper
+        than Python follows.
     """
+    tokens = TOKEN.findall(expression)[::-1]
     try:
-        verdict, rest = disjunction(TOKEN.findall(expression), allow)
-    except (IndexError, ValueError):
+        verdict = disjunction(tokens, allow)
+    except (IndexError, RecursionError, ValueError):
         return None
-    return None if rest else verdict
+    return None if tokens else verdict
 
 
-def disjunction(tokens: list, allow: set) -> tuple:
-    verdict, tokens = conjunction(tokens, allow)
-    while tokens and tokens[0].upper() == "OR":
-        right, tokens = conjunction(tokens[1:], allow)
+def disjunction(tokens: list, allow: set) -> bool:
+    verdict = conjunction(tokens, allow)
+    while tokens and tokens[-1].upper() == "OR":
+        tokens.pop()
+        right = conjunction(tokens, allow)
         verdict = verdict or right
-    return verdict, tokens
+    return verdict
 
 
-def conjunction(tokens: list, allow: set) -> tuple:
-    verdict, tokens = operand(tokens, allow)
-    while tokens and tokens[0].upper() == "AND":
-        right, tokens = operand(tokens[1:], allow)
+def conjunction(tokens: list, allow: set) -> bool:
+    verdict = operand(tokens, allow)
+    while tokens and tokens[-1].upper() == "AND":
+        tokens.pop()
+        right = operand(tokens, allow)
         verdict = verdict and right
-    return verdict, tokens
+    return verdict
 
 
-def operand(tokens: list, allow: set) -> tuple:
-    first, rest = tokens[0], tokens[1:]
+def operand(tokens: list, allow: set) -> bool:
+    """
+    Args:
+        tokens: The tokens still to read, the next one last; those of the
+            operand are taken off.
+        allow: As for allowed().
+
+    Returns:
+        Whether the licence, or the expression in parentheses, is allowed.
+
+    Raises:
+        IndexError: The expression ends too early.
+        ValueError: No licence stands where one must.
+    """
+    first = tokens.pop()
     if first == "(":
-        verdict, rest = disjunction(rest, allow)
-        if rest[0] != ")":
+        verdict = disjunction(tokens, allow)
+        if tokens.pop() != ")":
             raise ValueError("unbalanced")
-        return verdict, rest[1:]
+        return verdict
     if first in PARENTHESES or first.upper() in OPERATORS:
         raise ValueError("no licence id")
-    if rest and rest[0].upper() == "WITH":
-        rest = rest[2:]
-    return first in allow, rest
+    if tokens and tokens[-1].upper() == "WITH":
+        tokens.pop()
+        exception = tokens.pop()
+        if exception in PARENTHESES or exception.upper() in OPERATORS:
+            raise ValueError("no exception id")
+    return first in allow
 
 
 def nearest_license(snapshot, path: str, names: list) -> str | None:

@@ -50,7 +50,9 @@ class Result(NamedTuple):
         scanned: the count of files medusa scanned.
         found: the findings that count.
         passed: the findings the accepted-findings ledger accepts.
-        missed: the repository paths of the copied files medusa never takes up.
+        missed: the repository paths of the changed files that could not be
+            read or that medusa never takes up.
+        unfollowed: the changed links, submodules and nested repositories.
         subject: what accept knows the scanned repository by, None for one
             that cannot be identified.
         other_words: the misread() findings, which never count.
@@ -60,6 +62,7 @@ class Result(NamedTuple):
     found: list
     passed: list
     missed: list
+    unfollowed: list
     subject: str | None
     other_words: list
 
@@ -293,19 +296,19 @@ def document(result: Result) -> dict:
     counts, value = tally(result.found)
     return {
         "security": value, "files": result.scanned, **counts, "findings": result.found, "accepted": result.passed,
-        "not_covered": result.missed, "repository": result.subject, "other_words": result.other_words,
+        "not_covered": result.missed, "not_followed": result.unfollowed, "repository": result.subject, "other_words": result.other_words,
     }
 
 
 def opened(result: Result) -> dict:
     """Returns:
         document() with the number of accepted findings, of files not
-        covered and of other_words in place of their lists and each finding
-        without the hashes around its line, which accept takes from the file
-        itself.
+        covered, of paths not followed and of other_words in place of their
+        lists and each finding without the hashes around its line, which
+        accept takes from the file itself.
     """
     full = document(result)
-    numbers = {f"{name}_count": len(full.pop(name)) for name in ("accepted", "not_covered", "other_words")}
+    numbers = {f"{name}_count": len(full.pop(name)) for name in ("accepted", "not_covered", "not_followed", "other_words")}
     hits = [{key: value for key, value in f.items() if key not in AROUND} for f in result.found]
     return {**full, **numbers, "findings": hits}
 
@@ -321,6 +324,7 @@ def summary_line(result: Result) -> str:
     waived = f", {len(result.passed)} accepted" if result.passed else ""
     others = f", {len(result.other_words)} on other words" if result.other_words else ""
     rest = f"; not covered: {shown(result.missed)}" if result.missed else ""
+    rest += f"; not followed: {shown(result.unfollowed)}" if result.unfollowed else ""
     return (
         f"🛡️ security {value} % critical {counts['critical']} (medusa: {plural(len(result.found), 'finding')}{waived}{others} "
         f"in {plural(result.scanned, 'file')}{detail}{rest})"

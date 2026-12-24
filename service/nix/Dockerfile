@@ -19,7 +19,7 @@ RUN mkdir -p /image/usr/bin \
  && ln -s /bin/env /image/usr/bin/env \
  && ln -s "$(readlink -f /package)/etc/ssl/certs/ca-bundle.crt" /image/etc/ssl/certs/ca-bundle.crt \
  && ln -s ca-bundle.crt /image/etc/ssl/certs/ca-certificates.crt \
- && printf '#!/bin/sh\nexec python3 -c "import sys; from quality.cli import main; sys.exit(main(sys.argv[1:]))" "$@"\n' > /image/bin/quality \
+ && printf '#!/bin/sh\nexec python3 -P -c "import sys; from quality.cli import main; sys.exit(main(sys.argv[1:]))" "$@"\n' > /image/bin/quality \
  && chmod 0555 /image/bin/quality
 
 FROM scratch AS scan
@@ -28,6 +28,7 @@ COPY src /opt/quality/src
 COPY rules /opt/quality/rules
 ENV PATH=/bin \
     PYTHONPATH=/opt/quality/src \
+    PYTHONSAFEPATH=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt \
     GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt

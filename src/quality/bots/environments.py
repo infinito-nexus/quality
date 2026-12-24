@@ -13,7 +13,7 @@ TAG = "tag"
 TAG_PUSH = Facts({EVENT_NAME: quoted("push"), "github.ref_type": quoted(TAG)}, frozenset())
 ANY_REF = re.compile(r"[*/]+")
 NO_POLICY = "it has a secret or an OIDC job but no deployment policy"
-UNPROTECTED = "only protected branches may deploy to it, but the default branch is not protected, so every branch may"
+PROTECTED_ONLY = "it has a secret or an OIDC job and lets every protected branch deploy, however many the protection covers; name the branches or tags"
 OPEN_POLICY = "it has a secret or an OIDC job and its deployment policy allows every branch or tag"
 BRANCH_ONLY = "a tag-push workflow uses it, but its deployment policy allows branches only"
 
@@ -113,17 +113,15 @@ def tag_started(root, job) -> bool | None:
 
 
 class Environments:
-    def __init__(self, github, slug: str, branch, uses: dict):
+    def __init__(self, github, slug: str, uses: dict):
         """
         Args:
             github: The GitHub client.
             slug: OWNER/NAME.
-            branch: The Branch of the default branch.
             uses: The result of environment_uses().
         """
         self.github = github
         self.path = f"/repos/{slug}/environments"
-        self.branch = branch
         self.uses = uses
 
     def results(self) -> tuple:
@@ -165,10 +163,7 @@ class Environments:
             return self.if_secret(base, use, NO_POLICY)
         if policy.get("custom_branch_policies"):
             return self.custom_problem(base, use)
-        if use.tags:
-            return BRANCH_ONLY, None
-        covered, reason = self.branch.protected()
-        return (None, None) if covered else (None, reason) if reason else self.if_secret(base, use, UNPROTECTED)
+        return (BRANCH_ONLY, None) if use.tags else self.if_secret(base, use, PROTECTED_ONLY)
 
     def custom_problem(self, base: str, use: Use) -> tuple:
         policies, reason = read_all(

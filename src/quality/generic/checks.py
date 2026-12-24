@@ -6,6 +6,7 @@ from quality.generic import markdown, python, shell
 from quality.generic.delivery.checks import BUILTINS as DELIVERY_BUILTINS
 from quality.generic.documents import anchors, changelog, credits, requirements
 from quality.generic.naming import BUILTINS as NAMING_BUILTINS
+from quality.generic.python.encoding import misread
 from quality.generic.source import (
     envfile,
     fallback,
@@ -190,6 +191,7 @@ BUILTINS = {
     "import-both-forms": per_path(python.import_both_forms),
     "all-imported-name": outside_trees(python.all_imported_name),
     "mixed-tuple-return": per_file(python.mixed_tuple_return),
+    "python-encoding": per_data(misread),
     "python-shebang": scripts.python_shebang,
     "shell-not-executable": scripts.not_executable,
     "self-path-reference": scripts.self_reference,

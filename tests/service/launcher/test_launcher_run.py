@@ -309,12 +309,6 @@ def database(harness, age_hours):
     os.utime(stamp, (time.time() - age_hours * 3600, time.time() - age_hours * 3600))
 
 
-def report_page(tmp_path, number):
-    app, _state = webapp.build(tmp_path)
-    response = app.test_client(use_cookies=False).get(f"/r/{ident(number)}", headers=webapp.headers())
-    return response.get_data(as_text=True)
-
-
 def test_db_too_old_job_fails(harness):
     database(harness, 200)
     harness.step(database=(1, ""))
@@ -416,7 +410,7 @@ def test_report_header(harness, tmp_path):
     harness.submit(1, {"kind": "url", "url": "https://example.org/a/b"})
     harness.run()
     assert harness.report(1)["database"] == {"updated": "2026-11-01T00:00:00Z", "digest": BUNDLE_DIGEST}
-    page = report_page(tmp_path, 1)
+    page = webapp.report_page(tmp_path, 1)
     database_line = f"updated 2026-11-01T00:00:00Z, digest <code>{BUNDLE_DIGEST}</code>"
     for shown in ("0123abc", "9.8.7", database_line, "HEAD only: history not scanned"):
         assert shown in page
@@ -448,7 +442,7 @@ def test_report_state_full(harness, tmp_path, monkeypatch, capsys, inodes):
     harness.submit(1, {"kind": "url", "url": "https://example.org/a/b"})
     code = harness.run()
     assert [path.name for path in (harness.state / "reports").iterdir()] == [f"{ident(1)}.json"]
-    assert "Not checked: not checked." in report_page(tmp_path, 1)
+    assert "Not checked: not checked." in webapp.report_page(tmp_path, 1)
     assert code == 1
     logged = capsys.readouterr().err
     assert f"job {ident(1)} " in logged and "No space left on device" in logged and "example.org" not in logged
