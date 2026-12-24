@@ -5,7 +5,7 @@ from quality.bots.environments import (
     BRANCH_ONLY,
     NO_POLICY,
     OPEN_POLICY,
-    UNPROTECTED,
+    PROTECTED_ONLY,
     Use,
 )
 from tests.unit.bots.automerge.support import OWNERS, POLICY, WORKFLOW, Side, workflow
@@ -105,35 +105,36 @@ def test_workflows_that_call_each_other_end():
 
 
 @pytest.mark.parametrize(
-    ("changes", "problems"),
+    "changes",
     [
-        ({}, [(WHERE, UNPROTECTED)]),
-        ({BRANCH: answer({"name": "main", "protected": True})}, []),
-        ({BRANCH_RULES: answer([{"type": "deletion", "ruleset_id": 1}])}, []),
+        {},
+        {BRANCH: answer({"name": "main", "protected": True})},
+        {BRANCH_RULES: answer([{"type": "deletion", "ruleset_id": 1}])},
+        {BRANCH: FORBIDDEN, BRANCH_RULES: FORBIDDEN},
     ],
 )
-def test_protected_branches_policy_needs_a_protected_release_branch(changes: dict, problems: list):
-    workflows = release(BRANCH_PUSH, permissions=OIDC)
-    assert checked({**environment(PROTECTED), **changes}, workflows, POLICY) == (problems, [])
+def test_protected_branches_policy_never_guards_whatever_the_branches_have(changes: dict):
+    assert checked({**environment(PROTECTED), **changes}, release(BRANCH_PUSH, permissions=OIDC), POLICY) == ([(WHERE, PROTECTED_ONLY)], [])
+    assert checked({**environment(PROTECTED), **secrets(1), **changes}, release(BRANCH_PUSH), POLICY) == ([(WHERE, PROTECTED_ONLY)], [])
 
 
-def test_unprotected_release_branch_matters_only_for_a_guarded_environment():
+def test_protected_branches_policy_matters_only_for_a_guarded_environment():
     assert checked({**environment(PROTECTED), **secrets(0)}, release(BRANCH_PUSH), POLICY) == ([], [])
 
 
 @pytest.mark.parametrize(
-    ("policy", "listed", "problems"),
+    ("policy", "listed", "tagged", "branched"),
     [
-        (PROTECTED, (), [(WHERE, BRANCH_ONLY)]),
-        (CUSTOM, (("main", "branch"),), [(WHERE, BRANCH_ONLY)]),
-        (CUSTOM, (("main", "branch"), ("v*.*.*", "tag")), []),
-        (CUSTOM, (("v*.*.*", "tag"),), []),
+        (PROTECTED, (), [(WHERE, BRANCH_ONLY)], [(WHERE, PROTECTED_ONLY)]),
+        (CUSTOM, (("main", "branch"),), [(WHERE, BRANCH_ONLY)], []),
+        (CUSTOM, (("main", "branch"), ("v*.*.*", "tag")), [], []),
+        (CUSTOM, (("v*.*.*", "tag"),), [], []),
     ],
 )
-def test_tag_push_release_needs_a_tag_policy(policy: dict, listed: tuple, problems: list):
-    changes = {**environment(policy), **policies(*listed), BRANCH: answer({"protected": True})}
-    assert checked(changes, release(TAG_PUSH, permissions=OIDC), POLICY) == (problems, [])
-    assert checked(changes, release(BRANCH_PUSH, permissions=OIDC), POLICY) == ([], [])
+def test_tag_push_release_needs_a_tag_policy(policy: dict, listed: tuple, tagged: list, branched: list):
+    changes = {**environment(policy), **policies(*listed)}
+    assert checked(changes, release(TAG_PUSH, permissions=OIDC), POLICY) == (tagged, [])
+    assert checked(changes, release(BRANCH_PUSH, permissions=OIDC), POLICY) == (branched, [])
 
 
 def test_job_that_no_tag_starts_needs_no_tag_policy():
@@ -161,8 +162,7 @@ def test_unreadable_environment_data_is_not_covered_and_never_a_pass():
         [],
         [f"release: {refused}/environments/release/deployment-branch-policies"],
     )
-    assert checked({**environment(PROTECTED), BRANCH: FORBIDDEN}, guarded, POLICY) == ([], [f"release: {refused}/branches/main"])
-    assert checked({**environment(PROTECTED), BRANCH_RULES: FORBIDDEN}, guarded, POLICY) == (
+    assert checked({**environment(PROTECTED), SECRETS: FORBIDDEN}, release(BRANCH_PUSH), POLICY) == (
         [],
-        [f"release: {refused}/rules/branches/main"],
+        [f"release: {refused}/environments/release/secrets"],
     )

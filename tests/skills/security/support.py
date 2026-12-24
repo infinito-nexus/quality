@@ -216,6 +216,24 @@ class SecurityCase(unittest.TestCase):
             cwd=self.base, env=env, capture_output=True, text=True, check=False,
         )
 
+    def scan_after(self, statement: str) -> subprocess.CompletedProcess:
+        """
+        Args:
+            statement: Python run in the scan's process before security.py
+                starts, the modules of the skill importable.
+
+        Returns:
+            What the scan did.
+        """
+        wrap = (
+            "import os, runpy, sys; sys.argv = sys.argv[1:]; sys.path.insert(0, os.path.dirname(sys.argv[0])); "
+            f"{statement}; runpy.run_path(sys.argv[0], run_name='__main__')"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", wrap, str(SECURITY), "--repo", str(self.repo), "--base", "HEAD"],
+            cwd=self.base, env=self.env, capture_output=True, text=True, check=False,
+        )
+
     def accept(self, *flags: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(SECURITY), "accept", "--repo", str(self.repo), *flags],

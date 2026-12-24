@@ -136,7 +136,7 @@ def test_the_steps_of_the_allowed_pragmas_are_counted_over_the_comments_of_a_run
 
 
 def test_allowed_pragmas_that_alone_expand_past_the_work_are_refused(tmp_path):
-    many = [f"a{{{CAP // 3}}}{number}" for number in range(3 * WORK // CAP + 1)]
+    many = [f"a{{{CAP // 3}}}{number}" for number in range(4)]
     snapshot = snapshot_of(tmp_path, {"Dockerfile": "FROM scratch\n", DECLARATION_FILE: f"pragmas_allowed: {many}\n"})
     with pytest.raises(QualityError, match="exceed pragma_work"):
-        rg.pragma_automaton(SETTINGS, snapshot, WHERE)
+        rg.pragma_automaton({**SETTINGS, rg.PRAGMA_WORK: CAP}, snapshot, WHERE)

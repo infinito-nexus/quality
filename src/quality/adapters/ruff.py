@@ -6,6 +6,7 @@ from quality import QualityError
 from quality.adapters.base import Command, all_files, known_path, relative
 from quality.gate import code_hit
 from quality.generic.python import parsed
+from quality.generic.python.calls import contested_calls
 from quality.generic.reexports import MODULE_SUFFIXES, Modules
 from quality.ruledata import require
 
@@ -14,6 +15,8 @@ PYTHON_SUFFIXES = (*MODULE_SUFFIXES, NOTEBOOK_SUFFIX)
 SOURCE_ROOTS = ("", "src/")
 PACKAGE_MARKERS = ("__init__.py", "__init__.pyi")
 UNUSED_IMPORT = "F401"
+UNPARSED = "invalid-syntax"
+OTHER_FORMATS = ("Pipfile", "poetry.lock")
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -151,11 +154,19 @@ def import_names(node) -> set:
 
 
 def code_index(bound: list) -> dict:
+    """
+    Args:
+        bound: Rules with their files.
+
+    Returns:
+        Per code of ruff the bindings it is a finding of: a file ruff cannot
+        read breaks the syntax rule and is unread for the hard ones.
+    """
     index = {}
     for item in bound:
         settings = item.binding.settings
         for code in (*settings.get("codes", ()), *settings.get("always_reported", ())):
-            index[code] = item.binding
+            index.setdefault(code, []).append(item.binding)
     return index
 
 
@@ -184,17 +195,75 @@ def reexported(violations: list, snapshot) -> list:
 
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
+    hits = reported(stdout, command, snapshot)
+    skipped = [gap for path in command.files if posixpath.basename(path) in OTHER_FORMATS for gap in gaps(command, path, snapshot)]
+    return hits + skipped + unresolved(command, snapshot, {(hit.rule.id, hit.path, hit.line) for hit in hits})
+
+
+def reported(stdout: bytes, command: Command, snapshot) -> list:
     index = code_index(command.bound)
     hits = []
     for item in reexported(json.loads(stdout), snapshot):
-        binding = index.get(item["code"])
-        if binding is None:
+        if item["code"] not in index:
             raise QualityError("ruff reported a code outside the selected rules")
-        unless = binding.settings.get("unless_message")
-        if unless is not None and unless in item["message"]:
-            continue
         path = known_path(relative(item["filename"], snapshot.root), snapshot)
-        hits.append(
-            code_hit(binding.rule, path, item["location"]["row"], item["message"], snapshot)
-        )
+        for binding in index[item["code"]]:
+            unless = binding.settings.get("unless_message")
+            if unless is None or unless not in item["message"]:
+                hits.append(code_hit(binding.rule, path, item["location"]["row"], item["message"], snapshot))
     return hits
+
+
+def unresolved(command: Command, snapshot, known: set) -> list:
+    """
+    Args:
+        command: The command ruff ran.
+        snapshot: Snapshot it ran on.
+        known: Rule, path and line of each finding ruff reported.
+
+    Returns:
+        A finding on each further line where a rule with `calls` names a
+        function the file calls through a name it binds more than once: ruff
+        resolves such a name to nothing. A file that cannot be judged this
+        way counts as unread.
+    """
+    judging = {path: [] for path in command.files}
+    for item in command.bound:
+        for path in judging.keys() & set(item.files) if "calls" in item.binding.settings else ():
+            judging[path].append(item.binding)
+    hits = [hit for path, bindings in judging.items() for hit in looked_up(command, path, bindings, snapshot)]
+    found = {(hit.rule.id, hit.path, hit.line): hit for hit in hits}
+    return [hit for key, hit in found.items() if key not in known]
+
+
+def looked_up(command: Command, path: str, bindings: list, snapshot) -> list:
+    try:
+        source = snapshot.data(path).decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return gaps(command, path, snapshot)
+    hits = []
+    for binding in bindings:
+        settings = binding.settings
+        rows = contested_calls(source, settings["calls"], require(settings, "names_max", f"enforcer of {binding.rule.id}"))
+        hits += gaps(command, path, snapshot) if rows is None else [code_hit(binding.rule, path, row, "", snapshot) for row in rows]
+    return hits
+
+
+def gaps(command: Command, path: str, snapshot) -> list:
+    """
+    Args:
+        command: The command that was to read the file.
+        path: A Python file some hard rule has not judged, such as a script
+            named `Pipfile`, which ruff takes for TOML and skips.
+        snapshot: Snapshot holding the file.
+
+    Returns:
+        The finding of the rule that stands for a file ruff cannot read.
+
+    Raises:
+        QualityError: The run leaves every such rule out.
+    """
+    bindings = code_index(command.bound).get(UNPARSED, [])
+    if not bindings:
+        raise QualityError(f"no selected rule names a file that cannot be judged: {path}")
+    return [code_hit(binding.rule, path, None, UNPARSED, snapshot) for binding in bindings if binding.rule.file_gap()]

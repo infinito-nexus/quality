@@ -65,8 +65,8 @@ class TestAliases(support.SecurityCase):
         rerun = "medusa run incomplete, nothing cached, rerun once the host is idle"
         timeout = "1 scanner error(s)/timeout(s) during scan: JavaScriptScanner (1)"
         cases = (
-            ({"FAKE_MEDUSA_STDOUT": f"⚠️  {timeout}\n"}, f"{rerun}: {timeout}"),
-            ({"FAKE_MEDUSA_FILE_LIMIT": "4"}, f"{rerun}: medusa counted 0 of 2 lines"),
+            ({"MEDUSA_FAKE_STDOUT": f"⚠️  {timeout}\n"}, f"{rerun}: {timeout}"),
+            ({"MEDUSA_FAKE_FILE_LIMIT": "4"}, f"{rerun}: medusa counted 0 of 2 lines"),
         )
         for extra, problem in cases:
             with self.subTest(problem=problem):

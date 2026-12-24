@@ -21,19 +21,21 @@ from quality.uniqueyaml import (
     DEEPEST,
     YAML_LOADER,
     TooDeep,
+    by_either,
     composed,
     document,
-    height,
     load_unique,
     load_yaml,
     roots_of,
     too_deep,
 )
 from quality.version.pinrules import built_images
+from quality.yamltree import height
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 LINE_SEPARATOR = "\u2028".encode()
 ONLY_THE_PYTHON_READER = b"# " + b"-" * DEEPEST + b"\na:\n  command: |\n    \techo\n"
+ONLY_THE_FAST_READER = b"x: 1\t# why\nservices:\n  web: {build: ., image: web}\ncommand: make\ta\n"
 SHAPES = {
     "sequences": lambda levels: b"[" * levels + b"]" * levels,
     "mappings": lambda levels: b"{a: " * levels + b"1" + b"}" * levels,
@@ -139,6 +141,35 @@ def test_text_only_one_reader_takes_is_read_by_that_one():
     assert [key for _labels, key, _node in script_nodes(ONLY_THE_PYTHON_READER, True)] == ["command"]
     with pytest.raises(yaml.scanner.ScannerError):
         roots_of(ONLY_THE_PYTHON_READER, YAML_LOADER)
+
+
+def test_text_only_the_fast_reader_takes_is_read_like_any_other():
+    blanks = ONLY_THE_FAST_READER.replace(b"1\t#", b"1 #")
+    with pytest.raises(yaml.scanner.ScannerError):
+        roots_of(ONLY_THE_FAST_READER, yaml.SafeLoader)
+    assert not yaml_error(ONLY_THE_FAST_READER)[0]
+    assert load_yaml(ONLY_THE_FAST_READER) == load_yaml(blanks) == load_unique(blanks)
+    assert built_images(ONLY_THE_FAST_READER) == {"web"}
+    assert [node.value for _labels, _key, node in script_nodes(ONLY_THE_FAST_READER, True)] == ["make\ta"]
+    assert document(ONLY_THE_FAST_READER) is not None
+    assert len(merged_entries(b"- rule: a\t# b\n")) == 1
+
+
+@pytest.mark.parametrize(
+    ("refusal", "expected"),
+    [(RecursionError(), TooDeep), (yaml.constructor.ConstructorError(), yaml.constructor.ConstructorError)],
+    ids=["too deep", "no document"],
+)
+def test_a_text_one_reader_takes_is_asked_of_no_other(refusal, expected):
+    asked = []
+
+    def read(_text, loader):
+        asked.append(loader)
+        raise refusal
+
+    with pytest.raises(expected):
+        by_either(read, b"a: 1\n", (yaml.SafeLoader, YAML_LOADER))
+    assert asked == [yaml.SafeLoader]
 
 
 def test_many_brackets_side_by_side_are_not_deep():

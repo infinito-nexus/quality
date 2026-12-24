@@ -115,3 +115,9 @@ def test_an_entry_of_a_bot_rule_is_not_stale_where_the_rule_judges_nothing(targe
     target.stage()
     result = target.check("--all", "--json")
     assert (result.returncode, report(result)["findings"]) == (0, [])
+
+
+@pytest.mark.parametrize("behind", ["", "\t# why"], ids=["plain", "tab"])
+def test_an_entry_that_waives_nothing_is_reported_whatever_reads_the_file(target, mode, behind):
+    files = {IGNORE: f"- rule: test.text-presence{behind}\n  reason: the runner reads this copy\n", "a.py": "x = 1\n"}
+    assert places(judged(target, mode, {}, files), REFUSED) == [(IGNORE, 1)]

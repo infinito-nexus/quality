@@ -62,7 +62,11 @@ directives:
     languages: [python]
     spellings: ['type:\s*\([^)\n]*\)\s*->\s*[\w.]+(?:\[[^\]\n]*\])?']
   - tool: pep263 encoding
-    languages: [python, ruby]
+    languages: [python]
+    position: {first: 2, last: 0}
+    spellings: ['(?i)(?:-\*-\s*)?(?:en)?coding[:=]\s*(?:u(?:tf)?[-_]?8(?:[-_][-\w.]*)?|utf|cp65001|(?:us[-_]?|cs)?ascii|us|ansi[-_]x3[-\w.]*|(?:cs)?iso[-\w.]*|latin[-\w.]*|l\d+|(?:cp|ms|(?:cs)?ibm|windows[-_])?(?:0*858|154|367|437|646|720|737|775|819|85[02567]|86[0-3569]|874|932|936|949|950|1006|1051|1125|125[0-8]|1361|8859)|cp866u|cp[-_](?:gr|is)|cspc[-\w]*|pc[-_]multilingual[-\w]*|windows[-_]31j|ruscii|(?:x[-_])?mac[-\w]*|(?:cs)?koi8[-_]?[rtu]|(?:kz[-_]?|rk|strk)1048(?:[-_]2002)?|(?:cs)?pt(?:cp)?154|palmos|charmap|arabic|asmo[-_]708|chinese|cyrillic(?:[-_]asian)?|ecma[-_]11[48]|elot[-_]928|greek8?|hebrew|korean|thai|(?:hp[-_])?r(?:oman)?8|tis[-_]?620[-\w]*|(?:cs)?big5[-\w]*|hkscs|gb[k\d][-\w]*|(?:cs)?euc[-\w]*|uhc|johab|ks[-_cx\d]*|(?:cs)?s(?:hift)?[-_]?jis|ms[-_]?kanji|u[-_]?jis|jisx0213|(?:base[-_]?64|bz2|hex|quopri|rot[-_]?13|uu|zlib)(?:[-_]codec)?|quoted[-_]?printable|zip|undefined)(?:\s*-\*-)?']
+  - tool: ruby encoding
+    languages: [ruby]
     position: {first: 2, last: 0}
     spellings: ['(?:-\*-\s*)?(?:en)?coding[:=]\s*[-\w.]+(?:\s*-\*-)?']
   - tool: emacs file variables

@@ -14,6 +14,7 @@ IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
 NOCHECK = {"path": TEXT, "line": LINE, "rule": TEXT}
 REPORT = {"findings": [FINDING], "ignored": [IGNORED], "nocheck": [NOCHECK], **dict.fromkeys(("architecture", "legal", "legal_blockers", "legal_unchecked", "ux"), (int, NOTHING))}
 REPORT.update({"unchecked": "strings", "notes": "strings", "incomplete": "strings", "parse_incomplete": "strings"})
+CUT_MARK = " […]"
 
 
 def fits(value, kind):
@@ -39,6 +40,39 @@ def fits(value, kind):
 def fits_map(value, kind):
     shaped = isinstance(value, dict) and set(kind) - OPTIONAL <= set(value) <= set(kind)
     return shaped and all(fits(value[key], kind[key]) for key in value)
+
+
+def entries(value):
+    """
+    Args:
+        value: Report of the scan step, or a part of it, whose shape fits().
+
+    Returns:
+        Number of items in all its lists, those in the lists inside an item included.
+    """
+    if isinstance(value, dict):
+        return sum(entries(item) for item in value.values())
+    if isinstance(value, list):
+        return len(value) + sum(entries(item) for item in value)
+    return 0
+
+
+def cut(value, most):
+    """
+    Args:
+        value: Report of the scan step, or a part of it.
+        most: Characters a text may have.
+
+    Returns:
+        The same value with every longer text cut to that length, CUT_MARK at its end.
+    """
+    if isinstance(value, dict):
+        return {key: cut(item, most) for key, item in value.items()}
+    if isinstance(value, list):
+        return [cut(item, most) for item in value]
+    if isinstance(value, str) and len(value) > most:
+        return value[: most - len(CUT_MARK)] + CUT_MARK
+    return value
 
 
 def job_file_name(tier, job_id, principal):

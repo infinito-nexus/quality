@@ -1,13 +1,14 @@
 #!/usr/bin/env kvb-quality-python
 from __future__ import annotations
 
-import os
-import tempfile
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from confine import lead, linters, named, room, surroundings
 from launch import (
     KNOB,
+    MEDUSA,
     Budget,
     Foreign,
     Incomplete,
@@ -15,10 +16,14 @@ from launch import (
     host_workers,
     medusa_run,
 )
-from rulebook import Rules, capped, interpreter, package, rules, sealed, taken
+from rulebook import Rules, capped, package, rules, sealed, taken
 from shelf import keyed, recalled, remember
 from staging import changed, copy, oversized, relocated, sized
 from verdict import Uncovered, Unreadable, cut, findings, shown, uncovered
+
+from quality import QualityError
+from quality.agent.repository import shared_folder
+from quality.environment import enclosing_roots
 
 DECORATION = " \t!⚠️"
 ENTRY = ("-E", "-m", "medusa")
@@ -48,11 +53,28 @@ class Start(NamedTuple):
     package: Path | None
 
 
+class Scanned(NamedTuple):
+    """
+    Attributes:
+        files: the count of files medusa scanned.
+        found: their findings.
+        missed: the repository paths of the changed files that could not be
+            read or that medusa never takes up.
+        unfollowed: the changed links, submodules and nested repositories.
+    """
+
+    files: int
+    found: list
+    missed: list
+    unfollowed: list
+
+
 class Job(NamedTuple):
     """
     Attributes:
         start: how medusa is started.
-        work: the temporary directory holding tree, reports and home.
+        work: the private folder of the scan, holding tree, reports and
+            surroundings().
         env: medusa's environment.
         names: the tree path of every copied file to its repository path.
         sizes: sized() of every file medusa takes up, by repository path.
@@ -65,18 +87,29 @@ class Job(NamedTuple):
     sizes: dict
 
 
-def started(tool: Tool, work: Path, env: dict[str, str]) -> Start:
+def led(tool: Tool, roots: list[Path]) -> list[str]:
     """Returns:
-        how tool's medusa is started: the executable itself, or for a tool
-        with a seal ENTRY of a private copy of its package, run by the
-        interpreter of its shebang from the folder that holds the copy, so
-        neither the code of the script on PATH nor a package changed after
-        the check runs; Foreign when the copy has another seal. The script
-        still picks that interpreter, which no seal covers.
+        lead() of tool's medusa; Foreign when it lies inside roots.
     """
-    folder = package(tool.medusa, work, env)
+    try:
+        return lead(tool.medusa, MEDUSA, roots)
+    except QualityError as error:
+        raise Foreign(str(error)) from None
+
+
+def started(tool: Tool, own: list[str], work: Path, env: dict[str, str]) -> Start:
+    """Returns:
+        how tool's medusa is started: the executable itself, by own, its
+        led(), since env's PATH does not hold its interpreter, or for a tool
+        with a seal ENTRY of a private copy of its package, run by that
+        interpreter from the folder that holds the copy, so neither the code
+        of the script on PATH nor a package changed after the check runs;
+        Foreign when the copy has another seal. The script still picks that
+        interpreter, which no seal covers.
+    """
+    folder = package(own, work, env)
     if tool.seal is None:
-        return Start([tool.medusa], work, folder)
+        return Start([*own, tool.medusa], work, folder)
     if folder is None:
         raise Foreign(f"{tool.medusa} starts no interpreter that imports a medusa package")
     private = work / "sealed"
@@ -86,21 +119,26 @@ def started(tool: Tool, work: Path, env: dict[str, str]) -> Start:
         raise Foreign(f"{folder} cannot be read ({error.strerror})") from None
     if seal != tool.seal:
         raise Foreign(f"{folder} has the sha256 {seal}, not {tool.seal}")
-    return Start([interpreter(tool.medusa)[0], *ENTRY], private, private / "medusa")
+    return Start([own[0], *ENTRY], private, private / "medusa")
 
 
-def prepared(names: dict[str, str], tree: Path, known: Rules | None) -> tuple[dict[str, str], dict, list[str]]:
+def prepared(names: dict[str, str], unread: list[str], tree: Path, known: Rules | None) -> tuple[dict[str, str], dict, list[str]]:
     """Returns:
         names after relocated(), sized() of every file medusa takes up by its
-        repository path and the repository paths of the rest; Uncovered
-        without known rules, when medusa takes up none of the files, or for a
-        file over medusa's limits, which no run ever covers.
+        repository path and the repository paths of the rest, unread among
+        them; Uncovered
+        without known rules, when two files got one tree path, when medusa
+        takes up none of the files, or for a file over medusa's limits, which
+        no run ever covers.
     """
     if known is None:
         raise Uncovered("medusa's own types, exclusions and limits are unreadable from its source")
-    names = relocated(names, tree, known)
+    every = set(names.values())
+    names, withdrawn = relocated(names, tree, known)
+    if len(names) + withdrawn != len(every):
+        raise Uncovered(f"only {len(names)} of {len(every) - withdrawn} files kept a tree path of their own")
     sizes = {names[scratch]: size for scratch, size in sized(tree).items() if taken(scratch, known)}
-    missed = sorted(set(names.values()) - sizes.keys())
+    missed = sorted([*every - sizes.keys(), *unread])
     if not sizes:
         raise Uncovered(f"medusa scans none of its files, not covered: {shown(missed)}")
     over = oversized(sizes, known)
@@ -135,28 +173,37 @@ def ran(job: Job, deadline: int) -> list[dict]:
     return found
 
 
-def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) -> tuple[int, list[dict], list[str]]:
+def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) -> Scanned:
     """Returns:
-        the count of scanned files, their findings and the repository paths
-        of the copied files medusa never takes up; the findings of a complete
-        run are cached in cache; Foreign when tool's seal is another.
+        what one scan of the files changed since base covers and finds; the
+        findings of a complete run are cached in cache.
+
+    Raises:
+        Uncovered: none of the changed files could be read, or as prepared()
+            and ran() have it.
+        Incomplete: TMPDIR has no room(), or as ran() has it.
+        Foreign: tool lies inside the repository or has another seal.
     """
-    with tempfile.TemporaryDirectory(prefix="kvb-security-") as scratch:
-        work = Path(scratch)
-        tree, home = work / "tree", work / "home"
+    with room() as work:
+        tree, active = work / "tree", work / "venv"
         tree.mkdir()
-        home.mkdir()
-        names = copy(root, changed(root, base), tree)
+        (active / "bin").mkdir(parents=True)
+        names, unread, unfollowed = copy(root, changed(root, base, work / "index"), tree)
+        if not names and unread:
+            raise Uncovered(f"none of its files could be read, not covered: {shown(unread)}")
         if not names:
-            return 0, [], []
-        env = {**os.environ, "HOME": str(home), KNOB: str(budget.timeout)}
-        start = started(tool, work, env)
-        names, sizes, missed = prepared(names, tree, rules(start.package))
-        key = keyed(tool.medusa, tree, names, missed, env)
-        hit = recalled(cache, key) if cache else None
-        if hit is not None:
-            return len(sizes), hit, missed
-        found = ran(Job(start, work, env, names, sizes), budget.deadline)
-        if cache:
-            remember(cache, key, found)
-        return len(sizes), found, missed
+            return Scanned(0, [], [], unfollowed)
+        roots = [*enclosing_roots(str(root)), shared_folder(root)]
+        own = led(tool, roots)
+        found = linters(active / "bin", roots, own)
+        print(named(found), file=sys.stderr)
+        env = {**surroundings(work, active, roots), KNOB: str(budget.timeout)}
+        start = started(tool, own, work, env)
+        names, sizes, missed = prepared(names, unread, tree, rules(start.package))
+        key = keyed([tool.medusa, *found.values()], tree, names, missed, env)
+        hits = recalled(cache, key) if cache else None
+        if hits is None:
+            hits = ran(Job(start, work, env, names, sizes), budget.deadline)
+            if cache:
+                remember(cache, key, hits)
+        return Scanned(len(sizes), hits, missed, unfollowed)

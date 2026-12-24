@@ -156,6 +156,68 @@ def test_license_declared_agrees_with_the_licence_file(target, mode, before, aft
     assert legal(judged(target, mode, before, after)) == expected
 
 
+HEADER = "# SPDX-License-Identifier: "
+OWN_HEADER = HEADER + "MIT\n"
+FOREIGN_HEADER = HEADER + "GPL-3.0-only\n"
+BEYOND_THE_TOP = "x = 1\n" * 1000
+UNKNOWN = "Example Community License\n\nAll rights reserved.\n"
+APACHE = "Apache License\nVersion 2.0, January 2004\n"
+UNDECIDED = (100, 0, 1, [])
+
+
+@pytest.mark.parametrize(
+    ("licence", "text", "expected"),
+    [
+        (MIT, OWN_HEADER + "x = 1\n" + FOREIGN_HEADER, declared("a.py", 3)),
+        (MIT, BEYOND_THE_TOP + FOREIGN_HEADER, declared("a.py", 1001)),
+        (MIT, HEADER + "MIT AND GPL-3.0-only\n", declared("a.py", 1)),
+        (UNKNOWN, FOREIGN_HEADER, UNDECIDED),
+        (MIT, HEADER + "Apache-2.0\n", declared("a.py", 1)),
+        (MIT, HEADER + "MIT AND (Apache-2.0 OR GPL-3.0-only)\n", CLEAN),
+        (MIT, HEADER + "GPL-3.0-only OR MIT\n", CLEAN),
+        (MIT, HEADER + "MIT AND\n", UNDECIDED),
+        (APACHE, HEADER + "Apache-2.0 AND MIT\n", UNDECIDED),
+        (APACHE, HEADER + "Apache-2.0\n", CLEAN),
+        (MIT, OWN_HEADER + f'TEXT = "{FOREIGN_HEADER[:-1]}"\n', CLEAN),
+        (MIT, OWN_HEADER + "x = 1\n" + HEADER + "Apache-2.0\n", CLEAN),
+        (APACHE, HEADER + "Apache-2.0\n" + FOREIGN_HEADER, UNDECIDED),
+        (MIT, HEADER + "MIT, GPL-3.0-only\n", UNDECIDED),
+    ],
+    ids=[
+        "below-the-own-one",
+        "beyond-the-top",
+        "needs-both",
+        "unknown-project-licence",
+        "allowed-but-not-the-own-one",
+        "needs-an-allowed-one",
+        "offers-the-own-one",
+        "does-not-parse",
+        "project-licence-without-allowlist",
+        "own-licence-without-allowlist",
+        "string",
+        "allowed-below-the-own-one",
+        "below-a-licence-without-allowlist",
+        "cut-off",
+    ],
+)
+def test_every_spdx_header_agrees_with_the_project_licence(target, mode, licence, text, expected):
+    assert legal(judged(target, mode, {**SEED, "LICENSE": licence}, {"a.py": text})) == expected
+
+
+def test_a_manifest_field_that_needs_a_foreign_licence_is_a_finding(target, mode):
+    manifest = PYPROJECT.replace('"MIT"', '"MIT AND GPL-3.0-only"')
+    assert legal(judged(target, mode, SEED, {"pyproject.toml": manifest})) == declared("pyproject.toml", 3)
+
+
+def test_a_header_of_an_unknown_project_licence_is_named_in_a_note(target, mode):
+    files = dict.fromkeys(["a.py", "b.py", "c.py"], FOREIGN_HEADER) | {"d.py": OWN_HEADER}
+    document = judged(target, mode, {**SEED, "LICENSE": UNKNOWN}, files)
+    notes = [note for note in document["notes"] if "legal.license-declared" in note]
+    assert [note.split(": ")[1] for note in notes] == ["a.py:1", "d.py:1"]
+    assert notes[0].endswith("; the same licence stands in 2 more places")
+    assert legal(document)[2] == 4
+
+
 def test_a_missing_licence_file_fails_code_scanning(target, tmp_path):
     rules = rules_copy(tmp_path / "rules")
     keep_rules(rules, lambda rule: rule["id"] == DECLARED or isinstance(rule.get("enforcer"), str))

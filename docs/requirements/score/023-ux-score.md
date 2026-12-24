@@ -16,6 +16,7 @@ As the operator, I want each commit that touches a UI or user-facing output to g
    Rejected: static rules only, which miss judgement; a rendered check on every commit, which costs minutes per commit.
 4. **Weight like architecture**: ✨ multiplies into 🏆 as 🏛️ does; a value that includes lens findings carries `~`.
 5. **Origin example**: a hook message "commit reads the working tree" for a piped `git commit`, whose real cause was the pipe, is the kind of finding the CLI message rule catches.
+6. **The base is a name** (proposed by an agent on 2026-12-24, not confirmed yet): the ref `make rendered` compares with only selects a commit for `git archive`. It reaches the recipe in the environment, so no shell reads it as a command, and the default is the nearest release tag, a `v` and three numbers, whose tag object, if it has one, bears the same name. Since anyone whose history is fetched can set such a tag too, the output names the ref and its commit. Rejected: the newest release GitHub names, which needs network and a token.
 
 ## Approach
 
@@ -64,6 +65,8 @@ flowchart TD
 ### Rendered check
 
 - [x] An E2E or release run stores screenshots before and after, the axe-core report and the layout metrics, and the release score shows ✨.
+- [x] `test_the_base_of_the_rendered_check_is_a_name_and_no_command`: a tag whose name holds a quote is skipped by default and is only a ref when given by hand; the output names the base and its commit.
+- [x] `test_a_history_without_a_release_names_the_missing_base`: without a release tag, or with one whose tag object bears another name, the target stops with exit 2 and says what it needs.
 
 ### Tests
 

@@ -126,7 +126,7 @@ class TestScoring(support.SecurityCase):
         self.assertEqual(
             support.headline(result),
             "🛡️ security 63 % critical 0 (medusa: 4 findings in 2 files: high app.py:2, medium new.py:3, low new.py:1, "
-            "info new.py:4)\n",
+            "info new.py:4; not followed: link.py)\n",
         )
         self.assertEqual(result.returncode, 3, result.stderr)
         argv = json.loads((self.bin / "argv.json").read_text(encoding="utf-8"))
@@ -200,7 +200,7 @@ class TestScoring(support.SecurityCase):
 
     def test_unreadable_report_asks_for_a_review_by_hand(self):
         self.write("app.py", "print(2)\n")
-        result = self.scan(env={**self.env, "FAKE_MEDUSA_SHAPE": "other"})
+        result = self.scan(env={**self.env, "MEDUSA_FAKE_SHAPE": "other"})
         self.assertEqual(result.returncode, 4)
         self.assertRegex(result.stdout, r"^🛡️ security – \(medusa report unreadable: .*holds no findings list")
 

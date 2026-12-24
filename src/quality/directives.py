@@ -5,6 +5,7 @@ from quality.suppress import (
     DIRECTIVES,
     PATTERN_STEPS,
     PATTERN_WORK,
+    TRAILING,
     declaration,
     directive_form,
     linear,
@@ -66,7 +67,7 @@ def at_place(position, start: tuple, snapshot, path: str) -> bool:
     line, column = start
     if position is None:
         return True
-    if position == "trailing":
+    if position == TRAILING:
         return snapshot.indent(path, line) < column
     return line < position["first"] or line >= len(snapshot.lines(path)) - position["last"]
 

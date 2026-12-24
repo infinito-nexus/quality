@@ -22,20 +22,20 @@ SHAPE = {
 }
 
 
-def keyed(medusa: str, tree: Path, names: dict[str, str], missed: list[str], env: dict[str, str]) -> str:
+def keyed(programs: list[str], tree: Path, names: dict[str, str], missed: list[str], env: dict[str, str]) -> str:
     """Returns:
         the cache key of a scan: the sha256 over the name and content of
-        every script of this skill, the resolved medusa binary with its mtime
-        and size, PATH, the files not covered, every MEDUSA_* variable of env
-        and the tree path, repository path, mode and content of every copied
-        file.
+        every script of this skill, each of the resolved programs, medusa and
+        its linters, with its mtime and size, PATH, the files not covered,
+        every MEDUSA_* variable of env and the tree path, repository path,
+        mode and content of every copied file.
     """
-    binary = Path(medusa).resolve()
-    info = binary.stat()
     key = hashlib.sha256()
     for script in sorted(SCRIPTS.glob("*.py")):
         key.update(f"{script.name}\0".encode() + hashlib.sha256(script.read_bytes()).digest())
-    key.update(f"\0{binary}\0{info.st_mtime_ns}\0{info.st_size}\0{os.environ.get('PATH', '')}\0".encode())
+    for binary in (Path(program).resolve() for program in programs):
+        key.update(f"\0{binary}\0{binary.stat().st_mtime_ns}\0{binary.stat().st_size}".encode())
+    key.update(os.fsencode(f"\0{os.environ.get('PATH', '')}\0"))
     key.update("".join(f"{name}\0" for name in missed).encode() + b"\0")
     key.update("".join(f"{k}={v}\0" for k, v in sorted(env.items()) if k.startswith("MEDUSA_")).encode())
     for scratch, name in sorted(names.items()):

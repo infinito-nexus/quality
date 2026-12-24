@@ -32,8 +32,17 @@
         Cargo.toml: [package, license]
         package.json: [license]
         composer.json: [license]
-      header: '(?m)SPDX-License-Identifier:[ \t]*([A-Za-z0-9.+:()-]+(?:[ \t]+[A-Za-z0-9.+:()-]+)*)'
+      header: &header '(?m)SPDX-License-Identifier:[ \t]*([A-Za-z0-9.+:()-]+(?:[ \t]+[A-Za-z0-9.+:()-]+)*)'
       header_bytes: 4096
+      listing: '(?:^|/)(?:(?:LICENSES|\.reuse)/|(?:LICEN[CS]E|COPYING|NOTICE)(?:[-.][^/]*)?$)|(?i:(?:^|/)licen[cs]es/(?:[^/]*/)*[^/]*\.(?:txt|md|html?)$|(?:licen[cs]e|notice|copying|copyright|credits|attribution|acknowledge?ment|third[-_. ]?party)[^/.]*(?:(?:\.\d+)*|(?:\.[^/.]+)*\.(?:txt|md|markdown|rst|adoc|html?|json|csv|xml|ya?ml))$|\.(?:license|patch|diff)$)'
+      config: &config .quality/legal.yml
+      groups: &groups
+        permissive: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, MPL-2.0, 0BSD, CC0-1.0]
+        lgpl: [LGPL-2.1-only, LGPL-2.1-or-later, LGPL-2.1, LGPL-2.1+, LGPL-3.0-only, LGPL-3.0-or-later, LGPL-3.0, LGPL-3.0+]
+        gpl-3.0: [GPL-3.0-only, GPL-3.0-or-later, GPL-3.0, GPL-3.0+]
+      allow: &allow
+        MIT: [permissive]
+        GPL-3.0: [permissive, lgpl, gpl-3.0]
 - id: legal.vendored-license
   severity: critical
   summary: Vendored or third-party folder named in .quality/legal.yml holds no licence file
@@ -42,7 +51,7 @@
   enforcer:
     any:
       builtin: vendored-license
-      config: &config .quality/legal.yml
+      config: *config
       project: *project
 - id: legal.dependency-license
   severity: critical
@@ -53,13 +62,8 @@
       builtin: dependency-license
       config: *config
       project: *project
-      groups: &groups
-        permissive: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, MPL-2.0, 0BSD, CC0-1.0]
-        lgpl: [LGPL-2.1-only, LGPL-2.1-or-later, LGPL-2.1, LGPL-2.1+, LGPL-3.0-only, LGPL-3.0-or-later, LGPL-3.0, LGPL-3.0+]
-        gpl-3.0: [GPL-3.0-only, GPL-3.0-or-later, GPL-3.0, GPL-3.0+]
-      allow: &allow
-        MIT: [permissive]
-        GPL-3.0: [permissive, lgpl, gpl-3.0]
+      groups: *groups
+      allow: *allow
       formats:
         requirements: ["*requirements*.txt", "**/requirements/*.txt"]
         pyproject: [pyproject.toml]
@@ -134,7 +138,7 @@
     any:
       builtin: reuse
       config: *config
-      header: '(?m)SPDX-License-Identifier:[ \t]*([A-Za-z0-9.+:()-]+(?:[ \t]+[A-Za-z0-9.+:()-]+)*)'
+      header: *header
       copyright: 'SPDX-FileCopyrightText:'
       sidecar: .license
       licenses_dir: LICENSES

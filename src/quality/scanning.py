@@ -1,10 +1,12 @@
+import json
 from dataclasses import dataclass
 
 import yaml
 
 from quality import QualityError
+from quality.declared import content
+from quality.declared.reader import loaded
 from quality.ruledata import gitignore_spec
-from quality.uniqueyaml import load_unique
 
 SCANNING_FILE = ".quality/scanning.yml"
 KNOWN_KEYS = ("tools", "paths", "docstring_style")
@@ -70,13 +72,14 @@ def parse(data: bytes | None) -> Scanning:
 
     Raises:
         QualityError: The file is no valid YAML, repeats a key at any
-            level, sets a key outside the schema, or an entry lacks
-            `enabled` or a non-empty `reason`.
+            level, sets a key outside the schema, names a tool by anything
+            but a text, or an entry lacks `enabled` or a non-empty `reason`;
+            or see reader.read().
     """
     if data is None:
         return EMPTY
     try:
-        document = load_unique(data)
+        document = loaded(data, SCANNING_FILE, repeats=False)
     except yaml.YAMLError:
         message = f"{SCANNING_FILE} is not valid YAML"
         raise QualityError(message) from None
@@ -91,7 +94,7 @@ def parse(data: bytes | None) -> Scanning:
     if not isinstance(exclude, list) or not all(isinstance(item, str) and item for item in exclude):
         raise QualityError(f"{SCANNING_FILE} paths.exclude must be a list of path patterns")
     return Scanning(
-        {str(name): tool_entry(name, entry) for name, entry in tools.items()},
+        {tool_name(name): tool_entry(name, entry) for name, entry in tools.items()},
         tuple(exclude),
         style_name(mapping.get("docstring_style")),
     )
@@ -138,7 +141,13 @@ def checked_mapping(value, where: str, keys: tuple | None) -> dict:
     return value
 
 
-def tool_entry(name, entry) -> Tool:
+def tool_name(name) -> str:
+    if not isinstance(name, str):
+        raise QualityError(f"{SCANNING_FILE} tools: the name {json.dumps(name, default=str)} is no text; put it in quotes")
+    return name
+
+
+def tool_entry(name: str, entry) -> Tool:
     where = f"{SCANNING_FILE} tools.{name}"
     checked = checked_mapping(entry, where, TOOL_KEYS)
     if not isinstance(checked.get("enabled"), bool):
@@ -164,11 +173,8 @@ def from_snapshot(snapshot, head_side: bool) -> Scanning:
         QualityError: On the head side, the file is a link, over the size
             limit or malformed.
     """
-    name = SCANNING_FILE
     try:
-        if name in snapshot.irregular or name in snapshot.unchecked:
-            raise QualityError(f"{name} must be a regular file under the size limit")
-        return parse(snapshot.data(name) if name in snapshot.files else None)
+        return parse(content(snapshot, SCANNING_FILE))
     except QualityError:
         if head_side:
             raise

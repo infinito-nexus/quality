@@ -6,11 +6,11 @@ from dataclasses import dataclass
 import yaml
 
 from quality import QualityError
+from quality.declared.reader import loaded, read
 from quality.linearglob import glob_spec
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.ruledata import RuleData
 from quality.suppress import nocheck_names, rule_matches
-from quality.uniqueyaml import MergeLoader, guarded, load_yaml
 
 ALLOWED_KEYS = {"rule", "paths", "reason"}
 GLOB_CHARACTERS = re.compile(r"[*?\[\\]")
@@ -131,7 +131,7 @@ def parse(content: bytes | None, data: RuleData) -> list:
     if content is None:
         return []
     try:
-        document = load_yaml(content)
+        document = loaded(content, IGNORE_FILE, repeats=True)
     except yaml.YAMLError:
         raise QualityError(f"{IGNORE_FILE}: not valid YAML") from None
     if document is None:
@@ -208,7 +208,7 @@ def entry_lines(content: bytes) -> list:
     Returns:
         (name, line number) per entry whose `rule` is a scalar, merge keys
         resolved and the last `rule` winning as in parse(), at the line of
-        that value; none for content that is not YAML.
+        that value; none for content that parse() refuses to read.
     """
     rules = [rule_node(item) for item in merged_entries(content)]
     return [(node.value, node.start_mark.line + 1) for node in rules if isinstance(node, yaml.ScalarNode)]
@@ -221,24 +221,19 @@ def merged_entries(content: bytes) -> list:
 
     Returns:
         Each mapping entry of the top-level sequence, merge keys resolved;
-        none for content that is not YAML.
+        none for content that parse() refuses to read.
     """
     try:
-        return guarded(flat_mappings, content)
-    except yaml.YAMLError:
+        return read(content, IGNORE_FILE, True, flat_mappings)
+    except (yaml.YAMLError, QualityError):
         return []
 
 
-def flat_mappings(content: bytes) -> list:
-    loader = MergeLoader(content)
-    try:
-        root = loader.get_single_node()
-        items = [item for item in root.value if isinstance(item, yaml.MappingNode)] if isinstance(root, yaml.SequenceNode) else []
-        for item in items:
-            loader.flatten_mapping(item)
-        return items
-    finally:
-        loader.dispose()
+def flat_mappings(loader, root) -> list:
+    items = [item for item in root.value if isinstance(item, yaml.MappingNode)] if isinstance(root, yaml.SequenceNode) else []
+    for item in items:
+        loader.flatten_mapping(item)
+    return items
 
 
 def rule_node(item: yaml.MappingNode) -> yaml.Node | None:

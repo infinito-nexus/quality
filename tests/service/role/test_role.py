@@ -4,8 +4,9 @@ import shutil
 import subprocess
 
 import pytest
+import yaml
 
-from tests.service.support import ROLE
+from tests.service.support import DEV_CONFIG, ROLE
 
 CORE_TASKS = ROLE / "tasks" / "00_core.yml"
 MODE_REFUSAL = "deploys in compose mode only"
@@ -46,6 +47,13 @@ def deploy(tmp_path, mode):
     environment.update(ANSIBLE_NOCOLOR="1", ANSIBLE_RETRY_FILES_ENABLED="0", ANSIBLE_COLLECTIONS_PATH=str(tmp_path / COLLECTIONS))
     argv = [playbook, "-i", "localhost,", "-c", "local", "-e", json.dumps(extra), str(tmp_path / "play.yml")]
     return subprocess.run(argv, cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=300, check=False)
+
+
+def test_the_role_and_the_local_stack_name_the_same_limits():
+    served = yaml.safe_load((ROLE / "meta" / "services.yml").read_text(encoding="utf-8"))["quality-check"]
+    local = json.loads(DEV_CONFIG.read_text(encoding="utf-8"))["limits"]
+    assert {*served["limits"], "retention_hours"} == set(local)
+    assert set(served["limits"]["step"]) <= set(local["step"])
 
 
 def test_deploy_refuses_swarm(tmp_path):

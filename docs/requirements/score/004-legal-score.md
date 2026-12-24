@@ -14,6 +14,13 @@ As the operator, I want each commit to show a ⚖️ legal score from licence an
 6. **Accepted false positives**: as for security: `accept` with rule, path, sha1, line and reason, only after an independent review judged the hit a false positive or by design (in skills: `kvb-think-criticize`; Quality's own texts name no skills skill, 003 decision 8); the commit message names each.
 7. **Gate like security**: a blocker forbids the commit (exit 4); ⚖️ below 100 asks the operator (exit 3).
 8. **Licence source**: most lockfiles carry no licence field and the scan runs offline, so `quality db update` stores registry licence metadata (PyPI, npm and the other ecosystems Quality bundles) in the offline bundle. A dependency without licence data there is `unchecked`: a note naming it, and the ⚖️ value carries the `~` mark; it never counts as clean. Rejected: installing packages for trivy licence scanning per commit (slow, needs network). Operator pick 2026-11-19: `quality db update --licenses <repo>` (repeatable) rebuilds the licence index from the exact pins of each named repository's HEAD and staging index (a newly staged dependency gets its licence before the commit), looked up in deps.dev (PyPI, npm, crates.io, Go, Maven, NuGet), Packagist (a licence list is a choice: OR) and RubyGems, any other licence list needing every licence (AND); a pin no registry answers for, or answers with no SPDX licence (`non-standard`, `NOASSERTION`, `unknown`, a malformed id), gets no entry and stays `unchecked`, never a blocker; `quality db update` without `--licenses` carries the previous index and its digest over unchanged, since licence data never ages; URLs, timeout, response size, package count and the non-SPDX values are rule data.
+9. **Every declared licence is judged** (proposed by an agent on 2026-12-24, not confirmed yet): `legal.license-declared` judges each SPDX header of a file, not only the first of its top, and the whole expression.
+   - **The file's own licence**, the first header of its top or a manifest field: it names an id of the project licence, and one choice it offers needs nothing the allowlist of decision 3 leaves out. So `MIT AND GPL-3.0-only` is a finding in an MIT project and `MIT OR GPL-3.0-only` is not.
+   - **Stays a finding**: an own licence that names an allowed one alone, such as Apache-2.0 in an MIT project, since it still names another licence than the project's. Rejected: letting it pass, which would leave a copied file without a word about its origin.
+   - **Each further header** names the licence of a part, so the allowlist alone judges it: Apache-2.0 below the own MIT header passes and GPL-3.0-only is a finding. Rejected: judging it like the own one, which would report every bundle that keeps the headers of its parts.
+   - **`unchecked`**, never clean: a declared licence in a project whose licence is unknown, one that needs another licence where the project licence has no allowlist (Apache-2.0, LGPL-3.0, AGPL-3.0, MPL-2.0), and an expression that does not parse. One note stands for every place with the same expression.
+   - **No header**: behind the own one, a tag in text the file only stores, such as a string, a code span or a code block of Markdown, one without a licence id, and any further tag of a file that lists the licences of others, such as a notice or a patch. Rejected: every tag wherever it stands, since a test of such a header would be a finding.
+   - **Read as text of the file**, so a header in one still counts: a heredoc, a block of YAML or TOML, a code block of reStructuredText or HTML, and a string over several lines of another language than Python, JavaScript, TypeScript, Go, Java, Kotlin, C# and Rust. A template literal inside another one ends that one at its first backtick.
 
 ## Approach
 
@@ -47,6 +54,10 @@ flowchart TD
 - [x] A fixture adding a web-font URL to a template gives one `legal.external-request` finding.
 - [x] A fixture vendor folder without a licence file gives one `legal.vendored-license` blocker.
 - [x] Hits on unchanged lines never count under `--staged` or `--base`.
+- [x] `test_every_spdx_header_agrees_with_the_project_licence`: a foreign SPDX header below the project's own one, one beyond the top of a file and one that needs a foreign licence too give one `legal.license-declared` finding each, an allowed one below the own one gives none; one in a project of unknown licence gives an `unchecked` note.
+- [x] `test_a_header_of_an_unknown_project_licence_is_named_in_a_note`: files that declare the same licence share one note.
+- [x] `test_a_manifest_field_that_needs_a_foreign_licence_is_a_finding`: a manifest field is compared like an own header.
+- [x] `test_a_header_below_the_top_counts_unless_the_file_only_stores_it`, `test_a_text_the_file_stores_licenses_nothing` and `test_a_notice_may_name_the_licences_of_others`: a stored tag and the further tags of a notice are no headers.
 
 ### Score
 

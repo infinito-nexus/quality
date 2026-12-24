@@ -6,6 +6,7 @@ from collections.abc import Hashable
 import yaml
 
 from quality import QualityError
+from quality.yamltree import height
 
 MERGE_TAG = "tag:yaml.org,2002:merge"
 VALUE_TAG = "tag:yaml.org,2002:value"
@@ -79,11 +80,43 @@ def guarded(read, data):
         raise yaml.YAMLError(f"no reader takes it: {type(error).__name__}") from error
 
 
-def roots_of(data, loader: type) -> list:
+def by_either(read, data, loaders: tuple):
+    """
+    Args:
+        read: Takes a text and the PyYAML loader to read it with.
+        data: YAML text or bytes.
+        loaders: The loaders to ask, one after the other. Each of PyYAML's
+            two readers takes text the other refuses: libyaml a tab behind a
+            value, PyYAML one that starts a block text.
+
+    Returns:
+        What read returns with the first loader that takes the text.
+
+    Raises:
+        TooDeep: See guarded().
+        yaml.constructor.ConstructorError: A loader takes the text, but no
+            document can be built from it; no other one is asked.
+        yaml.YAMLError: None takes it.
+    """
+
+    def taken(text):
+        for loader in loaders[:-1]:
+            try:
+                return read(text, loader)
+            except yaml.constructor.ConstructorError:
+                raise
+            except yaml.YAMLError:
+                continue
+        return read(text, loaders[-1])
+
+    return guarded(taken, data)
+
+
+def roots_of(data, *loaders: type) -> list:
     """
     Args:
         data: YAML text or bytes.
-        loader: The PyYAML loader that composes it.
+        loaders: The PyYAML loaders that compose it, as for by_either().
 
     Returns:
         The root node of each document.
@@ -91,47 +124,28 @@ def roots_of(data, loader: type) -> list:
     Raises:
         TooDeep: The text, or its nodes once each alias stands for what it
             names, nest more than DEEPEST levels.
-        yaml.YAMLError: See guarded() and height().
+        yaml.YAMLError: See by_either() and height().
     """
-    roots = guarded(lambda text: list(yaml.compose_all(text, Loader=loader)), data)
+    roots = by_either(lambda text, loader: list(yaml.compose_all(text, Loader=loader)), data, loaders)
     anchor = "&" if isinstance(data, str) else b"&"
     if anchor in data and height(roots) > DEEPEST:
         raise TooDeep(f"aliases nest more than {DEEPEST} levels")
     return roots
 
 
-def height(roots: list) -> int:
+def read_roots(data) -> list:
     """
     Args:
-        roots: Composed YAML nodes, aliases shared.
+        data: YAML text or bytes.
 
     Returns:
-        The sequences and mappings on the longest way down from one of
-        them.
+        roots_of() PyYAML's own reader or else libyaml, so every text the
+        syntax rules accept has its nodes.
 
     Raises:
-        yaml.YAMLError: An alias names a node that holds it, a way without
-            end.
+        yaml.YAMLError: See roots_of().
     """
-    heights, above, waiting = {}, set(), [(root, False) for root in roots]
-    while waiting:
-        node, ready = waiting.pop()
-        if ready:
-            above.remove(id(node))
-            heights[id(node)] = 1 + max((heights[id(child)] for child in below(node)), default=0)
-        elif isinstance(node, yaml.ScalarNode):
-            heights[id(node)] = 0
-        elif id(node) in above:
-            raise yaml.YAMLError("an alias names a node that holds it")
-        elif id(node) not in heights:
-            above.add(id(node))
-            waiting.append((node, True))
-            waiting += [(child, False) for child in below(node)]
-    return max(heights.values(), default=0)
-
-
-def below(node) -> list:
-    return [part for pair in node.value for part in pair] if isinstance(node, yaml.MappingNode) else node.value
+    return roots_of(data, yaml.SafeLoader, YAML_LOADER)
 
 
 class Merges:
@@ -143,6 +157,27 @@ class Merges:
         super().__init__(stream)
         self.flat = set()
         self.pairs = 0
+
+    def construct_object(self, node, deep=False):
+        """
+        Args:
+            node: A YAML node.
+            deep: Construct nested values at once.
+
+        Returns:
+            Its value.
+
+        Raises:
+            yaml.constructor.ConstructorError: The text of a scalar is no
+                value of its tag, such as `!!bool perhaps`.
+        """
+        try:
+            return super().construct_object(node, deep=deep)
+        except (LookupError, AttributeError):
+            if not isinstance(node, yaml.ScalarNode):
+                raise
+            kind = node.tag.rpartition(":")[2]
+            raise yaml.constructor.ConstructorError(None, None, f"the text in line {node.start_mark.line + 1} does not fit its tag !!{kind}", node.start_mark) from None
 
     def flatten_mapping(self, node) -> None:
         """
@@ -202,6 +237,13 @@ class MergeLoader(Merges, yaml.SafeLoader):
     pass
 
 
+class FastMergeLoader(Merges, YAML_LOADER):
+    pass
+
+
+MERGE_LOADERS = (MergeLoader, FastMergeLoader)
+
+
 class UniqueKeyLoader(Merges, YAML_LOADER):
     def __init__(self, stream):
         """
@@ -223,9 +265,11 @@ class UniqueKeyLoader(Merges, YAML_LOADER):
         Raises:
             yaml.constructor.ConstructorError: Two keys of the mapping, or of
                 a mapping a merge key `<<` names, are equal; a merged key may
-                still be overridden.
+                still be overridden. Or the node is no mapping but carries
+                the tag of one, such as `!!map [a]`.
         """
-        self.check_unique(node)
+        if isinstance(node, yaml.MappingNode):
+            self.check_unique(node)
         return super().construct_mapping(node, deep=deep)
 
     def check_unique(self, node) -> None:
@@ -392,11 +436,11 @@ def composed(text) -> list:
         text: YAML text or bytes.
 
     Returns:
-        The root node of each document, none where guarded() refuses the
+        The root node of each document, none where read_roots() refuses the
         text.
     """
     try:
-        return roots_of(text, yaml.SafeLoader)
+        return read_roots(text)
     except yaml.YAMLError:
         return []
 
@@ -423,9 +467,9 @@ def load_yaml(data):
         The loaded document.
 
     Raises:
-        yaml.YAMLError: See guarded() and Merges.flatten_mapping().
+        yaml.YAMLError: See by_either() and Merges.flatten_mapping().
     """
-    return guarded(lambda text: yaml.load(text, Loader=MergeLoader), data)
+    return by_either(lambda text, loader: yaml.load(text, Loader=loader), data, MERGE_LOADERS)
 
 
 def load_unique(data):

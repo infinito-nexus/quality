@@ -67,3 +67,11 @@ def test_a_file_outside_the_run_that_nests_too_deep_stops_the_check(tmp_path, co
             BUILTINS["image-pin-class"](bound, snapshot)
     else:
         assert [(hit.path, hit.line) for hit in BUILTINS["image-pin-class"](bound, snapshot)] == [("app/Dockerfile", 1)]
+
+
+@pytest.mark.parametrize("start", ["", "\ufeff"], ids=["plain", "byte-order-mark"])
+@pytest.mark.parametrize("behind", ["", "\t"], ids=["bare", "tab"])
+def test_an_image_jinja_ends_is_no_pin(tmp_path, start, behind):
+    text = f"{start}services:\n  a:{behind}\n    image: nginx:1{{{{ patch }}}}\n  b:\n    image: redis:8\n"
+    snapshot = snapshot_of(tmp_path, {"compose.yml.j2": text})
+    assert [(pin.name, pin.version, pin.line) for pin in discover(snapshot, snapshot.paths())] == [("redis", "8", 5)]

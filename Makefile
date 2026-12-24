@@ -16,7 +16,6 @@ TEST_WORKERS := 4
 TEST_SHARD := 1/1
 FLAKE_RESULT := build/flake/result
 RENDERED := build/rendered
-RENDERED_BASE = $(shell git describe --tags --abbrev=0 --match 'v[0-9]*')
 RENDERED_SHELL := nix --extra-experimental-features "nix-command flakes" develop .\#rendered --command
 
 .PHONY: install test-unit test-integration test-bench test-service test-egress test-distribution test-e2e test-live test-rendered rendered flake up down verify-test verify-compose verify-playwright
@@ -42,11 +41,14 @@ flake:
 	nix --extra-experimental-features "nix-command flakes" build path:.#default path:.#image --out-link $(FLAKE_RESULT)
 
 # Compares every page of the web app with an older state before a release: pictures, axe-core report, layout and the value for score.py --ux, under $(RENDERED)/result
-# Param: RENDERED_BASE - commit or tag whose pages stand for before; the newest tag by default
+# Param: RENDERED_BASE - commit or tag whose pages stand for before, as an argument of make; the nearest tag such as v1.2.3 by default
+rendered: export RENDERED_BASE = $(shell git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*[!0-9.]*' --exclude '*.*.*.*' | grep -xE 'v[0-9]+[.][0-9]+[.][0-9]+')
 rendered: $(SERVICE_VENV)/bin/pytest
+	@test -n "$$RENDERED_BASE" || { echo "RENDERED_BASE is required: no tag such as v1.2.3 leads to this commit" >&2; exit 2; }
+	@commit="$$(git rev-parse --verify "$$RENDERED_BASE^{commit}")" && echo "rendered: before is $$RENDERED_BASE, commit $$commit"
 	rm -rf $(RENDERED)
 	mkdir -p $(RENDERED)/base
-	git archive '$(RENDERED_BASE)' service/web service/dev/config.json ansible/roles/web-app-cst-quality-check/files | tar -x -C $(RENDERED)/base
+	git archive "$$RENDERED_BASE" service/web service/dev/config.json ansible/roles/web-app-cst-quality-check/files | tar -x -C $(RENDERED)/base
 	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree $(RENDERED)/base --out $(RENDERED)/before --older
 	env -u PYTHONPATH $(SERVICE_VENV)/bin/python -B service/rendered/pages.py --tree . --out $(RENDERED)/after
 	$(RENDERED_SHELL) python3 -B service/rendered/check.py --before $(RENDERED)/before --after $(RENDERED)/after --out $(RENDERED)/result

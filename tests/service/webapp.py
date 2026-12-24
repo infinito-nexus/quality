@@ -6,7 +6,7 @@ from pathlib import Path
 from altcha import Challenge, Payload, solve_challenge
 from quality_web import create_app
 
-from tests.service.support import ROLE, ROOT
+from tests.service.support import REPORT, ROLE, ROOT, ident
 
 ORIGIN = "https://quality.example"
 SECRET = "s" * 64
@@ -92,3 +92,32 @@ def login(app, name="alice", member=False, created=None) -> str:  # nocheck: cle
 
 def session_cookie(token: str) -> dict:
     return {"Cookie": f"__Host-quality-session={token}"}
+
+
+def store_report(state: Path, number: int, **lists) -> str:
+    """
+    Args:
+        state: State directory of the app.
+        number: Job number, turned into its 32-digit id.
+        lists: Fields of the scan's result that differ from the sample report.
+
+    Returns:
+        The report of a finished scan as the launcher stored it.
+    """
+    document = {"status": "done", "reason": None, "kind": "url", "commit": None, "history": None, "quality": "local", "database": None}
+    stored = json.dumps({**document, "result": {**REPORT, **lists}})
+    (state / "reports" / f"{ident(number)}.json").write_text(stored, encoding="utf-8")
+    return stored
+
+
+def report_page(tmp_path: Path, number: int) -> str:
+    """
+    Args:
+        tmp_path: Directory whose state/ holds the report.
+        number: Job number, turned into its 32-digit id.
+
+    Returns:
+        The report page as an anonymous visitor gets it.
+    """
+    app, _state = build(tmp_path)
+    return app.test_client(use_cookies=False).get(f"/r/{ident(number)}", headers=headers()).get_data(as_text=True)

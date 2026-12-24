@@ -20,6 +20,29 @@ def committed(path: Path, text: str) -> str:
     return str(path)
 
 
+def submodule(outer: Path, name: str, mark: Path) -> Path:
+    """
+    Args:
+        outer: A git repository with an identity to commit with.
+        name: Folder of outer that becomes its checked-out submodule.
+        mark: The file the submodule's clean filter creates once it runs.
+
+    Returns:
+        The submodule, which outer's one new commit pins, its one file
+        edited since and under a filter driver of its own config.
+    """
+    inner = outer / name
+    committed(inner, "one")
+    for args in (["add", name], ["commit", "-qm", "submodule"]):
+        subprocess.run(["git", *args], cwd=outer, check=True, capture_output=True)
+    subprocess.run(["git", "config", "filter.inner.clean", f"touch '{mark}'; cat"], cwd=inner, check=True)
+    (inner / ".git" / "info").mkdir(exist_ok=True)
+    (inner / ".git" / "info" / "attributes").write_text("* filter=inner\n", encoding="utf-8")
+    (inner / "f").write_text("two", encoding="utf-8")
+    os.utime(inner / "f", (1, 1))
+    return inner
+
+
 class GitCase:
     """
     Attributes:

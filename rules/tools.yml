@@ -84,6 +84,7 @@ hadolint:
     - .hadolint.yml
 semgrep:
   timeout: 600
+  file_timeout: 30
   memory_mib: [400, 50]
   exit_codes: [0]
   configs:

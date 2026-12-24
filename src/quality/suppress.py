@@ -7,8 +7,8 @@ from typing import NoReturn
 import yaml
 
 from quality import QualityError
+from quality.declared.reader import loaded
 from quality.linearre import Unsupported, program
-from quality.uniqueyaml import load_yaml
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -21,6 +21,9 @@ PATTERN_STEPS = "pattern_steps"
 PATTERN_WORK = "pattern_work"
 GROUP_KEYS = frozenset({"tool", "spellings", "languages", "marker", "tight", "position"})
 NOTHING = "[^\\s\\S]"
+UNCOMPILED = (re.error, ValueError, OverflowError, RecursionError)
+TRAILING = "trailing"
+LINE_COUNTS = ("first", "last")
 LEADING_FLAGS = re.compile(r"\(\?(?P<flags>[aiLmsux]+)\)")
 
 
@@ -28,21 +31,25 @@ def refuse(key: str, problem: str) -> NoReturn:
     raise QualityError(f"{DECLARATION_FILE}: {key} {problem}")
 
 
+def reason(error: Exception) -> str:
+    return "its groups nest too deep" if isinstance(error, RecursionError) else str(error)
+
+
 def compiled(pattern: object, key: str) -> str:
     if not isinstance(pattern, str):
         refuse(key, "must hold regex strings")
     try:
         re.compile(pattern)
-    except re.error as error:
-        refuse(key, f"holds a regex that does not compile: {error}")
+    except UNCOMPILED as error:
+        refuse(key, f"holds a regex that does not compile: {reason(error)}")
     return pattern
 
 
 def linear(pattern: str, key: str, cap: int) -> str:
     try:
         program(pattern, cap)
-    except Unsupported as error:
-        refuse(key, f"holds a regex without a linear-time match: {error}")
+    except (Unsupported, RecursionError) as error:
+        refuse(key, f"holds a regex without a linear-time match: {reason(error)}")
     return pattern
 
 
@@ -52,16 +59,38 @@ def regex_list(value: object, key: str) -> list:
     return [compiled(pattern, key) for pattern in value]
 
 
-def declared_group(group: object, position: int, languages: set | None, cap: int) -> dict:
-    key = f"{DIRECTIVES}[{position}]"
+def check_group(group: object, key: str, languages: set | None) -> None:
+    """
+    Args:
+        group: An entry of `directives` as the file holds it.
+        key: Its place in the file, for the error.
+        languages: See declaration().
+
+    Raises:
+        QualityError: It is no mapping, has an unknown key or a language
+            nobody knows, a `tool` that is no text or a `position` nobody
+            can judge.
+    """
     if not isinstance(group, dict):
         refuse(key, "must be a mapping")
-    unknown = sorted(set(group) - GROUP_KEYS)
+    unknown = sorted(set(group) - GROUP_KEYS, key=str)
     if unknown:
         refuse(key, f"has unknown keys {unknown}")
-    named = group.get("languages", [])
-    if not isinstance(named, list) or (languages is not None and not set(named) <= languages):
+    if not known_languages(group.get("languages", []), languages):
         refuse(f"{key} languages", f"must be a list of {sorted(languages or [])}")
+    if not isinstance(group.get("tool"), str | None):
+        refuse(f"{key} tool", "must be a text; put it in quotes")
+    if not placeable(group.get("position")):
+        refuse(f"{key} position", f"must be {TRAILING} or two numbers such as {{first: 5, last: 0}}")
+
+
+def known_languages(named: object, languages: set | None) -> bool:
+    return isinstance(named, list) and (languages is None or all(isinstance(name, str) and name in languages for name in named))
+
+
+def declared_group(group: object, position: int, languages: set | None, cap: int) -> dict:
+    key = f"{DIRECTIVES}[{position}]"
+    check_group(group, key, languages)
     if "marker" in group:
         linear(compiled(group["marker"], f"{key} marker"), f"{key} marker", cap)
     declared = regex_list(group.get("spellings"), f"{key} spellings")
@@ -70,14 +99,27 @@ def declared_group(group: object, position: int, languages: set | None, cap: int
     return {**group, "spellings": declared}
 
 
+def placeable(position: object) -> bool:
+    """
+    Args:
+        position: The `position` of a group, None without one.
+
+    Returns:
+        Whether directives.at_place() can judge it.
+    """
+    if isinstance(position, dict):
+        return all(isinstance(position.get(name), int | float) for name in LINE_COUNTS)
+    return position in (None, TRAILING)
+
+
 def top_level(data: bytes) -> dict:
     try:
-        raw = load_yaml(data)
+        raw = loaded(data, DECLARATION_FILE, repeats=True)
     except yaml.YAMLError:
         refuse("content", "is not valid YAML")
     if not isinstance(raw, dict):
         refuse("top level", "must be a mapping")
-    unknown = sorted(set(raw) - {DIRECTIVES, PRAGMAS_ALLOWED})
+    unknown = sorted(set(raw) - {DIRECTIVES, PRAGMAS_ALLOWED}, key=str)
     if unknown:
         refuse("top level", f"has unknown keys {unknown}")
     return raw
@@ -99,9 +141,10 @@ def declaration(data: bytes | None, languages: set | None, cap: int) -> dict:
 
     Raises:
         QualityError: The file is not YAML, has an unknown key, a group
-            without spellings or with an unknown language, or a regex that
-            does not compile or that linearre.program() refuses under the
-            cap.
+            without spellings, with an unknown language, a `tool` that is no
+            text or a `position` nobody can judge, or a regex that does not
+            compile or that linearre.program() refuses under the cap; or see
+            reader.read().
     """
     if data is None:
         return {DIRECTIVES: [], PRAGMAS_ALLOWED: []}

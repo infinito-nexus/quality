@@ -392,7 +392,7 @@ class TestOpen(MemoryCase):
         [open_hit] = found.pop("findings")
         self.assertEqual({key: open_hit[key] for key in ("rule", "path", "line")}, {"rule": "OWN", "path": "app.py", "line": 2})
         self.assertEqual({name: count for name, count in found.items() if name != "repository"}, {
-            "security": 98, "files": 1, "critical": 0, "high": 0, "medium": 0, "low": 1, "info": 0, "accepted_count": 1, "not_covered_count": 1,
+            "security": 98, "files": 1, "critical": 0, "high": 0, "medium": 0, "low": 1, "info": 0, "accepted_count": 1, "not_covered_count": 1, "not_followed_count": 0,
             "other_words_count": 0,
         })
         self.assertEqual([len(self.report("--json")[name]) for name in ("findings", "accepted", "not_covered")], [1, 1, 1])

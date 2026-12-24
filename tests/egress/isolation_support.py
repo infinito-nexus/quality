@@ -331,7 +331,7 @@ class Bench:
         report = self.report(job_id)
         if report is None or report["status"] != "done":
             raise AssertionError(f"probe job {job_id} ended as {report}")
-        return json.loads(report["result"]["notes"][0])
+        return json.loads("".join(report["result"]["notes"]))
 
     def find(self, needle):
         return json.loads(self.tool("find", needle))

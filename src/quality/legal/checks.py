@@ -1,11 +1,13 @@
 import json
 import re
 import tomllib
+from collections import Counter
 from dataclasses import replace
 from pathlib import PurePosixPath
 
 from quality.gate import code_hit, package_hit, unread_hit
 from quality.legal.dependencies import format_of, read_dependencies
+from quality.legal.headers import spdx_headers
 from quality.legal.index import license_of
 from quality.legal.spdx import (
     agrees,
@@ -16,7 +18,6 @@ from quality.legal.spdx import (
     project_license,
 )
 from quality.ruledata import gitignore_spec, require
-from quality.snapshot import textual
 
 UNCHECKED = "unchecked:"
 NO_PROJECT = f"{UNCHECKED}project"
@@ -25,6 +26,7 @@ NO_EXPRESSION = f"{UNCHECKED}expression"
 NO_READER = f"{UNCHECKED}format"
 NO_ORIGIN = f"{UNCHECKED}origin"
 NO_SCAN = f"{UNCHECKED}scan"
+NO_DECLARED = f"{UNCHECKED}declared"
 REASONS = {
     NO_PROJECT: "legal.dependency-license knows no allowlist for the project licence, so the dependency is not checked",
     NO_DATA: "legal.dependency-license has no licence data for this dependency in the bundle",
@@ -32,6 +34,7 @@ REASONS = {
     NO_READER: "legal.dependency-license reads no dependencies from this file",
     NO_ORIGIN: "legal.foreign-origin knows no allowlist for the project licence or cannot parse the licence it found",
     NO_SCAN: "scancode timed out on this file or its nearest licence file, so legal.foreign-origin or legal.foreign-copyright did not judge it",
+    NO_DECLARED: "legal.license-declared knows no project licence, or no allowlist for it, to compare this licence with, or cannot parse it",
 }
 FIELD = re.compile(r'^\s*"?license"?\s*[:=]')
 TOML_SUFFIX = ".toml"
@@ -47,36 +50,73 @@ def license_declared(item, snapshot, _resources) -> list:
     Args:
         item: Bound rule with its files; settings name the `project` licence
             files and texts, the `manifests` with the key path of their licence
-            field, the SPDX `header` pattern and the `header_bytes` it is
-            searched in.
+            field, the SPDX `header` pattern, the `header_bytes` that hold a
+            file's own one, the `listing` pattern of the files that name the
+            licences of others, and what allowed_ids() reads.
         snapshot: Snapshot holding the files.
         _resources: Unused.
 
     Returns:
         A file-level finding per manifest without a licence file at or above
-        it, and one per manifest field or SPDX header naming another licence
-        than that file.
+        it, and declared_hits() of its field and of each SPDX header.
     """
     rule, settings, where = settings_of(item)
     project, manifests = require(settings, "project", where), require(settings, "manifests", where)
+    headers = tuple(require(settings, name, where) for name in ("header", "header_bytes", "listing"))
+    repository = config(snapshot, require(settings, "config", where))
+    known = {None: None}
     hits = []
     for path in item.files:
-        found, family = project_license(snapshot, path, project)
         keys = manifests.get(PurePosixPath(path).name)
-        if found is None and keys is not None:
+        declared = spdx_headers(item, snapshot, path, headers)
+        if keys is None and not declared:
+            continue
+        found, family = project_license(snapshot, path, project)
+        if keys is not None and found is None:
             hits.append(code_hit(rule, path, None, "no licence file", snapshot))
-        if family is not None:
+        elif keys is not None:
+            declared = manifest_field(snapshot, path, keys) + declared
+        if family not in known:
             ids = require(project["licenses"][family], "ids", f"licence {family}")
-            hits += manifest_hits(rule, snapshot, path, keys, ids) + header_hits(rule, snapshot, path, settings, ids)
+            known[family] = known_ids(ids, allowed_ids(family, settings, repository))
+        hits += declared_hits(rule, snapshot, path, declared, known[family])
     return hits
 
 
-def manifest_hits(rule, snapshot, path: str, keys: list | None, ids: list) -> list:
-    declared = None if keys is None else manifest_license(snapshot, path, keys)
-    if declared is None or agrees(declared, ids):
-        return []
+def known_ids(ids: list, allow: set | None) -> tuple:
+    project = {name.casefold() for name in ids}
+    return project, project | {name.casefold() for name in allow or ()}, allow is not None
+
+
+def declared_hits(rule, snapshot, path: str, declared: list, known: tuple | None) -> list:
+    """
+    Args:
+        rule: The bound rule.
+        snapshot: Snapshot holding the file.
+        path: The file.
+        declared: (line, licence expression, whether it is that of the file
+            itself) per licence it declares.
+        known: known_ids() of the project licence, None where that is not
+            known.
+
+    Returns:
+        A finding per licence that does not agree with the project licence and
+        an unchecked one per licence that cannot be compared with it.
+    """
+    hits = []
+    for row, expression, own in declared:
+        verdict = None if known is None else agrees(expression, own, known)
+        if verdict is None:
+            hits.append(package_hit(rule, path, row, expression, {NO_DECLARED}))
+        elif not verdict:
+            hits.append(code_hit(rule, path, row, "", snapshot))
+    return hits
+
+
+def manifest_field(snapshot, path: str, keys: list) -> list:
+    expression = manifest_license(snapshot, path, keys)
     row = next((row for row, line in enumerate(snapshot.lines(path), 1) if FIELD.match(line)), None)
-    return [code_hit(rule, path, row, "", snapshot)]
+    return [] if expression is None else [(row, expression, True)]
 
 
 def manifest_license(snapshot, path: str, keys: list) -> str | None:
@@ -98,17 +138,6 @@ def manifest_license(snapshot, path: str, keys: list) -> str | None:
     for key in keys:
         value = value.get(key) if isinstance(value, dict) else None
     return expression_of(value.get("text") if isinstance(value, dict) else value)
-
-
-def header_hits(rule, snapshot, path: str, settings: dict, ids: list) -> list:
-    where = f"enforcer of {rule.id}"
-    with snapshot.file(path).open("rb") as stream:
-        data = textual(stream.read(require(settings, "header_bytes", where)))
-    text = "" if data is None else data.decode("utf-8", "replace")
-    found = re.search(require(settings, "header", where), text)
-    if found is None or agrees(found.group(1), ids):
-        return []
-    return [code_hit(rule, path, text.count("\n", 0, found.start()) + 1, "", snapshot)]
 
 
 def vendored_license(item, snapshot, _resources) -> list:
@@ -171,17 +200,31 @@ def allowlist(snapshot, path: str, settings: dict, repository: dict) -> set | No
     Args:
         snapshot: Snapshot holding the files.
         path: Dependency file.
-        settings: The enforcer settings with `project`, the licence `groups`
-            and per project licence the groups it `allow`s.
+        settings: The enforcer settings with `project` and what allowed_ids()
+            reads.
+        repository: The repository's config().
+
+    Returns:
+        The allowed_ids() of its nearest licence file.
+    """
+    family = project_license(snapshot, path, require(settings, "project", f"allowlist of {path}"))[1]
+    return allowed_ids(family, settings, repository)
+
+
+def allowed_ids(family: str | None, settings: dict, repository: dict) -> set | None:
+    """
+    Args:
+        family: The project licence, or None where it is missing or unknown.
+        settings: The enforcer settings with the licence `groups` and per
+            project licence the groups it `allow`s.
         repository: The repository's config(), whose `allow` and `deny` widen
             and narrow the default.
 
     Returns:
-        The licence ids its project may distribute, or None when the nearest
-        licence file is missing or names a licence without a default list.
+        The licence ids such a project may distribute, or None for a licence
+        without a default list.
     """
-    where = f"allowlist of {path}"
-    family = project_license(snapshot, path, require(settings, "project", where))[1]
+    where = f"allowlist of a {family} project"
     names = require(settings, "allow", where).get(family)
     if names is None:
         return None
@@ -282,12 +325,16 @@ def unchecked_notes(hits: list) -> list:
 
     Returns:
         One note per finding, naming its file and line, never the package,
-        ordered by file and line.
+        ordered by file and line. The declared licences share one note per
+        expression at its first place, since each file may declare one.
     """
-    notes = []
+    notes, places = [], Counter(hit.entity for hit in hits if NO_DECLARED in hit.ids)
     for hit in sorted(hits, key=lambda hit: (hit.path, -1 if hit.line is None else hit.line)):
         where = hit.path if hit.line is None else f"{hit.path}:{hit.line}"
-        notes += [f"unchecked: {where}: {REASONS[marker]}" for marker in sorted(hit.ids)]
+        for marker in sorted(hit.ids):
+            more = places.pop(hit.entity, 0) - 1 if marker == NO_DECLARED else 0
+            rest = f"; the same licence stands in {more} more places" if more > 0 else ""
+            notes += [f"unchecked: {where}: {REASONS[marker]}{rest}"] if more >= 0 else []
     return list(dict.fromkeys(notes))
 
 

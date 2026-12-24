@@ -14,6 +14,9 @@
     python:
       tool: ruff
       codes: [S307, S102]
+      names_max: &names-max 20
+      calls:
+        open_argument: [builtins.eval, builtins.exec]
 - id: security.tls-disabled
   severity: critical
   summary: TLS certificate verification is disabled
@@ -22,6 +25,29 @@
     python:
       tool: ruff
       codes: [S501, S323]
+      names_max: *names-max
+      calls:
+        always: [ssl._create_unverified_context]
+        unverified:
+          - requests.get
+          - requests.options
+          - requests.head
+          - requests.post
+          - requests.put
+          - requests.patch
+          - requests.delete
+          - requests.request
+          - httpx.get
+          - httpx.options
+          - httpx.head
+          - httpx.post
+          - httpx.put
+          - httpx.patch
+          - httpx.delete
+          - httpx.request
+          - httpx.stream
+          - httpx.Client
+          - httpx.AsyncClient
 - id: security.shell-exec
   severity: critical
   summary: Shell execution of non-literal input
@@ -31,6 +57,23 @@
       tool: ruff
       codes: [S602, S604, S605]
       unless_message: seems safe
+      names_max: *names-max
+      calls:
+        open_argument:
+          - os.system
+          - os.popen
+          - os.popen2
+          - os.popen3
+          - os.popen4
+          - subprocess.getoutput
+          - subprocess.getstatusoutput
+          - commands.getoutput
+          - commands.getstatusoutput
+          - popen2.popen2
+          - popen2.popen3
+          - popen2.popen4
+          - popen2.Popen3
+          - popen2.Popen4
 - id: security.oversized-code
   severity: high
   summary: Changed code file or lockfile over the size limit, so no rule could read it
@@ -43,6 +86,23 @@
   hard: true
   file_level: true
   enforcer: binary-guard
+- id: security.unread-python
+  severity: high
+  summary: Changed Python file no hard rule for Python could judge, because it does not decode or parse, needs a newer Python than the one that runs quality, has a name ruff reads as another format, or binds too many names more than once; save it as UTF-8, repair its syntax, update Python, rename it and bind each name once, or waive it per path on the base side
+  changed_only: true
+  file_level: true
+  enforcer:
+    python:
+      tool: ruff
+      codes: [E902]
+      always_reported: [invalid-syntax]
+- id: security.python-encoding
+  severity: high
+  summary: Python file whose declared encoding makes Python read another text than the one judged here, or names an unknown codec, so code could hide from every rule; save the file as UTF-8 and drop the coding line
+  hard: true
+  enforcer:
+    python:
+      builtin: python-encoding
 - id: security.uncounted-line-break
   severity: high
   summary: Changed file holds a line break its language ends a line at but the line numbering does not count (a CR outside CRLF; U+2028 or U+2029 in JavaScript, TypeScript, C# or YAML; U+0085 in C# or YAML; a form feed in CSS; a unicode escape of LF or CR in Java), so code could hide on the line of a comment or nocheck; end lines with LF or CRLF and escape the character inside a string

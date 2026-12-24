@@ -63,3 +63,13 @@ def test_the_working_tree_against_a_base_is_read(repo):
 @pytest.mark.parametrize("argv", [["--staged", "--base", "HEAD"], []], ids=["two-modes", "no-mode"])
 def test_a_usage_error_exits_2(repo, argv):
     assert run(EXCEPTIONS, repo, "--repo", str(repo), *argv).returncode == 2
+
+
+@pytest.mark.parametrize("quoted", ["true", "false"])
+def test_a_changed_name_that_is_no_utf8_exits_2_and_is_told(repo, quoted):
+    git(repo, "config", "core.quotepath", quoted)
+    (repo / os.fsdecode(b"evil\xff.py")).write_text(f"{COMMENT}\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    result = run(EXCEPTIONS, repo, "--repo", str(repo), "--staged")
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "'evil\\xff.py' is no UTF-8" in result.stderr

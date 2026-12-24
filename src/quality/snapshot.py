@@ -9,6 +9,7 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 
 from quality import QualityError
+from quality.declared import content
 from quality.kinds import KindMap
 from quality.repo import IGNORE_FILE, NOCHECK_FILE, Repo
 from quality.suppress import marker_comments, nocheck_rule, python_comments
@@ -307,9 +308,7 @@ class Snapshot:
         Raises:
             QualityError: The file is a symlink or over the size limit.
         """
-        if IGNORE_FILE in self.irregular or IGNORE_FILE in self.unchecked:
-            raise QualityError(f"{IGNORE_FILE} must be a regular file under the size limit")
-        return self.data(IGNORE_FILE) if IGNORE_FILE in self.files else None
+        return content(self, IGNORE_FILE)
 
     def nocheck_data(self) -> dict:
         """
