@@ -142,16 +142,17 @@ def ruled(entry: object) -> str | None:
 def told_apart(entry: dict, line: int | None, tree: Path) -> str:
     """
     Args:
-        entry: An entry of medusa's findings without a rule.
+        entry: An entry of medusa's findings without a rule or on a line
+            the file does not have.
         line: Its line, None for one the file does not have.
         tree: The scan tree.
 
     Returns:
-        A digest of what tells it from the linter's other hits on the same
-        text: severity, code, message without the temporary folder of the
-        scan, and the line it claims where the file does not have it.
+        A digest of what tells it from the other hits on the same text:
+        severity, code, message without the temporary folder of the scan,
+        and the line it claims where the file does not have it.
     """
-    said = str(entry.get("issue")).replace(str(entry.get("file")), "").replace(str(tree.parent), "")
+    said = str(entry.get("issue")).replace(str(entry.get("file")), "").replace(str(tree.parent), "").replace(tree.parent.name, "")
     return digest(json.dumps([entry.get("severity"), entry.get("code"), said, entry.get("line") if line is None else None]))
 
 
@@ -164,14 +165,17 @@ def titled(entry: dict, source: str, line: int | None, tree: Path) -> str | None
         tree: The scan tree.
 
     Returns:
-        The rule accept knows the finding by: ruled(), else, for a linter
-        medusa only runs, the scanner's name, after a colon the linter's own
-        rule unless source holds it, and after MARK told_apart(), so that
-        accepting one hit passes no other; None without either.
+        The rule accept knows the finding by: ruled(), and after MARK
+        told_apart() where the finding claims a line the file does not have,
+        so that it never rides on an accepted finding of the whole file.
+        Without a rule, for a linter medusa only runs, the scanner's name,
+        after a colon the linter's own rule unless source holds it, and after
+        MARK told_apart(), so that accepting one hit passes none that says
+        something else; None without either.
     """
     rule = ruled(entry)
     if rule is not None:
-        return rule
+        return rule if line is not None or entry.get("line") is None else f"{rule}{MARK}{told_apart(entry, line, tree)}"
     scanner, code = (name if isinstance(name, str) and NAME.fullmatch(name) else None for name in (entry.get("scanner"), entry.get("code")))
     if scanner is None:
         return None

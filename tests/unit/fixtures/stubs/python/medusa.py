@@ -39,8 +39,10 @@ for path in sorted(p for p in target.rglob("*") if p.is_file()):
                 })
         if "MARK-FILE" in text:
             findings.append({"severity": "MEDIUM", "rule_id": "FAKE-FILE", "file": str(path), "line": None})
+        if "MARK-BEYOND" in text:
+            findings.append({"severity": "MEDIUM", "rule_id": "FAKE-FILE", "file": str(path), "line": 1000000})
         if "MARK-LINTER" in text:
-            findings.append({"severity": "MEDIUM", "scanner": "AnsibleScanner", "rule_id": None, "code": "yaml-truthy", "file": str(path), "line": 0, "issue": f"{path}: {text} not in {target.parent}/home"})
+            findings.append({"severity": "MEDIUM", "scanner": "AnsibleScanner", "rule_id": None, "code": "yaml-truthy", "file": str(path), "line": 0, "issue": f"{path}: {text} not in {target.parent}/home, which is {target.parent.name}/home"})
 if not taken:
     print("No files found to scan")
     sys.exit(0)

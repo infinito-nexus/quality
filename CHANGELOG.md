@@ -31,7 +31,7 @@ Changed:
 
 Fixed:
 
-- Audit: a hit without a rule or a line can be accepted under its linter's name
+- Audit: a hit without a rule or a line can be accepted by the name a scan shows
 - Rules: *test.value-pinning* passes an exit status and a file the test wrote
 - Rules: a comment mark inside a string hides no line of an inline script
 - Rules: a Python file in another encoding stops no check
