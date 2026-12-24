@@ -1,43 +1,61 @@
 # Changelog
 
-## [Unreleased]
+## [1.8.0] - 2026-12-24
 
 Added:
 
-- Rules: *test.presence-assertion* flags each assertion that only finds text in a repository file
-- Rules: *ux.\** flags raw px or colours, unlabelled icon buttons, word buttons, missing button states, off-token control heights and vague CLI errors
-- Score: `--ux` and the ✨ UX field, weighted like architecture
-- Score: `--legal -` and `--architecture -` for a caller that measures neither
-- Score: *quality check* measures the UX value of a change people see
-- Review: lens *ux* takes the agent's judgement and refuses a wrong answer
-- Release: `make rendered` compares pages by picture, axe-core and layout
+- Check: *--online* asks for each link and pinned image whether it still exists
+- Rules: *repo.agents* checks the agent guide, locks, open secrets and labels
+- Rules: *repo.bots* checks merge workflows, Dependabot and CodeQL coverage
+- Rules: *convention* checks branch, test and workflow names and Makefiles
+- Rules: *convention.own-ruff* runs ruff with the settings of the repository
+- Rules: *coding* reads compose files, Makefiles, env files and workflows
+- Rules: *ux* flags raw colours, icon-only buttons and vague CLI errors
+- Rules: *test.presence-assertion* flags each check that only finds text
+- Rules: *legal.credit-link-mismatch* flags a credit with a different link
+- Rules: a test file inside an Ansible role counts as a test
 - Export: *quality export agents* writes the common part of *AGENTS.md*
-- Rules: *repo.agents.\** checks that part, the locks of branches and version tags, open secrets and labels
-- Rules: *convention.branch-name* knows six prefixes, *cloud/* is none of them
-- Rules: those on test files know the tests an Ansible role holds in its *tests/*
+- Security: each MEDUSA hit shows what was decided about it before, and why
+- Security: *accept --scan* records several judged hits of a scan in one call
+- Score: a UX field, and a dash for a legal or architecture value not measured
+- Review: the *ux* lens takes the judgement of the agent
+- Release: *make rendered* compares each page by picture, axe-core and layout
+
+Changed:
+
+- Check: a commit check does each piece of work once, with the same findings
+- Audit: it takes its own MEDUSA report and binds it with every run file
+- Audit: an unfinished run, a small budget or an open rejection never passes
+- Waivers: a check names every stale entry at once, not only the first
+- Waivers: an entry of a GitHub bot rule is not stale outside GitHub
 
 Fixed:
 
-- DB: the run that fetches a missing bundle no longer refuses it as future
-- Image: osv-scanner reads OCI layout directories and images with JAR files
-- Rules: *test.value-pinning* passes a file the test wrote through `open` or a path expression
-- Audit: `prepare` creates its run folder through the output directory it checked
-- Rules: a comment mark inside a string hides no line of an inline script or style
-- Rules: a regex of `.quality/comments.yml` that only Rust refuses is named with its key
-- Rules: a Python file in another encoding stops no check, its nochecks count
-- Rules: YAML more than 100 levels deep or with an endless alias is a finding, not an internal error
-- Waivers: an entry or a nocheck of a GitHub bot rule is not stale outside GitHub
-- Waivers: a check names every stale entry at once, not only the first
-- Tools: the quick ones may run 300 s instead of 60 or 120 s, so a busy machine kills none
-- Rules: *clean.default-value* takes about half the time on Python files
-- Review: lens *ux* refuses a message that holds a link, a tag or an @name
-- Release: `make rendered` refuses root, where the browser has no sandbox
+- Audit: a hit without a rule or a line can be accepted under its linter's name
+- Rules: *test.value-pinning* passes an exit status and a file the test wrote
+- Rules: a comment mark inside a string hides no line of an inline script
+- Rules: a Python file in another encoding stops no check
+- Rules: YAML with deep nesting or an endless alias is a finding, no crash
+- Rules: a wrong pattern in *comments.yml* is named with its key
+- Waivers: a removed waiver brings its finding back in the changed files
+- Check: folders left behind by a killed run are removed at the next start
+- Check: a run uses the cores it was granted, not all of the machine
+- Tools: slow machines get 300 seconds before a quick tool is stopped
+- DB: the run that fetches a missing bundle no longer refuses it
+- Image: OCI layout folders and images with JAR files are scanned
+- SARIF: a file name that is no UTF-8 is written like any other
 - Launcher: a job whose place in the queue is taken fails alone
-- SARIF: a file whose name is no UTF-8 is written like any other
 
 Upgrade notes:
 
-- From v1.5.0 or older: grant the job that calls *quality.yml* the permissions `actions: read`, `contents: read` and `security-events: write`, else the run ends as `startup_failure` without a failed check
+- The *convention* rules run everywhere; *.quality/conventions.yml* stops them
+- From 1.5.0 or older: the job that calls *quality.yml* needs three permissions
+- They are *actions: read*, *contents: read* and *security-events: write*
+- Without them the run ends as *startup_failure* and shows no failed check
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, audit, export, online
 
 ## [1.7.0] - 2026-12-21
 

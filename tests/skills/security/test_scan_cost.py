@@ -47,7 +47,7 @@ class TestScanCost(unittest.TestCase):
         tree = Path(self.enterContext(tempfile.TemporaryDirectory()))
         text = "a: 1\npassword:\n  - a\n\n# c\npassword: x\n"
         (tree / "x.yml").write_text(text, encoding="utf-8")
-        lines = [2, 6, 99, None]
+        lines, held = [2, 6, 99, 0, None], [2, 6, None, None, None]
         entries = [{"severity": "low", "rule_id": RULE, "file": "x.yml", "line": n} for n in lines]
         result = probe(tree, entries)
         script = (
@@ -56,12 +56,12 @@ class TestScanCost(unittest.TestCase):
             "print(json.dumps([[s.fingerprint(t, n), s.neighbours(t, n)] for n in json.loads(sys.argv[3])]))"
         )
         direct = json.loads(subprocess.run(
-            [sys.executable, "-I", "-c", script, str(support.SOURCE), str(tree / "x.yml"), json.dumps(lines)],
+            [sys.executable, "-I", "-c", script, str(support.SOURCE), str(tree / "x.yml"), json.dumps(held)],
             capture_output=True, text=True, check=True,
         ).stdout)
         got = [[[f["sha1"], f["context"]], [f["before"], f["after"]]] for f in result["found"]]
         self.assertEqual(got, direct)
-        self.assertEqual(result["dropped"], [True, False, False, False])
+        self.assertEqual(result["dropped"], [True, False, False, False, False])
 
     def test_opens_block_stops_at_the_first_content_line(self):
         tree = Path(self.enterContext(tempfile.TemporaryDirectory()))

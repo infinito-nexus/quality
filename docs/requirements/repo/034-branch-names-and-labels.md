@@ -4,7 +4,9 @@
 
 As the operator of repositories in which agents and people work side by side, I want every branch and every pull request to say in the same words what it is, so that I can read a list of them in any repository without knowing who made them.
 
-## Decisions (operator-confirmed 2026-12-23; do not re-litigate)
+## Decisions
+
+A decision that names a decision number is the operator's of 2026-12-23 (do not re-litigate). The others were proposed by an agent and confirmed with the merge.
 
 1. **One list of prefixes, the one of core** (decision dad1374075f1b069): `feature`, `fix`, `update`, `chore`, `documentation` and `agent`. Most branches carry one of them already, and the CI of core sorts its runs by them. Rejected: the words of the commit types (`feat`, `docs`, `ci`), since core would have to rebuild its CI and its guide, two more prefixes (`test`, `hotfix`), and a list per repository.
 2. **The prefix says what the change is, not who made it** (same decision): an agent in the cloud or on the laptop uses the same six. `cloud/`, `claude/` and the like are no prefixes. Branches with such a name that are already on GitHub end with their merge and are not renamed.

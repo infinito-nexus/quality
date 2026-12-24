@@ -10,11 +10,12 @@ from typing import NamedTuple
 from bare import misread
 from launch import TIMED
 from ledger import fingerprint, flagged, line_at, neighbours, text_at
-from memory import NEW, UNKNOWN, fresh, lines
+from memory import MARK, NEW, UNKNOWN, fresh, lines
 from staging import located
 from words import definitions, described, texts
 
 from quality import printable
+from quality.agent.ledger import digest
 
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 RANK = list(WEIGHTS)
@@ -29,6 +30,7 @@ SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 BLOCK_VALUED = {"MEDUSA-INFRA-SCAN-004": re.compile(r"^(?P<indent>[ \t]*(?:-[ \t]+)?)[^\s:#]*password:[ \t]*$", re.IGNORECASE)}
 BLOCK_ENTRY = re.compile(r"""[ \t]*(?:-(?:[ \t]|$)|(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|(?:[^\s#'"\[\]{},&*!|>%@`?:-]|[?:-]\S)[^#]*?):(?:[ \t]|$))""")
 UNFOLLOWED = "SC1091"
+NAME = re.compile(r"[A-Za-z][\w./-]{0,63}", re.ASCII)
 YAML_SUFFIXES = (".yml", ".yaml")
 YAML_SPACE = " \t"
 YAML11_BREAK = re.compile(r"[\r\x85\u2028\u2029]")
@@ -102,22 +104,23 @@ def finding(entry: object, tree: Path, names: dict[str, str], known: dict[str, l
     severity = str(entry.get("severity", "")).lower() if isinstance(entry, dict) else ""
     if severity not in WEIGHTS:
         return None
-    line = entry.get("line") if isinstance(entry.get("line"), int) else None
     named = entry.get("file")
     scratch = located(str(named) if named else UNKNOWN, tree)
+    line = entry.get("line") if isinstance(entry.get("line"), int) and line_at(tree, scratch, entry["line"]) is not None else None
+    quoted = flagged(tree, scratch, line)
     sha1, context = fingerprint(tree, scratch, line)
     before, after = neighbours(tree, scratch, line)
     defined = known.get(ruled(entry), [])
     return {
         "severity": severity,
-        "rule": ruled(entry),
+        "rule": titled(entry, quoted, line, tree),
         "path": names.get(scratch, scratch),  # nocheck: clean.default-value -- a finding outside the copied files, as one without a file, keeps the path medusa named
         "line": line,
         "sha1": sha1,
         "context": context,
         "before": list(before),
         "after": list(after),
-        "description": described(entry.get("issue"), texts(defined), flagged(tree, scratch, line)),
+        "description": described(entry.get("issue"), texts(defined), quoted),
         MISREAD: severity not in GRAVE and misread(defined, line_at(tree, scratch, line)),
     }
 
@@ -134,6 +137,46 @@ def parted(every: list[dict]) -> tuple[list[dict], list[dict]]:
 def ruled(entry: object) -> str | None:
     rule = entry.get("rule_id") if isinstance(entry, dict) else None
     return rule if isinstance(rule, str) else None
+
+
+def told_apart(entry: dict, line: int | None, tree: Path) -> str:
+    """
+    Args:
+        entry: An entry of medusa's findings without a rule.
+        line: Its line, None for one the file does not have.
+        tree: The scan tree.
+
+    Returns:
+        A digest of what tells it from the linter's other hits on the same
+        text: severity, code, message without the temporary folder of the
+        scan, and the line it claims where the file does not have it.
+    """
+    said = str(entry.get("issue")).replace(str(entry.get("file")), "").replace(str(tree.parent), "")
+    return digest(json.dumps([entry.get("severity"), entry.get("code"), said, entry.get("line") if line is None else None]))
+
+
+def titled(entry: dict, source: str, line: int | None, tree: Path) -> str | None:
+    """
+    Args:
+        entry: An entry of medusa's findings.
+        source: What it may have quoted, the text of flagged().
+        line: As told_apart() has it.
+        tree: The scan tree.
+
+    Returns:
+        The rule accept knows the finding by: ruled(), else, for a linter
+        medusa only runs, the scanner's name, after a colon the linter's own
+        rule unless source holds it, and after MARK told_apart(), so that
+        accepting one hit passes no other; None without either.
+    """
+    rule = ruled(entry)
+    if rule is not None:
+        return rule
+    scanner, code = (name if isinstance(name, str) and NAME.fullmatch(name) else None for name in (entry.get("scanner"), entry.get("code")))
+    if scanner is None:
+        return None
+    title = scanner if code is None or code in source else f"{scanner}:{code}"
+    return f"{title}{MARK}{told_apart(entry, line, tree)}"
 
 
 @functools.cache

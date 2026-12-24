@@ -6,6 +6,8 @@ As a person without a `quality` install or a CI pipeline, I want to submit a pub
 
 ## Decisions (operator-confirmed 2026-11-06; do not re-litigate)
 
+Decisions 19 to 21 and the later additions to 10, 11, 13 and 16 were proposed by an agent and confirmed with the merge.
+
 1. **Static scan only**: the service runs `quality check --all --json` from requirement 001 and no target code: no install, no build, no test. Rejected: running the target's tests (installing dependencies already executes foreign code, so this would need its own requirement and isolation).
 2. **Location**: the role lives at `ansible/roles/web-app-cst-quality-check/` and the web app at `service/web/`, in this repository and outside the `kvb-quality` package (001 decision 26). Core mounts the role into `<core>/roles` like `web-app-cst-security-check`, so core needs no commit. Every file is written anew under MIT, none is copied from core (001 decision 16). Rejected: a separate repository (the operator wants tool and role in one place).
 3. **Inputs**: a public repository URL, one uploaded file, or pasted text with a chosen language. File and text are limited to `limits.upload_bytes`, initially 1 MiB, and `meta/server.yml` sets `client_max_body_size` next to it, because openresty otherwise buffers 100 MiB per anonymous request (`sys-svc-proxy/templates/location/html.conf.j2`). A URL means its default branch, fetched without credentials. An upload is one opaque file, and archives are never unpacked. Rejected: unpacking archives (bombs, crafted `.git`); choosing a branch or ref (pull request refs serve outsiders' code under the repository's name); private repositories (token handling, and CLI and CI cover them).

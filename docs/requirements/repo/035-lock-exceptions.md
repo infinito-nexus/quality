@@ -4,7 +4,9 @@
 
 As the operator of repositories in which agents work under accounts of their own, I want quality to check that only the accounts I name change a default branch, overwrite a branch or set a version, so that the lock stays complete when a repository, a branch or an account is added.
 
-## Decisions (operator-confirmed 2026-12-23; do not re-litigate)
+## Decisions
+
+A decision that names a decision number is the operator's of 2026-12-23 (do not re-litigate). The others were proposed by an agent and confirmed with the merge.
 
 1. **The lock is checked for good, not set once** (decision 7144a04e0a1ec9e7): the rulesets on GitHub hold it, `repo.agents.branch-lock` of requirement 033 reports what they leave open. Rejected: the rulesets alone, since nobody notices when a new repository has none.
 2. **What is locked**: only a named account merges into or pushes to the default branch and a release branch; nobody else overwrites or deletes any other branch; nobody else sets, moves or deletes a version tag.
