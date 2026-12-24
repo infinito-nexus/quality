@@ -12,7 +12,7 @@ As the operator, I want `security.py` to read the ledger of accepted findings ba
 
 ## Decisions
 
-The operator's order of 2026-12-22 fixes decision 1 (do not re-litigate), and the operator confirmed the same day that old rows keep holding as decision 8 says. How the others are met is proposed here and confirmed with the merge.
+That old rows keep holding (decision 8) is the operator's decision 48e07fc9fd9cd547 of 2026-12-24 (do not re-litigate). Everything else was proposed by an agent and confirmed with the merge.
 
 1. **The memory only informs**: a hit still leaves the score through `accept` for exactly its path and line, never by itself. Scores, exit codes and what an acceptance covers stay as they are. Rejected: accepting a repeat automatically.
 2. **Two kinds of earlier judgement per open hit**, each row counted once: `same_line`, the same rule and the same line text in any file, then `same_file`, the same rule in the same file on another line text. Each has the count, the last reason and its date from this repository, and `elsewhere`, the count alone from every other one, because a report may be pasted into a public place. A hit without either is marked `NEW` in the text report.
@@ -71,6 +71,7 @@ flowchart TD
 - [x] `accept --scan` records one row per open hit of the named rules and line texts, each with its own path, line and neighbours. (`test_one_call_records_a_row_of_its_own_for_every_open_hit_it_picks`)
 - [x] A hit whose line changed since the scan is refused, and then no row is recorded. (`test_one_hit_that_changed_since_the_scan_keeps_every_other_from_being_recorded`)
 - [x] A rule or a line text the report does not hold as open hit is refused. (`test_a_rule_or_a_line_text_without_an_open_hit_is_refused`)
+- [x] A hit without a rule of its own, as from a linter MEDUSA only runs, takes the scanner's name, the linter's rule unless the flagged text holds it, and after a `+` a SHA-1 that tells it apart; one on a line the file does not have counts for the whole file, and takes such a SHA-1 too where it has a rule. So both can be accepted, also as a rejected seed of the release audit, and accepting one accepts no hit that says something else. `rules` counts them together, without it. (`test_a_hit_without_a_rule_and_a_line_is_accepted_by_a_name_no_other_hit_has`, `test_a_hit_on_a_line_the_file_does_not_have_never_rides_on_an_accepted_file`, `test_a_rejected_seed_without_a_rule_and_a_line_gets_its_accept_command`)
 - [x] A report of another repository is refused. (`test_a_report_of_another_repository_or_none_at_all_is_refused`)
 
 ### Rules

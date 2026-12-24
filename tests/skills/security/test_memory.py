@@ -361,11 +361,11 @@ class TestRules(MemoryCase):
         rare = {**judged("app.py", LINE, 9, "rare"), "rule": "RARE", "description": "Finds rare things"}
         self.ledger(
             rare, judged("app.py", LINE, 3, "a"), judged("app.py", "key = 2", 7, "b"),
-            {**judged("app.py", LINE, 5, "c"), **OTHER}, {**rare, "rule": "MUTE", "description": None},
+            {**judged("app.py", LINE, 5, "c"), **OTHER}, {**rare, "rule": "MUTE+0a1b2c3d", "description": None}, {**rare, "rule": "MUTE+4e5f6a7b", "description": None},
         )
         self.assertEqual(self.ranking(), [
             "3x in 2 files, last 2026-12-07: OWN: Finds keys",
-            "1x in 1 file, last 2026-12-09: MUTE: ?",
+            "2x in 1 file, last 2026-12-09: MUTE: ?",
             "1x in 1 file, last 2026-12-09: RARE: Finds rare things",
         ])
 

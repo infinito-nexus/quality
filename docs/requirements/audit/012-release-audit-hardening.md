@@ -13,6 +13,7 @@ As the maintainer who releases through kvb-release-cut, I want the release audit
 5. **Trusted output anchors** (revised by the operator 2026-11-29): in a user namespace that maps no root, an `--out` ancestor owned by the overflow uid counts only when nobody but its owner can write it, sticky bit or not; every other ancestor must belong to the effective uid or root and be sticky or writable by no one else. Rejected: never trusting the overflow uid (in the agent sandbox `/` and `/home` show up as 65534, so every `--out` would fail); trusting it like root (a sticky shared directory of another user turns trusted).
 6. **No path reuse after resolve**: the audit writes below `--out` through a directory file descriptor opened with `O_NOFOLLOW`, never through the resolved path again.
 7. **No deferred units**: the E2E run gives each of run 3's six deferred units a verdict (reviewed, finding, or `not_covered` with its reason): audit-skill dependencies, attestation-to-tree binding, attestation naming by tree alone, rejection-to-waiver tracing, deleted paths outside the reviewed-path gate, `packed()` of `quality image` without byte cap or timeout.
+8. **No second user account** (operator decision 83cefdc4796d76ec of 2026-12-24): the audit agents run as the user who starts the audit. The digests of the section "Evidence" say that a file changed, not who wrote it. Rejected: an account of their own that can write neither the output nor the ledger, MEDUSA or the installed skills, since the operator would have to create and keep it on every machine for that one fact.
 
 ## Approach
 
@@ -72,7 +73,6 @@ Each refusal has its clean case in the same test or beside it.
 - [x] The report comes from the medusa release `lock.json` names by version and sha256, started from a private copy of its package: `test_a_medusa_other_than_the_one_the_lock_names_is_refused`, `test_a_medusa_script_planted_first_on_path_hides_no_finding`.
 - [x] The attestation holds the sha256 of every run file it judged, and a file changed since refuses its reuse: `test_the_attestation_binds_every_file_it_judged`, `test_a_file_changed_after_the_attestation_refuses_its_reuse`.
 - [x] The plan and the accept commands name installed files only, and an install that differs from the running copy is refused: `test_every_path_handed_out_outlives_the_private_copy_the_audit_ran_from`, `test_an_install_that_differs_from_the_running_copy_is_refused`.
-- [ ] The audit agents run as a second user who can write neither `--out`, the accepted ledger, the MEDUSA install with its Python and libraries, a folder of the `PATH` it is found on nor the installed skills, so that the digests also say who wrote the bytes. Needs an account the operator creates.
 
 A `needs_validation` record blocks even when its source is unchanged since an earlier audit confirmed it as low: decision 9 of requirement 011 holds, and no signed waiver passes one.
 

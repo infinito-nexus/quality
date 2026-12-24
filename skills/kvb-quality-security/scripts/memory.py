@@ -13,6 +13,7 @@ SAME_LINE = "same_line"
 SAME_FILE = "same_file"
 NEW = "NEW "
 UNKNOWN = "?"
+MARK = "+"
 DAY = 10
 
 
@@ -134,10 +135,11 @@ def totals(rule: str, rows: list[dict], folders: dict[str, str]) -> dict:
 
 def ranked(entries: list[Entry]) -> list[dict]:
     """Returns:
-        the totals() of every rule of the ledger, the most accepted first.
+        the totals() of every rule of the ledger without the MARK of a single
+        hit, the most accepted first.
     """
     folders = named_folders([row for _key, row in entries])
     grouped: defaultdict[str, list[dict]] = defaultdict(list)
     for key, row in entries:
-        grouped[key[0]].append(row)
+        grouped[str(key[0]).partition(MARK)[0]].append(row)
     return sorted((totals(rule, rows, folders) for rule, rows in grouped.items()), key=lambda total: (-total["count"], str(total["rule"])))

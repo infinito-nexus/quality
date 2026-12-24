@@ -125,6 +125,28 @@ class TestAccepted(support.SecurityCase):
         self.write("Dockerfile", text + "USER app\n")
         self.assertEqual(self.scan(env=self.env).returncode, 3)
 
+    def test_a_hit_on_a_line_the_file_does_not_have_never_rides_on_an_accepted_file(self):
+        text = "FROM debian  # MARK-FILE MARK-BEYOND\n"
+        self.write("Dockerfile", text)
+        where = ("--path", "Dockerfile", "--sha1", digest(text), "--reason", "fixture")
+        self.assertEqual(self.accept("--rule", "FAKE-FILE", *where).returncode, 0)
+        [left] = json.loads(self.scan("--json", env=self.env).stdout)["findings"]
+        self.assertEqual(left["rule"].partition("+")[:2], ("FAKE-FILE", "+"))
+        self.assertEqual(self.accept("--rule", left["rule"], *where).returncode, 0)
+        self.assertEqual(self.scan(env=self.env).returncode, 0)
+
+    def test_a_hit_without_a_rule_and_a_line_is_accepted_by_a_name_no_other_hit_has(self):
+        for image, linter in (("debian", "AnsibleScanner:yaml-truthy"), ("yaml-truthy", "AnsibleScanner")):
+            text = f"FROM {image}  # MARK-LINTER\n# MARK-LINTER\n"
+            self.write("Dockerfile", text)
+            hits = json.loads(self.scan("--json", env=self.env).stdout)["findings"]
+            self.assertEqual([(hit["rule"].partition("+")[0], hit["line"], hit["sha1"]) for hit in hits], [(linter, None, digest(text))] * 2)
+            for number, hit in enumerate(hits, 1):
+                result = self.accept("--rule", hit["rule"], "--path", "Dockerfile", "--sha1", hit["sha1"], "--reason", "fixture")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                found = json.loads(self.scan("--json", env=self.env).stdout)
+                self.assertEqual([left["rule"] for left in found["findings"]], [left["rule"] for left in hits[number:]])
+
     def test_a_sha1_of_no_line_and_not_of_the_file_is_never_accepted(self):
         self.write("app.py", "print(1)\n")
         future = hashlib.sha1(b"eval(x)  # MARK-HIGH").hexdigest()

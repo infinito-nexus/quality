@@ -4,7 +4,9 @@
 
 As the operator of repositories in which agents work on my laptop and in the cloud, I want quality to keep one common agent guide in all of them and to check the locks behind it, so that an agent follows the same rules everywhere and a mistake in one repository cannot reach main, a version or a secret.
 
-## Decisions (operator-confirmed 2026-12-23; do not re-litigate)
+## Decisions
+
+A decision that names a decision number is the operator's of 2026-12-23 (do not re-litigate). The others were proposed by an agent and confirmed with the merge.
 
 1. **One text, two parts** (decision 070ea200141c37fb): each repository has one `AGENTS.md`. On top stands what always holds, below it a short part for the laptop and a short part for the cloud. The agent finds out itself where it runs (`CLAUDE_CODE_REMOTE` is `true` in the cloud). Rejected: a second file for the cloud, and exceptions spread over the text.
 2. **Rights stand only in the list of rights** (decision 070ea200141c37fb): the guide names no command that is allowed or forbidden, it points to `.claude/settings.json`. Two places would contradict each other sooner or later.

@@ -97,6 +97,19 @@ def test_a_scan_cache_the_agents_can_write_never_answers(scanning):
 
 
 @needs_node
+def test_a_rejected_seed_without_a_rule_and_a_line_gets_its_accept_command(scanning):
+    target, _ran = scanning
+    target.commit({"app.py": f"{EARLIER}x = 1  # MARK-LINTER\n"})
+    [seed] = json.loads(target.prepare().stdout)["seeds"]
+    result = audited(target, [record("rejected", seed["fingerprint"])], ledger(["app.py"]))
+    assert (result.returncode, json.loads(result.stdout)["verdict"]) == (1, "partial"), result.stderr
+    command = shlex.split((target.out / f"accept-{json.loads(result.stdout)['tree']}.txt").read_text(encoding="utf-8"))
+    assert command[command.index("--rule") + 1] == seed["rule"]
+    assert seed["rule"].partition("+")[0] == "AnsibleScanner:yaml-truthy"
+    assert "--line" not in command
+
+
+@needs_node
 def test_a_rejected_seed_passes_only_once_its_accept_command_ran(scanning):
     target, _ran = scanning
     target.commit({"app.py": HOLE})
