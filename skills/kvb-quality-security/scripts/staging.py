@@ -14,7 +14,9 @@ from typing import NamedTuple, NoReturn
 from confine import FULL, configures
 from rulebook import Rules, file_dropped, path_dropped, taken
 
+from quality import QualityError
 from quality.agent import diff
+from quality.snapshot import safe_path
 
 SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
@@ -115,7 +117,8 @@ def changed(root: Path, base: str, scratch: Path) -> list[str]:
     Returns:
         the paths the work tree holds other than base does, untracked ones
         included and deleted ones left out. A flag of the index hides none,
-        nor does an index that no longer holds a file still on disk.
+        nor does an index that no longer holds a file still on disk. A path
+        safe_path() refuses, as one with a `..` part, stops the scan.
     """
     compare = ("diff", "--no-renames", "-z", "--name-only")
     listed = read(root, ("ls-files", "-z", "--others", "--exclude-standard"), None)
@@ -124,8 +127,11 @@ def changed(root: Path, base: str, scratch: Path) -> list[str]:
     gone = read(root, (*compare, "--diff-filter=D", base, "--"), None)
     listed += [name for name in gone if not missing(root, name)]
     try:
-        return sorted({diff.named(name) for name in listed})
-    except diff.DiffError as failure:
+        names = sorted({diff.named(name) for name in listed})
+        for name in names:
+            safe_path(name.removesuffix("/"))
+        return names
+    except (diff.DiffError, QualityError) as failure:
         fail(str(failure))
 
 
