@@ -23,9 +23,11 @@ Fixed:
 - Settings: a broken settings file ends in one sentence that names it
 - Security: each changed file is scanned or named as not covered
 - Security: no file and no git setting of a change steers its scan
+- Security: a path the check refuses stops the MEDUSA scan with exit 2 too
 - Hosted scan: a submitted file is data, whatever its name is
 - Hosted scan: a report has a limit of entries, and a long text is cut
 - Web: the report pages share a fixed amount of memory
+- Web: the views of a report count per IPv6 line, a /48, not per /64
 
 Upgrade notes:
 

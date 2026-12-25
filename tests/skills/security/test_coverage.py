@@ -115,6 +115,23 @@ class TestCoverage(support.SecurityCase):
                     self.assertIn("'evil\\xff.py' is no UTF-8", result.stderr)
             self.git("reset", "-q")
 
+    def test_a_path_the_check_refuses_stops_the_scan(self):
+        plain, leaving = b"link0up0up0venv/bin/tool", b"link/../../venv/bin/tool"
+        (self.repo / "a" / "b").mkdir(parents=True)
+        (self.repo / "link").symlink_to("a/b")
+        self.write("venv/bin/tool", "x\n")
+        self.write(plain.decode(), "x\n")
+        self.git("add", "-A")
+        self.git("update-index", "--assume-unchanged", plain.decode())
+        index = self.repo / ".git" / "index"
+        entries = index.read_bytes()[:-hashlib.sha1().digest_size].replace(plain, leaving)
+        index.write_bytes(entries + hashlib.sha1(entries).digest())
+        shutil.rmtree(self.repo / "link0up0up0venv")
+        result = self.scan(env=self.env)
+        self.assertEqual((result.stdout, result.returncode), ("", 2))
+        self.assertIn(f"unsafe path in the git tree: {leaving.decode()!r}", result.stderr)
+        self.assertIn("FileExistsError", self.scan_after("import staging; staging.safe_path = str").stderr)
+
     def test_a_change_that_renames_or_deletes_a_name_that_is_no_utf8_is_scanned(self):
         evil = self.repo / os.fsdecode(b"evil\xff.py")
         evil.write_text("x = 1\n", encoding="utf-8")

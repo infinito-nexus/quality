@@ -221,7 +221,7 @@ def count_report_view(size):
     """
     limit = quality()["settings"]["rate_limits"]["report_views_per_ip_hour"]
     cost = 1 + size // VIEW_BYTES
-    if not quality()["limiter"].allow_cost([("report", request.environ["quality.address"], limit)], cost):
+    if not quality()["limiter"].allow_cost([("report", site(request.environ["quality.address"]), limit)], cost):
         abort(429)
 
 
