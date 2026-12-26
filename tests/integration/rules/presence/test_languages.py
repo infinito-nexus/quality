@@ -478,5 +478,6 @@ CASES = {
 def test_only_a_test_that_reads_a_file_for_text_is_flagged(target, name):
     source, lines = CASES[name]
     target.write(name, source)
+    target.write("role.yml", "become: true\n")
     target.commit()
     assert findings_of_rule(target.check("--all", "--json"), RULE) == [(name, line) for line in lines]

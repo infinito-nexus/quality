@@ -44,14 +44,29 @@ def pin_class(pin: Pin) -> str | None:
     return None
 
 
+def pulled(name: str, tag: str | None, digest: str | None) -> tuple:
+    """
+    Args:
+        name: Name of an image.
+        tag: Its tag, or None.
+        digest: Its digest, or None.
+
+    Returns:
+        The three as Docker reads them: `latest` where the reference names
+        neither a tag nor a digest.
+    """
+    return name, tag if tag or digest else "latest", digest
+
+
 def built_images(data: bytes) -> set:
     """
     Args:
         data: Content of a compose file.
 
     Returns:
-        The image names of its services that also set a build, which name
-        what the build produces and pin nothing; merge keys are resolved.
+        pulled() of the images and `tags` of its services that set a build,
+        which name what the build produces and pin nothing; merge keys are
+        resolved.
     """
     try:
         document = load_yaml(data)
@@ -59,10 +74,24 @@ def built_images(data: bytes) -> set:
         return set()
     services = document.get("services") if isinstance(document, dict) else None
     return {
-        image_parts(service["image"])[0]
+        pulled(*image_parts(name))
         for service in (services.values() if isinstance(services, dict) else ())
-        if isinstance(service, dict) and "build" in service and isinstance(service.get("image"), str)
+        if isinstance(service, dict) and "build" in service
+        for name in [service.get("image"), *build_tags(service["build"])]
+        if isinstance(name, str)
     }
+
+
+def build_tags(build) -> list:
+    """
+    Args:
+        build: Value of a service's `build` key.
+
+    Returns:
+        The further names it gives the image.
+    """
+    tags = build.get("tags") if isinstance(build, dict) else None
+    return tags if isinstance(tags, list) else []
 
 
 def image_pin_class(item, snapshot) -> list:
@@ -81,7 +110,7 @@ def image_pin_class(item, snapshot) -> list:
         problem = pin_class(pin)
         if pin.origin == COMPOSE and pin.path not in built:
             built[pin.path] = built_images(snapshot.data(pin.path))
-        local = pin.origin == COMPOSE and pin.name in built[pin.path]
+        local = pin.origin == COMPOSE and pulled(pin.name, pin.version, pin.digest) in built[pin.path]
         if pin.origin in IMAGE_ORIGINS and problem is not None and not local:
             hits.append(code_hit(item.binding.rule, pin.path, pin.line, problem, snapshot))
     return hits

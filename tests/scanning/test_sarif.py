@@ -24,6 +24,7 @@ from quality.sarif import (
     level_of,
     save,
     tool_runs,
+    upload,
 )
 from quality.snapshot import Snapshot
 from quality.waivers import suppressed
@@ -186,7 +187,7 @@ def test_sarif_refuses_a_rule_filter(tmp_path, capsys):
 def test_an_unwritable_sarif_destination_is_a_quality_error(tmp_path):
     target = tmp_path / "missing" / "out.sarif"
     with pytest.raises(QualityError, match=r"out\.sarif could not be written \(.+\)"):
-        save(outcome([], ("ruff",)), str(target), None, str(RULES))
+        save(upload(outcome([], ("ruff",)), None, str(RULES)), str(target))
     assert not target.exists()
 
 
@@ -275,7 +276,7 @@ def test_an_empty_findings_array_is_an_audit_run_without_results(tmp_path):
 def test_an_audit_of_another_tree_than_the_scan_is_refused_and_nothing_written(tmp_path, tree):
     target = tmp_path / "out.sarif"
     with pytest.raises(QualityError, match="attests another tree"):
-        save(replace(outcome([], ("ruff",)), tree=tree), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+        save(upload(replace(outcome([], ("ruff",)), tree=tree), str(audit_folder(tmp_path, [])), str(RULES)), str(target))
     assert not target.exists()
 
 
@@ -285,19 +286,19 @@ def test_an_audit_attesting_no_tree_is_refused_when_the_scanned_tree_is_unknown(
     attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     with pytest.raises(QualityError, match="attests another tree"):
-        save(replace(outcome([], ("ruff",)), tree=None), str(target), str(folder), str(RULES))
+        save(upload(replace(outcome([], ("ruff",)), tree=None), str(folder), str(RULES)), str(target))
     assert not target.exists()
 
 
 def test_an_audit_of_the_scanned_tree_is_written_as_its_own_run(tmp_path):
     target = tmp_path / "out.sarif"
-    save(replace(outcome([], ("ruff",)), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    save(upload(replace(outcome([], ("ruff",)), tree=TREE), str(audit_folder(tmp_path, [])), str(RULES)), str(target))
     assert driver_names(json.loads(target.read_text(encoding="utf-8"))["runs"])[-1] == AUDIT_TOOL
 
 
 def test_beside_an_audit_only_the_run_of_a_work_tree_tool_is_marked_as_a_work_tree_run(tmp_path):
     target = tmp_path / "out.sarif"
-    save(replace(outcome([], ("passledger", "ruff")), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    save(upload(replace(outcome([], ("passledger", "ruff")), tree=TREE), str(audit_folder(tmp_path, [])), str(RULES)), str(target))
     document = json.loads(target.read_text(encoding="utf-8"))
     properties = {run["tool"]["driver"]["name"]: run.get("properties") for run in document["runs"]}
     assert properties["passledger"] == WORK_TREE_RUN

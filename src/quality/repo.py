@@ -7,7 +7,7 @@ from pathlib import Path
 
 from quality import QualityError
 from quality.patch import parse_added_lines
-from quality.process import kill_group, run
+from quality.process import kill_group, run, tracked
 
 CONFIG_OVERRIDES = (
     ("core.fsmonitor", "false"),
@@ -18,6 +18,7 @@ CONFIG_OVERRIDES = (
     ("core.pager", "cat"),
     ("diff.external", ""),
 )
+OFFLINE = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"}
 PASSED_VARIABLES = (
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -80,9 +81,8 @@ def hardened_env(path_value: str, inherited: dict, trusted: Path | None) -> dict
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_TERMINAL_PROMPT": "0",
-        "GIT_NO_LAZY_FETCH": "1",
         "GIT_NO_REPLACE_OBJECTS": "1",
-        "GIT_ALLOW_PROTOCOL": "none",
+        **OFFLINE,
         "GIT_PAGER": "cat",
         "GIT_CONFIG_COUNT": str(len(overrides)),
     }
@@ -362,8 +362,18 @@ class Repo:
         )
         return [os.fsdecode(path) for path in raw.split(b"\0") if path]
 
-    def ignore_blob(self, rev: str, limit: int) -> bytes | None:
-        entries = parse_tree_listing(self._output("ls-tree", "-z", rev, "--", IGNORE_FILE))
+    def blob_at(self, rev: str, path: str, limit: int) -> bytes | None:
+        """
+        Args:
+            rev: A commit or tree.
+            path: Path of a file, from the root.
+            limit: The most bytes to read.
+
+        Returns:
+            Its content there, or None where it is no regular file of at most
+            that size.
+        """
+        entries = parse_tree_listing(self._output("ls-tree", "-z", rev, "--", path))
         regular = [entry for entry in entries if entry.mode.startswith("100")]
         if not regular or self.sizes({regular[0].oid})[regular[0].oid] > limit:
             return None
@@ -435,13 +445,14 @@ class Repo:
             )
         timer = threading.Timer(self.timeout, kill_group, (proc,))
         timer.start()
-        try:
-            for oid in targets:
-                copy_one_blob(proc.stdout, oid, targets[oid])
-        finally:
-            timer.cancel()
-            proc.stdout.close()
-            code = proc.wait()
+        with tracked(proc, os.path.basename(self.git)):
+            try:
+                for oid in targets:
+                    copy_one_blob(proc.stdout, oid, targets[oid])
+            finally:
+                timer.cancel()
+                proc.stdout.close()
+                code = proc.wait()
         if code != 0:
             raise QualityError(f"git cat-file ended with exit {code}")
 

@@ -14,7 +14,8 @@ FOLDER = ".github/workflows/"
 LOCAL_PREFIX = "./.github/workflows/"
 ALWAYS = re.compile(r"\balways\(\s*\)")
 STATUS_CHECK = re.compile(r"\b(?:always|cancelled|failure|success)\s*\(", re.IGNORECASE)
-FORK_HEAD = re.compile(r"\n|(?P<trigger>\bpull_request_target\b)|(?P<head>\bgithub\.event\.pull_request\.head\.(?:sha|ref)\b)")
+FORK_TRIGGER = re.compile(r"\bpull_request_target\b")
+FORK_HEAD = re.compile(r"\n|(?P<head>\bgithub\.event\.pull_request\.head\.(?:sha|ref)\b)")
 SOFT = "continue-on-error"
 
 
@@ -245,19 +246,19 @@ def fork_heads(data: bytes, gates: list) -> list:
         gates: As for gated_jobs().
 
     Returns:
-        The line of the first use of the fork's head behind each mention of
-        pull_request_target, without those in gated_spans().
+        Each line that uses the fork's head outside gated_spans(), none in
+        a workflow that names pull_request_target nowhere.
     """
+    text = data.decode("utf-8", "replace")
+    if FORK_TRIGGER.search(text) is None:
+        return []
     spans = gated_spans(data, gates)
-    rows, line, armed = [], 1, False
-    for match in FORK_HEAD.finditer(data.decode("utf-8", "replace")):
-        if match["trigger"]:
-            armed = True
-        elif not match["head"]:
+    rows, line = [], 1
+    for match in FORK_HEAD.finditer(text):
+        if not match["head"]:
             line += 1
-        elif armed and not inside(spans, match):
+        elif line not in rows[-1:] and not inside(spans, match):
             rows.append(line)
-            armed = False
     return rows
 
 

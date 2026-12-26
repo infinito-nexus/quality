@@ -269,18 +269,21 @@ def test_git_config_not_executed(target, tmp_path):
     target.commit()
     target.write("c.py", "import re\n")
     target.git("add", "c.py")
-    plant_git_canaries(target, canaries)
+    scripts = plant_git_canaries(target, canaries)
 
     control_repo = tmp_path / "control"
     shutil.copytree(target.path, control_repo, symlinks=True)
+    git(control_repo, "config", "--unset", "filter.y.process")
     git(control_repo, "status", tolerate_failure=True)
     (control_repo / "a.py").unlink()
     git(control_repo, "checkout", "--", "a.py", tolerate_failure=True)
     (control_repo / "a.py").write_text("import json\n", encoding="utf-8")
-    (control_repo / "b.txt").write_text("changed\n", encoding="utf-8")
-    git(control_repo, "add", "a.py", "b.txt", tolerate_failure=True)
+    git(control_repo, "add", "a.py", tolerate_failure=True)
     git(control_repo, "diff", "HEAD~1", "--", "a.py", tolerate_failure=True)
     git(control_repo, "diff", "--no-ext-diff", "HEAD~1", "--", "a.py", tolerate_failure=True)
+    git(control_repo, "config", "filter.y.process", scripts["process"])
+    (control_repo / "b.txt").write_text("changed\n", encoding="utf-8")
+    git(control_repo, "add", "b.txt", tolerate_failure=True)
     assert fired(canaries) == [
         "fired-clean",
         "fired-external",

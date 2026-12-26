@@ -166,10 +166,10 @@ class Reader:
             job: See Asked.
 
         Returns:
-            Right to the Asked the node stands for.
+            Right to the Asked the node stands for; `none` asks for nothing.
         """
         passed_over = self.unsure if text_of(node) in SHORTHANDS else ()
-        return {right: Asked(level, workflow, job) for right, level in (self.stated(node) or {}).items() if right not in passed_over}
+        return {right: Asked(level, workflow, job) for right, level in (self.stated(node) or {}).items() if level and right not in passed_over}
 
     def writable(self, right: str, level: int) -> str:
         return WORDS[min(able for able in self.levels[right] if able >= level)]

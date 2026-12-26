@@ -15,7 +15,7 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 1. **Prepare.**
 
    ```bash
-   audit.py prepare --repo <root> --out <dir> --budget <n> [--range <a>..<b>] [--profile quick|standard|deep]
+   audit.py prepare --repo <root> --out <dir> --budget <n> [--range <a>..<b>] [--profile quick|standard|deep] [--carry <tree>]
    ```
 
    Without `--range` it starts at the commit of the newest plain `vX.Y.Z`
@@ -48,19 +48,33 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    it, and every changed or moved symbolic link and submodule. A range in
    which MEDUSA reads no file at all is refused. The budget has to fund four
    reconnaissance agents, one hunter, one critic (two past `quick`) and one
-   verifier (two past `quick`) per MEDUSA finding, at least one. Only the
+   verifier (two past `quick`) per line with MEDUSA findings and per other
+   record `--carry` leaves due, at least one. Only the
    medusa whose package has the version and sha256 `lock.json` names counts,
    and a private copy of that package runs, never the `medusa` script found,
    whose first line only names the Python: any other is refused with the
    version to install. Which one was found, and where, goes to stderr.
 
+   `--carry <tree>` names the tree of an earlier audit in `<dir>` with the
+   same upstream and profile, whether it passed or not. Its units and
+   records stay valid, and so do those it carried itself, while every file
+   they name (starting path, reviewed path, reference, trace, evidence,
+   proposed change) is a
+   regular file of the audited tree and unchanged since; a path that is
+   deleted, a symbolic link or a submodule ends them. A `needs_validation`
+   record, a unit left `blocked` or `deferred` and a unit whose record fell
+   are never carried. `audit.py` reads them from `run-<tree>`, whose files
+   must still have the sha256 the attestation names; `carried` of the plan
+   lists their ids and, under `due`, those that need a new judgement.
+
    A printed document with a `verdict` key means this request has its
    verdict; start no agent. It is one of two things:
-   - the stored attestation of the same tree, range, upstream, profile and
-     budget, once it is still exactly what attest would write from its
+   - the stored attestation of the same tree, range, upstream, profile,
+     budget and `--carry`, once it is still exactly what attest would write from its
      `run-<tree>` and today's MEDUSA report through the gates of step 3;
    - a `skipped: docs-only` attestation: a range without a MEDUSA finding,
-     a changed symbolic link or a changed submodule, whose added,
+     a changed symbolic link or a changed submodule, that carries nothing
+     due and no confirmed critical or high finding, whose added,
      changed, deleted and renamed paths are all documentation: images, texts
      under `docs/`, `doc/` or `documentation/`, and top-level README,
      CHANGELOG, LICENSE-style files with a `.md`, `.txt` or `.rst` suffix
@@ -85,7 +99,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      `.kiro/` or `.junie/` never count.
 
    Otherwise it created `<dir>/run-<tree>` with `audit-binding.json`, the
-   request's tree, range, upstream, profile and budget, and printed the plan
+   request's tree, range, upstream, profile, budget and, with `--carry`, its
+   `carry`, and printed the plan
    `<dir>/plan-<tree>.json`, the agents' copy; attest never reads it back.
    An existing `run-<tree>` without that binding is refused: remove it.
 2. **Audit.** Run the upstream `SKILL.md` (path in the plan's `skill`) in full
@@ -108,7 +123,19 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      `source_ref` of `run-metadata.json` is the plan's `tree`;
    - seeds: every entry of the plan's `seeds` enters candidate validation,
      and its record keeps the seed's `fingerprint`; a `NOT-COVERED` seed is
-     a file to read whole, its record names the path and says what was found;
+     a file to read whole, its record names the path and says what was found.
+     One verifier (two past `quick`) judges all seeds of a line together and
+     writes a record of its own for each;
+   - `carried`: nobody reads those units and records again and nobody copies
+     them, attest adds them itself. Fresh hunters read every changed file no
+     carried unit reviewed and every file that calls into a file changed
+     since the carried audit, which no script can list for them, and a fresh
+     critic judges the whole, the carried part included. A unit or record of
+     the same id written here replaces the carried one. Every id under `due`
+     gets a new unit of the same `coverage_id` or a new record of the same
+     `fingerprint`, also when the file is gone: the new judgement then says
+     so. A unit written `not_applicable` or `out_of_scope` judges nothing
+     that is due. A candidate found again gets a record of its own here;
    - also hunt holes in this skill's own logic and trust handling;
    - target code runs only under the upstream sandbox rules; without an
      enforceable sandbox the step is a `needs_validation` record;
@@ -117,7 +144,7 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 3. **Attest.**
 
    ```bash
-   audit.py attest --repo <root> --out <dir> --budget <n> [--range <a>..<b>] [--profile quick|standard|deep] --invocations <n> --tokens <n> --minutes <n>
+   audit.py attest --repo <root> --out <dir> --budget <n> [--range <a>..<b>] [--profile quick|standard|deep] [--carry <tree>] --invocations <n> --tokens <n> --minutes <n>
    ```
 
    With the options of step 1 it derives the plan and the MEDUSA report
@@ -133,12 +160,16 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      reconnaissance agents, the hunters that own its units, the critics of
      the profile and one verifier per
      record, two for a confirmed one past `quick` (a `NOT-COVERED` record
-     that confirms nothing needs none);
-   - a ledger whose `reviewed_paths` miss a changed file;
+     that confirms nothing needs none, and the records of seeds on one line
+     share theirs); carried units and records take no agent;
+   - a ledger whose `reviewed_paths`, with those of the carried units, miss
+     a changed file, or that holds no unit of its own that read a file;
    - for `quick`, reviewed paths in a wave past 2, or a wave-2 unit that
      read a file a wave-1 unit had reviewed;
-   - a seed, or a `result_fingerprints` entry of a unit or of an archived
-     attempt, without a findings record;
+   - a seed without a findings record, own or carried, or a
+     `result_fingerprints` entry of an own unit or archived attempt without a
+     record of this run;
+   - an id under `due` without a new unit or record;
    - a unit still `planned` or `in_progress`;
    - a seed's record, whatever its verdict, whose trace and evidence never
      name the seed's path and line;
@@ -168,6 +199,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 `tree`, `range`, `upstream` (commit), `profile`, `budget`, `medusa` (the
 `sha256` of `medusa-<tree>.json`, its `seeds`, how many of them are
 `not_covered` files, and the findings the `accepted` ledger waived),
+`carry` (only with `--carry`: the tree it names) and `carried` (how many
+units and records came from the audit of which tree; a `skipped: docs-only`
+attestation has none),
 `invocations`, `verdicts` (`confirmed`, `needs_validation`, `rejected`), `severities` (of the
 confirmed ones: `critical` to `informational`), `coverage` (live unit status
 counts), `sha256` (of `findings.json`, `coverage-ledger.json` and

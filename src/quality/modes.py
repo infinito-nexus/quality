@@ -19,6 +19,7 @@ from quality.baseside import comparing
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
 from quality.declared import refuse_unfit
+from quality.declared.limits import ruling_seconds
 from quality.declared.ownruff import without_known
 from quality.environment import (
     git_hardening,
@@ -32,6 +33,8 @@ from quality.history import finding_key, history_hits
 from quality.ignorefile import audit_lines, refuse_stale, stale_names
 from quality.legal import index, registry
 from quality.legal.checks import split_unchecked, unchecked_notes
+from quality.limit.board import BOARD
+from quality.options import Options
 from quality.optout import (
     checked_entries,
     not_covered_notes,
@@ -83,21 +86,6 @@ MODE_TIERS = {"staged": FAST_TIER, "base": ALL_TIERS, "all": ALL_TIERS, COVERAGE
 DEEP_MODES = tuple(mode for mode, tiers in MODE_TIERS.items() if DEEP in tiers)
 LAZY_MODES = ("staged",)
 HEAD_ONLY_NOTE = "HEAD only: history not scanned"
-
-
-@dataclass(frozen=True)
-class Options:
-    mode: str
-    ref: str | None
-    rules: str | None
-    db: str | None
-    verbose: bool
-    cwd: str
-    threads: int | None
-    selected: list | None
-    update_missing: bool
-    visibility: str | None = None
-    waivers: str | None = None
 
 
 def tier_of(rule) -> str:
@@ -163,9 +151,19 @@ class Session:
             self.data.kinds,
         )
 
-    def checked_side(self, entries: list) -> Snapshot:
+    def checked_side(self, entries: list, base: str | None) -> Snapshot:
+        """
+        Args:
+            entries: Tree or index entries of the checked side.
+            base: The commit whose time limit rules the run, or None for the
+                checked side's own.
+
+        Returns:
+            Its snapshot.
+        """
         head = self.snapshot(entries, "head")
         refuse_unfit(head)
+        BOARD.allow(ruling_seconds(head, base, self.data.limit("blob_max_bytes")))
         return head
 
     def oversized(self, snapshot: Snapshot, paths: list) -> list:
@@ -269,6 +267,7 @@ def open_session(options: Options, scratch: Path) -> Session:
     repo = open_repository(options.cwd, data.limit("git_timeout"), path_value, os.environ)
     tiers = MODE_TIERS[options.mode]
     bundle = open_database(options, data, tiers)
+    BOARD.begin()
     home = scratch / "home"
     home.mkdir()
     empty_file = scratch / "empty.yaml"
@@ -415,7 +414,8 @@ def plan_baseline(session: Session, plan: Plan):
 
 
 def check_all(session: Session, options: Options) -> Outcome:
-    head = session.checked_side(session.repo.index_entries())
+    base = None if options.waivers is None else session.repo.merge_base(options.waivers)
+    head = session.checked_side(session.repo.index_entries(), base)
     tree = session.repo.index_tree()
     if not head.files and not head.unchecked:
         raise QualityError("--all found zero files in the index")
@@ -444,7 +444,7 @@ def check_staged(session: Session, _options: Options) -> Outcome:
     notes = session.pending_notes(FAST_TIER) + tier_notes(session.data, DEEP, DEEP_MODES)
     if not changes:
         return Outcome([], [], [], [], notes, [], [], architecture_of([]), legal_of([], []), None, frozenset())
-    head = session.checked_side(repo.index_entries())
+    head = session.checked_side(repo.index_entries(), None)
     merge_head = repo.merge_head()
     parents = [first_parent, merge_head] if merge_head else [first_parent]
     entries, soft = side_entries(session.data, head)
@@ -458,7 +458,7 @@ def check_base(session: Session, options: Options) -> Outcome:
     refuse_control_names(path for commit in repo.commits(base) for path in repo.touched_paths(commit))
     changes = repo.range_changes(base, "HEAD")
     head_tree = repo.tree_entries("HEAD")
-    head = session.checked_side(head_tree)
+    head = session.checked_side(head_tree, base)
     head_entries, soft = side_entries(session.data, head)
     base_entries = base_side_entries(repo, session.data, base)
     notes = session.database_notes() + audit_lines(base_entries, head_entries) + session.pending_notes(ALL_TIERS)

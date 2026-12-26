@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.skills.gitcase import GitCase, rename_in_index
+from tests.skills.gitcase import GitCase, left_out, rename_in_index
 from tests.unit.stubs import install_stub
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -224,6 +224,17 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual(self._run("--repo", str(self.repo), *LIMITS, "--staged").returncode, 0)
         self.assertFalse(mark.exists())
         self.git("ls-files", "--stage")
+        self.assertTrue(mark.exists())
+
+    def test_a_file_a_partial_clone_left_out_is_never_fetched(self):
+        self.commit({"app.py": SWALLOW})
+        self.write({"app.py": ADDED})
+        self.git("add", "app.py")
+        mark = self.tmp / "ran"
+        blob = left_out(self.repo, "app.py", mark)
+        self.assertEqual(self._run("--repo", str(self.repo), *LIMITS, "--staged").returncode, 2)
+        self.assertFalse(mark.exists())
+        subprocess.run([GIT, "cat-file", "blob", blob], cwd=self.repo, capture_output=True, check=False)
         self.assertTrue(mark.exists())
 
     def test_a_path_git_never_checks_out_is_written_nowhere(self):

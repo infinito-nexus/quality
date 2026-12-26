@@ -1,0 +1,266 @@
+import posixpath
+import re
+from bisect import bisect_right
+
+from quality.adapters.jstokens import DECLARES, READS, Tokens
+
+HOOKS = frozenset({"before", "beforeAll", "beforeEach"})
+RUNNERS = frozenset({"it", "test"})
+WRITES = ("write", "copy", "compile", "exec", "spawn", "mkdtemp", "transform")
+MAKES = ("build", "bundle", "generate", "emit")
+PLACES = ("path", "dir", "file", "folder", "name", "url", "root")
+JOINS = frozenset({"join", "resolve", "normalize", "require", "fileURLToPath", "URL"})
+MODULE_URL = ["import", "meta", "url"]
+OUTPUT = re.compile(r"(?:out|output|dist|build)(?:Path|Dir|Folder)")
+NO_NAME = re.compile(r"\s|://")
+EXTENSION = re.compile(r"[^./]\.[A-Za-z]\w{0,5}\Z")
+FILLED = "${"
+FOLDER = "folder"
+FILE = "file"
+UNKNOWN = ""
+
+
+def reads_built(text: str, path: str, snapshot) -> bool:
+    """
+    Args:
+        text: A JavaScript or TypeScript test, from its call to its end.
+        path: The file that holds it.
+        snapshot: Snapshot holding the file.
+
+    Returns:
+        True where the test itself reads files and the path of each read lies
+        in a folder named like `outputPath` or ends in the name of a file no
+        commit holds.
+    """
+    tokens = Tokens(text)
+    folder = posixpath.dirname(path)
+    values = {}
+    for name, value in assigned(tokens):
+        values[name] = UNKNOWN if name in values else made(tokens, value, folder, {}, snapshot)
+    paths = [tokens.expression(index + 2) for index in range(len(tokens)) if tokens.word(index) in READS and tokens.sign(index + 1) == "("]
+    return bool(paths) and all(made(tokens, found, folder, values, snapshot) for found in paths)
+
+
+def assigned(tokens: Tokens) -> list:
+    """
+    Args:
+        tokens: A test.
+
+    Returns:
+        Name and Tokens.expression() of each variable it declares with a
+        value, and the name alone again for each later assignment.
+    """
+    found = []
+    for index in range(len(tokens)):
+        if tokens.word(index) in DECLARES and tokens.word(index + 1) is not None:
+            equals = index + 4 if tokens.sign(index + 2) == ":" else index + 2
+            if tokens.sign(equals) == "=":
+                found.append((tokens.word(index + 1), tokens.expression(equals + 1)))
+        elif tokens.word(index) is not None and tokens.word(index - 1) not in DECLARES and assigns(tokens, index + 1):
+            found.append((tokens.word(index), range(0)))
+    return found
+
+
+def assigns(tokens: Tokens, index: int) -> bool:
+    first, second = tokens.sign(index), tokens.sign(index + 1)
+    return (first == "=" and second != "=") or (first == "+" and second == "=")
+
+
+def made(tokens: Tokens, value: range, folder: str, values: dict, snapshot) -> str:
+    """
+    Args:
+        tokens: A test.
+        value: The Tokens.expression() of a path in it.
+        folder: The folder of the test.
+        values: What this function said of each variable of the test.
+        snapshot: Snapshot holding the tracked files.
+
+    Returns:
+        FOLDER where the path lies in a folder a build writes to, FILE where
+        it ends in the name of a file no commit holds, else UNKNOWN, as for
+        a path that depends on a condition or on what a function returns.
+    """
+    if any(chooses(tokens, index) for index in value):
+        return UNKNOWN
+    if any(built_folder(tokens, index, values) for index in value):
+        return FOLDER
+    return UNKNOWN if any(calls_unknown(tokens, index) for index in value) else ending(tokens, value, folder, values, snapshot)
+
+
+def ending(tokens: Tokens, value: range, folder: str, values: dict, snapshot) -> str:
+    """
+    Args:
+        tokens: A test.
+        value: See made().
+        folder: The folder of the test.
+        values: See made().
+        snapshot: Snapshot holding the tracked files.
+
+    Returns:
+        What made() says of the last part of the path.
+    """
+    parts = [index for index in value if tokens.sign(index) is None]
+    if [tokens.word(index) for index in parts[-3:]] == MODULE_URL:
+        parts = parts[:-3]
+    if not parts:
+        return UNKNOWN
+    last = parts[-1]
+    if tokens.name(last) is not None:
+        return FILE if untracked(tokens, last, folder, snapshot) else UNKNOWN
+    known = tokens.word(last) in values and tokens.sign(last - 1) != "."
+    return values[tokens.word(last)] if known else UNKNOWN
+
+
+def chooses(tokens: Tokens, index: int) -> bool:
+    return tokens.sign(index) in {"|", "&"} or (tokens.sign(index) == "?" and tokens.sign(index + 1) != ".")
+
+
+def built_folder(tokens: Tokens, index: int, values: dict) -> bool:
+    word = tokens.word(index)
+    if word is None or tokens.sign(index + 1) == "(":
+        return False
+    if word in values and tokens.sign(index - 1) != ".":
+        return values[word] == FOLDER
+    return OUTPUT.fullmatch(word) is not None
+
+
+def calls_unknown(tokens: Tokens, index: int) -> bool:
+    """
+    Returns:
+        True where the token opens an index or the call of a function that
+        does not merely join the parts of a path.
+    """
+    if tokens.sign(index) != "(":
+        return tokens.sign(index) == "["
+    return tokens.word(index - 1) not in JOINS and (tokens.word(index - 1) is not None or tokens.sign(index - 1) in {")", "]"})
+
+
+def untracked(tokens: Tokens, index: int, folder: str, snapshot) -> bool:
+    """
+    Args:
+        tokens: A test.
+        index: Index of the string its path ends in.
+        folder: The folder of the test.
+        snapshot: Snapshot holding the tracked files.
+
+    Returns:
+        Whether the string names a file no commit holds: a name right behind
+        `__dirname` in the folder of the test, any other by its last part.
+        False where a template or a `+` completes that part.
+    """
+    name = tokens.name(index).removeprefix("./")
+    last = posixpath.basename(name)
+    completed = FILLED in last or (tokens.sign(index - 1) == "+" and "/" not in name)
+    if completed or NO_NAME.search(name) or not EXTENSION.search(last):
+        return False
+    if name == last and tokens.sign(index - 1) == "," and tokens.word(index - 2) == "__dirname":
+        return posixpath.join(folder, last) not in snapshot.tracked
+    return last not in snapshot.basenames
+
+
+def builds(word: str) -> bool:
+    """
+    Args:
+        word: Name of a function.
+
+    Returns:
+        True where it says that the function writes, runs or builds, not
+        where it says that it returns a place, as `buildPath` does.
+    """
+    lowered = word.lower()
+    if any(verb in lowered for verb in WRITES):
+        return True
+    return any(verb in lowered for verb in MAKES) and not lowered.endswith(PLACES)
+
+
+def opens_hook(tokens: Tokens, index: int) -> bool:
+    """
+    Returns:
+        True where the token is a hook that runs before the tests of its
+        group, bare or behind `test.` or `it.`, and its call begins.
+    """
+    if tokens.word(index) not in HOOKS or tokens.sign(index + 1) != "(":
+        return False
+    return tokens.sign(index - 1) != "." or tokens.word(index - 2) in RUNNERS
+
+
+def runs(tokens: Tokens, index: int, hook: int) -> bool:
+    """
+    Returns:
+        True where the word at the index builds and is called, or is what
+        the hook that opens at `hook` is given to call.
+    """
+    given = index == hook + 2 and tokens.sign(index + 1) in {")", ","}
+    return builds(tokens.word(index)) and (given or tokens.sign(index + 1) == "(")
+
+
+def building_hooks(tokens: Tokens) -> set:
+    """
+    Args:
+        tokens: A file.
+
+    Returns:
+        Index of each hook that writes or builds.
+    """
+    found = set()
+    hooks = []
+    depth = 0
+    for index in range(len(tokens)):
+        sign = tokens.sign(index)
+        if opens_hook(tokens, index):
+            hooks.append((index, depth))
+        elif hooks and tokens.word(index) is not None and runs(tokens, index, hooks[-1][0]):
+            found.add(hooks[-1][0])
+        depth += (sign == "(") - (sign == ")")
+        if hooks and sign == ")" and depth <= hooks[-1][1]:
+            hooks.pop()
+    return found
+
+
+def built_groups(text: str) -> list:
+    """
+    Args:
+        text: A JavaScript or TypeScript file.
+
+    Returns:
+        Start and end of each block one of whose hooks writes or builds, in
+        order and without an overlap. The whole file is such a block for a
+        hook in no other.
+    """
+    tokens = Tokens(text)
+    hooks = building_hooks(tokens)
+    blocks = [[0, False]]
+    spans = []
+    for index, token in enumerate(tokens.found):
+        if index in hooks:
+            blocks[-1][1] = True
+        elif tokens.sign(index) == "{":
+            blocks.append([token.start(), False])
+        elif tokens.sign(index) == "}" and len(blocks) > 1:
+            start, built = blocks.pop()
+            spans += [(start, token.end())] if built else []
+    spans += [(start, len(text)) for start, built in blocks if built]
+    return merged(spans)
+
+
+def merged(spans: list) -> list:
+    found = []
+    for start, end in sorted(spans):
+        if found and start <= found[-1][1]:
+            found[-1] = (found[-1][0], max(end, found[-1][1]))
+        else:
+            found.append((start, end))
+    return found
+
+
+def within(spans: list, place: int) -> bool:
+    """
+    Args:
+        spans: Start and end of ranges, see built_groups().
+        place: A place in the same text.
+
+    Returns:
+        True where one of the ranges holds the place.
+    """
+    index = bisect_right(spans, (place, float("inf"))) - 1
+    return index >= 0 and place < spans[index][1]

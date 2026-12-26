@@ -2,15 +2,20 @@ import pytest
 import yaml
 
 from quality.adapters.ruff import imports_of
-from quality.declared.pins import instructions
+from quality.declared.dockerlines import instructions
 from quality.legal.checks import manifest_license
 from quality.uniqueyaml import load_unique, load_yaml
 from tests.unit.settings.support import Held
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
+
+def docker_lines(text: str) -> list:
+    return instructions(text, text)
+
+
 BUILDS = {
-    "continued lines": (instructions, lambda size: "RUN a" + " \\\n b" * size),
-    "comments between them": (instructions, lambda size: "RUN a" + " \\\n# why" * size),
+    "continued lines": (docker_lines, lambda size: "RUN a" + " \\\n b" * size),
+    "comments between them": (docker_lines, lambda size: "RUN a" + " \\\n# why" * size),
     "imports": (imports_of, lambda size: b"import a\n" * size),
     "imports in one line": (imports_of, lambda size: b"import a;" * size),
     "names of one import": (imports_of, lambda size: b"from a import (\n" + b" b,\n" * size + b")\n"),
@@ -20,7 +25,7 @@ BUILDS = {
 @pytest.mark.parametrize("name", BUILDS)
 def test_a_reader_takes_linear_time(name):
     read, build = BUILDS[name]
-    assert min(slowdowns(read, 1_000, build)) < SLOWDOWN_LIMIT
+    assert min(slowdowns(read, 4_000, build)) < SLOWDOWN_LIMIT
 
 
 @pytest.mark.parametrize("load", [load_yaml, load_unique])
@@ -52,4 +57,4 @@ def test_a_manifest_nested_without_measure_declares_no_licence(path, content):
 
 def test_an_instruction_keeps_its_offsets_across_continued_lines():
     text = "FROM a:1 \\\n# why\n AS b\n# end\nFROM b \\"
-    assert instructions(text) == [(1, "FROM a:1          AS b", 0), (5, "FROM b   ", 29)]
+    assert docker_lines(text) == [(1, "FROM a:1          AS b", 0), (5, "FROM b   ", 29)]

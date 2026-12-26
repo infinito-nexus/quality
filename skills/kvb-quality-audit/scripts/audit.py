@@ -1,7 +1,7 @@
 #!/usr/bin/env kvb-quality-python
 """
 Args:
-    prepare --repo DIR --out DIR --budget N [--range A..B] [--profile NAME]:
+    prepare --repo DIR --out DIR --budget N [--range A..B] [--profile NAME] [--carry TREE]:
         verifies the vendored upstream, here and in ~/.agents/skills,
         against lock.json and the installed security.py against the one
         beside it, resolves the range (newest vX.Y.Z tag on the first-parent
@@ -12,21 +12,24 @@ Args:
         same request once its run and the report support it and writes
         <out>/accept-<tree>.txt again from that run, writes a
         `skipped: docs-only` attestation, or refuses a budget that funds no
-        verifier per MEDUSA finding, creates <out>/run-<tree> bound to the
-        request and writes the audit plan <out>/plan-<tree>.json. Its seeds
+        verifier per line with MEDUSA findings and per record --carry
+        leaves due, creates <out>/run-<tree> bound to the request and writes the audit plan <out>/plan-<tree>.json. Its seeds
         are the MEDUSA findings of the changed files and the changed files,
         symbolic links and submodules MEDUSA never reads; only the medusa
         lock.json names counts. DIR must be yours, writable by no one else,
         reached through no symbolic link and under directories no other
-        user can change.
-    attest --repo DIR --out DIR --budget N [--range A..B] [--profile NAME] --invocations N --tokens N --minutes N:
+        user can change. --carry names the tree of an earlier audit in
+        DIR whose units and records stay valid where every file they name
+        is an unchanged regular file; the plan lists them under `carried`,
+        with those due a new judgement.
+    attest --repo DIR --out DIR --budget N [--range A..B] [--profile NAME] [--carry TREE] --invocations N --tokens N --minutes N:
         derives the plan and the report again from the same options (the
         files in DIR are the agents' copies and never read back), reads
         <out>/run-<tree> only when it is no link and carries the binding
         prepare wrote, validates its findings.json and coverage-ledger.json
         with the upstream validators, refuses a run its run-metadata.json
-        does not call complete, an audit that left a seed, a candidate or a
-        unit unfinished, fewer invocations than its agents and records take
+        does not call complete, an audit that left a seed, a candidate, a
+        unit or a judgement --carry leaves due unfinished, fewer invocations than its agents and records take
         or a seed whose sha1 `security.py accept` would refuse, lists every
         MEDUSA finding a non-blocked audit rejected or rated below MEDUSA
         under `accepted`, records none itself, prints each one's
@@ -55,8 +58,9 @@ import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
+from carrying import carried, outline, unsettled
 from docscope import docs_only
-from rundir import SEVERITIES, VERDICTS, judged, started
+from rundir import SEVERITIES, VERDICTS, carrying, judged, started
 from scope import (
     UNSCANNED,
     Usage,
@@ -85,7 +89,7 @@ PROFILES = ("quick", "standard", "deep")
 SKIPPED = "skipped: docs-only"
 STOPS = frozenset({"blocked", "partial"})
 REINSTALL = "run `make install` of this quality version, then prepare again"
-REUSED = ("tree", "range", "upstream", "profile", "budget")
+REUSED = ("tree", "range", "upstream", "profile", "budget", "carry")
 COUNTERS = ("invocations", "tokens", "minutes")
 REASON_CHARS = 200
 CONTROL = frozenset({"Cc", "Cf"})
@@ -171,6 +175,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "upstream": lock["commit"],
         "profile": args.profile,
         "budget": args.budget,
+        "carry": args.carry,
         "out": str(folder),
         "skill": str(installed(UPSTREAM) / "SKILL.md"),
     }
@@ -179,6 +184,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         if not plan["files"]:
             raise Usage(f"{start}..{end} changes no file")
         plan["deleted"] = deleted(root, first, last)
+        plan["carried"] = carried(root, folder, plan)
         report = scanned(root, first, last, lock["medusa"])
         plan["seeds"] = seeds(report, root, first, last, plan["files"])
         plan["medusa"] = bound(report, plan["seeds"])
@@ -211,6 +217,7 @@ def attestation(plan: dict, verdict: str, run: dict) -> dict:
         "upstream": plan["upstream"],
         "profile": plan["profile"],
         "budget": plan["budget"],
+        **carrying(plan),
         "medusa": plan["medusa"],
         **run,
         "verdict": verdict,
@@ -252,7 +259,7 @@ def supported(root: Path, folder: Path, plan: dict, invocations: int) -> tuple[s
     """
     funded(plan)
     run = judged(plan, folder)
-    staffed(plan, invocations, run.findings, run.ledger, run.rooted)
+    staffed(plan, invocations, run.own, run.ledger, run.rooted)
     rows, commands = ([], []) if run.blocked else accepted(root, plan, run.findings)
     unfinished = rows or "deferred" in run.judgement["coverage"]
     verdict = "blocked" if run.blocked else "partial" if unfinished else "pass"
@@ -310,7 +317,7 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
     handed(folder, plan, [])
     run = counters(stored, document)
     if document.get("verdict") == SKIPPED:
-        if not docs_only(root, plan):
+        if not exempt(root, plan):
             raise Usage(f"{stored} exempts a range the classifier no longer exempts: remove it and prepare again to plan the full audit")
         expected, commands = attestation(plan, SKIPPED, empty_run()), []
     else:
@@ -322,18 +329,23 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
     return document
 
 
+def exempt(root: Path, plan: dict) -> bool:
+    return not unsettled(plan["carried"]) and docs_only(root, plan)
+
+
 def prepare(args: argparse.Namespace) -> int:
     root, folder, plan = planned(args)
     with refusing(folder, plan):
         document = reused(root, folder, plan)
     if document is not None:
         return emitted(document)
-    if docs_only(root, plan):
+    if exempt(root, plan):
         return written(folder, attestation(plan, SKIPPED, empty_run()))
     funded(plan)
     started(folder, plan)
-    put(folder, f"plan-{plan['tree']}.json", json.dumps(plan, indent=2, sort_keys=True))
-    print(json.dumps(plan, indent=2, sort_keys=True))
+    text = json.dumps(plan | {"carried": outline(plan["carried"])}, indent=2, sort_keys=True)
+    put(folder, f"plan-{plan['tree']}.json", text)
+    print(text)
     return 0
 
 
@@ -453,7 +465,8 @@ def options(argv: list[str]) -> argparse.Namespace:
         for flag in ("--repo", "--out"):
             command.add_argument(flag, required=True)
         command.add_argument("--budget", type=count, required=True)
-        command.add_argument("--range")
+        for flag in ("--range", "--carry"):
+            command.add_argument(flag)
         command.add_argument("--profile", choices=PROFILES, default="quick")  # nocheck: clean.default-value -- requirement 011 decision 7 makes quick the profile unless --profile names another
         if name == "attest":
             for flag in ("--invocations", "--tokens", "--minutes"):

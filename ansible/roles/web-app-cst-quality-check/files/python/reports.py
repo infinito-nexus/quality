@@ -1,4 +1,5 @@
 # nocheck: mirrored-unit-test (its tests live in this role's own repository under tests/service, which core cannot mirror); nocheck: clean.comment -- the marker before this one is core's lint directive
+import json
 import os
 import re
 from collections import Counter
@@ -14,6 +15,8 @@ IGNORED = {"rule": TEXT, "paths": "strings", "reason": TEXT}
 NOCHECK = {"path": TEXT, "line": LINE, "rule": TEXT}
 REPORT = {"findings": [FINDING], "ignored": [IGNORED], "nocheck": [NOCHECK], **dict.fromkeys(("architecture", "legal", "legal_blockers", "legal_unchecked", "ux"), (int, NOTHING))}
 REPORT.update({"unchecked": "strings", "notes": "strings", "incomplete": "strings", "parse_incomplete": "strings"})
+STOPPED = {"stopped": {"seconds": (int,), "open": [(dict,)]}}
+OPEN_RULE, OPEN_TOOL = {"rule": TEXT, "file": (str, NOTHING)}, {"tool": TEXT, "files": LINE}
 CUT_MARK = " […]"
 
 
@@ -40,6 +43,33 @@ def fits(value, kind):
 def fits_map(value, kind):
     shaped = isinstance(value, dict) and set(kind) - OPTIONAL <= set(value) <= set(kind)
     return shaped and all(fits(value[key], kind[key]) for key in value)
+
+
+def stopped(output, most):
+    """
+    Args:
+        output: What a scan step that did not finish printed.
+        most: Characters the answer may have.
+
+    Returns:
+        The reason to show: what was still open when the check stopped at its own time limit, or that nothing was checked.
+    """
+    try:
+        document = json.loads(output)
+    except (ValueError, RecursionError):
+        return "not checked"
+    if not fits(document, STOPPED) or not all(fits(step, OPEN_RULE) or fits(step, OPEN_TOOL) for step in document["stopped"]["open"]):
+        return "not checked"
+    steps = document["stopped"]["open"]
+    still = ", ".join(map(opened, steps)) if steps else "no rule and no tool"
+    return cut(f"timeout after {document['stopped']['seconds']} seconds, still open: {still}", most)
+
+
+def opened(step):
+    kind, name, place = ("rule", step["rule"], step["file"]) if "rule" in step else ("tool", step["tool"], step["files"])
+    if place is None:
+        return f"{kind} {name}"
+    return f"{kind} {name} at {place}" if kind == "rule" else f"{kind} {name} with {place} file(s)"
 
 
 def entries(value):

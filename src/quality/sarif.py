@@ -261,18 +261,19 @@ def encoded_document(runs: list, limits: dict) -> bytes:
     return encoded
 
 
-def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
+def upload(outcome, audit: str | None, rules: str | None) -> bytes:
     """
     Args:
         outcome: A finished --all check.
-        target: The --sarif file.
         audit: The --audit run directory, or None.
         rules: The --rules value, or None for the packaged rule data.
 
+    Returns:
+        The content of its --sarif file.
+
     Raises:
-        QualityError: A GitHub limit is broken, the audit run is unreadable
-            or attests another tree than the one --all scanned, or the file
-            cannot be written.
+        QualityError: A GitHub limit is broken, or the audit run is unreadable
+            or attests another tree than the one --all scanned.
     """
     runs = tool_runs(outcome)
     if audit is not None:
@@ -282,7 +283,18 @@ def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
             raise QualityError(message)
         runs.append(run)
     limits = read_yaml(locate(rules) / "limits.yml")
-    encoded = encoded_document(runs, limits)
+    return encoded_document(runs, limits)
+
+
+def save(encoded: bytes, target: str) -> None:
+    """
+    Args:
+        encoded: What upload() returned.
+        target: The --sarif file.
+
+    Raises:
+        QualityError: The file cannot be written.
+    """
     try:
         Path(target).write_bytes(encoded)
     except OSError as error:
