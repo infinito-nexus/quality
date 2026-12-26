@@ -4,7 +4,17 @@ import re
 from pathlib import Path
 
 from docscope import entries
-from rundir import BLOCKING, FINDINGS, LEDGER, contents, run_dir, states
+from rundir import (
+    BLOCKING,
+    EVIDENCE,
+    FINDINGS,
+    LEDGER,
+    MARKER,
+    binding,
+    contents,
+    run_dir,
+    states,
+)
 from scope import POINTERS, Usage, changed
 
 TREE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -57,7 +67,8 @@ def attested(folder: Path, plan: dict, tree: str) -> dict:
     Returns:
         That audit's tree, units, records and the tree it carried from, or
         None there, once its attestation is one of a full audit with the
-        plan's upstream and profile and names the sha256 of both files.
+        plan's upstream and profile, names the sha256 of every EVIDENCE file
+        and answers the request its run is bound to.
     """
     if not TREE.fullmatch(tree):
         raise Usage(f"--carry wants the full id of an audited tree, got {tree!r}")
@@ -65,11 +76,13 @@ def attested(folder: Path, plan: dict, tree: str) -> dict:
     document = json.loads(contents(folder, (name,))[name])
     if document["tree"] != tree or document["verdict"] not in ATTESTED or any(document[key] != plan[key] for key in SAME):
         raise Usage(f"{folder / name} attests no full audit of that tree with this upstream and profile")
-    files = contents(run_dir(folder, document), (FINDINGS, LEDGER))
-    for part, data in files.items():
-        if hashlib.sha256(data).hexdigest() != document["sha256"][part]:
+    files = contents(run_dir(folder, document), (MARKER, *EVIDENCE))
+    for part in EVIDENCE:
+        if hashlib.sha256(files[part]).hexdigest() != document["sha256"][part]:
             raise Usage(f"{part} of {tree} is no longer the one {name} names")
     origin = document["carry"] if "carry" in document else None
+    if json.loads(files[MARKER]) != binding(document | {"carry": origin}):
+        raise ValueError(name)
     return {"tree": tree, "carry": origin, "units": json.loads(files[LEDGER]), "records": json.loads(files[FINDINGS])}
 
 

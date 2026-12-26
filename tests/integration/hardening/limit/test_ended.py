@@ -88,3 +88,12 @@ def test_a_check_interrupted_inside_one_endless_step_leaves_nothing(target, tmp_
 def test_a_check_whose_first_process_is_killed_does_not_go_on_without_a_limit(target, tmp_path):
     check, pidfile = held_by_a_tool(target, tmp_path)
     assert ended(check, os.kill, signal.SIGKILL, pidfile) == (-signal.SIGKILL, [])
+
+
+def test_a_check_started_with_a_blocked_signal_still_ends_with_its_first_process(target, tmp_path):
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGIO,))
+    try:
+        check, pidfile = held_by_a_tool(target, tmp_path)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    assert ended(check, os.kill, signal.SIGKILL, pidfile) == (-signal.SIGKILL, [])

@@ -1,5 +1,6 @@
 import contextlib
 import fcntl
+import math
 import os
 import select
 import signal
@@ -21,6 +22,53 @@ LOOK_SECONDS = 0.2
 PAUSE_SECONDS = 0.005
 CHUNK_BYTES = 1 << 20
 FIRST_GROUP = 2
+
+
+class Child:
+    """
+    Attributes:
+        pid: Its process id, nobody else's as long as code is None.
+        code: None until it is known to have ended, then its exit code or
+            the negative number of the signal that ended it.
+    """
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.code = None
+
+    def send(self, signum: int) -> None:
+        if self.code is None:
+            os.kill(self.pid, signum)
+
+    def changed(self, options: int) -> bool:
+        """
+        Args:
+            options: What to look for beside its end, as os.waitpid() takes it.
+
+        Returns:
+            Whether it ended or changed that way. A signal waits until code
+            is noted.
+        """
+        if self.code is not None:
+            return True
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, ENDING)
+        try:
+            number, status = os.waitpid(self.pid, options | os.WNOHANG)
+            if number and not os.WIFSTOPPED(status):
+                self.code = os.waitstatus_to_exitcode(status)
+            return number != 0
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+    def wait_for(self, options: int, seconds: float) -> None:
+        """
+        Args:
+            options: As changed() takes it.
+            seconds: The longest to wait.
+        """
+        deadline = time.monotonic() + seconds
+        while not self.changed(options) and time.monotonic() < deadline:
+            time.sleep(PAUSE_SECONDS)
 
 
 def guarded(work: Callable, lower: int | None, as_json: bool) -> Answer:
@@ -47,13 +95,14 @@ def guarded(work: Callable, lower: int | None, as_json: bool) -> Answer:
         os.close(reader)
         os.close(held)
         serve(work, writer, life, mask)
+    child = Child(pid)
     os.close(writer)
     os.close(life)
     try:
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-        return followed(pid, reader, as_json)
+        return followed(child, reader, as_json)
     except BaseException:
-        dismiss(pid)
+        dismiss(child)
         raise
     finally:
         os.close(reader)
@@ -110,22 +159,22 @@ def follow(life: int) -> None:
             beside; one that ended before is noticed here.
     """
     signal.signal(signal.SIGIO, ended)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, (signal.SIGIO,))
     fcntl.fcntl(life, fcntl.F_SETOWN, os.getpid())
     fcntl.fcntl(life, fcntl.F_SETFL, fcntl.fcntl(life, fcntl.F_GETFL) | os.O_ASYNC)
     if select.select([life], [], [], 0)[0]:
         signal.raise_signal(signal.SIGIO)
 
 
-def followed(pid: int, reader: int, as_json: bool) -> Answer:
+def followed(child: Child, reader: int, as_json: bool) -> Answer:
     data = collected(reader)
     if data is None:
-        return stopped(BOARD.seconds(), stop(pid), as_json)
-    exited = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
-    if exited.si_code == os.CLD_EXITED and exited.si_status == 0:
-        os.waitpid(pid, 0)
+        return stopped(BOARD.seconds(), stop(child), as_json)
+    child.wait_for(0, math.inf)
+    if child.code == 0:
         return decoded(data)
-    stop(pid)
-    return lost(None if exited.si_code == os.CLD_EXITED else exited.si_status)
+    stop(child)
+    return lost(-child.code if child.code < 0 else None)
 
 
 def collected(reader: int) -> bytes | None:
@@ -146,18 +195,18 @@ def collected(reader: int) -> bytes | None:
     return None
 
 
-def dismiss(pid: int) -> None:
+def dismiss(child: Child) -> None:
     try:
-        send(pid, signal.SIGTERM)
-        wait_for(pid, os.WEXITED, CLEAN_UP_SECONDS)
+        child.send(signal.SIGTERM)
+        child.wait_for(0, CLEAN_UP_SECONDS)
     finally:
-        stop(pid)
+        stop(child)
 
 
-def stop(pid: int) -> list:
+def stop(child: Child) -> list:
     """
     Args:
-        pid: The child, ended whole: a signal to this process waits until
+        child: The child, ended whole: a signal to this process waits until
             then, so none leaves it standing still.
 
     Returns:
@@ -165,31 +214,31 @@ def stop(pid: int) -> list:
     """
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, ENDING)
     try:
-        return halted(pid)
+        return halted(child)
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
-def halted(pid: int) -> list:
+def halted(child: Child) -> list:
     """
     Args:
-        pid: The child. It stands still while its process groups are ended,
+        child: The child. It stands still while its process groups are ended,
             so it opens no other one, then it is ended itself.
 
     Returns:
         The steps that were open.
     """
-    send(pid, signal.SIGSTOP)
-    wait_for(pid, os.WSTOPPED | os.WEXITED, FREEZE_SECONDS)
+    child.send(signal.SIGSTOP)
+    child.wait_for(os.WUNTRACED, FREEZE_SECONDS)
     steps, groups = BOARD.read()
     for number in groups:
         end_group(number)
-    for number in children(pid):
+    for number in children(child.pid) if child.code is None else ():
         end_group(number)
-        send(number, signal.SIGKILL)
-    send(pid, signal.SIGKILL)
-    with contextlib.suppress(ChildProcessError):
-        os.waitpid(pid, 0)
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(number, signal.SIGKILL)
+    child.send(signal.SIGKILL)
+    child.wait_for(0, math.inf)
     sweep(Path(tempfile.gettempdir()), "quality-")
     return steps
 
@@ -198,11 +247,6 @@ def end_group(number: int) -> None:
     if number >= FIRST_GROUP and number != os.getpgrp():
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(number, signal.SIGKILL)
-
-
-def send(pid: int, signum: int) -> None:
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(pid, signum)
 
 
 def children(pid: int) -> list:
@@ -220,17 +264,3 @@ def children(pid: int) -> list:
         with contextlib.suppress(OSError):
             found += [int(number) for number in listed.read_text(encoding="ascii").split()]
     return found
-
-
-def wait_for(pid: int, events: int, seconds: float) -> None:
-    """
-    Args:
-        pid: The child.
-        events: What to wait for, as os.waitid() takes it. The child stays
-            waitable.
-        seconds: The longest to wait.
-    """
-    deadline = time.monotonic() + seconds
-    with contextlib.suppress(ChildProcessError):
-        while os.waitid(os.P_PID, pid, events | os.WNOHANG | os.WNOWAIT) is None and time.monotonic() < deadline:
-            time.sleep(PAUSE_SECONDS)

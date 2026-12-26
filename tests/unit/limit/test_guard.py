@@ -74,3 +74,14 @@ def test_a_check_somebody_kills_is_no_clean_one(tmp_path):
     answer = guarded(work, None, False)
     assert left(pids(pidfile), 1) == []
     assert answer == Answer(2, None, "quality: error: the check ended without an answer: signal 9 ended it", None)
+
+
+def test_a_system_without_waitid_gets_the_answer_and_the_limit(monkeypatch):
+    def endless() -> Answer:
+        BOARD.begin()
+        time.sleep(60)
+        return DONE
+
+    monkeypatch.delattr(os, "waitid", raising=False)
+    assert guarded(lambda: DONE, None, False) == DONE
+    assert guarded(endless, 1, False).code == 2

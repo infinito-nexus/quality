@@ -324,7 +324,7 @@ def test_a_carried_finding_needs_no_verifier_in_the_budget(target):
 
 
 @needs_node
-@pytest.mark.parametrize("part", ["findings.json", "coverage-ledger.json"])
+@pytest.mark.parametrize("part", ["findings.json", "coverage-ledger.json", "run-metadata.json"])
 def test_a_run_changed_after_its_attestation_carries_nothing(target, part):
     old = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
     path = target.out / f"run-{old}" / part
@@ -371,6 +371,20 @@ def test_an_attestation_that_carried_from_no_tree_id_is_a_usage_error(target):
     stored = target.out / f"attestation-{old}.json"
     stored.write_text(json.dumps(json.loads(stored.read_text(encoding="utf-8")) | {"carry": 5}), encoding="utf-8")
     refused = target.prepare("--carry", old)
+    assert refused.returncode == 2
+    assert "is no attestation to carry from" in refused.stderr
+
+
+@needs_node
+def test_an_attestation_that_hides_where_it_carried_from_carries_nothing(target):
+    old = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
+    target.commit({"lib.py": "print(4)\n"})
+    newer = audit(target, old, [], [unit("lib.py")], [])
+    target.commit({"far.py": "print(5)\n"})
+    planned(target, newer["tree"], [])
+    hidden = {key: value for key, value in newer.items() if key != "carry"}
+    (target.out / f"attestation-{newer['tree']}.json").write_text(json.dumps(hidden), encoding="utf-8")
+    refused = target.prepare("--carry", newer["tree"])
     assert refused.returncode == 2
     assert "is no attestation to carry from" in refused.stderr
 
