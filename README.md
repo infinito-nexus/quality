@@ -191,7 +191,7 @@ Two rules read what a workflow depends on. `coding.workflow-missing-file` flags 
 `coding.workflow-caller-rights` flags a job that calls a workflow and gives it fewer rights than its jobs ask for, which GitHub answers with a run that starts no job ([requirement 041](docs/requirements/rules/041-caller-rights.md)). It reads `permissions` as GitHub does, through calls of calls, and passes over a job without any, since the default of the repository is in no file. A call of `quality.yml` from another repository is judged with the rights of the installed version, unless its ref or the comment behind its commit names an older one; any other call of another repository is not judged. A note below the finding names both jobs and the missing right and shows the `permissions` the job needs:
 
 ```text
-coding.workflow-caller-rights: .github/workflows/ci.yml:9 job quality gives too few rights: job check of infinito-nexus/quality/.github/workflows/quality.yml@v1.8.0 asks for actions: read, security-events: write; let job quality say
+coding.workflow-caller-rights: .github/workflows/ci.yml:9 job quality gives too few rights: job check of infinito-nexus/quality/.github/workflows/quality.yml@v1.9.0 asks for actions: read, security-events: write; let job quality say
     permissions:
       actions: read
       contents: read
