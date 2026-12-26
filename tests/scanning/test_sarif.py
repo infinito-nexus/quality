@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -251,6 +252,39 @@ def test_an_audit_run_converts_to_its_own_run_with_the_attestation_in_properties
     assert [(item["ruleId"], item["level"]) for item in run["results"]] == [("audit.confirmed", "error"), ("audit.needs_validation", "warning")]
     assert run["results"][0]["locations"][0]["physicalLocation"]["region"] == {"startLine": 9}
     assert_valid(document_of([run]))
+
+
+def carrying_folder(tmp_path: Path) -> tuple[Path, Path]:
+    """
+    Returns:
+        An audit folder that took a finding over from an earlier run, and the
+        findings file of that run.
+    """
+    folder = audit_folder(tmp_path, [audit_finding("confirmed", "low", "a:1")])
+    earlier = tmp_path / "run-0a1b" / "findings.json"
+    earlier.parent.mkdir()
+    earlier.write_text(json.dumps([audit_finding("confirmed", "high", "a:2"), audit_finding("confirmed", "high", "a:1")]), encoding="utf-8")
+    stored = tmp_path / f"attestation-{TREE}.json"
+    sources = {"0a1b": {"findings.json": hashlib.sha256(earlier.read_bytes()).hexdigest()}}
+    taken = {"carried": {"0a1b": {"units": 1, "records": ["a:2"]}}, "sources": sources}
+    stored.write_text(json.dumps(json.loads(stored.read_text(encoding="utf-8")) | taken), encoding="utf-8")
+    return folder, earlier
+
+
+def test_a_finding_taken_over_from_an_earlier_run_is_exported_too(tmp_path):
+    folder, _earlier = carrying_folder(tmp_path)
+    results = audit_run(folder)["results"]
+    assert [(item["partialFingerprints"]["auditFingerprint"], item["level"]) for item in results] == [("a:1", "note"), ("a:2", "error")]
+
+
+def test_an_earlier_run_that_changed_or_is_gone_stops_the_export(tmp_path):
+    folder, earlier = carrying_folder(tmp_path)
+    earlier.write_text("[]", encoding="utf-8")
+    with pytest.raises(QualityError, match="which changed since"):
+        audit_run(folder)
+    earlier.unlink()
+    with pytest.raises(QualityError, match="no attested audit run"):
+        audit_run(folder)
 
 
 def test_an_audit_folder_without_an_attestation_is_refused(tmp_path):

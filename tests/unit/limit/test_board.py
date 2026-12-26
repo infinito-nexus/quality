@@ -43,12 +43,10 @@ def test_the_time_left_follows_the_limit_of_the_run_once_its_clock_runs(monkeypa
 def test_the_clock_starts_once_the_databases_are_there(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(modes, "open_database", lambda *_arguments: seen.append(BOARD.left()))
-    BOARD.clear(None)
     with Scratch("quality-", tmp_path) as scratch:
         modes.open_session(Options("staged", None, None, None, False, ".", None, None, False), scratch)
     assert seen == [math.inf]
     assert BOARD.left() <= DEFAULT_SECONDS
-    BOARD.clear(None)
 
 
 def test_the_open_steps_are_those_nobody_has_left():
@@ -98,7 +96,6 @@ def test_a_name_longer_than_its_place_is_cut_and_leaves_the_other_steps_whole():
             assert steps[1] == {"rule": "a.rule", "file": path[:LONGEST_NAME]}
             assert groups == [4711]
         assert BOARD.read()[0][1] == {"rule": "a.rule", "file": None}
-    BOARD.clear(None)
 
 
 def test_the_rules_on_bots_are_open_as_one_family(monkeypatch):

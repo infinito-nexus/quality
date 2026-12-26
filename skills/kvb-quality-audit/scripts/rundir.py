@@ -41,7 +41,7 @@ class Run(NamedTuple):
         ledger: The validated coverage ledger this run wrote itself.
         judgement: The verdict and severity counts, the unit statuses, the
             sha256 of every EVIDENCE file as read and, for a run that
-            carries, how many units and records came from which tree.
+            carries, how many units and which records came from which tree.
         blocked: Whether the audit blocks the release.
         rooted: The agents that own a directory of the run.
     """
@@ -62,14 +62,16 @@ def binding(plan: dict) -> dict:
     """
     Returns:
         What binds a run to the request of the plan. The tree it carries
-        from joins only when there is one, so the runs of an audit that
-        carries nothing keep the binding they had.
+        from, and the sha256 of the files of every audit that hands something
+        over, join only when there is one, so the runs of an audit that
+        carries nothing keep the binding they had and none rests on an
+        earlier audit replaced since prepare.
     """
     return {key: plan[key] for key in BOUND} | carrying(plan)
 
 
 def carrying(plan: dict) -> dict:
-    return {} if plan["carry"] is None else {"carry": plan["carry"]}
+    return {} if plan["carry"] is None else {"carry": plan["carry"], "sources": plan["sources"]}
 
 
 def run_dir(folder: Path, plan: dict) -> Path:
@@ -231,8 +233,8 @@ def origins(plan: dict, own: list, ledger: list) -> dict:
         ledger: The coverage ledger this run wrote itself.
 
     Returns:
-        For a run that carries, how many units and records came from the
-        audit of which tree; nothing for any other.
+        For a run that carries, how many units and the fingerprint of every
+        record that came from the audit of which tree; nothing for any other.
     """
     if plan["carry"] is None:
         return {}
@@ -240,7 +242,7 @@ def origins(plan: dict, own: list, ledger: list) -> dict:
     counts = {
         run["tree"]: {
             "units": sum(unit["coverage_id"] not in units for unit in run["units"]),
-            "records": sum(item["fingerprint"] not in records for item in run["records"]),
+            "records": [item["fingerprint"] for item in run["records"] if item["fingerprint"] not in records],
         }
         for run in plan["carried"]
     }

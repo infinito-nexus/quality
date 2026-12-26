@@ -78,10 +78,11 @@ def test_a_judgement_of_unchanged_files_holds_and_names_its_tree(target):
     plan = planned(target, old, [HIGH])
     due = {"units": [unit("lib.py")["coverage_id"]], "records": []}
     assert plan["carried"] == [{"tree": old, "units": [unit("app.py")["coverage_id"], unit("far.py")["coverage_id"]], "records": [seed], "due": due}]
+    assert plan["sources"] == {old: json.loads((target.out / f"attestation-{old}.json").read_text(encoding="utf-8"))["sha256"]}
     recorded(target.out / f"run-{plan['tree']}", plan["profile"], [], [unit("lib.py")])
     assert "5 agent invocations are fewer than the 6 its records take" in attested(target, old, [HIGH], "5").stderr
     document = json.loads(attested(target, old, [HIGH], "6").stdout)
-    assert (document["carry"], document["carried"]) == (old, {old: {"units": 2, "records": 1}})
+    assert (document["carry"], document["carried"]) == (old, {old: {"units": 2, "records": [seed]}})
     assert (document["verdicts"]["rejected"], document["coverage"]) == (1, {"candidate": 1, "covered": 2})
     assert document["verdict"] == "partial"
     assert [row["path"] for row in document["accepted"]] == ["app.py"]
@@ -286,7 +287,7 @@ def test_a_chain_of_audits_names_each_tree_and_the_newest_judgement_wins(target)
     middle = audit(target, oldest, [], [unit("lib.py")], [])["tree"]
     target.commit({"far.py": "print(5)\n"})
     document = audit(target, middle, [], [unit("far.py")], [])
-    assert document["carried"] == {middle: {"units": 1, "records": 0}, oldest: {"units": 1, "records": 0}}
+    assert document["carried"] == {middle: {"units": 1, "records": []}, oldest: {"units": 1, "records": []}}
     target.commit({"lib.py": "print(2)\n"})
     sources = planned(target, document["tree"], [])["carried"]
     assert [source["units"] for source in sources] == [[unit("far.py")["coverage_id"]], [], [unit("app.py")["coverage_id"]]]
@@ -333,6 +334,43 @@ def test_a_run_changed_after_its_attestation_carries_nothing(target, part):
     refused = target.prepare("--carry", old)
     assert refused.returncode == 2
     assert f"{part} of {old} is no longer the one" in refused.stderr
+
+
+def replaced(target, tree: str) -> None:
+    """
+    Args:
+        target: The repository.
+        tree: Tree of an audit whose run and attestation another pair takes
+            the place of, each still matching the other.
+    """
+    stored, ledger_file = target.out / f"attestation-{tree}.json", target.out / f"run-{tree}" / "coverage-ledger.json"
+    document = json.loads(stored.read_text(encoding="utf-8"))
+    ledger_file.write_text(ledger_file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    digests = document["sha256"] | {"coverage-ledger.json": hashlib.sha256(ledger_file.read_bytes()).hexdigest()}
+    stored.write_text(json.dumps(document | {"sha256": digests}), encoding="utf-8")
+
+
+@needs_node
+def test_an_audit_replaced_after_the_plan_is_never_attested_from(target):
+    old = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
+    target.commit({"lib.py": "print(4)\n"})
+    plan = planned(target, old, [])
+    recorded(target.out / f"run-{plan['tree']}", plan["profile"], [], [unit("lib.py")])
+    replaced(target, old)
+    refused = attested(target, old, [])
+    assert (refused.returncode, "holds no binding" in refused.stderr) == (2, True), refused.stderr
+
+
+@needs_node
+def test_an_audit_replaced_after_a_newer_one_rested_on_it_carries_nothing(target):
+    oldest = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
+    target.commit({"lib.py": "print(4)\n"})
+    newer = audit(target, oldest, [], [unit("lib.py")], [])["tree"]
+    target.commit({"far.py": "print(5)\n"})
+    planned(target, newer, [])
+    replaced(target, oldest)
+    refused = target.prepare("--carry", newer)
+    assert (refused.returncode, f"the audit of {oldest} was replaced" in refused.stderr) == (2, True), refused.stderr
 
 
 @needs_node

@@ -35,8 +35,9 @@ def carried(root: Path, folder: Path, plan: dict) -> list[dict]:
 
     Returns:
         Per earlier run, the one of plan["carry"] first and then the one it
-        carried from itself, its tree, the units and records that still hold
-        and the ids of those `due` a new judgement. One holds while every
+        carried from itself, its tree, the sha256 of its files, the units
+        and records that still hold and the ids of those `due` a new
+        judgement. One holds while every
         file it rests on is a regular file of the plan's tree and the same as
         in its own. A newer run always answers for its own units and records,
         so an older judgement of one never comes back.
@@ -50,11 +51,26 @@ def carried(root: Path, folder: Path, plan: dict) -> list[dict]:
             if tree == plan["tree"] or tree in {run["tree"] for run in chain}:
                 raise Usage(f"--carry {tree}: an audit never carries from its own tree")
             run = attested(folder, plan, tree)
+            unreplaced(run, chain)
             chain.append(run | {"same": regular.difference(changed(root, tree, plan["tree"]))})
             tree = run["carry"]
         return holding(chain)
     except DAMAGED as error:
         raise Usage(f"the audit of {tree or plan['carry']} is no attestation to carry from ({type(error).__name__})") from None
+
+
+def unreplaced(run: dict, newer: list[dict]) -> None:
+    """
+    Args:
+        run: What attested() returns.
+        newer: The runs that carried from it, one from the other.
+
+    Raises:
+        Usage when one of them rested on other files than it holds now.
+    """
+    for one in newer:
+        if one["sources"][run["tree"]] != run["sha256"]:
+            raise Usage(f"the audit of {run['tree']} was replaced after that of {one['tree']} carried from it")
 
 
 def attested(folder: Path, plan: dict, tree: str) -> dict:
@@ -65,8 +81,9 @@ def attested(folder: Path, plan: dict, tree: str) -> dict:
         tree: The tree of an earlier audit.
 
     Returns:
-        That audit's tree, units, records and the tree it carried from, or
-        None there, once its attestation is one of a full audit with the
+        That audit's tree, units, records, the sha256 of every EVIDENCE file,
+        the same of every audit it carried from as `sources` and the tree it
+        named itself, or None there, once its attestation is one of a full audit with the
         plan's upstream and profile, names the sha256 of every EVIDENCE file
         and answers the request its run is bound to.
     """
@@ -77,13 +94,29 @@ def attested(folder: Path, plan: dict, tree: str) -> dict:
     if document["tree"] != tree or document["verdict"] not in ATTESTED or any(document[key] != plan[key] for key in SAME):
         raise Usage(f"{folder / name} attests no full audit of that tree with this upstream and profile")
     files = contents(run_dir(folder, document), (MARKER, *EVIDENCE))
-    for part in EVIDENCE:
-        if hashlib.sha256(files[part]).hexdigest() != document["sha256"][part]:
-            raise Usage(f"{part} of {tree} is no longer the one {name} names")
-    origin = document["carry"] if "carry" in document else None
-    if json.loads(files[MARKER]) != binding(document | {"carry": origin}):
+    request = document if "carry" in document else document | {"carry": None, "sources": {}}
+    digests = named(files, document["sha256"], f"of {tree} is no longer the one {name} names")
+    if json.loads(files[MARKER]) != binding(request):
         raise ValueError(name)
-    return {"tree": tree, "carry": origin, "units": json.loads(files[LEDGER]), "records": json.loads(files[FINDINGS])}
+    judgements = {"units": json.loads(files[LEDGER]), "records": json.loads(files[FINDINGS])}
+    return {"tree": tree, "carry": request["carry"], "sha256": digests, "sources": request["sources"]} | judgements
+
+
+def named(files: dict[str, bytes], digests: dict, refusal: str) -> dict[str, str]:
+    """
+    Args:
+        files: The bytes of every EVIDENCE file.
+        digests: The sha256 of each its attestation names.
+        refusal: What the Usage says behind the name of one that differs.
+
+    Returns:
+        The sha256 of each.
+    """
+    found = {part: hashlib.sha256(files[part]).hexdigest() for part in EVIDENCE}
+    for part in EVIDENCE:
+        if found[part] != digests[part]:
+            raise Usage(f"{part} {refusal}")
+    return found
 
 
 def holding(chain: list[dict]) -> list[dict]:
@@ -93,7 +126,7 @@ def holding(chain: list[dict]) -> list[dict]:
             the `same` in the plan's tree.
 
     Returns:
-        The tree of each, what of it still holds and what is due. A unit
+        The tree and sha256 of each, what of it still holds and what is due. A unit
         holds only with every record it led to, whichever run that record is
         from.
     """
@@ -101,7 +134,7 @@ def holding(chain: list[dict]) -> list[dict]:
     held = {item["fingerprint"] for kept, _due in records for item in kept}
     units = parted(chain, "units", "coverage_id", lambda unit, same: read(unit) and rests(unit) <= same and results(unit) <= held)
     return [
-        {"tree": run["tree"], "units": own[0], "records": kept[0], "due": {"units": own[1], "records": kept[1]}}
+        {"tree": run["tree"], "sha256": run["sha256"], "units": own[0], "records": kept[0], "due": {"units": own[1], "records": kept[1]}}
         for run, own, kept in zip(chain, units, records, strict=True)
     ]
 

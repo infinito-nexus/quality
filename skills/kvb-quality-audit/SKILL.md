@@ -65,7 +65,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    record, a unit left `blocked` or `deferred` and a unit whose record fell
    are never carried. `audit.py` reads them from `run-<tree>`, whose files
    must still have the sha256 the attestation names; `carried` of the plan
-   lists their ids and, under `due`, those that need a new judgement.
+   lists their ids and, under `due`, those that need a new judgement, and
+   `sources` the sha256 of every earlier run's files. A run replaced after
+   `prepare` is refused: prepare again.
 
    A printed document with a `verdict` key means this request has its
    verdict; start no agent. It is one of two things:
@@ -199,8 +201,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 `tree`, `range`, `upstream` (commit), `profile`, `budget`, `medusa` (the
 `sha256` of `medusa-<tree>.json`, its `seeds`, how many of them are
 `not_covered` files, and the findings the `accepted` ledger waived),
-`carry` (only with `--carry`: the tree it names) and `carried` (how many
-units and records came from the audit of which tree; a `skipped: docs-only`
+`carry` and `sources` (only with `--carry`: the tree it names, and the
+sha256 of the files of every audit it rests on), `carried` (how many units
+and which records came from the audit of which tree; a `skipped: docs-only`
 attestation has none),
 `invocations`, `verdicts` (`confirmed`, `needs_validation`, `rejected`), `severities` (of the
 confirmed ones: `critical` to `informational`), `coverage` (live unit status

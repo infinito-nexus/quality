@@ -185,6 +185,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
             raise Usage(f"{start}..{end} changes no file")
         plan["deleted"] = deleted(root, first, last)
         plan["carried"] = carried(root, folder, plan)
+        plan["sources"] = {run["tree"]: run["sha256"] for run in plan["carried"]}
         report = scanned(root, first, last, lock["medusa"])
         plan["seeds"] = seeds(report, root, first, last, plan["files"])
         plan["medusa"] = bound(report, plan["seeds"])

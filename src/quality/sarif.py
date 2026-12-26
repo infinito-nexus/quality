@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -23,6 +24,7 @@ AUDIT_TOOL = "kvb-quality-audit"
 AUDIT_PREFIX = "run-"
 AUDIT_PROPERTIES = ("verdict", "range", "tree")
 AUDIT_BINDING = "audit-binding.json"
+AUDIT_FINDINGS = "findings.json"
 AUDIT_RULES = {
     "confirmed": "A vulnerability the release audit confirmed",
     "needs_validation": "A suspected vulnerability the release audit has not validated yet",
@@ -163,6 +165,31 @@ def audit_result(item: dict) -> dict:
     }
 
 
+def carried_over(folder: Path, attestation: dict) -> list:
+    """
+    Args:
+        folder: As audit_run() takes it.
+        attestation: Its attestation.
+
+    Returns:
+        The findings the attestation took over from earlier runs beside
+        folder.
+
+    Raises:
+        QualityError: An earlier run no longer holds the findings file the
+            attestation names.
+    """
+    found = []
+    for tree, kept in attestation["carried"].items() if "carried" in attestation else ():
+        source = folder.parent / f"{AUDIT_PREFIX}{tree}" / AUDIT_FINDINGS
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != attestation["sources"][tree][AUDIT_FINDINGS]:
+            message = f"--audit {folder} took over findings from {source}, which changed since"
+            raise QualityError(message)
+        found += [item for item in json.loads(data) if item["fingerprint"] in kept["records"]]
+    return found
+
+
 def audit_run(folder: Path) -> dict:
     """
     Args:
@@ -171,8 +198,8 @@ def audit_run(folder: Path) -> dict:
 
     Returns:
         The run `kvb-quality-audit`: one result per confirmed or unvalidated
-        finding, and the attestation's verdict, range and tree in
-        `properties`. Rejected findings refute a suspicion and stay out.
+        finding, those taken over from earlier runs included, and the
+        attestation's verdict, range and tree in `properties`. Rejected findings refute a suspicion and stay out.
 
     Raises:
         QualityError: The directory is no audit run, a file in it does not
@@ -191,9 +218,10 @@ def audit_run(folder: Path) -> dict:
         if bound["range"] != attestation["range"]:
             message = f"--audit {folder} holds the run of another request than its attestation: {bound['range']}"
             raise QualityError(message)
-        findings = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
+        findings = json.loads((folder / AUDIT_FINDINGS).read_text(encoding="utf-8"))
         if not isinstance(findings, list):
             raise TypeError(findings)
+        findings += carried_over(folder, attestation)
         results = [audit_result(item) for item in findings if item["verdict"] in AUDIT_RULES]
         properties = {key: attestation[key] for key in AUDIT_PROPERTIES}
     except AUDIT_FAILURES as error:
