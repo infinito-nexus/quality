@@ -1,3 +1,4 @@
+import contextlib
 import os
 import resource
 import signal
@@ -7,6 +8,7 @@ import threading
 from dataclasses import dataclass
 
 from quality import QualityError
+from quality.limit.board import BOARD
 
 RUNNING = set()
 STOPPING = threading.Event()
@@ -48,6 +50,24 @@ def stop_all() -> None:
         kill_group(proc)
 
 
+@contextlib.contextmanager
+def tracked(proc: subprocess.Popen, name: str):
+    """
+    Args:
+        proc: A leader of a process group of its own, which stop_all() and
+            the limit of the run end inside the block.
+        name: Its program.
+    """
+    RUNNING.add(proc)
+    try:
+        with BOARD.group(proc.pid, name):
+            if STOPPING.is_set():
+                kill_group(proc)
+            yield
+    finally:
+        RUNNING.discard(proc)
+
+
 def started(argv: list, cwd: str, env: dict, stdin: int, stdout) -> subprocess.Popen:
     """
     Args:
@@ -84,19 +104,15 @@ def finished(proc: subprocess.Popen, name: str, timeout: float, stdin: bytes | N
         ToolTimeout: The process ran past its timeout and was killed.
         Unfinished: The process died from a signal.
     """
-    RUNNING.add(proc)
-    try:
-        if STOPPING.is_set():
-            kill_group(proc)
-        stdout, stderr = proc.communicate(stdin, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        abandon(proc)
-        raise ToolTimeout(f"{name} exceeded its timeout of {timeout} s and was killed") from None
-    except BaseException:
-        abandon(proc)
-        raise
-    finally:
-        RUNNING.discard(proc)
+    with tracked(proc, name):
+        try:
+            stdout, stderr = proc.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            abandon(proc)
+            raise ToolTimeout(f"{name} exceeded its timeout of {timeout} s and was killed") from None
+        except BaseException:
+            abandon(proc)
+            raise
     if proc.returncode < 0:
         raise Unfinished(f"{name} was killed by signal {-proc.returncode}")
     return Completed(proc.returncode, stdout, stderr)

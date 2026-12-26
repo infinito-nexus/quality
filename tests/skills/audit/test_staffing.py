@@ -41,6 +41,29 @@ def test_a_budget_below_a_verifier_per_seed_starts_no_audit(target, profile, fin
     assert len(json.loads(plan.stdout)["seeds"]) == len(findings)
 
 
+def test_findings_on_one_line_share_a_verifier_and_another_line_takes_its_own(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n{SEEDED}\n"})
+    same, other = HIGH | {"rule": "FAKE-TWO"}, HIGH | {"line": 3}
+    needs = {}
+    for name, findings in (("one", [HIGH]), ("same line", [HIGH, same]), ("two lines", [HIGH, same, other])):
+        target.budget = "1"
+        needs[name] = target.prepare("--profile", "standard", findings=findings).stderr.partition("is below the ")[2].partition(" ")[0]
+    assert needs == {"one": "9", "same line": "9", "two lines": "11"}
+
+
+@needs_node
+def test_every_finding_on_one_line_keeps_a_record_of_its_own(target):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    seeds = [HIGH, HIGH | {"rule": "FAKE-TWO"}]
+    records = [record("rejected", seed_print(seed)) for seed in seeds]
+    run = prepared(target, records, ledger(["app.py"]), findings=seeds)
+    assert [target.attest(count, findings=seeds).returncode for count in ("6", "7")] == [2, 1]
+    recorded(run, "quick", records[:1], ledger(["app.py"]))
+    refused = target.attest("7", findings=seeds)
+    assert refused.returncode == 2
+    assert "no findings record for medusa:FAKE-TWO" in refused.stderr
+
+
 def test_a_file_medusa_never_reads_raises_no_budget(target):
     target.commit({"app.py": "print(2)\n", "site.conf.j2": "token {{ token }}\n", "mail.conf.j2": "to {{ to }}\n"})
     target.missed = ["site.conf.j2", "mail.conf.j2"]

@@ -5,7 +5,7 @@ import pytest
 from quality import QualityError
 from quality.architecture import contract
 from quality.bots.agents import switch
-from quality.declared import conventions, defaults, pinfile, ports
+from quality.declared import conventions, defaults, limits, pinfile, ports
 from quality.ignorefile import IGNORE_FILE
 from quality.linearre import LONGEST
 from quality.scanning import SCANNING_FILE
@@ -18,6 +18,7 @@ CLEAN = {
     conventions.PATH: (b"disabled: [convention.a]\n", set, {"convention.a"}),
     defaults.PATH: (b"strict:\n- {paths: ['*.py'], names: [APP_KEY]}\n", lambda found: [found[0].paths.match_file("a.py"), found[0].holds("APP_KEY"), found[0].holds("PORT")], [True, True, False]),
     switch.PATH: (b"open_secrets:\n- {name: token, reason: read by all}\n", lambda found: found.open_secrets, {"TOKEN": "read by all"}),
+    limits.PATH: (b"check_seconds: 1800\n", int, 1800),
     pinfile.PATH: (b"sources:\n- {files: ['*.lock'], image: image}\nwaiver: keep\n", lambda found: (found.waiver.pattern, found.sources[0].files.match_file("a.lock")), ("keep", True)),
     ports.PATH: (b"sources: [meta/services.yml]\n", list, ["meta/services.yml"]),
     LEGAL: (b"vendored: [third]\n", dict, {"vendored": ["third"]}),
@@ -34,6 +35,7 @@ KEYED = {
     conventions.PATH: b"%s\n",
     defaults.PATH: b"strict:\n- %s\n",
     switch.PATH: b"open_secrets:\n- %s\n",
+    limits.PATH: b"%s\n",
     pinfile.PATH: b"sources:\n- %s\n",
     ports.PATH: b"%s\n",
     LEGAL: b"%s\n",
@@ -58,6 +60,7 @@ WORDED = {
     conventions.PATH: b"disabled: [%s]\n",
     defaults.PATH: b"strict:\n- {paths: [%s]}\n",
     switch.PATH: b"open_secrets:\n- {name: %s, reason: x}\n",
+    limits.PATH: b"check_seconds: %s\n",
     pinfile.PATH: b"sources:\n- {files: [a], image: a}\nwaiver: %s\n",
     ports.PATH: b"sources: [%s]\n",
     LEGAL: b"vendored: [%s]\n",

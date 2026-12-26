@@ -1,12 +1,10 @@
-import contextlib
-import re
 from collections import Counter
 from collections.abc import Hashable
 
 import yaml
 
 from quality import QualityError
-from quality.yamltree import height
+from quality.yamltree import DEEPEST, YAML_LOADER, TooLarge, height, oversize
 
 MERGE_TAG = "tag:yaml.org,2002:merge"
 VALUE_TAG = "tag:yaml.org,2002:value"
@@ -15,48 +13,7 @@ MERGED_PAIRS = 1_000_000
 NUMBER_TAGS = ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float")
 BASE_60 = ":"
 BASE_60_CHARACTERS = 1_000
-UNTAKEN = (ValueError, OverflowError)
-YAML_LOADER = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
-DEEPEST = 100
-INDICATORS = re.compile(rb"[\0 ?:-]+")
-
-
-class TooDeep(yaml.YAMLError):
-    pass
-
-
-def too_deep(data) -> bool:
-    """
-    Args:
-        data: YAML text or bytes.
-
-    Returns:
-        Whether it nests more than DEEPEST levels. A bracket opens at
-        most two levels and so does a column of indentation, so most
-        files need no parser; the events of the others are counted,
-        which takes no stack. libyaml refuses some text that PyYAML
-        reads, so the slower reader counts what the fast one refuses.
-    """
-    raw = data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data
-    column = max(map(len, INDICATORS.findall(raw)), default=0)
-    if 2 * (raw.count(b"[") + raw.count(b"{") + column + 1) <= DEEPEST:
-        return False
-    for loader in (YAML_LOADER, yaml.SafeLoader):
-        with contextlib.suppress(yaml.YAMLError):
-            return passes_deepest(data, loader)
-    return False
-
-
-def passes_deepest(data, loader: type) -> bool:
-    level = 0
-    for event in yaml.parse(data, Loader=loader):
-        if isinstance(event, yaml.CollectionStartEvent):
-            level += 1
-            if level > DEEPEST:
-                return True
-        elif isinstance(event, yaml.CollectionEndEvent):
-            level -= 1
-    return False
+UNTAKEN = (ValueError, OverflowError, LookupError, AttributeError, TypeError)
 
 
 def guarded(read, data):
@@ -69,16 +26,17 @@ def guarded(read, data):
         What read returns.
 
     Raises:
-        TooDeep: The text nests more than DEEPEST levels.
+        TooLarge: See oversize().
         yaml.YAMLError: It is no valid YAML or holds a value no reader
             takes, such as an impossible date or escape.
     """
     try:
-        if too_deep(data):
-            raise TooDeep(f"nests more than {DEEPEST} levels")
+        problem = oversize(data)
+        if problem is not None:
+            raise TooLarge(problem)
         return read(data)
     except RecursionError:
-        raise TooDeep("nests deeper than Python follows") from None
+        raise TooLarge("nests deeper than Python follows") from None
     except UNTAKEN as error:
         raise yaml.YAMLError(f"no reader takes it: {type(error).__name__}") from error
 
@@ -96,7 +54,7 @@ def by_either(read, data, loaders: tuple):
         What read returns with the first loader that takes the text.
 
     Raises:
-        TooDeep: See guarded().
+        TooLarge: See guarded().
         yaml.constructor.ConstructorError: A loader takes the text, but no
             document can be built from it; no other one is asked.
         yaml.YAMLError: None takes it.
@@ -125,14 +83,14 @@ def roots_of(data, *loaders: type) -> list:
         The root node of each document.
 
     Raises:
-        TooDeep: The text, or its nodes once each alias stands for what it
-            names, nest more than DEEPEST levels.
+        TooLarge: See oversize(), or the nodes nest more than DEEPEST levels
+            once each alias stands for what it names.
         yaml.YAMLError: See by_either() and height().
     """
     roots = by_either(lambda text, loader: list(yaml.compose_all(text, Loader=loader)), data, loaders)
     anchor = "&" if isinstance(data, str) else b"&"
     if anchor in data and height(roots) > DEEPEST:
-        raise TooDeep(f"aliases nest more than {DEEPEST} levels")
+        raise TooLarge(f"aliases nest more than {DEEPEST} levels")
     return roots
 
 

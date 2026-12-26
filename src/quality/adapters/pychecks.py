@@ -172,6 +172,8 @@ class Analyzer(Expressions):
         self.checks = []
         self.acts = False
         self.cut = False
+        self.height = 0
+        self.open = frozenset()
         self.conds = Conditions(NOTHING)
         self.root = None
         self.listed = None

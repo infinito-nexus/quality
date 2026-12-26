@@ -1,6 +1,5 @@
 import codecs
 import contextlib
-import itertools
 import re
 
 import yaml
@@ -17,7 +16,7 @@ from quality.uniqueyaml import (
     by_either,
     merge_sources,
 )
-from quality.yamltree import below, upwards
+from quality.yamltree import DEEPEST, TOO_DEEP, TooLarge, below, upwards
 
 FILE_BYTES = 524_288
 FILE_VALUES = 2_000
@@ -26,6 +25,8 @@ MAP_ENTRIES = 512
 KEY_CHARACTERS = 1_024
 DIRECTIVES = 10
 DIRECTIVE = re.compile("(?:^\ufeff?|[\r\n\x85\u2028\u2029])%")
+OPENING = (yaml.FlowSequenceStartToken, yaml.FlowMappingStartToken)
+CLOSING = (yaml.FlowSequenceEndToken, yaml.FlowMappingEndToken)
 SCALAR_TAGS = (*NUMBER_TAGS, *(f"tag:yaml.org,2002:{kind}" for kind in ("null", "bool", "binary", "timestamp", "str")))
 HALVES = re.compile("[\ud800-\udfff]")
 UNWRITABLE = r'a text holds a NUL character ("\0") or half of an escaped character such as "\ud83d"'
@@ -104,13 +105,24 @@ def overdirected(data: bytes) -> bool:
         Whether libyaml meets more than DIRECTIVES of them in it. Only a file
         with more lines that start with `%` is scanned for them, since a
         text may hold such lines too.
+
+    Raises:
+        TooLarge: The brackets before the last of them nest more than
+            DEEPEST levels, where libyaml's scan slows down with each.
     """
     marked = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
-    if len(DIRECTIVE.findall(data.decode("utf-16" if marked else "utf-8", "replace"))) > DIRECTIVES:
-        with contextlib.suppress(yaml.YAMLError, *UNTAKEN):
-            tokens = (token for token in yaml.scan(data, Loader=YAML_LOADER) if isinstance(token, yaml.DirectiveToken))
-            return next(itertools.islice(tokens, DIRECTIVES, None), None) is not None
-    return False
+    if len(DIRECTIVE.findall(data.decode("utf-16" if marked else "utf-8", "replace"))) <= DIRECTIVES:
+        return False
+    found = level = 0
+    with contextlib.suppress(yaml.YAMLError, *UNTAKEN):
+        for token in yaml.scan(data, Loader=YAML_LOADER):
+            found += isinstance(token, yaml.DirectiveToken)
+            level = max(level + isinstance(token, OPENING) - isinstance(token, CLOSING), 0)
+            if found > DIRECTIVES or level > DEEPEST:
+                break
+    if level > DEEPEST:
+        raise TooLarge(TOO_DEEP)
+    return found > DIRECTIVES
 
 
 def surplus(data: bytes, most: int) -> Unfit | None:

@@ -17,7 +17,7 @@ from quality.online.links import Place
 from quality.online.network import Call, Reply, Unanswered
 from quality.online.paging import next_query
 from quality.ruledata import require
-from quality.version.pinrules import IMAGE_ORIGINS, built_images
+from quality.version.pinrules import IMAGE_ORIGINS, built_images, pulled
 
 HUB = "registry-1.docker.io"
 HUB_NAMES = frozenset({"docker.io", "index.docker.io", HUB})
@@ -98,7 +98,7 @@ def pinned_images(item, snapshot) -> list:
         image = image_of(pin) if pin.origin in IMAGE_ORIGINS and pin.version not in local_tags else None
         if pin.origin == COMPOSE and pin.path not in built:
             built[pin.path] = built_images(snapshot.data(pin.path))
-        if image is not None and not (pin.origin == COMPOSE and pin.name in built[pin.path]):
+        if image is not None and not (pin.origin == COMPOSE and pulled(pin.name, pin.version, pin.digest) in built[pin.path]):
             found.append((pin, image))
     return found
 

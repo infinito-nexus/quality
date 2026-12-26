@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields, replace
 from urllib.parse import urljoin
 
+from quality.limit.board import BOARD
 from quality.online.network import (
     Call,
     Network,
@@ -26,6 +27,7 @@ REFUSED = 400
 HEAD = "HEAD"
 GET = "GET"
 CREDENTIAL = "Authorization"
+CLOSING_SECONDS = 30
 
 
 class Cut(Unanswered):
@@ -67,13 +69,15 @@ class Client:
     """
     Args:
         network: The network the requests go through.
-        bounds: The bounds of this run; its time starts now.
+        bounds: The bounds of this run; its time starts now. It ends
+            CLOSING_SECONDS before the limit of the whole check, so the
+            findings are still printed.
     """
 
     def __init__(self, network: Network, bounds: Bounds):
         self.network = network
         self.bounds = bounds
-        self.deadline = time.monotonic() + bounds.seconds
+        self.deadline = time.monotonic() + min(bounds.seconds, BOARD.left() - CLOSING_SECONDS)
         self.left = bounds.requests
         self.lock = threading.Lock()
         self.gates = {}
@@ -170,11 +174,14 @@ class Client:
 
         Returns:
             True when one of them answers, so the machine has a network and
-            a name the DNS does not know is missing for everybody.
+            a name the DNS does not know is missing for everybody. Also True
+            when a bound of the run is reached, which every target then names.
         """
         for url in canaries:
             try:
                 self.follow(Call(HEAD, url, {}, 0))
+            except Cut:
+                return True
             except Unanswered:
                 continue
             return True

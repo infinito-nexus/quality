@@ -75,6 +75,18 @@ def test_an_environment_the_whole_workflow_shares_is_not_gated(tmp_path):
     assert lines(tmp_path / "all", f"{ON_TARGET}jobs:\n{GATE}{gated}{free}env: *head\n") == [7]
 
 
+def test_every_use_of_the_fork_is_named_once_per_line(tmp_path):
+    used = f"  first:\n    env: {{A: '{HEAD}', B: '{HEAD}'}}\n  build:\n{STEPS}"
+    assert lines(tmp_path, f"{ON_TARGET}jobs:\n{used}") == [4, 8]
+
+
+def test_a_trigger_below_the_jobs_counts_too(tmp_path):
+    jobs = f"jobs:\n{GATE}  build:\n{STEPS}"
+    assert lines(tmp_path / "open", f"{jobs}{ON_TARGET}") == [7]
+    assert lines(tmp_path / "gated", f"{jobs.replace('build:', 'build:' + chr(10) + '    needs: fork-trust-gate')}{ON_TARGET}") == []
+    assert lines(tmp_path / "other", f"{jobs}on: pull_request\n") == []
+
+
 def test_a_workflow_in_another_encoding_is_judged(tmp_path):
     text = f"{ON_TARGET}jobs:\n  build:\n{STEPS}"
     snapshot = snapshot_of(tmp_path, {WORKFLOW: text})

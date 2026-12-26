@@ -4,6 +4,8 @@ import signal
 import sys
 
 from quality import QualityError, __version__, printable, process
+from quality.limit.answer import Answer, complaint
+from quality.report import EXIT_ERROR, Outcome, exit_code, render_json, render_text
 
 IMAGE_REPORT = "report"
 TERMINATING = (signal.SIGTERM, signal.SIGHUP)
@@ -27,6 +29,22 @@ def thread_count(text: str) -> int:
     return int(text)
 
 
+def whole_seconds(text: str) -> int:
+    """
+    Args:
+        text: The --check-seconds value.
+
+    Returns:
+        That many seconds, at least 1.
+
+    Raises:
+        argparse.ArgumentTypeError: The value is no such whole number.
+    """
+    if not (text.isascii() and text.isdigit()) or not text.strip("0"):
+        raise argparse.ArgumentTypeError("must be a whole number of seconds from 1")
+    return int(text)
+
+
 def add_database_options(command: argparse.ArgumentParser) -> None:
     """
     Args:
@@ -36,10 +54,11 @@ def add_database_options(command: argparse.ArgumentParser) -> None:
     command.add_argument("--no-db-update", action="store_true")
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="quality", allow_abbrev=False)
-    parser.add_argument("--version", action="version", version=f"quality {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
+def add_check(commands) -> None:
+    """
+    Args:
+        commands: The subparsers of the program.
+    """
     check = commands.add_parser("check", allow_abbrev=False)
     mode = check.add_mutually_exclusive_group(required=True)
     mode.add_argument("--staged", action="store_true")
@@ -50,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--rules", metavar="DIR")
     add_database_options(check)
     check.add_argument("--threads", metavar="N", type=thread_count)
+    check.add_argument("--check-seconds", metavar="N", type=whole_seconds)
     check.add_argument("--rule", metavar="ID", action="append")
     check.add_argument("--sarif", metavar="FILE")
     check.add_argument("--waivers-from", metavar="REF")
@@ -57,6 +77,13 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--github", action="store_true")
     check.add_argument("--repo", metavar="OWNER/NAME")
     check.add_argument("--online", action="store_true")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="quality", allow_abbrev=False)
+    parser.add_argument("--version", action="version", version=f"quality {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True)
+    add_check(commands)
     export = commands.add_parser("export", allow_abbrev=False)
     export.add_argument("tool", metavar="NAME")
     export.add_argument("--write", action="store_true")
@@ -127,12 +154,49 @@ def execute_bots(args: argparse.Namespace) -> int:
 
 
 def execute_check(args: argparse.Namespace) -> int:
-    from quality.modes import Options, check
-    from quality.online.outcome import online_outcome, prepared
-    from quality.report import exit_code, render_json, render_text
+    from quality.limit.guard import guarded
 
     mode = selected_mode(args)
     refuse_sarif_options(args, mode)
+    answer = guarded(lambda: answered(args, mode), args.check_seconds, args.as_json)
+    if answer.sarif is not None:
+        from quality.sarif import save
+
+        save(answer.sarif, args.sarif)
+    if answer.text is not None:
+        print(answer.text)
+    if answer.error is not None:
+        print(answer.error, file=sys.stderr)
+    return answer.code
+
+
+def answered(args: argparse.Namespace, mode: str) -> Answer:
+    """
+    Args:
+        args: The check command line.
+        mode: Its selected mode.
+
+    Returns:
+        What the check has to say, printed and written by the caller once the
+        run can no longer reach its limit.
+    """
+    try:
+        outcome = checked(args, mode)
+        sarif = None
+        if args.sarif is not None:
+            from quality.sarif import upload
+
+            sarif = upload(outcome, args.audit, args.rules)
+        return Answer(exit_code(outcome), render_json(outcome) if args.as_json else render_text(outcome), None, sarif)
+    except Exception as error:
+        return Answer(EXIT_ERROR, None, complaint(error), None)
+
+
+def checked(args: argparse.Namespace, mode: str) -> Outcome:
+    from quality.modes import check
+    from quality.online.outcome import online_outcome, prepared
+    from quality.options import Options
+
     cwd = os.getcwd()
     connection = None
     on_github = False
@@ -149,13 +213,7 @@ def execute_check(args: argparse.Namespace) -> int:
         from quality.bots.online import online_outcome as bot_outcome
 
         outcome = bot_outcome(outcome, connection, args.rules, args.rule, on_github)
-    outcome = online_outcome(outcome, requests)
-    if args.sarif is not None:
-        from quality.sarif import save
-
-        save(outcome, args.sarif, args.audit, args.rules)
-    print(render_json(outcome) if args.as_json else render_text(outcome))
-    return exit_code(outcome)
+    return online_outcome(outcome, requests)
 
 
 def refuse_sarif_options(args: argparse.Namespace, mode: str) -> None:
@@ -198,7 +256,8 @@ def execute_coverage(args: argparse.Namespace) -> int:
     import json
 
     from quality.agent.scratch import Scratch
-    from quality.modes import ALL_TIERS, COVERAGE, Options, open_session
+    from quality.modes import ALL_TIERS, COVERAGE, open_session
+    from quality.options import Options
 
     with Scratch("quality-", None) as scratch:
         session = open_session(Options(COVERAGE, None, args.rules, None, False, os.getcwd(), None, None, False), scratch)
@@ -284,8 +343,6 @@ def run_main(argv: list | None) -> int:
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         return execute(args)
-    except QualityError as error:
-        print(f"quality: error: {printable(str(error))}", file=sys.stderr)
     except Exception as error:
-        print(f"quality: internal error: {type(error).__name__}", file=sys.stderr)
-    return 2
+        print(complaint(error), file=sys.stderr)
+    return EXIT_ERROR

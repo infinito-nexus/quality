@@ -16,6 +16,7 @@ VERDICTS = ("confirmed", "needs_validation", "rejected")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 BLOCKING = frozenset({"critical", "high"})
 UNFINISHED = frozenset({"planned", "in_progress"})
+UNREAD = frozenset({"not_applicable", "out_of_scope"})
 BOUND = ("tree", "range", "upstream", "profile", "budget")
 MARKER = "audit-binding.json"
 FINDINGS = "findings.json"
@@ -35,15 +36,18 @@ INPUT_BYTES = 5 * 1024 * 1024
 class Run(NamedTuple):
     """
     Attributes:
-        findings: The validated findings.
-        ledger: The validated coverage ledger.
-        judgement: The verdict and severity counts, the ledger's unit
-            statuses and the sha256 of every EVIDENCE file as read.
+        findings: The validated findings and those carried over.
+        own: The validated findings this run wrote itself.
+        ledger: The validated coverage ledger this run wrote itself.
+        judgement: The verdict and severity counts, the unit statuses, the
+            sha256 of every EVIDENCE file as read and, for a run that
+            carries, how many units and records came from which tree.
         blocked: Whether the audit blocks the release.
         rooted: The agents that own a directory of the run.
     """
 
     findings: list
+    own: list
     ledger: list
     judgement: dict
     blocked: bool
@@ -55,7 +59,17 @@ def listed(names: list) -> str:
 
 
 def binding(plan: dict) -> dict:
-    return {key: plan[key] for key in BOUND}
+    """
+    Returns:
+        What binds a run to the request of the plan. The tree it carries
+        from joins only when there is one, so the runs of an audit that
+        carries nothing keep the binding they had.
+    """
+    return {key: plan[key] for key in BOUND} | carrying(plan)
+
+
+def carrying(plan: dict) -> dict:
+    return {} if plan["carry"] is None else {"carry": plan["carry"]}
 
 
 def run_dir(folder: Path, plan: dict) -> Path:
@@ -151,8 +165,9 @@ def validated(run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, lis
 
     Returns:
         The findings and the coverage ledger, once both upstream validators
-        pass on exactly the bytes parsed here, the ledger reviewed every
-        changed file and keeps the profile's waves: the validators accept an
+        pass on exactly the bytes parsed here, the ledger and the units
+        carried over reviewed every changed file, the ledger has a unit of
+        its own and keeps the profile's waves: the validators accept an
         empty ledger, which would attest an audit that read nothing.
     """
     node = shutil.which("node")
@@ -166,12 +181,70 @@ def validated(run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, lis
             if result.returncode != 0:
                 raise Usage(f"{validator} refused {run / name}: {result.stderr.strip()[:REASON_CHARS]}")
     ledger = json.loads(files[LEDGER])
-    reviewed = {path for unit in ledger for path in unit["reviewed_paths"]}
+    covering(plan, ledger)
+    waves(ledger, plan["profile"])
+    return json.loads(files[FINDINGS]), ledger
+
+
+def covering(plan: dict, ledger: list) -> None:
+    """
+    Args:
+        plan: The derived plan.
+        ledger: The coverage ledger this run wrote itself.
+
+    Raises:
+        Usage when neither it nor a unit carried over reviewed a changed
+        file, or when it holds no unit that read one.
+    """
+    reviewed = {path for unit in [*ledger, *inherited(plan, "units", "coverage_id", ledger)] for path in unit["reviewed_paths"]}
     unread = [name for name in plan["files"] if name not in reviewed]
     if unread:
         raise Usage(f"the coverage ledger reviewed none of {listed(unread)}")
-    waves(ledger, plan["profile"])
-    return json.loads(files[FINDINGS]), ledger
+    if not any(unit["reviewed_paths"] for unit in ledger):
+        raise Usage("the coverage ledger holds no unit that read a file, and an audit never rests on carried ones alone")
+
+
+def inherited(plan: dict, kind: str, key: str, own: list) -> list:
+    """
+    Args:
+        plan: The derived plan.
+        kind: `units` or `records`.
+        key: The field that identifies one.
+        own: What this run wrote itself of that kind.
+
+    Returns:
+        What the earlier runs hand over and this run did not judge anew.
+    """
+    judged_here = {entry[key] for entry in own}
+    return [entry for run in plan["carried"] for entry in run[kind] if entry[key] not in judged_here]
+
+
+def due(plan: dict, kind: str) -> set[str]:
+    return {name for run in plan["carried"] for name in run["due"][kind]}
+
+
+def origins(plan: dict, own: list, ledger: list) -> dict:
+    """
+    Args:
+        plan: The derived plan.
+        own: The findings this run wrote itself.
+        ledger: The coverage ledger this run wrote itself.
+
+    Returns:
+        For a run that carries, how many units and records came from the
+        audit of which tree; nothing for any other.
+    """
+    if plan["carry"] is None:
+        return {}
+    units, records = {unit["coverage_id"] for unit in ledger}, {item["fingerprint"] for item in own}
+    counts = {
+        run["tree"]: {
+            "units": sum(unit["coverage_id"] not in units for unit in run["units"]),
+            "records": sum(item["fingerprint"] not in records for item in run["records"]),
+        }
+        for run in plan["carried"]
+    }
+    return {"carried": counts}
 
 
 def waves(ledger: list, profile: str) -> None:
@@ -206,27 +279,48 @@ def states(ledger: list) -> list:
     return [*ledger, *(attempt for unit in ledger for attempt in unit["attempts"])]
 
 
-def finished(plan: dict, findings: list, ledger: list) -> None:
+def finished(plan: dict, own: list, records: list, ledger: list) -> None:
     """
     Args:
         plan: The derived plan holding the MEDUSA seeds.
-        findings: The validated findings.
-        ledger: The validated coverage ledger.
+        own: The validated findings this run wrote itself.
+        records: The findings carried over.
+        ledger: The validated coverage ledger this run wrote itself.
 
     Raises:
-        Usage when a seed or a candidate of a unit or of an archived attempt
-        has no findings record, or a unit is still planned or in progress:
-        an audit that stopped early must not attest from the records it
-        happened to write.
+        Usage when a seed has no findings record, a candidate of a unit or of
+        an archived attempt has none of this run, or a unit is still planned
+        or in progress: an audit that stopped early must not attest from the
+        records it happened to write, nor from those of another one.
     """
-    recorded = {item["fingerprint"] for item in findings}
-    owed = {seed["fingerprint"] for seed in plan["seeds"]} | {name for state in states(ledger) for name in state["result_fingerprints"]}
-    missing = sorted(owed - recorded)
+    judged_here = {item["fingerprint"] for item in own}
+    seeded = {seed["fingerprint"] for seed in plan["seeds"]} - {item["fingerprint"] for item in records}
+    found = {name for state in states(ledger) for name in state["result_fingerprints"]}
+    missing = sorted((seeded | found) - judged_here)
     if missing:
         raise Usage(f"the audit is unfinished: no findings record for {listed(missing)}")
     open_units = sorted(unit["coverage_id"] for unit in ledger if unit["status"] in UNFINISHED)
     if open_units:
         raise Usage(f"the audit is unfinished: units still open: {listed(open_units)}")
+
+
+def renewed(plan: dict, own: list, ledger: list) -> None:
+    """
+    Args:
+        plan: The derived plan.
+        own: The validated findings this run wrote itself.
+        ledger: The validated coverage ledger this run wrote itself.
+
+    Raises:
+        Usage when a record or unit an earlier audit left due has no new one
+        of the same id here, or a unit that only says nobody has to read it:
+        what fell or stayed open never just vanishes.
+    """
+    records = due(plan, "records") - {item["fingerprint"] for item in own}
+    units = due(plan, "units") - {unit["coverage_id"] for unit in ledger if unit["status"] not in UNREAD}
+    if records or units:
+        again = listed([*sorted(records), *sorted(units)])
+        raise Usage(f"the audit is unfinished: no new judgement of what the audit it carries from left open or a change undid: {again}")
 
 
 def counted(findings: list) -> tuple[dict, dict]:
@@ -306,11 +400,15 @@ def judged(plan: dict, folder: Path) -> Run:
         marker = None
     if marker != binding(plan):
         raise Usage(f"{run} holds no binding of {plan['range']} at tree {plan['tree']}: only the run prepare started for this request attests")
-    findings, ledger = validated(run, files, plan)
-    finished(plan, findings, ledger)
+    own, ledger = validated(run, files, plan)
+    units, records = inherited(plan, "units", "coverage_id", ledger), inherited(plan, "records", "fingerprint", own)
+    findings = [*own, *records]
+    finished(plan, own, records, ledger)
+    renewed(plan, own, ledger)
     completed(plan, files[METADATA])
     verdicts, severities = counted(findings)
     blocked = verdicts["needs_validation"] or any(severities[name] for name in BLOCKING) or any(state["status"] == "blocked" for state in states(ledger))
-    coverage = dict(sorted(Counter(unit["status"] for unit in ledger).items()))
+    coverage = dict(sorted(Counter(unit["status"] for unit in [*ledger, *units]).items()))
     digests = {name: hashlib.sha256(files[name]).hexdigest() for name in EVIDENCE}
-    return Run(findings, ledger, {"verdicts": verdicts, "severities": severities, "coverage": coverage, "sha256": digests}, bool(blocked), roots(run))
+    judgement = {"verdicts": verdicts, "severities": severities, "coverage": coverage, "sha256": digests} | origins(plan, own, ledger)
+    return Run(findings, own, ledger, judgement, bool(blocked), roots(run))

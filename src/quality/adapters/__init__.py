@@ -46,6 +46,7 @@ from quality.architecture import depcruise, importlinter
 from quality.declared import ownruff
 from quality.declared.conventions import switched
 from quality.gate import code_hit
+from quality.limit.board import BOARD
 from quality.process import ToolTimeout, Unfinished, run
 from quality.ruledata import BUILTIN, RuleData, gitignore_spec, require
 
@@ -372,7 +373,8 @@ class Collector:
                 names that file.
         """
         try:
-            return self.staged(tool, binary, command, snapshot)
+            with BOARD.tool(tool, len(command.files)):
+                return self.staged(tool, binary, command, snapshot)
         except Unfinished as error:
             if hasattr(REGISTRY[tool], "overdue"):
                 return REGISTRY[tool].overdue(command, snapshot, error)

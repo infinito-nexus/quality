@@ -8,6 +8,7 @@ import yaml
 from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
+from quality.adapters.builtfiles import built_groups, reads_built, within
 from quality.declared import content
 from quality.directives import Directives
 from quality.gate import code_hit
@@ -327,6 +328,24 @@ def broken(snapshot, path: str, above: dict, row: int) -> bool:
     return snapshot.next_blank(path, above["range"]["end"]["line"] + 1) < row - 1
 
 
+def over_built(match: dict, snapshot, path: str) -> bool:
+    """
+    Args:
+        match: A JavaScript or TypeScript test that only looks for a text.
+        snapshot: Snapshot holding the file.
+        path: The file.
+
+    Returns:
+        True where the test reads what its build made: reads_built(), or a
+        hook of its group builds. The groups of a file are found once.
+    """
+    if path not in snapshot.built_cache:
+        snapshot.built_cache[path] = built_groups(prepared(snapshot.data(path)).decode("latin-1"))
+    if within(snapshot.built_cache[path], match["range"]["byteOffset"]["start"]):
+        return True
+    return reads_built(match["text"], path, snapshot)
+
+
 def stands(match: dict, directives: Directives, snapshot, path: str, row: int) -> bool:
     """
     Args:
@@ -339,10 +358,14 @@ def stands(match: dict, directives: Directives, snapshot, path: str, row: int) -
     Returns:
         False where the rule's `unless` pattern matches the whole matched
         text, where the comment is a directive at the only place its tool
-        reads it, or where a bound `$ABOVE` still carries the match.
+        reads it, where a rule that sets `unless_built` matched a test that
+        reads a file its build made, or where a bound `$ABOVE` still carries
+        the match.
     """
     metadata = match.get("metadata", {})
     if "unless" in metadata and re.fullmatch(metadata["unless"], match["text"]):
+        return False
+    if metadata.get("unless_built") and over_built(match, snapshot, path):
         return False
     start = match["range"]["start"]
     if metadata.get("positional") and directives.placed(match["text"], (start["line"], start["column"]), snapshot, path):

@@ -248,6 +248,7 @@ def test_the_note_gives_no_more_than_github_lets_a_job_write(tmp_path):
     message = found(tmp_path / "why", {CALLER: written(local("called"), None, WRITE), CALLED: written("", None, "read-all")}, [CALLER])[0].message
     assert "discussions: read, id-token: read (only write covers it), issues: read," in message
     assert "id-token" not in shown(tmp_path / "unasked", "read-all", {"packages": "write"})
+    assert set(shown(tmp_path / "none", "read-all", {"checks": "write", "id-token": "none"})) & {"checks", "id-token"} == {"checks"}
     assert shown(tmp_path / "short", READ, "read-all") == "read-all"
     assert shown(tmp_path / "two", READ, {"packages": "read"}) == {"contents": "read", "packages": "read"}
 

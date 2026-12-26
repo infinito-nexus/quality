@@ -61,7 +61,7 @@ def base_side_entries(repo, data: RuleData, base: str) -> list:
         no readable file.
     """
     try:
-        blob = repo.ignore_blob(base, data.limit("blob_max_bytes"))
+        blob = repo.blob_at(base, IGNORE_FILE, data.limit("blob_max_bytes"))
         return parse_ignore(blob, data)
     except QualityError:
         return []

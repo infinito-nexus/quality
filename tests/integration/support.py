@@ -1,8 +1,10 @@
 import atexit
+import contextlib
 import functools
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,9 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 RULES = ROOT / "rules"
 RESERVED = ("tools.yml", "limits.yml", "kinds.yml", "comments.yml", "bots.yml")
-TEST_CACHE = Path(tempfile.gettempdir()) / "quality-test-cache"
-TEST_DB = TEST_CACHE / "quality" / "db"
-NO_BUNDLE_CACHE = Path(tempfile.gettempdir()) / "quality-test-no-bundle"
 TOOL_THREADS = 1
 DEEP_TOOLS = ("jscpd", "osv-scanner", "scancode", "semgrep", "trivy")
 VULNERABLE_PIN = "requests==2.19.0\n"
@@ -39,6 +38,33 @@ LAUNCHER = (
     "from quality.cli import main\n"
     "sys.exit(main(sys.argv[1:]))\n"
 )
+
+
+def own_folder(path: Path) -> Path:
+    """
+    Args:
+        path: Folder in a directory every user of the host may write.
+
+    Returns:
+        The folder, made for this user alone where it is missing.
+
+    Raises:
+        RuntimeError: Something else stands there: a link, a folder of
+            another user or one that others may open.
+    """
+    with contextlib.suppress(FileExistsError):
+        path.mkdir(mode=stat.S_IRWXU)
+    found = path.lstat()
+    mode = stat.S_IMODE(found.st_mode) & ~stat.S_ISGID
+    if (stat.S_IFMT(found.st_mode), mode, found.st_uid) != (stat.S_IFDIR, stat.S_IRWXU, os.getuid()):
+        raise RuntimeError(f"{path} is no folder of this user alone: remove it or set TMPDIR to another directory")
+    return path
+
+
+OWN_FOLDER = own_folder(Path(tempfile.gettempdir()) / f"quality-test-{os.getuid()}")
+TEST_CACHE = OWN_FOLDER / "cache"
+TEST_DB = TEST_CACHE / "quality" / "db"
+NO_BUNDLE_CACHE = OWN_FOLDER / "no-bundle"
 
 
 def git_env() -> dict:

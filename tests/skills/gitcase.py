@@ -57,6 +57,28 @@ def rename_in_index(repo: Path, held: bytes, other: bytes) -> None:
     index.write_bytes(body + hashlib.sha1(body).digest())
 
 
+def left_out(repo: Path, name: str, mark: Path) -> str:
+    """
+    Args:
+        repo: A git repository.
+        name: A path its index holds and no commit does.
+        mark: The file the repository's remote creates once git asks it.
+
+    Returns:
+        The id of the blob of name, missing now as in a partial clone, with
+        the file itself.
+    """
+    found = subprocess.run(["git", "rev-parse", f":{name}"], cwd=repo, capture_output=True, text=True, check=True)
+    blob = found.stdout.strip()
+    for path in (repo / ".git/objects" / blob[:2] / blob[2:], repo / name):
+        path.unlink()
+    remote = {"url": str(repo), "promisor": "true", "uploadpack": f"touch '{mark}'; false"}
+    settings = {"core.repositoryformatversion": "1", "extensions.partialClone": "origin"} | {f"remote.origin.{key}": value for key, value in remote.items()}
+    for key, value in settings.items():
+        subprocess.run(["git", "config", key, value], cwd=repo, check=True)
+    return blob
+
+
 class GitCase:
     """
     Attributes:

@@ -1,4 +1,6 @@
-from rundir import VERDICTS, states
+from collections import defaultdict
+
+from rundir import VERDICTS, due, states
 from scope import UNSCANNED, Usage
 
 RECON = 4
@@ -16,18 +18,54 @@ def funded(plan: dict) -> None:
     Raises:
         Usage when the budget is below the calls upstream reserves and
         HUNTERS beside them: the RECON calls, the profile's CRITICS and its
-        VERIFIERS for every MEDUSA finding, at least one. A smaller budget
-        forces one verifier to judge several candidates or reads nothing. A
-        file MEDUSA never reads claims no hole and takes no verifier.
+        VERIFIERS for every line with MEDUSA findings and every other record
+        due a new judgement, at least one. A smaller budget forces one
+        verifier to judge the candidates of several lines or reads nothing.
+        A file MEDUSA never reads claims no hole and takes no verifier, and
+        neither does a finding whose record an earlier audit hands over.
     """
-    claims = sum(seed["rule"] != UNSCANNED for seed in plan["seeds"])
+    settled = {item["fingerprint"] for run in plan["carried"] for item in run["records"]}
+    lines = {spot(seed) for seed in plan["seeds"] if seed["rule"] != UNSCANNED and seed["fingerprint"] not in settled}
+    claims = len(lines) + len(due(plan, "records") - {seed["fingerprint"] for seed in plan["seeds"]})
     each = VERIFIERS[plan["profile"]]
     needed = RECON + HUNTERS + CRITICS[plan["profile"]] + max(SINGLE_PASS, each * claims)
     if plan["budget"] < needed:
         raise Usage(
-            f"--budget {plan['budget']} is below the {needed} agent invocations a {plan['profile']} audit of {claims} MEDUSA findings reserves:"
-            f" {RECON} reconnaissance, {HUNTERS} hunter, {CRITICS[plan['profile']]} critic, {each} verifier per finding"
+            f"--budget {plan['budget']} is below the {needed} agent invocations a {plan['profile']} audit of {claims} lines with MEDUSA findings or records due again reserves:"
+            f" {RECON} reconnaissance, {HUNTERS} hunter, {CRITICS[plan['profile']]} critic, {each} verifier for each"
         )
+
+
+def spot(seed: dict) -> tuple:
+    """
+    Returns:
+        What one verifier judges in one go: the line of the seed, or the
+        seed alone when it names no line.
+    """
+    return (seed["path"], seed["line"]) if seed["line"] is not None else (seed["fingerprint"],)
+
+
+def verifying(plan: dict, findings: list) -> int:
+    """
+    Args:
+        plan: The derived plan.
+        findings: The findings the run wrote itself.
+
+    Returns:
+        The verifiers they take: one per record, a second one for a
+        confirmed record of every profile but quick, and the records of
+        MEDUSA findings on one line share theirs. Only the record of a file
+        MEDUSA never reads needs none, unless it confirms a hole.
+    """
+    seeds = {seed["fingerprint"]: seed for seed in plan["seeds"]}
+    unread = {name for name, seed in seeds.items() if seed["rule"] == UNSCANNED}
+    passes = dict.fromkeys(VERDICTS, SINGLE_PASS) | {"confirmed": VERIFIERS[plan["profile"]]}
+    lines = defaultdict(list)
+    for item in findings:
+        name = item["fingerprint"]
+        if item["verdict"] == "confirmed" or name not in unread:
+            lines[spot(seeds[name]) if name in seeds else (name,)].append(passes[item["verdict"]])
+    return sum(map(max, lines.values()))
 
 
 def agents(ledger: list) -> set[str]:
@@ -45,27 +83,23 @@ def staffed(plan: dict, invocations: int, findings: list, ledger: list, rooted: 
     Args:
         plan: The derived plan.
         invocations: The agent invocations the run claims.
-        findings: The validated findings.
-        ledger: The validated coverage ledger.
+        findings: The findings the run wrote itself.
+        ledger: The coverage ledger the run wrote itself.
         rooted: The agents that own a directory of the run.
 
     Raises:
         Usage when the run claims more agent invocations than the budget,
         fewer than the agents its ledger and its directories name, or fewer
         than its records take: the RECON calls, the owners of its units and
-        archived attempts as hunters, the profile's CRITICS and a
-        fresh verifier per record, a second one for a confirmed record of
-        every profile but quick. Only the record of a file MEDUSA never
-        reads needs none, unless it confirms a hole.
+        archived attempts as hunters, the profile's CRITICS and the
+        verifiers verifying() counts.
     """
     if invocations > plan["budget"]:
         raise Usage(f"{invocations} agent invocations exceed the budget of {plan['budget']}")
     named = rooted | agents(ledger)
     if invocations < len(named):
         raise Usage(f"{invocations} agent invocations are fewer than the {len(named)} agents the run names")
-    unread = {seed["fingerprint"] for seed in plan["seeds"] if seed["rule"] == UNSCANNED}
-    passes = dict.fromkeys(VERDICTS, SINGLE_PASS) | {"confirmed": VERIFIERS[plan["profile"]]}
-    verifiers = sum(passes[item["verdict"]] for item in findings if item["verdict"] == "confirmed" or item["fingerprint"] not in unread)
+    verifiers = verifying(plan, findings)
     hunters = len({state["agent_id"] for state in states(ledger)} - {None})
     needed = RECON + hunters + CRITICS[plan["profile"]] + verifiers
     if invocations < needed:
