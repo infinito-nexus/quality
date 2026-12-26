@@ -214,12 +214,16 @@ def audit_finding(verdict: str, severity: str, fingerprint: str) -> dict:
     }
 
 
-def audit_folder(tmp_path: Path, findings: list) -> Path:
+def digests(folder: Path) -> dict[str, str]:
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in folder.iterdir()}
+
+
+def audit_folder(tmp_path: Path, findings: list | dict) -> Path:
     folder = tmp_path / f"run-{TREE}"
     folder.mkdir()
     (folder / "findings.json").write_text(json.dumps(findings), encoding="utf-8")
     (folder / "audit-binding.json").write_text(json.dumps({"range": "v1.2.0..HEAD"}), encoding="utf-8")
-    attestation = {"tree": TREE, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
+    attestation = {"tree": TREE, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick", "sha256": digests(folder)}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     return folder
 
@@ -265,7 +269,8 @@ def carrying_folder(tmp_path: Path) -> tuple[Path, Path]:
     earlier.parent.mkdir()
     earlier.write_text(json.dumps([audit_finding("confirmed", "high", "a:2"), audit_finding("confirmed", "high", "a:1")]), encoding="utf-8")
     stored = tmp_path / f"attestation-{TREE}.json"
-    sources = {"0a1b": {"findings.json": hashlib.sha256(earlier.read_bytes()).hexdigest()}}
+    earlier.with_name("coverage-ledger.json").write_text("[]", encoding="utf-8")
+    sources = {"0a1b": digests(earlier.parent)}
     taken = {"carried": {"0a1b": {"units": 1, "records": ["a:2"]}}, "sources": sources}
     stored.write_text(json.dumps(json.loads(stored.read_text(encoding="utf-8")) | taken), encoding="utf-8")
     return folder, earlier
@@ -277,13 +282,22 @@ def test_a_finding_taken_over_from_an_earlier_run_is_exported_too(tmp_path):
     assert [(item["partialFingerprints"]["auditFingerprint"], item["level"]) for item in results] == [("a:1", "note"), ("a:2", "error")]
 
 
-def test_an_earlier_run_that_changed_or_is_gone_stops_the_export(tmp_path):
+@pytest.mark.parametrize("part", ["findings.json", "coverage-ledger.json"])
+def test_an_earlier_run_that_changed_or_is_gone_stops_the_export(tmp_path, part):
     folder, earlier = carrying_folder(tmp_path)
-    earlier.write_text("[]", encoding="utf-8")
-    with pytest.raises(QualityError, match="which changed since"):
+    changed = earlier.with_name(part)
+    changed.write_text("[ ]", encoding="utf-8")
+    with pytest.raises(QualityError, match="run-0a1b changed since"):
         audit_run(folder)
-    earlier.unlink()
+    changed.unlink()
     with pytest.raises(QualityError, match="no attested audit run"):
+        audit_run(folder)
+
+
+def test_findings_replaced_after_the_attestation_stop_the_export(tmp_path):
+    folder = audit_folder(tmp_path, [audit_finding("confirmed", "high", "a:1")])
+    (folder / "findings.json").write_text(json.dumps([audit_finding("rejected", "high", "a:1")]), encoding="utf-8")
+    with pytest.raises(QualityError, match="changed since it was attested"):
         audit_run(folder)
 
 
@@ -296,8 +310,7 @@ def test_an_audit_folder_without_an_attestation_is_refused(tmp_path):
 
 @pytest.mark.parametrize("document", [{}, {"findings": []}])
 def test_findings_that_are_no_json_array_are_refused(tmp_path, document):
-    folder = audit_folder(tmp_path, [])
-    (folder / "findings.json").write_text(json.dumps(document), encoding="utf-8")
+    folder = audit_folder(tmp_path, document)
     with pytest.raises(QualityError, match="no attested audit run"):
         audit_run(folder)
 
@@ -317,7 +330,7 @@ def test_an_audit_of_another_tree_than_the_scan_is_refused_and_nothing_written(t
 def test_an_audit_attesting_no_tree_is_refused_when_the_scanned_tree_is_unknown(tmp_path):
     target = tmp_path / "out.sarif"
     folder = audit_folder(tmp_path, [])
-    attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
+    attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick", "sha256": digests(folder)}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     with pytest.raises(QualityError, match="attests another tree"):
         save(upload(replace(outcome([], ("ruff",)), tree=None), str(folder), str(RULES)), str(target))

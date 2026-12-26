@@ -165,6 +165,28 @@ def audit_result(item: dict) -> dict:
     }
 
 
+def attested_findings(folder: Path, digests: dict) -> list:
+    """
+    Args:
+        folder: A run directory of an audit.
+        digests: The sha256 an attestation names per file of it.
+
+    Returns:
+        Its findings.
+
+    Raises:
+        QualityError: One of the files is not the one the attestation names.
+    """
+    files = {name: (folder / name).read_bytes() for name in digests}
+    if any(hashlib.sha256(files[name]).hexdigest() != digests[name] for name in digests):
+        message = f"--audit: {folder} changed since it was attested or carried from"
+        raise QualityError(message)
+    findings = json.loads(files[AUDIT_FINDINGS])
+    if not isinstance(findings, list):
+        raise TypeError(findings)
+    return findings
+
+
 def carried_over(folder: Path, attestation: dict) -> list:
     """
     Args:
@@ -174,19 +196,11 @@ def carried_over(folder: Path, attestation: dict) -> list:
     Returns:
         The findings the attestation took over from earlier runs beside
         folder.
-
-    Raises:
-        QualityError: An earlier run no longer holds the findings file the
-            attestation names.
     """
     found = []
     for tree, kept in attestation["carried"].items() if "carried" in attestation else ():
-        source = folder.parent / f"{AUDIT_PREFIX}{tree}" / AUDIT_FINDINGS
-        data = source.read_bytes()
-        if hashlib.sha256(data).hexdigest() != attestation["sources"][tree][AUDIT_FINDINGS]:
-            message = f"--audit {folder} took over findings from {source}, which changed since"
-            raise QualityError(message)
-        found += [item for item in json.loads(data) if item["fingerprint"] in kept["records"]]
+        earlier = attested_findings(folder.parent / f"{AUDIT_PREFIX}{tree}", attestation["sources"][tree])
+        found += [item for item in earlier if item["fingerprint"] in kept["records"]]
     return found
 
 
@@ -203,7 +217,8 @@ def audit_run(folder: Path) -> dict:
 
     Raises:
         QualityError: The directory is no audit run, a file in it does not
-            follow the audit's schema, or the range its `audit-binding.json`
+            follow the audit's schema or is not the one its attestation
+            names, or the range its `audit-binding.json`
             names differs from the attestation's: a run left by an earlier
             request under the same tree, beside a newer attestation such as a
             docs-only skip, never lends it findings.
@@ -218,10 +233,7 @@ def audit_run(folder: Path) -> dict:
         if bound["range"] != attestation["range"]:
             message = f"--audit {folder} holds the run of another request than its attestation: {bound['range']}"
             raise QualityError(message)
-        findings = json.loads((folder / AUDIT_FINDINGS).read_text(encoding="utf-8"))
-        if not isinstance(findings, list):
-            raise TypeError(findings)
-        findings += carried_over(folder, attestation)
+        findings = attested_findings(folder, attestation["sha256"]) + carried_over(folder, attestation)
         results = [audit_result(item) for item in findings if item["verdict"] in AUDIT_RULES]
         properties = {key: attestation[key] for key in AUDIT_PROPERTIES}
     except AUDIT_FAILURES as error:

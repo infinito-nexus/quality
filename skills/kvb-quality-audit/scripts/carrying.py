@@ -51,26 +51,28 @@ def carried(root: Path, folder: Path, plan: dict) -> list[dict]:
             if tree == plan["tree"] or tree in {run["tree"] for run in chain}:
                 raise Usage(f"--carry {tree}: an audit never carries from its own tree")
             run = attested(folder, plan, tree)
-            unreplaced(run, chain)
             chain.append(run | {"same": regular.difference(changed(root, tree, plan["tree"]))})
             tree = run["carry"]
+        unbroken(chain)
         return holding(chain)
     except DAMAGED as error:
         raise Usage(f"the audit of {tree or plan['carry']} is no attestation to carry from ({type(error).__name__})") from None
 
 
-def unreplaced(run: dict, newer: list[dict]) -> None:
+def unbroken(chain: list[dict]) -> None:
     """
     Args:
-        run: What attested() returns.
-        newer: The runs that carried from it, one from the other.
+        chain: What attested() returns per earlier run, newest first.
 
     Raises:
-        Usage when one of them rested on other files than it holds now.
+        Usage when one of them rested on other runs, or on other files of
+        them, than the chain holds behind it now.
     """
-    for one in newer:
-        if one["sources"][run["tree"]] != run["sha256"]:
-            raise Usage(f"the audit of {run['tree']} was replaced after that of {one['tree']} carried from it")
+    for index, one in enumerate(chain):
+        older = {run["tree"]: run["sha256"] for run in chain[index + 1 :]}
+        differing = [tree for tree in {**one["sources"], **older} if one["sources"].get(tree) != older.get(tree)]
+        if differing:
+            raise Usage(f"the audit of {', '.join(differing)} was replaced or left out after that of {one['tree']} carried from it")
 
 
 def attested(folder: Path, plan: dict, tree: str) -> dict:

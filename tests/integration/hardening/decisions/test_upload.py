@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -121,7 +122,8 @@ def audit_folder(target: Target, folder: Path, findings: str) -> Path:
     run.mkdir(parents=True)
     (run / "findings.json").write_text(findings, encoding="utf-8")
     (run / "audit-binding.json").write_text(json.dumps({"range": RANGE}), encoding="utf-8")
-    attestation = {"tree": tree, "range": RANGE, "verdict": "blocked"}
+    digests = {"findings.json": hashlib.sha256(findings.encode()).hexdigest()}
+    attestation = {"tree": tree, "range": RANGE, "verdict": "blocked", "sha256": digests}
     (folder / f"attestation-{tree}.json").write_text(json.dumps(attestation), encoding="utf-8")
     return run
 

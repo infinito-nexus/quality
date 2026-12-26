@@ -67,7 +67,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    must still have the sha256 the attestation names; `carried` of the plan
    lists their ids and, under `due`, those that need a new judgement, and
    `sources` the sha256 of every earlier run's files. A run replaced after
-   `prepare` is refused: prepare again.
+   `prepare` is refused: prepare again. One replaced after a newer audit
+   carried from it ends the chain for good: audit without `--carry`, or put
+   its old `run-<tree>` and attestation back.
 
    A printed document with a `verdict` key means this request has its
    verdict; start no agent. It is one of two things:
@@ -136,7 +138,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      the same id written here replaces the carried one. Every id under `due`
      gets a new unit of the same `coverage_id` or a new record of the same
      `fingerprint`, also when the file is gone: the new judgement then says
-     so. A unit written `not_applicable` or `out_of_scope` judges nothing
+     so. What a due id said before stands in `findings.json` and
+     `coverage-ledger.json` of `<dir>/run-<tree>`, the tree the plan lists it
+     under; hand it to the agent that judges it. A unit written `not_applicable` or `out_of_scope` judges nothing
      that is due. A candidate found again gets a record of its own here;
    - also hunt holes in this skill's own logic and trust handling;
    - target code runs only under the upstream sandbox rules; without an

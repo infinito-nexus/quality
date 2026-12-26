@@ -70,6 +70,16 @@ def first(target, records: list, units: list, findings: list) -> str:
     return audit(target, None, records, units, findings)["tree"]
 
 
+def first_two(target) -> tuple[str, str]:
+    """
+    Returns:
+        The trees of a full audit and of one of `lib.py` that carried the rest.
+    """
+    oldest = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
+    target.commit({"lib.py": "print(4)\n"})
+    return oldest, audit(target, oldest, [], [unit("lib.py")], [])["tree"]
+
+
 @needs_node
 def test_a_judgement_of_unchanged_files_holds_and_names_its_tree(target):
     seed = seed_print(HIGH)
@@ -282,9 +292,7 @@ def test_a_confirmed_hole_that_is_carried_still_blocks(target):
 
 @needs_node
 def test_a_chain_of_audits_names_each_tree_and_the_newest_judgement_wins(target):
-    oldest = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
-    target.commit({"lib.py": "print(4)\n"})
-    middle = audit(target, oldest, [], [unit("lib.py")], [])["tree"]
+    oldest, middle = first_two(target)
     target.commit({"far.py": "print(5)\n"})
     document = audit(target, middle, [], [unit("far.py")], [])
     assert document["carried"] == {middle: {"units": 1, "records": []}, oldest: {"units": 1, "records": []}}
@@ -363,14 +371,25 @@ def test_an_audit_replaced_after_the_plan_is_never_attested_from(target):
 
 @needs_node
 def test_an_audit_replaced_after_a_newer_one_rested_on_it_carries_nothing(target):
-    oldest = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
-    target.commit({"lib.py": "print(4)\n"})
-    newer = audit(target, oldest, [], [unit("lib.py")], [])["tree"]
+    oldest, newer = first_two(target)
     target.commit({"far.py": "print(5)\n"})
     planned(target, newer, [])
     replaced(target, oldest)
     refused = target.prepare("--carry", newer)
     assert (refused.returncode, f"the audit of {oldest} was replaced" in refused.stderr) == (2, True), refused.stderr
+
+
+@needs_node
+def test_an_audit_a_newer_one_rested_on_never_drops_out_of_the_chain(target):
+    oldest, middle = first_two(target)
+    target.commit({"lib.py": "print(6)\n"})
+    newest = audit(target, middle, [], [unit("lib.py")], [])["tree"]
+    target.commit({"far.py": "print(5)\n"})
+    for path in (target.out / f"attestation-{middle}.json", target.out / f"run-{middle}" / "audit-binding.json"):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({key: document[key] for key in document if key not in {"carry", "sources"}}), encoding="utf-8")
+    refused = target.prepare("--carry", newest)
+    assert (refused.returncode, f"the audit of {oldest} was replaced or left out" in refused.stderr) == (2, True), refused.stderr
 
 
 @needs_node
