@@ -1,9 +1,13 @@
+import itertools
 import posixpath
 from dataclasses import replace
 
-from quality.declared.dependabot import CONFIGS, updates
+from quality import QualityError
+from quality.declared.dependabot import CONFIGS, Folders, updates
 from quality.gate import code_hit
-from quality.ruledata import gitignore_spec, require
+from quality.ruledata import BUILTIN, flat_patterns, gitignore_spec, require
+
+COVERAGE = "dependabot-coverage"
 
 
 class Manifests:
@@ -14,13 +18,25 @@ class Manifests:
     """
 
     def __init__(self, settings: dict, where: str):
-        self.specs = {name: gitignore_spec(patterns) for name, patterns in require(settings, "ecosystems", where).items()}
+        listed = require(settings, "ecosystems", where)
+        self.specs = {name: gitignore_spec(patterns) for name, patterns in listed.items()}
+        self.every = gitignore_spec([pattern for pattern in flat_patterns(list(listed.values())) if not pattern.startswith("!")])
         self.beside = {name: gitignore_spec(patterns) for name, patterns in require(settings, "own_folder", where).items()}
         self.instead = require(settings, "instead", where)
         self.skipped = gitignore_spec(require(settings, "skip", where))
 
     def ecosystems(self, path: str) -> list:
-        return [] if self.skipped.match_file(path) else [name for name, spec in self.specs.items() if spec.match_file(path)]
+        """
+        Args:
+            path: A path of the tree.
+
+        Returns:
+            The package ecosystems it is a manifest of. Most paths are none,
+            which one look at the patterns of all of them tells.
+        """
+        if not self.every.match_file(path) or self.skipped.match_file(path):
+            return []
+        return [name for name, spec in self.specs.items() if spec.match_file(path)]
 
     def read_from(self, path: str, ecosystem: str) -> list:
         """
@@ -64,6 +80,46 @@ class Manifests:
         """
         return [(path, ecosystem) for path in paths for ecosystem in self.ecosystems(path)]
 
+    def folders(self, paths) -> dict:
+        """
+        Args:
+            paths: Paths of the tree.
+
+        Returns:
+            Per ecosystem with a manifest among them, in the order of the
+            settings, the folders that hold one no other update replaces(),
+            or two updates would move the same versions.
+        """
+        held = self.held(paths)
+        places = {ecosystem: set() for ecosystem in self.specs}
+        for path, ecosystem in held:
+            places[ecosystem].add(posixpath.dirname(path))
+        taking = set(itertools.chain.from_iterable(self.instead.values())) & places.keys()
+        named = {ecosystem: Folders([(0, f"/{folder}") for folder in places[ecosystem]]) for ecosystem in taking}
+        found = {ecosystem: set() for ecosystem in self.specs}
+        for path, ecosystem in held:
+            if not self.replaced(path, ecosystem, named):
+                found[ecosystem].add(posixpath.dirname(path))
+        return {ecosystem: folders for ecosystem, folders in found.items() if folders}
+
+    def replaced(self, path: str, ecosystem: str, named: dict) -> bool:
+        """
+        Args:
+            path: A manifest.
+            ecosystem: Its package ecosystem.
+            named: Ecosystem to the Folders its update names.
+
+        Returns:
+            Whether the update of an ecosystem read `instead` moves its
+            versions: one that names its folder or, for the members of a
+            workspace, a folder above. A manifest of `own_folder` is no
+            member of a workspace.
+        """
+        others = [named[name] for name in self.instead.get(ecosystem, ()) if name in named]
+        alone = ecosystem in self.beside and self.beside[ecosystem].match_file(path)
+        folder = posixpath.dirname(path)
+        return any(other.holds(folder) if alone else other.covers(folder) for other in others)
+
     def gaps(self, held: list, found: dict) -> list:
         """
         Args:
@@ -94,8 +150,25 @@ class Manifests:
     def covered(self, path: str, ecosystem: str, found: dict) -> bool:
         if ecosystem in found and self.reached(path, ecosystem, found[ecosystem]):
             return True
-        others = found.keys() & self.instead.get(ecosystem, ())
-        return any(found[other].folders.covers(posixpath.dirname(path)) for other in others)
+        return self.replaced(path, ecosystem, {name: update.folders for name, update in found.items()})
+
+
+def package_manifests(data) -> Manifests:
+    """
+    Args:
+        data: The RuleData.
+
+    Returns:
+        The manifests repo.bots.dependabot-coverage reads, the one table of
+        package ecosystems.
+
+    Raises:
+        QualityError: No rule holds it.
+    """
+    for binding in data.bindings()[BUILTIN]:
+        if binding.settings[BUILTIN] == COVERAGE:
+            return Manifests(binding.settings, f"enforcer of {binding.rule.id}")
+    raise QualityError(f"rule data: no rule names the builtin {COVERAGE}")
 
 
 def dependabot_coverage(item, snapshot) -> list:
@@ -126,4 +199,4 @@ def dependabot_coverage(item, snapshot) -> list:
     return gaps + [code_hit(rule, config, row, "", snapshot) for row in (manifests.idle(held, found) if whole else ())]
 
 
-BUILTINS = {"dependabot-coverage": dependabot_coverage}
+BUILTINS = {COVERAGE: dependabot_coverage}

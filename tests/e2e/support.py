@@ -1,4 +1,5 @@
 import html
+import importlib.util
 import json
 import re
 import secrets
@@ -7,8 +8,9 @@ from collections import namedtuple
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import pytest
 import yaml
+
+from tests.unit.needs import lacking
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLE = ROOT / "ansible" / "roles" / "web-app-cst-quality-check"
@@ -91,7 +93,9 @@ def multipart(fields: dict) -> tuple:
 
 
 def solve(challenge_json: str) -> str:
-    altcha = pytest.importorskip("altcha", reason="the captcha solver needs altcha from service/web/requirements.txt: make test-live installs it")
+    if importlib.util.find_spec("altcha") is None:
+        lacking("altcha", "the captcha solver of service/web/requirements.txt is not installed, `make test-live` installs it")
+    altcha = importlib.import_module("altcha")
     challenge = altcha.Challenge.from_dict(json.loads(challenge_json))
     return altcha.Payload(challenge, altcha.solve_challenge(challenge)).to_base64()
 

@@ -9,6 +9,7 @@ from quality import modes
 from quality.cli import main
 from quality.ruledata import load, locate
 from tests.integration.support import Target
+from tests.unit.needs import demand_blamed
 from tests.unit.online.support import NO_ENTRY, network_to, refusing_head
 
 LINK = "clean.unreachable-url"
@@ -83,7 +84,9 @@ def advanced(target: Target, capsys, mode: str) -> tuple:
 
 def reported(capsys, *args: str) -> tuple:
     code = main(["check", *args, "--json"])
-    return code, json.loads(capsys.readouterr().out)
+    printed = capsys.readouterr()
+    demand_blamed(code, printed.err, os.environ["PATH"])
+    return code, json.loads(printed.out)
 
 
 def group_of(name: str) -> list:

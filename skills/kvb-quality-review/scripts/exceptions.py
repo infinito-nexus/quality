@@ -52,7 +52,7 @@ def lines(root: Path, path: str, staged: bool) -> list[str]:
         The file's lines, none for a file git or the disk cannot give.
     """
     if staged:
-        shown = subprocess.run(["git", "show", f":{path}"], cwd=root, capture_output=True, check=False)
+        shown = subprocess.run(["git", "-c", "core.fsmonitor=false", "show", f":{path}"], cwd=root, capture_output=True, check=False)
         data = shown.stdout if shown.returncode == 0 else b""
     else:
         try:

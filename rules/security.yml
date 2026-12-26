@@ -143,10 +143,8 @@
   summary: pull_request_target checks out the fork's head; untrusted code runs with the base repository's secrets
   enforcer:
     workflow:
-      tool: rg
-      multiline: true
-      pcre2: true
-      pattern: '(?s)\bpull_request_target\b.*?\K\bgithub\.event\.pull_request\.head\.(?:sha|ref)\b'
+      builtin: workflow-fork-checkout
+      gates: [fork-trust-gate]
 - id: security.deprecated-http-header
   severity: medium
   summary: Web server config sets a deprecated HTTP security header (X-Frame-Options, X-XSS-Protection, X-Download-Options, X-Permitted-Cross-Domain-Policies) that a Content-Security-Policy replaces
@@ -347,11 +345,12 @@
         pip: [pyproject.toml, "requirements*.txt", "requirements*.in", setup.py, setup.cfg, Pipfile]
         uv: [uv.lock]
         npm: [package.json]
-        bun: [bun.lockb]
-        cargo: [Cargo.toml]
-        rust-toolchain: [rust-toolchain.toml, rust-toolchain]
+        bun: [bun.lock]
         composer: [composer.json]
         gomod: [go.mod]
+        cargo: [Cargo.toml]
+        rust-toolchain: [rust-toolchain.toml, rust-toolchain]
+        bundler: [Gemfile, gems.rb]
         maven: [pom.xml]
         gradle: [build.gradle, build.gradle.kts]
         nuget: ["*.csproj", "*.fsproj", "*.vbproj"]
@@ -365,13 +364,12 @@
         bazel: [MODULE.bazel, WORKSPACE, WORKSPACE.bazel]
         vcpkg: [vcpkg.json]
         gitsubmodule: [.gitmodules]
-        bundler: [Gemfile, gems.rb]
         terraform: ["*.tf"]
         helm: [Chart.yaml]
         pre-commit: [.pre-commit-config.yaml]
-        docker: [Dockerfile, "*.dockerfile", "Dockerfile.*", "!*.dockerignore"]
-        docker-compose: [compose.yml, compose.yaml, docker-compose.yml, docker-compose.yaml]
         github-actions: ["/.github/workflows/*.yml", "/.github/workflows/*.yaml", /action.yml, /action.yaml]
+        docker: [Dockerfile, "*.dockerfile", "*.Dockerfile", "Dockerfile.*", Containerfile, "!*.dockerignore"]
+        docker-compose: [compose.yml, compose.yaml, docker-compose.yml, docker-compose.yaml]
         devcontainers: [/.devcontainer/devcontainer.json, "/.devcontainer/*/devcontainer.json"]
 - id: repo.bots.codeql-languages
   severity: medium

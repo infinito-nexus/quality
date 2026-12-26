@@ -14,7 +14,7 @@ WEIGHTS = {"high": 25, "medium": 10, "low": 5}
 MESSAGE_LENGTH = 300
 BLANKS = {0xA0: " ", 0xAD: " "}
 NUMBER = r"\d+(?![0-9A-Za-z])"
-CLOSES = rf"(?i:(?<![0-9A-Za-z])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:#|GH-){NUMBER})"
+CLOSES = rf"(?i:(?<![0-9A-Za-z])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?::\s*|\s+)[*_]*(?:#|GH-){NUMBER})"
 LIVE = re.compile(rf"\][(:]|<[A-Za-z/!?]|@\w|://|www\.|\\[^\w\s]|\w#{NUMBER}|{CLOSES}")
 PRINCIPLES = (
     "nielsen.visible-status",

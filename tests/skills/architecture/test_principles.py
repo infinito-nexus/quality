@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.skills.gitcase import GitCase
+import pytest
+
+from tests.skills.gitcase import GitCase, rename_in_index
 from tests.unit.stubs import install_stub
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -185,7 +187,7 @@ class TestPrinciples(GitCase, unittest.TestCase):
             (0, "", "skip: ruff missing\nskip: lizard missing\nskip: jscpd missing\n"),
         )
 
-    @unittest.skipUnless(RUFF, "ruff not installed")
+    @pytest.mark.needs("ruff")
     def test_ruff_flags_added_swallow_not_the_untouched_one(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})
@@ -194,7 +196,7 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual((code, hits), (1, RUFF_HITS))
         self.assertNotIn("app.py:4", [hit[0] for hit in hits])
 
-    @unittest.skipUnless(RUFF, "ruff not installed")
+    @pytest.mark.needs("ruff")
     def test_staged_reads_the_index_snapshot(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})
@@ -204,7 +206,7 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual(self._hits("--staged"), (1, RUFF_HITS))
         self.assertEqual(self._hits(), (0, []))
 
-    @unittest.skipUnless(RUFF, "ruff not installed")
+    @pytest.mark.needs("ruff")
     def test_file_counts_every_line_of_an_untracked_file(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})
@@ -214,6 +216,24 @@ class TestPrinciples(GitCase, unittest.TestCase):
             self._hits("--file", "extra.py"),
             (1, [("extra.py:4", "fail fast", "ruff", "BLE001"), ("extra.py:4", "fail fast", "ruff", "S110")]),
         )
+
+    def test_no_program_the_repository_names_runs_while_its_index_is_read(self):
+        self.commit({"app.py": SWALLOW})
+        mark = self.tmp / "ran"
+        self.git("config", "core.fsmonitor", f": >'{mark}'; false")
+        self.assertEqual(self._run("--repo", str(self.repo), *LIMITS, "--staged").returncode, 0)
+        self.assertFalse(mark.exists())
+        self.git("ls-files", "--stage")
+        self.assertTrue(mark.exists())
+
+    def test_a_path_git_never_checks_out_is_written_nowhere(self):
+        plain, leaving = b"up0up0app.py", b"../../app.py"
+        self.commit({plain.decode(): SWALLOW})
+        rename_in_index(self.repo, plain, leaving)
+        result = self._run("--repo", str(self.repo), *LIMITS, "--staged")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(f"unsafe path in the git tree: {leaving.decode()!r}", result.stderr)
+        self.assertEqual(list(self.tmp.glob("*.py")), [])
 
     def test_usage_and_git_errors(self):
         self.commit({"app.py": SWALLOW})

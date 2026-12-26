@@ -58,37 +58,37 @@ flowchart TD
 
 ### Switch
 
-- [ ] Without `.quality/agents.yml` no `repo.agents.*` rule reports a finding.
-- [ ] A change that deletes `.quality/agents.yml` is still judged by all of them.
-- [ ] `.quality/agents.yml` with an unknown key, a repeated key or an exception without a reason stops the check with exit 2 and names the entry.
+- [x] Without `.quality/agents.yml` no `repo.agents.*` rule reports a finding: `test_without_the_file_no_agent_rule_reports_anything`, `test_the_common_guide_is_asked_for_where_agents_work_and_the_export_writes_it`, `test_only_a_repository_with_the_file_is_judged_and_a_change_that_deletes_it_too`.
+- [x] A change that deletes `.quality/agents.yml` is still judged by all of them: `test_a_change_that_deletes_the_file_is_judged_by_every_agent_rule`, `test_the_common_guide_is_asked_for_where_agents_work_and_the_export_writes_it`, `test_only_a_repository_with_the_file_is_judged_and_a_change_that_deletes_it_too`.
+- [x] `.quality/agents.yml` with an unknown key, a repeated key or an exception without a reason stops the check with exit 2 and names the entry: `test_a_malformed_agents_file_stops_the_check_and_names_the_entry`, `test_malformed_file_names_the_entry`.
 
 ### Common text
 
-- [ ] `quality export agents --write` puts the common part between the marker lines of `AGENTS.md`, creates the file where there is none, and leaves every byte outside the markers as it was; a second run changes nothing.
-- [ ] A file with one marker, two pairs or the markers in the wrong order is refused with exit 2 and stays as it was.
-- [ ] `repo.agents.guide` reports a missing `AGENTS.md`, a missing part and a part that differs from the export, and nothing for a change outside the markers.
-- [ ] `repo.agents.guide` reports a `CLAUDE.md` or `GEMINI.md` that holds more than a title and the line naming `AGENTS.md`, also where the rest stands on that line or behind `#`.
-- [ ] The common part names no person, machine, path below a home folder or account, checked by a second reader and recorded in the commit message.
+- [x] `quality export agents --write` puts the common part between the marker lines of `AGENTS.md`, creates the file where there is none, and leaves every byte outside the markers as it was; a second run changes nothing: `test_the_export_creates_a_missing_guide_and_keeps_every_byte_around_its_marks`, `test_the_common_guide_is_asked_for_where_agents_work_and_the_export_writes_it`, `test_the_part_takes_its_place_and_every_other_byte_stays`.
+- [x] A file with one marker, two pairs or the markers in the wrong order is refused with exit 2 and stays as it was: `test_the_export_refuses_marks_that_are_no_pair_and_leaves_the_guide`, `test_marks_that_are_no_pair_are_refused`.
+- [x] `repo.agents.guide` reports a missing `AGENTS.md`, a missing part and a part that differs from the export, and nothing for a change outside the markers: `test_a_guide_that_is_not_the_common_one_is_a_finding`, `test_the_common_guide_is_asked_for_where_agents_work_and_the_export_writes_it`.
+- [x] `repo.agents.guide` reports a `CLAUDE.md` or `GEMINI.md` that holds more than a title and the line naming `AGENTS.md`, also where the rest stands on that line or behind `#`: `test_a_second_guide_only_names_the_first`, `test_a_guide_that_is_not_the_common_one_is_a_finding`.
+- [x] The common part names no person, machine, path below a home folder or account, checked by a second reader and recorded in the commit message: the answer of the second reader stands in the message of `e74a442`, and the text has not changed since.
 
 ### Dead commands
 
-- [ ] `coding.make-missing-target` reports a `make` target that `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` names in a code span or a shell block and no makefile of the repository defines, on the line that names it, and stays quiet for a target an included makefile defines. It needs no switch.
-- [ ] It reads the calls with the reader that already checks scripts and workflows, not with a second one, and stays quiet for a placeholder such as `make <target>` and for `make` in prose.
-- [ ] A relative link of the guide whose file the repository does not hold is a finding of `clean.markdown-broken-link`, proven by a test on `AGENTS.md`; no second rule reports it.
+- [ ] `coding.make-missing-target` reports a `make` target that `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` names in a code span or a shell block and no makefile of the repository defines, on the line that names it, and stays quiet for a target an included makefile defines. It needs no switch. Open: a repository without any makefile gets no finding, which `test_a_guide_without_a_makefile_misses_no_target` holds on purpose.
+- [x] It reads the calls with the reader that already checks scripts and workflows, not with a second one, and stays quiet for a placeholder such as `make <target>` and for `make` in prose: `test_the_make_calls_a_guide_shows`, `test_make_goals_an_agent_guide_names_are_looked_up_in_the_makefile`, `test_make_goals_of_scripts_and_workflows_are_looked_up_in_the_makefile`.
+- [x] A relative link of the guide whose file the repository does not hold is a finding of `clean.markdown-broken-link`, proven by a test on `AGENTS.md`; no second rule reports it: `test_a_dead_link_of_an_agent_guide_is_a_finding`, `test_no_second_rule_reports_the_dead_link_of_an_agent_guide`.
 
 ### Locks on GitHub
 
-- [ ] `repo.agents.branch-lock` (only with `--github`) reports a branch and a version tag (`v` and a digit) that somebody can change whom the repository does not name, tested on recorded answers of branch protection and of rulesets. Requirement 035 says what is locked, who may pass and which refs stay free.
-- [ ] It reports nothing about tags for a repository without a version tag.
-- [ ] An answer GitHub refuses, or a lock GitHub does not offer for the repository, is `not_covered` with the reason, never a pass.
+- [x] `repo.agents.branch-lock` (only with `--github`) reports a branch and a version tag (`v` and a digit) that somebody can change whom the repository does not name, tested on answers of branch protection and of rulesets written in the shape GitHub gives them. Requirement 035 says what is locked, who may pass and which refs stay free: `test_the_agent_rules_ask_github_only_with_the_flag`, `test_branch_nobody_locked_takes_every_push`, `test_version_tag_needs_a_ruleset_that_names_it`, `test_branch_protection_is_judged_like_a_ruleset`, `test_lock_another_may_pass_is_reported`, `test_only_the_account_the_repository_names_may_pass`.
+- [x] It reports nothing about tags for a repository without a version tag: `test_repository_without_a_version_tag_needs_no_tag_lock`.
+- [x] An answer GitHub refuses, or a lock GitHub does not offer for the repository, is `not_covered` with the reason, never a pass: `test_lists_github_refuses_are_not_covered`, `test_rulesets_the_plan_does_not_offer_are_not_covered`, `test_ruleset_github_refuses_is_no_lock_and_no_gap`, `test_protection_only_an_administrator_may_see_is_not_covered`.
 
 ### Secrets
 
-- [ ] `repo.agents.open-secret` (only with `--github`) reports each secret stored for the whole repository that `.quality/agents.yml` does not except, by its name.
-- [ ] It also reports a secret the organization shares with the repository, since every branch can read that one too.
-- [ ] The file of the checked side counts, so the pull request that adds an exception is green before its merge.
-- [ ] An exception for a secret that does not exist is reported, so the list stays true, unless GitHub refuses one of the lists.
-- [ ] No request of quality can return the value of a secret: a test fails when another endpoint than the two lists of names is asked.
+- [x] `repo.agents.open-secret` (only with `--github`) reports each secret stored for the whole repository that `.quality/agents.yml` does not except, by its name: `test_the_agent_rules_ask_github_only_with_the_flag`, `test_secret_outside_an_environment_is_reported_by_its_name`.
+- [x] It also reports a secret the organization shares with the repository, since every branch can read that one too: `test_secret_outside_an_environment_is_reported_by_its_name`.
+- [x] The file of the checked side counts, so the pull request that adds an exception is green before its merge: `test_the_file_of_the_checked_side_decides_not_the_one_on_github`, `test_exception_of_the_checked_side_counts_before_the_merge`.
+- [x] An exception for a secret that does not exist is reported, so the list stays true, unless GitHub refuses one of the lists: `test_exception_without_its_secret_is_reported`, `test_list_github_refuses_is_not_covered_and_calls_no_exception_stale`.
+- [x] No request of `repo.agents.open-secret` can return the value of a secret: a test fails when it asks another endpoint than the two lists of names: `test_only_the_two_lists_of_names_are_asked_for`.
 
 ### Push rules
 

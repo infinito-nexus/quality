@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 from quality import QualityError
 from quality.declared import document, known_keys
+from quality.linearglob import GlobSpec, glob_spec
+from quality.linearre import Automaton, Overworked, Unsupported, check_regex
 from quality.ruledata import gitignore_spec
 from quality.suppress import UNCOMPILED, reason
 
@@ -18,20 +20,59 @@ UPDATED = "declared-updated"
 TOP_KEYS = (SOURCES, WAIVER)
 SOURCE_KEYS = (FILES, IMAGE, VERSION, UPDATER)
 GLOB_SHOWN = 80
+MARKER_STEPS = 1_000
+MARKER_WORK = 2_000_000
+
+
+class Marker:
+    """
+    Args:
+        pattern: The regex `waiver` declares.
+
+    Attributes:
+        pattern: The same.
+
+    Raises:
+        ValueError: It has no linear-time match, or see linearre.program().
+    """
+
+    def __init__(self, pattern: str):
+        self.pattern = pattern
+        self.automaton = Automaton((pattern,), MARKER_STEPS, MARKER_WORK)
+        self.answers = {}
+
+    def marks(self, line: str) -> bool:
+        """
+        Args:
+            line: A line of a file that holds pins.
+
+        Returns:
+            Whether the marker stands in it.
+
+        Raises:
+            QualityError: The lines read so far cost more than MARKER_WORK
+                steps.
+        """
+        if line not in self.answers:
+            try:
+                self.answers[line] = bool(self.automaton.matches(line))
+            except Overworked:
+                raise fail(WAIVER, f"costs more than {MARKER_WORK} steps on the lines of this repository") from None
+        return self.answers[line]
 
 
 @dataclass(frozen=True)
 class Source:
     """
     Args:
-        files: Gitignore-style spec of the files the source names.
+        files: The files the source names.
         image: Key whose value names an image, or None.
         version: Key whose value holds the version, or None.
         updater: Keys one of which stands beside a version that an updater
             of the repository itself moves.
     """
 
-    files: object
+    files: GlobSpec
     image: str | None
     version: str | None
     updater: tuple
@@ -52,11 +93,11 @@ class PinFile:
     """
     Args:
         sources: The declared Source entries.
-        waiver: Compiled marker that keeps a pin as it is, or None.
+        waiver: Marker that keeps a pin as it is, or None.
     """
 
     sources: tuple
-    waiver: re.Pattern | None
+    waiver: Marker | None
 
 
 def fail(where: str, problem: str) -> QualityError:
@@ -104,7 +145,7 @@ def source(raw, where: str) -> Source:
     for glob in files:
         if not readable(glob):
             raise fail(f"{where}.{FILES}", f"holds the glob {glob[:GLOB_SHOWN]!r}, which quality cannot read")
-    return Source(gitignore_spec(files), image, version, tuple(updater))
+    return Source(glob_spec(files), image, version, tuple(updater))
 
 
 def readable(glob: str) -> bool:
@@ -115,15 +156,19 @@ def readable(glob: str) -> bool:
     return True
 
 
-def waiver(value) -> re.Pattern | None:
+def waiver(value) -> Marker | None:
     if value is None:
         return None
     if not isinstance(value, str) or not value:
         raise fail(WAIVER, "must be a regex string")
     try:
-        return re.compile(value)
+        check_regex(value)
     except UNCOMPILED as error:
         raise fail(WAIVER, f"does not compile: {reason(error)}") from None
+    try:
+        return Marker(value)
+    except (Unsupported, RecursionError) as error:
+        raise fail(WAIVER, f"has no linear-time match: {reason(error)}") from None
 
 
 def parse(declared: dict) -> PinFile:

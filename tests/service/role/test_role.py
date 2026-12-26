@@ -1,12 +1,11 @@
 import json
 import os
-import shutil
 import subprocess
 
-import pytest
 import yaml
 
 from tests.service.support import DEV_CONFIG, ROLE
+from tests.unit.needs import demand
 
 CORE_TASKS = ROLE / "tasks" / "00_core.yml"
 MODE_REFUSAL = "deploys in compose mode only"
@@ -25,9 +24,7 @@ def deploy(tmp_path, mode):
     Returns:
         The completed ansible-playbook run of tasks/00_core.yml, stopped by the demo-data assert.
     """
-    playbook = shutil.which("ansible-playbook")
-    if playbook is None:
-        pytest.skip("ansible-playbook is not on PATH")
+    demand("ansible-playbook")
     stub = tmp_path / "utils" / "once" / "flag.yml"
     stub.parent.mkdir(parents=True)
     stub.write_text("- ansible.builtin.meta: noop\n", encoding="utf-8")
@@ -45,7 +42,7 @@ def deploy(tmp_path, mode):
     extra["QUALITY_CHECK_CONTROLLER_DEMO_FIELDS"] = ["contact.email"]
     environment = {**os.environ, "ANSIBLE_CONFIG": str(tmp_path / "ansible.cfg"), "ANSIBLE_LOCAL_TEMP": str(tmp_path / "local")}
     environment.update(ANSIBLE_NOCOLOR="1", ANSIBLE_RETRY_FILES_ENABLED="0", ANSIBLE_COLLECTIONS_PATH=str(tmp_path / COLLECTIONS))
-    argv = [playbook, "-i", "localhost,", "-c", "local", "-e", json.dumps(extra), str(tmp_path / "play.yml")]
+    argv = ["ansible-playbook", "-i", "localhost,", "-c", "local", "-e", json.dumps(extra), str(tmp_path / "play.yml")]
     return subprocess.run(argv, cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=300, check=False)
 
 

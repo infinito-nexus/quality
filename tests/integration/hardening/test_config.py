@@ -279,8 +279,8 @@ def test_git_config_not_executed(target, tmp_path):
     (control_repo / "a.py").write_text("import json\n", encoding="utf-8")
     (control_repo / "b.txt").write_text("changed\n", encoding="utf-8")
     git(control_repo, "add", "a.py", "b.txt", tolerate_failure=True)
-    git(control_repo, "diff", "HEAD~1", tolerate_failure=True)
-    git(control_repo, "diff", "--no-ext-diff", "HEAD~1", tolerate_failure=True)
+    git(control_repo, "diff", "HEAD~1", "--", "a.py", tolerate_failure=True)
+    git(control_repo, "diff", "--no-ext-diff", "HEAD~1", "--", "a.py", tolerate_failure=True)
     assert fired(canaries) == [
         "fired-clean",
         "fired-external",

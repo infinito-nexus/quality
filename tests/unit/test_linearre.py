@@ -55,6 +55,12 @@ def test_declared_pragmas_without_a_cap_name_the_missing_key(tmp_path):
         rg.allowed_pragmas({"declared_pragmas": True}, declared(tmp_path, "noqa"), WHERE)
 
 
+@pytest.mark.parametrize("pattern", ["(?:a{2000}){0}", "(?:a{2000}){0}?b", "(?:(?:a{2000}){0}){0}"])
+def test_a_body_repeated_zero_times_counts_against_the_cap(pattern):
+    with pytest.raises(linearre.Unsupported, match=f"expands to more than {CAP} steps"):
+        linearre.program(pattern, CAP)
+
+
 class Counted:
     def __init__(self, pattern: re.Pattern, calls: list):
         self.pattern = pattern

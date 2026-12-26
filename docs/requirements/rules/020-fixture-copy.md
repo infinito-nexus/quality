@@ -13,6 +13,7 @@ As a maintainer of any repository that quality checks, I want a finding wherever
 5. **Language-agnostic**: the builtin compares file contents and parsed JSON or YAML values, never test code, so it covers every repository regardless of its test language.
 6. **No waiver** (decision 41a19aa4a4dc6db7, re-confirmed by 99ab28147fd8acae with the waiver counts): neither a `# nocheck: test.fixture-copy` line nor a `.qualityignore.yml` entry silences the rule; the gate reports such a waiver as a finding of its own. The catalogue marks the rule `waivable: false`; requirement 021 applies the same flag to `test.text-presence` and `test.value-pinning`. Rejected: a waiver the gate lists and counts, and a waiver kept for policy guards and absence-scan lints.
 7. **Staged rollout** (decision 99ab28147fd8acae): the release carrying the rule ships only after its hit lists on core `origin/main`, the IAM line HEAD and the DB-HA line HEAD reached Main 2.0, Stage 2.0 and HA Database and each line confirmed; then the rule id and release go to Stage 2.0 and HA Database. Rejected: releasing once green and letting each line fix its red on consumption.
+8. **The rollout is over** (operator, decision 5a6afc1065288890, 2026-12-25): the two boxes that asked other lines to confirm their hit lists before the release and to hear of it afterwards are dropped, since the rule has been in use for several releases. Rejected: asking again with new hit lists.
 
 ## Approach
 
@@ -62,8 +63,6 @@ flowchart TD
 ### Core
 
 - [x] On the IAM line at `f0fc812f6a`, the rule reports the `entrypoint` key of `tests/unit/python/roles/svc-runner/fixtures/github.json` as a copy of `roles/svc-runner/files/shell/entrypoint.sh`, and no other key of that file.
-- [ ] The hit lists for core `origin/main`, the IAM line HEAD and the DB-HA line HEAD reach Main 2.0, Stage 2.0 and HA Database, and each line confirms, before the release is cut.
-- [ ] The rule id and release reach Stage 2.0 and HA Database once the release is cut.
 
 ### Tests
 

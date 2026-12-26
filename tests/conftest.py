@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.needs import RUN, demand
 from tests.unit.speed.sharding import shard, split
 
 PROBE = os.environ.get("QUALITY_TEST_PROBE")
@@ -129,6 +130,7 @@ def spent() -> tuple:
 
 def pytest_addoption(parser):
     parser.addoption("--shard", type=shard, default=(1, 1), help="run one of <count> equal parts of the tests: <index>/<count>")
+    parser.addoption("--missing-need", choices=("skip", "fail"), default="skip", help="what a test ends as whose need, such as nix, does not work here")
 
 
 def pytest_collection_modifyitems(config, items):
@@ -136,7 +138,24 @@ def pytest_collection_modifyitems(config, items):
     config.hook.pytest_deselected(items=rest)
 
 
-def pytest_configure():
+def shared_folder(config) -> Path | None:
+    """
+    Returns:
+        The folder above the basetemp xdist gives this worker, which all
+        workers of the run share; None in a process that is no worker.
+    """
+    own = config.getoption("basetemp")
+    return Path(own).parent if hasattr(config, "workerinput") and own else None
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    for marker in item.iter_markers("needs"):
+        demand(*marker.args)
+
+
+def pytest_configure(config):
+    RUN.start(config.getoption("--missing-need") == "fail", shared_folder(config))
     if SAMPLER is not None:
         Path(PROBE).mkdir(parents=True, exist_ok=True)
         SAMPLER.start()

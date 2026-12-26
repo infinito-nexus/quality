@@ -130,8 +130,9 @@ def compile_glob(raw: str):
 
 
 def trimmed(raw: str) -> str:
-    line = raw.rstrip(" ")
-    return f"{line} " if line != raw and line.endswith("\\") else line
+    whole = raw.rstrip("\r\n")
+    line = whole.rstrip(" ")
+    return f"{line} " if line != whole and line.endswith("\\") else line
 
 
 def glob_tokens(parts: list, anchored: bool) -> tuple:

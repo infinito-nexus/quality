@@ -1,11 +1,13 @@
 import json
+import shutil
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 from quality.export.render import drift_settings, limit_of
-from quality.ruledata import load
+from quality.ruledata import BOTS_FILE, load
 from tests.integration.support import (
     RULES,
     findings_of_rule,
@@ -85,11 +87,52 @@ def test_the_common_guide_is_asked_for_where_agents_work_and_the_export_writes_i
     assert guides(target, "--staged") == ["AGENTS.md"]
 
 
+def test_the_export_creates_a_missing_guide_and_keeps_every_byte_around_its_marks(target):
+    path = target.path / "AGENTS.md"
+    part = export(target, "agents").stdout.encode("utf-8").rstrip(b"\n")
+    begin, end = part.split(b"\n", 1)[0], part.rsplit(b"\n", 1)[1]
+    export(target, "agents", "--write")
+    assert path.read_bytes() == b"# Agent Guide\n\n" + part + b"\n"
+    before, after = b"\xef\xbb\xbf# Caf\xe9\r\n\r\nown \t\r\n", b"\r\n\r\n\r\n## More\n\x00no end of line"
+    path.write_bytes(before + begin + b"\n\nolder\n\n" + end + after)
+    export(target, "agents", "--write")
+    assert path.read_bytes() == before + part + after
+
+
+@pytest.mark.parametrize("order", ["b", "eb", "bebe"], ids=["one-mark", "wrong-order", "two-pairs"])
+def test_the_export_refuses_marks_that_are_no_pair_and_leaves_the_guide(target, order):
+    part = export(target, "agents").stdout.rstrip("\n")
+    marks = {"b": part.split("\n", 1)[0], "e": part.rsplit("\n", 1)[1]}
+    text = "# Rules\n\n" + "\n\n- a rule\n\n".join(marks[mark] for mark in order) + "\n"
+    target.write("AGENTS.md", text)
+    result = quality(target.path, "export", "agents", "--write")
+    assert (result.returncode, (target.path / "AGENTS.md").read_text(encoding="utf-8")) == (2, text)
+    assert "one begin and one end mark" in result.stderr
+
+
 def test_the_common_guide_is_not_written_through_a_link(target):
     target.write("docs/guide.md", "# Rules\n")
     (target.path / "AGENTS.md").symlink_to("docs/guide.md")
     result = quality(target.path, "export", "agents", "--write")
     assert (result.returncode, (target.path / "docs/guide.md").read_text(encoding="utf-8")) == (2, "# Rules\n")
+
+
+@pytest.mark.parametrize("name", ["nothing", "Ruff", ""])
+def test_an_unknown_name_lists_every_name_that_can_be_exported(target, name: str):
+    refused = quality(target.path, "export", name)
+    assert (refused.returncode, refused.stdout) == (2, "")
+    listed = refused.stderr.partition("quality export knows ")[2].partition(", not ")[0].split(", ")
+    bots = yaml.safe_load((RULES / BOTS_FILE).read_text(encoding="utf-8"))["exports"]
+    assert listed == sorted(["agents", *drift_settings(load(RULES))["exports"], *bots])
+    for known in listed:
+        export(target, known)
+
+
+def test_the_guide_is_exported_without_the_rule_on_tool_configs(target, tmp_path):
+    rules = tmp_path / "rules"
+    shutil.copytree(RULES, rules)
+    (rules / "repo.yml").write_text("[]\n", encoding="utf-8")
+    assert export(target, "agents", "--rules", str(rules)).stdout == export(target, "agents").stdout
 
 
 def test_ruff_loads_the_export(target):

@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import pytest
 import yaml
 
-from tests.distribution.support import SYSTEM, copy_of, needs_nix, nix_eval
+from tests.distribution.support import SYSTEM, copy_of, nix_eval
 from tests.integration.support import (
     DEEP_TOOLS,
     ROOT,
@@ -25,10 +25,18 @@ from tests.integration.support import (
     pending_tools,
     report,
 )
+from tests.unit.needs import demand_blamed, lacking, needs_flake
 
 SERVICE_PATHS = ("service/web/", "ansible/roles/web-app-cst-quality-check/")
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SEPARATORS = re.compile(r"[-_.]+")
+SHARED_WORKFLOW = Path(".github/workflows/quality.yml")
+SCAN_IMAGE = "service/nix/Dockerfile"
+LAUNCHER = """import sys
+sys.path.insert(0, sys.argv.pop(1))
+from quality.cli import main
+sys.exit(main(sys.argv[1:]))
+"""
 
 
 def project() -> dict:
@@ -102,6 +110,48 @@ def wheel(tmp_path_factory) -> Path:
     return next(dist.glob("kvb_quality-*.whl"))
 
 
+def run_wheel(wheel: Path, unpacked: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    """
+    Args:
+        wheel: The built wheel.
+        unpacked: Folder to unpack it to.
+        cwd: The repository `quality check --all` reads.
+        args: Further arguments of that command.
+
+    Returns:
+        The run of the unpacked program, which finds no checkout around it.
+    """
+    with zipfile.ZipFile(wheel) as archive:
+        archive.extractall(unpacked)
+    return run_program(unpacked, cwd, *args)
+
+
+def run_program(package: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-I", "-B", "-c", LAUNCHER, str(package), "check", "--all", *args],
+        cwd=cwd,
+        env={"PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir()},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_wheel_judges_callers_with_its_packaged_workflow(wheel, target, tmp_path):
+    rule = "coding.workflow-caller-rights"
+    path = ".github/workflows/ci.yml"
+    asked = next(job["permissions"] for job in yaml.safe_load((ROOT / SHARED_WORKFLOW).read_text(encoding="utf-8"))["jobs"].values())
+    call = {"permissions": asked, "uses": f"infinito-nexus/quality/{SHARED_WORKFLOW}@main"}
+    short = {"permissions": {}, "uses": call["uses"]}
+    target.write(path, yaml.safe_dump({"on": "push", "jobs": {"enough": call, "short": short}}))
+    target.commit()
+    result = run_wheel(wheel, tmp_path / "unpacked", target.path, "--rule", rule)
+    assert result.returncode == 1, result.stderr
+    assert result.stdout.count(f"{rule} [") == 1
+    assert "job short gives too few rights: job " in result.stdout
+    assert (tmp_path / "unpacked" / "quality" / "workflows" / SHARED_WORKFLOW.name).read_bytes() == (ROOT / SHARED_WORKFLOW).read_bytes()
+
+
 def test_ort_evaluates_the_declared_license():
     declared = project()["project"]["license"]
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ort.yml").read_text(encoding="utf-8"))
@@ -170,11 +220,12 @@ def test_package_excludes_service(wheel):
     assert "quality/rules/tools.yml" in names
     assert "quality/rules/semgrep/javascript.yml" in names
     assert "quality/rules/agents.md" in names
+    assert [name for name in names if name.startswith("quality/workflows/")] == ["quality/workflows/quality.yml"]
     leaked = [name for name in names if "service" in name or "ansible" in name or "planted" in name]
     assert leaked == []
 
 
-@needs_nix
+@needs_flake
 def test_package_excludes_service_from_image(tmp_path):
     attribute = f"packages.{SYSTEM}.image.drvPath"
     image = nix_eval(ROOT, attribute)
@@ -186,7 +237,6 @@ def test_package_excludes_service_from_image(tmp_path):
     (control / "src" / "quality" / "planted.py").write_text("x = 1\n", encoding="utf-8")
     assert nix_eval(control, attribute) != image
     source = Path(nix_eval(ROOT, f"packages.{SYSTEM}.default.src"))
-    assert sorted(path.name for path in source.iterdir()) == ["LICENSE", "README.md", "pyproject.toml", "rules", "src"]
     assert [path for path in source.rglob("*") if "service" in path.name or "ansible" in path.name] == []
     patterns = project()["tool"]["setuptools"]["package-data"]["quality.rules"]
     shipped = {path.relative_to(ROOT) for pattern in patterns for path in (ROOT / "rules").glob(pattern)}
@@ -194,28 +244,48 @@ def test_package_excludes_service_from_image(tmp_path):
     assert [path for path in sorted(shipped) if not (source / path).is_file()] == []
 
 
+@needs_flake
+def test_the_flake_builds_from_the_shared_workflow_and_no_other():
+    source = Path(nix_eval(ROOT, f"packages.{SYSTEM}.default.src"))
+    assert [path.relative_to(source) for path in (source / ".github").rglob("*") if path.is_file()] == [SHARED_WORKFLOW]
+    assert (source / SHARED_WORKFLOW).read_bytes() == (ROOT / SHARED_WORKFLOW).read_bytes()
+
+
+def scan_image(folder: Path) -> Path:
+    """
+    Args:
+        folder: Empty folder.
+
+    Returns:
+        The folder that holds what the last stage of the web app's scan image
+        copies from the repository to /opt/quality.
+    """
+    stage = (ROOT / SCAN_IMAGE).read_text(encoding="utf-8").partition(" AS scan\n")[2].partition("\nFROM ")[0]
+    allowed = (ROOT / f"{SCAN_IMAGE}.dockerignore").read_text(encoding="utf-8").splitlines()
+    for name, place in re.findall(r"^COPY (\S+) /opt/quality/(\S+)$", stage, re.MULTILINE):
+        assert f"!{name}" in allowed, name
+        (folder / place).parent.mkdir(parents=True, exist_ok=True)
+        (shutil.copytree if (ROOT / name).is_dir() else shutil.copyfile)(ROOT / name, folder / place)
+    return folder
+
+
+def test_the_scan_image_judges_callers_with_its_copy_of_the_workflow(target, tmp_path):
+    rule = "coding.workflow-caller-rights"
+    call = {"permissions": {}, "uses": f"infinito-nexus/quality/{SHARED_WORKFLOW}@main"}
+    target.write(".github/workflows/ci.yml", yaml.safe_dump({"on": "push", "jobs": {"short": call}}))
+    target.commit()
+    result = run_program(scan_image(tmp_path / "opt") / "src", target.path, "--rule", rule)
+    assert (result.returncode, result.stderr) == (1, "")
+    assert result.stdout.count(f"{rule} [") == 1
+
+
 @pytest.mark.deep
 def test_wheel_runs_from_its_packaged_rules(wheel, target, tmp_path):
-    unpacked = tmp_path / "unpacked"
-    with zipfile.ZipFile(wheel) as archive:
-        archive.extractall(unpacked)
     target.write("a.py", "import os\n")
     target.write("app.js", "new Function(location.hash)();\n")
     target.commit()
-    launcher = (
-        "import sys\n"
-        f"sys.path.insert(0, {str(unpacked)!r})\n"
-        "from quality.cli import main\n"
-        "sys.exit(main(sys.argv[1:]))\n"
-    )
-    result = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", launcher, "check", "--all", "--db", str(TEST_DB)],
-        cwd=target.path,
-        env={"PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir()},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = run_wheel(wheel, tmp_path / "unpacked", target.path, "--db", str(TEST_DB))
+    demand_blamed(result.returncode, result.stderr, os.environ["PATH"])
     assert result.returncode == 1, result.stderr
     assert "coding.unused-import" in result.stdout
     assert "security.static-analysis" in result.stdout
@@ -225,7 +295,7 @@ def test_wheel_runs_from_its_packaged_rules(wheel, target, tmp_path):
 def test_all_on_this_repository(target):
     pending = pending_tools()
     if pending:
-        pytest.skip(f"pending rules need {', '.join(pending)}: phase C adds their adapters")
+        lacking("an adapter for every rule", f"pending rules still wait for {', '.join(pending)}")
     copy_of_this_repository(target.path)
     target.commit()
     assert target.check("--all").returncode == 0

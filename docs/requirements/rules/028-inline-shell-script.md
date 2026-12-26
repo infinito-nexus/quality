@@ -43,7 +43,7 @@ flowchart TD
 
 - [x] `ansible.builtin.shell: make build` and `ansible.builtin.shell: a | grep -q x || b` yield no finding; `a && b && c` yields one; a `shell: |` block of `set -eu` and `run` yields one on the `shell:` line.
 - [x] `argv: [sh, -c, 'a && b || c']` yields one finding; `argv: [echo, -c, 'a; b']` yields none.
-- [ ] A compose `command: sh -c 'while true; do sleep 1; done'` yields one finding with the value `while`. Open: the finding is there, its `value` is empty, and no report shows the keyword.
+- [x] A compose `command: sh -c 'while true; do sleep 1; done'` yields one finding with the value `while` in the text report, `--json` and `--sarif` (`test_the_keyword_of_a_script_is_the_value_in_every_report`).
 - [x] `command: "sh -c {{ kv_script | quote }}"` with a multi-statement `kv_script` var yields one finding on the var's line.
 - [x] A GitHub workflow `run: a; b` yields no `clean.inline-shell-script` finding.
 - [x] Quotes, comments, `$( )` substitutions and heredoc lines hide their `;`.
@@ -59,5 +59,5 @@ flowchart TD
 ### Tests
 
 - Unit: `tests/unit/test_statements.py`, the statement count and keyword per shell shape, the reason, and what `shell_texts()` reads.
-- Integration: `tests/integration/rules/test_inline_shell.py`, one fixture per file kind and the waiver.
+- Integration: `tests/integration/rules/test_inline_shell.py`, one fixture per file kind, the waiver and the keyword in every report.
 - E2E: n/a: no service or user interface changes.

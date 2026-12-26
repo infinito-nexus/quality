@@ -6,6 +6,7 @@ CHARACTERS = (sre.LITERAL, sre.NOT_LITERAL, sre.ANY, sre.IN)
 REPEATS = (sre.MAX_REPEAT, sre.MIN_REPEAT)
 STARTS = (sre.AT_BEGINNING, sre.AT_BEGINNING_STRING)
 KEPT_PROGRAMS = 256
+LONGEST = 10_000
 
 
 class Unsupported(ValueError):
@@ -142,6 +143,23 @@ def shifted(steps, offset: int) -> list:
     return [(step[0], *(target + offset for target in step[1:])) if step[0] in ("fork", "jump") else step for step in steps]
 
 
+def check_regex(pattern: str) -> None:
+    """
+    Args:
+        pattern: A regex a settings file declares.
+
+    Raises:
+        re.error: It is no regex.
+        ValueError: It is longer than LONGEST or its flags contradict each
+            other.
+        OverflowError: A repeat count is too large.
+        RecursionError: Its groups nest too deep.
+    """
+    if len(pattern) > LONGEST:
+        raise Unsupported(f"it is longer than {LONGEST} characters")
+    _parser.parse(pattern, 0)
+
+
 @functools.lru_cache(maxsize=KEPT_PROGRAMS)
 def program(pattern: str, cap: int) -> tuple:
     """
@@ -182,7 +200,7 @@ def size(items) -> int:
         elif op in REPEATS:
             low, high, item = operand
             copies = low + 1 if high == sre.MAXREPEAT else high
-            total += (size(item) + 1) * copies + 1
+            total += (size(item) + 1) * max(copies, 1) + 1
         else:
             total += 1
     return total

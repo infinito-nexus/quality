@@ -17,7 +17,7 @@ class Hit:
     line: int | None
     message: str
     source: str
-    value: int | None
+    value: int | str | None
     entity: str
     commit: str | None
     absolute: bool

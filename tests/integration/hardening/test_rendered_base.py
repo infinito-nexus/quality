@@ -6,6 +6,7 @@ import pytest
 
 from tests.integration.support import ROOT, Target, git_env
 
+pytestmark = pytest.mark.needs("make")
 PAGE = "service/web/page.html"
 QUOTED = "v2.0.0';>ran;'"
 STUBS = ("service/rendered/pages.py", "service/rendered/check.py", "service/dev/config.json", "service/web/requirements.txt", "tests/service/requirements.txt")

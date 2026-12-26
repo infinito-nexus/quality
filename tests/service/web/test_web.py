@@ -456,6 +456,7 @@ def test_upload_limit(tmp_path):
     assert queued(state) == []
 
 
+@pytest.mark.needs("a user bound by file modes")
 def test_spool_full(tmp_path):
     app, state = build(tmp_path, **CAPTCHA_OFF)
     (state / "spool").chmod(0o500)

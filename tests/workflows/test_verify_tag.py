@@ -1,16 +1,16 @@
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.unit.needs import gpg_home
 from tests.workflows.support import load, verifier_of
 
 SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "release" / "verify-tag.sh"
 EXPRESSION = re.compile(r"\$\{\{[^}]*\}\}")
-pytestmark = pytest.mark.skipif(not (shutil.which("gpg") and shutil.which("git")), reason="needs gpg and git")
+pytestmark = pytest.mark.needs("gpg")
 
 
 def run(argv: list, cwd: Path, env: dict) -> subprocess.CompletedProcess:
@@ -26,10 +26,16 @@ def make_key(home: Path, name: str, base: dict) -> str:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> dict:
+def homes():
+    with gpg_home() as folder:
+        yield folder
+
+
+@pytest.fixture
+def repo(tmp_path: Path, homes: Path) -> dict:
     base = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
-    trusted = make_key(tmp_path / "trusted", "trusted", base)
-    other = make_key(tmp_path / "other", "other", base)
+    trusted = make_key(homes / "trusted", "trusted", base)
+    other = make_key(homes / "other", "other", base)
     work = tmp_path / "work"
     work.mkdir()
     for argv in (
@@ -38,11 +44,11 @@ def repo(tmp_path: Path) -> dict:
         ["git", "config", "user.email", "t@example.org"],
     ):
         run(argv, work, base)
-    public = run(["gpg", "--batch", "--armor", "--export", trusted], work, {**base, "GNUPGHOME": str(tmp_path / "trusted")}).stdout
+    public = run(["gpg", "--batch", "--armor", "--export", trusted], work, {**base, "GNUPGHOME": str(homes / "trusted")}).stdout
     (work / "release-signers.asc").write_text(public)
     run(["git", "add", "release-signers.asc"], work, base)
     run(["git", "commit", "-q", "-m", "signers"], work, base)
-    return {"work": work, "base": base, "tmp": tmp_path, "trusted": trusted, "other": other}
+    return {"work": work, "base": base, "homes": homes, "trusted": trusted, "other": other}
 
 
 def gate(repo: dict, tag: str) -> subprocess.CompletedProcess:
@@ -53,13 +59,13 @@ def gate(repo: dict, tag: str) -> subprocess.CompletedProcess:
         "TAG": tag,
         "BUILT_SHA": sha,
         "SIGNERS": "main:release-signers.asc",
-        "GNUPGHOME": str(repo["tmp"] / "verifier"),
+        "GNUPGHOME": str(repo["homes"] / "verifier"),
     }
     return run(["bash", str(SCRIPT)], work, env)
 
 
 def tag(repo: dict, name: str, key: str, home: str, signed: bool) -> None:
-    env = {**repo["base"], "GNUPGHOME": str(repo["tmp"] / home)}
+    env = {**repo["base"], "GNUPGHOME": str(repo["homes"] / home)}
     argv = ["git", "tag", "-s", "-u", key, "-m", name, name] if signed else ["git", "tag", "-a", "-m", name, name]
     assert run(argv, repo["work"], env).returncode == 0
 

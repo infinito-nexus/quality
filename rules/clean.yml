@@ -353,7 +353,7 @@
     rust: {tool: ast-grep, language: rust}
 - id: clean.default-value
   severity: medium
-  summary: Default value added; fail early instead, with an error that names the missing key and where to set it
+  summary: Default value added; fail early instead, with an error that names the missing key and where to set it (an empty one counts where .quality/defaults.yml says so)
   enforcer:
     python: {tool: ast-grep, language: python}
     shell: {tool: ast-grep, language: bash}
@@ -364,6 +364,11 @@
     rust: {tool: ast-grep, language: rust}
     csharp: {tool: ast-grep, language: csharp}
     hcl: {tool: ast-grep, language: hcl}
+    any:
+      builtin: strict-default
+      size_guard: false
+      most_globs: 256
+      files: ["**"]
     make:
       tool: rg
       pcre2: true

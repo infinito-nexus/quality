@@ -141,6 +141,7 @@ def test_text_only_one_reader_takes_is_read_by_that_one():
     assert [key for _labels, key, _node in script_nodes(ONLY_THE_PYTHON_READER, True)] == ["command"]
     with pytest.raises(yaml.scanner.ScannerError):
         roots_of(ONLY_THE_PYTHON_READER, YAML_LOADER)
+    assert workflows.quick_document(ONLY_THE_PYTHON_READER).tag == document(ONLY_THE_PYTHON_READER).tag
 
 
 def test_text_only_the_fast_reader_takes_is_read_like_any_other():
@@ -180,7 +181,8 @@ def test_many_brackets_side_by_side_are_not_deep():
 @pytest.mark.parametrize("name", READERS)
 def test_a_file_no_reader_takes_holds_nothing(name, content):
     assert list(READERS[name](content)) == []
-    assert (composed(content), document(content), files.composed(content), workflows.composed(content)) == ([], None, None, None)
+    assert (composed(content), document(content), workflows.quick_document(content)) == ([], None, None)
+    assert (files.composed(content), workflows.composed(content)) == (None, None)
 
 
 @pytest.mark.parametrize("content", [*HOSTILE.values(), b"x: 2026-13-45\n"], ids=[*HOSTILE, "no such date"])

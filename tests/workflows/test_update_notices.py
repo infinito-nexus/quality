@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.needs import needs_flake
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".github" / "update" / "notices.py"
 SPEC = importlib.util.spec_from_file_location("update_notices", SCRIPT)
@@ -19,7 +21,6 @@ CURRENT = {LOCK["nodes"][name]["locked"]["rev"] for name in NAMES}
 PAGE = TEMPLATE.read_text(encoding="utf-8")
 CELLS = notices.cells(PAGE)
 BASH = "<tr><td><code>bash</code></td><td>"
-needs_nix = pytest.mark.skipif(shutil.which("nix") is None, reason="needs nix")
 MOVED = dict(zip(NAMES, [revision for revision in (digit * 40 for digit in "1234") if revision not in CURRENT]))
 
 
@@ -91,7 +92,7 @@ def refused(tmp_path, capsys):
     return run
 
 
-@needs_nix
+@pytest.mark.needs("nix")
 @pytest.mark.parametrize("bash", [CELLS["bash"], "BUSL-1.1"], ids=["kept", "relicensed"])
 def test_the_lock_after_the_update_decides_the_licence(tmp_path, capsys, bash):
     shutil.copyfile(ROOT / "tests" / "unit" / "fixtures" / "licences.nix", tmp_path / "flake.nix")
@@ -109,12 +110,12 @@ def test_the_lock_after_the_update_decides_the_licence(tmp_path, capsys, bash):
     assert (f"the licence of bash changed from {CELLS['bash']} to {bash}:" in capsys.readouterr().err) == changed
 
 
-@needs_nix
+@needs_flake
 def test_every_licence_of_the_page_is_the_one_its_locked_revision_declares(refused):
     assert not refused(PAGE)
 
 
-@needs_nix
+@needs_flake
 @pytest.mark.parametrize("name", ["ripgrep", "semgrep", "python3Packages.scancode-toolkit", "import-linter"])
 def test_a_cell_its_locked_revision_does_not_declare_is_named(refused, name):
     cell = f"<td><code>{name}</code></td><td>"
@@ -122,7 +123,7 @@ def test_a_cell_its_locked_revision_does_not_declare_is_named(refused, name):
     assert f"the licence of {name} changed from BUSL-1.1 to {CELLS[name]}:" in refused(stale)
 
 
-@needs_nix
+@needs_flake
 def test_a_package_the_locked_revision_no_longer_has_stops_the_update(refused):
     assert "bash-renamed-away" in refused(PAGE.replace("<code>bash</code>", "<code>bash-renamed-away</code>"))
 

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -41,6 +42,19 @@ def submodule(outer: Path, name: str, mark: Path) -> Path:
     (inner / "f").write_text("two", encoding="utf-8")
     os.utime(inner / "f", (1, 1))
     return inner
+
+
+def rename_in_index(repo: Path, held: bytes, other: bytes) -> None:
+    """
+    Args:
+        repo: A git repository.
+        held: Path its index holds.
+        other: Path of the same length to put in its place, also one git
+            itself refuses to add.
+    """
+    index = repo / ".git" / "index"
+    body = index.read_bytes()[: -hashlib.sha1().digest_size].replace(held, other)
+    index.write_bytes(body + hashlib.sha1(body).digest())
 
 
 class GitCase:

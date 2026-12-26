@@ -1,6 +1,6 @@
 - id: test.text-presence
   severity: medium
-  summary: "Test only checks that a file contains text; parse, render or run it and assert on the result"
+  summary: "Test only checks that a file contains or lacks a text; parse, render or run it and assert on the result"
   waivable: false
   enforcer:
     python: {builtin: text-presence}

@@ -38,6 +38,7 @@ from tests.workflows.support import (
     SUITE,
     TOOL_NAMES,
     TRUSTED_REFS,
+    UPDATE_SUITE,
     USES_LINE,
     WORKFLOWS,
     ancestors,
@@ -56,6 +57,7 @@ from tests.workflows.support import (
     every_step,
     expands,
     exported,
+    fails_on_a_missing_need,
     gates,
     grants_id_token,
     handed_to,
@@ -355,19 +357,22 @@ def started_suites(job: dict) -> dict:
     for part in job["strategy"]["matrix"]["include"]:
         known = {f"matrix.{name}": value for name, value in part.items()}
         env = {name: resolved(value, known) for name, value in step["env"].items()}
-        [[*run, suite, part_of_tests]] = commands(Template(run_of(step)).substitute(env))
+        [command] = commands(Template(run_of(step)).substitute(env))
+        assert fails_on_a_missing_need(command)
+        *run, suite, part_of_tests, _missing_need = command
         assert run == words(SUITE)[:4]
         found.setdefault(suite, []).append(shard(part_of_tests.removeprefix("TEST_SHARD=")))
     return found
 
 
+@pytest.mark.needs("make")
 def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
     assert not any("permissions" in job for job in workflow["jobs"].values())
     [job] = [job for name, job in workflow["jobs"].items() if name not in versioned(workflow["jobs"])]
     suites = started_suites(job)
-    assert set(suites) == set(words(SUITE)[4:])
+    assert set(suites) == {*words(SUITE)[4:], "test-distribution"}
     assert all(sorted(found) == [(index, len(found)) for index in range(1, len(found) + 1)] for found in suites.values())
 
 
@@ -382,7 +387,7 @@ def test_flake_lock_update_tests_the_new_pins_before_its_pull_request():
     update = step_index(job, lambda step: step.get("run") == "nix flake update")
     notices = step_index(job, lambda step: step.get("run") == NOTICES_MOVE)
     pin = step_index(job, lambda step: step.get("run") == PIN_UPDATE)
-    suite = step_index(job, lambda step: step.get("run") == SUITE)
+    suite = step_index(job, lambda step: step.get("run") == UPDATE_SUITE)
     handed = step_index(job, lambda step: step.get("uses", "").startswith("actions/upload-artifact@"))
     assert inputs < kept < update < notices < suite < handed == len(job["steps"]) - 1
     assert update < pin < suite

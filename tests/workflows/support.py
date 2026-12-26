@@ -1,6 +1,8 @@
 import importlib.util
+import os
 import re
 import shlex
+import subprocess
 from itertools import groupby, pairwise, takewhile
 from pathlib import Path
 
@@ -37,6 +39,7 @@ NOTICES_MOVE = (
 IMAGE_VERSIONS = "python3 .github/release/image_versions.py ."
 ORT_EXCLUDES = "yq -o=json 'explode(.)' rules/legal.yml | python3 .github/ort/excludes.py > \"$RUNNER_TEMP/ort-project/.ort.yml\""
 SUITE = "nix develop --command make test-unit test-integration test-service"
+UPDATE_SUITE = f"{SUITE} TEST_NEEDS=fail"
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
 PIP = re.compile(r"\bpip3?\s+install\b|-m\s+pip\b")
 FLAKE_BUILD = 'nix build "github:infinito-nexus/quality/${QUALITY_REF}#default"'
@@ -130,6 +133,22 @@ def pairs(script: str) -> set:
         option and its value.
     """
     return {pair for command in commands(script) for pair in pairwise(command)}
+
+
+def fails_on_a_missing_need(command: list) -> bool:
+    """
+    Args:
+        command: Words of a command that starts make.
+
+    Returns:
+        True when every pytest make would start for it is told so. It gets
+        no option of a make these tests may run under.
+    """
+    arguments = command[command.index("make") + 1 :]
+    env = {"PATH": os.environ["PATH"]}
+    planned = subprocess.run(["make", "-n", *arguments], cwd=ROOT, env=env, capture_output=True, text=True, check=True).stdout
+    started = [line for line in planned.splitlines() if "-m pytest" in line]
+    return bool(started) and all(("--missing-need", "fail") in pairs(line) for line in started)
 
 
 def exported(script: str, sink: str) -> dict:

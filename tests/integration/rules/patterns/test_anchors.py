@@ -1,6 +1,6 @@
 import pytest
 
-from tests.integration.support import findings_of_rule
+from tests.integration.support import findings_of_rule, quality, report
 
 RULE = "clean.markdown-broken-link"
 FLAGS = {"staged": ("--staged",), "base": ("--base", "main"), "all": ("--all",)}
@@ -37,6 +37,19 @@ def test_a_dead_link_of_an_agent_guide_is_a_finding(target):
     target.write("AGENTS.md", "# Agents\n\n[a](docs/guide.md)\n[b](docs/gone.md)\n")
     target.stage()
     assert lost(target, "staged") == [("AGENTS.md", 4)]
+
+
+def test_no_second_rule_reports_the_dead_link_of_an_agent_guide(target):
+    def reported(link: str) -> set:
+        target.write("AGENTS.md", f"# Agents\n\n{part}\n\n[a]({link})\n")
+        target.stage()
+        return {(item["rule"], item["path"], item["line"]) for item in report(target.check("--staged", "--json"))["findings"]}
+
+    part = quality(target.path, "export", "agents").stdout.rstrip("\n")
+    target.write(".quality/agents.yml", "")
+    target.write("docs/guide.md", "# Guide\n")
+    line = part.count("\n") + 5
+    assert reported("docs/gone.md") - reported("docs/guide.md") == {(RULE, "AGENTS.md", line)}
 
 
 def test_a_heading_only_a_template_knows_is_not_looked_up(target):

@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests.integration.hard.support import SECRET_LINE
 from tests.skills.security import support
+from tests.unit.needs import demand
 
 RUNS_CODE = '!!python/object/apply:os.system ["touch {mark}"]\n'
 RULE = """rules:
@@ -73,6 +74,7 @@ CASES = {
 class TestLinters(support.SecurityCase):
     def setUp(self):
         super().setUp()
+        demand(*CASES)
         self.rule = self.base / "rule.yml"
         self.rule.write_text(RULE, encoding="utf-8")
         self.mark = self.base / "ran"

@@ -53,14 +53,14 @@ flowchart TD
 
 ### Scope
 
-- [ ] Without `--range`, the range is the newest `vX.Y.Z` tag reachable from HEAD to HEAD; with none, the run exits 2 naming `--range`. Open: a tag counts only when `git verify-tag` accepts it (`c6edcf8`), so an unsigned newest tag is passed over.
+- [x] Without `--range`, the range is the newest `vX.Y.Z` tag on the first-parent line of HEAD to HEAD; a tag counts only when `git verify-tag` accepts it (`c6edcf8`) and its header carries its own name (`981fc4c`), and a prerelease, nightly or four-part tag never does (requirement 012 decision 4); with none, the run exits 2 naming `--range`: `test_the_range_starts_at_the_newest_release_tag`, `test_the_newest_release_is_the_highest_version_and_not_the_last_name`, `test_an_unsigned_tag_never_starts_the_range`, `test_a_signed_prerelease_tag_object_renamed_to_a_release_never_starts_the_range`, `test_a_shadow_ref_never_replaces_the_verified_tag_as_the_range_start`, `test_a_prerelease_tag_never_starts_the_range`, `test_without_a_release_tag_the_range_must_be_named`.
 - [x] A docs-only range writes the verdict `skipped: docs-only` and starts no agent.
 - [x] A second run on the same tree id returns the stored attestation and starts no agent.
 - [x] `--out` on a tracked path, or missing, exits 2.
 
 ### Audit
 
-- [ ] MEDUSA findings of the range appear as validation candidates; a `rejected` one with a source trace produces exactly one `security.py accept` row. Open: attest prints one `security.py accept` command and leaves the row to the operator who runs it (`64ab470`).
+- [x] MEDUSA findings of the changed files appear as validation candidates; a `rejected` one whose trace or evidence names its path and line gives exactly one `security.py accept` command, which attest prints, writes to `accept-<tree>.txt` and never runs, since the row is the operator's to record (decision c78ac9bf, `64ab470`), and the verdict stays `partial` with exit 1 until that ran (requirement 012, evidence). A finding confirmed below the severity MEDUSA gave it gives such a command too, a rejection that never names the place is refused with exit 2, and a blocked audit gives no command: `test_seeds_are_the_medusa_findings_of_changed_files`, `test_a_rejected_seed_waits_for_the_operator_and_a_low_finding_never_blocks`, `test_a_rejected_seed_passes_only_once_its_accept_command_ran`, `test_a_finding_confirmed_below_what_medusa_gave_it_waits_for_the_operator`, `test_a_rejection_that_names_the_seed_in_one_of_both_counts`, `test_a_rejection_that_never_names_the_seed_is_refused`, `test_a_confirmed_seed_has_to_name_its_place_too`, `test_a_blocked_audit_records_no_acceptance`.
 - [x] A `confirmed` critical or high finding makes the attestation `blocked` and the command exit 1; only lower ones give `pass` and exit 0.
 - [x] One `needs_validation` record, of any origin, makes the attestation `blocked` and the command exit 1.
 - [x] An attestation is written only after `validate-findings.cjs` and `validate-coverage-ledger.cjs` exit 0.
@@ -78,7 +78,7 @@ flowchart TD
 
 ### Audit hardening, round 2 (operator pick "Fix the 9, then run 3": the second real audit of v1.1.0..HEAD found these)
 
-- [ ] Without `--range` the start is the newest `vX.Y.Z` tag on the first-parent line of HEAD, so a tag on a merged side commit never shrinks the range: `test_a_tag_on_a_merged_side_commit_never_moves_the_start`. Open: a tag counts only when `git verify-tag` accepts it (`c6edcf8`), so an unsigned newest tag is passed over.
+- [x] Without `--range` the start is the newest `vX.Y.Z` tag on the first-parent line of HEAD that `git verify-tag` accepts (`c6edcf8`), so a tag on a merged side commit never shrinks the range, and neither does one without a signature that command accepts: `test_a_tag_on_a_merged_side_commit_never_moves_the_start`, `test_an_unsigned_tag_never_starts_the_range`.
 - [ ] Build inputs, agent instructions, paths under agent directories and deleted files never count as documentation: `test_build_inputs_and_agent_instructions_are_never_docs`, `test_a_deleted_file_is_never_docs`. Open: a range that only deletes a file under `docs/` is still skipped as docs-only, and the named test deletes a code file.
 - [x] A blocked archived attempt blocks, a candidate of an archived attempt without a record leaves the audit unfinished, and the attestation counts the live unit statuses under `coverage`: `test_an_archived_blocked_attempt_blocks`, `test_an_archived_candidate_without_a_record_leaves_the_audit_unfinished`.
 - [x] A blocked audit records no `security.py accept` row: `test_a_blocked_audit_records_no_acceptance`.

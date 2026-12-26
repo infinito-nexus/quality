@@ -26,6 +26,7 @@ from tests.integration.support import (
     rules_copy,
     write_every_kind,
 )
+from tests.unit.needs import demand
 from tests.unit.stubs import install_stub
 
 F401 = rule_for("F401")
@@ -184,6 +185,7 @@ SCRIPTS = ("a.sh", "b.sh", "c.sh")
 
 
 def shellcheck_slow_on(target, tmp_path, suffix: str, limit: int):
+    demand("shellcheck")
     for name in SCRIPTS:
         target.write(name, "#!/bin/sh\necho $1\n")
     target.commit()

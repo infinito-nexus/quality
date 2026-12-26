@@ -210,6 +210,7 @@ def test_folder_is_private_and_gone_after_a_failure(tmp_path):
     assert names(tmp_path) == set()
 
 
+@pytest.mark.needs("a user bound by file modes")
 def test_what_cannot_be_removed_yet_is_removed_by_a_later_process(tmp_path):
     with Scratch(PREFIX, tmp_path) as folder:
         closed = folder / "closed"

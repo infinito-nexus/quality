@@ -1,3 +1,4 @@
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -157,6 +158,21 @@ def test_copy_versions_read_image_tags(line, expected):
 )
 def test_named_versions(line, expected):
     assert named_versions(line) == expected
+
+
+def codenames() -> list:
+    """
+    Returns:
+        The names each pattern of coding.distro-codename-tag lists.
+    """
+    rule = next(rule for rule in load(RULES).rules if rule.id == "coding.distro-codename-tag")
+    return [re.search(r"\(\?:((?:[a-z]+\|){3,}[a-z]+)\)", pattern)[1].split("|") for pattern in rule.enforcer["yaml"]["pattern"]]
+
+
+def test_a_version_ends_before_every_codename_the_tag_rule_knows():
+    tags, values = codenames()
+    assert tags == values
+    assert [named_versions(f"FROM node:{NODE}-{name}") for name in tags] == [[("node", NODE)]] * len(tags)
 
 
 def test_spot_drift_names_each_drifted_copy():

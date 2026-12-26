@@ -40,8 +40,14 @@ jobs:
       - name: Pin the newest ORT release by its digest
         run: python3 .github/ort/pin.py update .github/ort/image
 
-      - name: Run the tests on the updated tools before any pull request exists
-        run: nix develop --command make test-unit test-integration test-service
+      - name: Put the hash-pinned passledger on PATH, which quality does not bundle
+        run: bash .github/tests/passledger.sh
+
+      - name: Fetch the hash-pinned wheels the install test runs pip on, which asks no index
+        run: nix develop --command bash .github/tests/wheels.sh
+
+      - name: Run the tests on the updated tools before any pull request exists, a missing need is a failure
+        run: nix develop --command make test-unit test-integration test-service TEST_NEEDS=fail
 
       - name: Hand only the updated pins to the pull request job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

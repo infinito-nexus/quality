@@ -133,7 +133,7 @@ def manifest_license(snapshot, path: str, keys: list) -> str | None:
     try:
         text = snapshot.data(path).decode("utf-8")
         value = tomllib.loads(text) if path.endswith(TOML_SUFFIX) else json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     for key in keys:
         value = value.get(key) if isinstance(value, dict) else None

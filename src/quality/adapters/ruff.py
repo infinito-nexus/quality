@@ -136,13 +136,29 @@ def imports_of(data: bytes) -> set | None:
     tree = parsed(source)
     if tree is None:
         return None
-    names = set()
+    names, rows = set(), source.encode("utf-8").splitlines(keepends=True)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            if not ast.get_source_segment(source, node).isascii():
+            if not ascii_statement(rows, node):
                 return None
             names |= import_names(node)
     return names
+
+
+def ascii_statement(rows: list, node) -> bool:
+    """
+    Args:
+        rows: The lines of a Python file as UTF-8, without a byte order mark.
+        node: A statement of it.
+
+    Returns:
+        Whether its text holds ASCII characters only. ast.get_source_segment()
+        splits the whole file for each statement.
+    """
+    first, last = node.lineno - 1, node.end_lineno - 1
+    if first == last:
+        return rows[first][node.col_offset : node.end_col_offset].isascii()
+    return all(part.isascii() for part in (rows[first][node.col_offset :], *rows[first + 1 : last], rows[last][: node.end_col_offset]))
 
 
 def import_names(node) -> set:

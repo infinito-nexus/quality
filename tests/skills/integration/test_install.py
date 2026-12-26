@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.needs import lacking
 from tests.unit.stubs import STUBS
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -15,7 +16,7 @@ LOCK = Path("scripts") / "requirements.txt"
 ROOTS = (Path(".claude") / "skills", Path(".agents") / "skills")
 CODEX = Path(".codex") / "skills"
 PACKAGE = ("pyproject.toml", "README.md", "LICENSE")
-PACKAGE_TREES = ("src", "rules")
+PACKAGE_TREES = ("src", "rules", ".github/workflows")
 BUILT = shutil.ignore_patterns("__pycache__", "*.py[co]", "*.egg-info", "build")
 VENV = Path(".local") / "share" / "kvb-quality" / "venv"
 LAUNCHER = Path(".local") / "bin" / "kvb-quality-python"
@@ -217,7 +218,7 @@ def test_the_python_step_installs_the_package_behind_kvb_quality_python(tmp_path
     home.mkdir()
     first = install(repo, home, "python")
     if first.returncode != 0 and OFFLINE in first.stdout + first.stderr:
-        pytest.skip("pip needs the network for the build backend of pyproject.toml; PIP_FIND_LINKS naming a wheel folder runs it offline")
+        lacking("PIP_FIND_LINKS", "it names no folder with the wheels of scripts/requirements.txt, and pip asks no index here")
     assert first.returncode == 0, first.stderr
     probe = tmp_path / "probe.py"
     shutil.copy2(STUBS / "python" / "probe.py", probe)

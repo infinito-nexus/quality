@@ -61,17 +61,17 @@ def test_an_entry_of_a_rule_that_judges_nothing_here_is_not_judged_stale():
     assert checked_entries(DATA, entries, {}, set()) == entries
 
 
-def test_silenced_names_the_rules_only_disabled_tools_enforce():
+def test_silenced_names_every_rule_a_disabled_tool_enforces():
     bindings = DATA.bindings()
-    for tool in bindings:
-        quiet = silenced(DATA, {tool})
-        assert {name for name, items in bindings.items() for binding in items if binding.rule.id in quiet} <= {tool}
+    for tool, items in bindings.items():
+        assert silenced(DATA, {tool}) == {binding.rule.id for binding in items}
     assert silenced(DATA, set(bindings)) == {binding.rule.id for items in bindings.values() for binding in items}
     assert silenced(DATA, set()) == set()
 
 
 def test_switch_off_strips_the_collector_and_reports_the_reason():
-    snapshot = SimpleNamespace(irregular=set(), unchecked=[], files={".quality/scanning.yml": None}, data=lambda _name: SEMGREP_OFF)
+    snapshot = SimpleNamespace(irregular=set(), unchecked=[], files={".quality/scanning.yml": None}, data=lambda _name: SEMGREP_OFF, unjudged=set())
     collector = SimpleNamespace(data=DATA)
     assert switch_off(collector, snapshot) == {"semgrep": "no JavaScript here"}
+    assert snapshot.unjudged == silenced(DATA, {"semgrep"})
     assert "semgrep" not in collector.data.bindings()

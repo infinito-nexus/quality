@@ -54,6 +54,16 @@ def test_code_and_an_old_comment_are_not_listed(repo):
     assert run(EXCEPTIONS, repo, "--repo", str(repo), "--staged").returncode == 0
 
 
+def test_no_program_the_repository_names_runs_while_its_index_is_read(repo, tmp_path_factory):
+    mark = tmp_path_factory.mktemp("mark") / "ran"
+    change(repo, f"y = 2  {COMMENT}")
+    git(repo, "config", "core.fsmonitor", f"touch '{mark}'; false")
+    assert run(EXCEPTIONS, repo, "--repo", str(repo), "--staged").returncode == 1
+    assert not mark.exists()
+    git(repo, "ls-files", "--stage")
+    assert mark.exists()
+
+
 def test_the_working_tree_against_a_base_is_read(repo):
     (repo / "a.py").write_text(f"{COMMENT}\nx = 1\n// Exception: y\n", encoding="utf-8")
     result = run(EXCEPTIONS, repo, "--repo", str(repo), "--base", "HEAD")

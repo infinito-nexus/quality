@@ -79,7 +79,9 @@ def image_pin_class(item, snapshot) -> list:
     hits = []
     for pin in run_pins(item, snapshot):
         problem = pin_class(pin)
-        local = pin.origin == COMPOSE and pin.name in built.setdefault(pin.path, built_images(snapshot.data(pin.path)))
+        if pin.origin == COMPOSE and pin.path not in built:
+            built[pin.path] = built_images(snapshot.data(pin.path))
+        local = pin.origin == COMPOSE and pin.name in built[pin.path]
         if pin.origin in IMAGE_ORIGINS and problem is not None and not local:
             hits.append(code_hit(item.binding.rule, pin.path, pin.line, problem, snapshot))
     return hits
@@ -151,7 +153,7 @@ def unwatched_pin(item, snapshot) -> list:
     ]
 
 
-def misplaced_waivers(lines: list, pin_rows: set, marker: re.Pattern) -> list:
+def misplaced_waivers(lines: list, pin_rows: set, marker: pinfile.Marker) -> list:
     """
     Args:
         lines: The lines of a file.
@@ -166,7 +168,7 @@ def misplaced_waivers(lines: list, pin_rows: set, marker: re.Pattern) -> list:
     below = None
     for index in range(len(lines), 0, -1):
         text = lines[index - 1]
-        if marker.search(text) and pin_rows.isdisjoint((index, below)):
+        if marker.marks(text) and pin_rows.isdisjoint((index, below)):
             found.append(index)
         below = index if text.strip() else below
     return found[::-1]

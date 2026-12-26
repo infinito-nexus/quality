@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from functools import partial
+from itertools import accumulate
 
 import yaml
 
@@ -69,6 +70,7 @@ class Scanned:
         original: Its decoded text.
         masked: The text its parsers read, Jinja masked in a template.
         lines: The original text split at LF.
+        above: Per line the nearest line before it that is not blank.
         waiver: The declared waiver marker, or None.
     """
 
@@ -76,7 +78,8 @@ class Scanned:
     original: str
     masked: str
     lines: list
-    waiver: re.Pattern | None
+    above: list
+    waiver: pinfile.Marker | None
 
     def literal(self, start: int, end: int) -> bool:
         """
@@ -92,10 +95,17 @@ class Scanned:
         return self.original[low : end + 1] == self.masked[low : end + 1]
 
     def waived(self, row: int) -> bool:
-        if self.waiver is None:
+        """
+        Args:
+            row: Line of a pin as its reader counts, which can lie past the
+                last line: YAML also breaks a line at CR, NEL, LS and PS.
+
+        Returns:
+            Whether the waiver marker stands there or on the line above.
+        """
+        if self.waiver is None or row > len(self.lines):
             return False
-        above = next((text for text in reversed(self.lines[: row - 1]) if text.strip()), "")
-        return bool(self.waiver.search(self.lines[row - 1]) or self.waiver.search(above))
+        return self.waiver.marks(self.lines[row - 1]) or self.waiver.marks(self.above[row - 1])
 
     def pin(self, row: int, origin: str, parts: tuple) -> Pin:
         return Pin(self.path, row, origin, *parts, self.waived(row))
@@ -171,7 +181,7 @@ def instructions(masked: str) -> list:
         bodies, pending, done = next_line(bodies, pending, (row, line, offset))
         found += done
         offset += len(line) + 1
-    return found + ([] if pending is None else [pending])
+    return found if pending is None else [*found, (pending[0], "".join(pending[1]), pending[2])]
 
 
 def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
@@ -179,8 +189,8 @@ def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
     Args:
         bodies: (delimiter, tab-stripping) of the heredocs still open, the
             next one first.
-        pending: (row, text, offset) of an instruction a backslash continues,
-            or None.
+        pending: (row, parts of its text, offset) of an instruction a
+            backslash continues, or None.
         located: (row, line, offset of the line in the text).
 
     Returns:
@@ -190,13 +200,15 @@ def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
     if bodies:
         return (bodies[1:] if closes(line, *bodies[0]) else bodies), pending, []
     if COMMENT.match(line):
-        blanked = None if pending is None else (pending[0], pending[1] + " " * (len(line) + 1), pending[2])
-        return bodies, blanked, []
-    first, text, start = (row, "", offset) if pending is None else pending
+        if pending is not None:
+            pending[1].append(" " * (len(line) + 1))
+        return bodies, pending, []
+    first, parts, start = (row, [], offset) if pending is None else pending
     tail = CONTINUED.search(line)
     if tail is not None:
-        return bodies, (first, text + line[: tail.start()] + " " * (len(tail.group()) + 1), start), []
-    text += line
+        parts.append(line[: tail.start()] + " " * (len(tail.group()) + 1))
+        return bodies, (first, parts, start), []
+    text = "".join([*parts, line])
     return heredocs(text), None, [(first, text, start)]
 
 
@@ -426,12 +438,14 @@ def finders(snapshot, path: str, sources: tuple) -> list:
     return [*found, partial(declared_pins, naming)] if naming else found
 
 
-def scanned_file(snapshot, path: str, waiver: re.Pattern | None) -> Scanned | None:
+def scanned_file(snapshot, path: str, waiver: pinfile.Marker | None) -> Scanned | None:
     data = snapshot.text(path)
     if data is None:
         return None
     original = data.decode("utf-8", "replace")
-    return Scanned(path, original, snapshot.kind_map.parser_text(path, original), original.split("\n"), waiver)
+    lines = original.split("\n")
+    above = list(accumulate(lines, lambda kept, line: line if line.strip() else kept, initial=""))
+    return Scanned(path, original, snapshot.kind_map.parser_text(path, original), lines, above, waiver)
 
 
 def discover(snapshot, paths: list) -> list:

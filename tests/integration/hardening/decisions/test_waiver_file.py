@@ -17,6 +17,8 @@ GAP = "security.fixture-gap"
 IGNORE = ".qualityignore.yml"
 SCANNING = ".quality/scanning.yml"
 UNUSED = "import os\n"
+EMPTY_EXCEPT = "coding.empty-except"
+UNUSED_NOCHECK = "clean.unused-nocheck"
 GAP_RULE = {
     "id": GAP,
     "severity": "high",
@@ -126,3 +128,18 @@ def test_tools_switched_off_are_listed_by_name_and_a_malformed_list_stops_the_ch
     result = target.check("--all")
     assert result.returncode == 2
     assert SCANNING in result.stderr
+
+
+def test_a_waiver_of_a_rule_that_lost_one_of_its_tools_is_never_judged_unused(target):
+    broad = "def f():\n    try:\n        g()\n        h()\n    except Exception:\n        pass\n"
+    inline = broad.replace("pass", f"pass  # nocheck: {EMPTY_EXCEPT} -- best effort")
+    apply(target, {"a.py": inline, "b.py": broad, IGNORE: entry(EMPTY_EXCEPT, "b.py")})
+    target.write(SCANNING, "tools:\n  ruff: {enabled: false, reason: fixture}\n")
+    target.stage()
+    result = target.check("--all", "--json")
+    assert findings_of_rule(result, UNUSED_NOCHECK) == []
+    assert result.returncode == 0
+    target.write(SCANNING, "tools:\n  hadolint: {enabled: false, reason: fixture}\n")
+    apply(target, {"a.py": "x = 1\n", "b.py": "x = 1\n"})
+    target.stage()
+    assert f"stale {IGNORE} entry" in target.check("--all").stderr

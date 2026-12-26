@@ -60,6 +60,10 @@ rule:
   any:
     - pattern: $LEFT ?? $RIGHT
     - pattern: $LEFT ??= $RIGHT
+      not:
+        has:
+          field: right
+          regex: '^(?:[\w$.]+\s*&&\s*)?new\s+[\w$.]+(?:<[^()]*>)?\(\s*\)$'
   all:
     - has:
         field: operator
@@ -102,7 +106,7 @@ rule:
 id: test.text-presence/typescript
 language: typescript
 severity: warning
-message: test only checks that a file contains text; parse, render or run it and assert on the result
+message: test only checks that a file contains or lacks a text; parse, render or run it and assert on the result
 utils:
   read-call:
     kind: call_expression

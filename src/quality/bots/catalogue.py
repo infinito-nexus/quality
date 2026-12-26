@@ -48,6 +48,7 @@ class Catalogue:
         auto_merge: The `operator` login and the `label` that approves a merge.
         pull_request: Branch, title, commit message and body of the config pull request.
         exports: Export name to its file `path` and template.
+        rules_dir: Directory the catalogue was read from.
     """
 
     api: dict
@@ -56,6 +57,7 @@ class Catalogue:
     auto_merge: dict
     pull_request: dict
     exports: dict
+    rules_dir: Path
 
     def setting(self, name: str) -> dict:
         for entry in self.settings:
@@ -65,7 +67,7 @@ class Catalogue:
 
     def export(self, name: str) -> dict:
         if name not in self.exports:
-            raise QualityError(f"quality export knows {', '.join(sorted(self.exports))}, not {name!r}")
+            raise QualityError(f"{BOTS_FILE}: no export named {name!r}")
         return self.exports[name]
 
 
@@ -90,7 +92,7 @@ def load_catalogue(rules_dir: Path) -> Catalogue:
     for key in AUTO_MERGE_KEYS:
         require(document["auto_merge"], key, f"{BOTS_FILE} auto_merge")
     catalogue = Catalogue(
-        document["api"], bots, settings, document["auto_merge"], document["pull_request"], document["exports"]
+        document["api"], bots, settings, document["auto_merge"], document["pull_request"], document["exports"], rules_dir
     )
     for entry in bots:
         for name in entry["evidence"].get("setting", []):

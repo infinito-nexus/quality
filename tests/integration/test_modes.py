@@ -12,6 +12,7 @@ from tests.integration.support import (
     SECRET_ENV_LINE,
     UNTAGGED_DOCKERFILE,
     Target,
+    catalogue,
     findings_of_rule,
     path_without,
     quality,
@@ -271,6 +272,25 @@ def test_rule_of_the_fast_tier_checks_a_base_without_the_database(target, tmp_pa
     result = target.check("--base", "main", "--json", "--rules", rules, "--rule", PRESENCE)
     assert result.returncode == 1, result.stderr
     assert findings_of_rule(result, PRESENCE) == [("test_role.py", 4)]
+
+
+def deep_notes(target, *flags) -> list:
+    deep = {rule["id"] for rule in catalogue() if rule.get("tier") == "deep"}
+    return [note for note in report(target.check(*flags, "--json"))["notes"] if note.split(": ")[1] in deep and note.startswith("not_covered: ")]
+
+
+@pytest.mark.deep
+def test_staged_names_each_rule_of_the_deep_tier_it_leaves_out(target):
+    target.stage()
+    nothing_staged = deep_notes(target, "--staged")
+    target.write("a.py", "x = 1\n")
+    target.stage()
+    told = deep_notes(target, "--staged")
+    assert "not_covered: clean.clones: runs only with --base or --all" in told
+    assert told == nothing_staged == [f"not_covered: {rule['id']}: runs only with --base or --all" for rule in catalogue() if rule.get("tier") == "deep"]
+    assert deep_notes(target, "--all") == []
+    assert deep_notes(target, "--staged", "--rule", F401) == []
+    assert deep_notes(target, "--staged", "--rule", F401, "--rule", "clean.clones") == ["not_covered: clean.clones: runs only with --base or --all"]
 
 
 def test_unknown_rule_id_exits_2(target):

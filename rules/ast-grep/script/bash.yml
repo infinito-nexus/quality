@@ -78,7 +78,7 @@ metadata:
 id: test.text-presence/bash
 language: bash
 severity: warning
-message: test only checks that a file contains text; parse, render or run it and assert on the result
+message: test only checks that a file contains or lacks a text; parse, render or run it and assert on the result
 utils:
   allowed:
     kind: command

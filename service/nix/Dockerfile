@@ -1,4 +1,4 @@
-FROM nixos/nix:2.36.0 AS closure
+FROM nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 AS closure
 ARG PACKAGE
 ARG INFINITO_CACHE_PACKAGE_URL
 WORKDIR /build
@@ -26,6 +26,7 @@ FROM scratch AS scan
 COPY --from=scan-closure /image/ /
 COPY src /opt/quality/src
 COPY rules /opt/quality/rules
+COPY .github/workflows/quality.yml /opt/quality/.github/workflows/quality.yml
 ENV PATH=/bin \
     PYTHONPATH=/opt/quality/src \
     PYTHONSAFEPATH=1 \

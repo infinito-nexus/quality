@@ -4,7 +4,7 @@ from quality import ignorefile, scanning, suppress, waivers
 from quality.adapters import astgrep, rg
 from quality.architecture import contract
 from quality.bots.agents import switch
-from quality.declared import conventions, document, mapping_of, pinfile, ports
+from quality.declared import conventions, defaults, document, mapping_of, pinfile, ports
 from quality.legal.spdx import config
 from quality.ruledata import load, locate
 from quality.snapshot import Snapshot
@@ -35,6 +35,7 @@ COMMENT_SETTINGS = DATA.tool(waivers.AST_GREP)
 PRAGMAS = {"declared_pragmas": True, "pattern_steps": STEPS}
 BY_SNAPSHOT = {
     conventions.PATH: [lambda snapshot: document(snapshot, conventions.PATH)],
+    defaults.PATH: [defaults.strict_entries],
     scanning.SCANNING_FILE: [lambda snapshot: scanning.from_snapshot(snapshot, True)],
     ignorefile.IGNORE_FILE: [Snapshot.ignore_data],
     suppress.DECLARATION_FILE: [
@@ -46,6 +47,7 @@ BY_SNAPSHOT = {
 READERS = {
     contract.PATH: contract.parse,
     conventions.PATH: lambda data: conventions.silenced(mapping_of(data, conventions.PATH), ["convention.a", "convention.b"]),
+    defaults.PATH: lambda data: defaults.scopes(defaults.strict_entries(Held(defaults.PATH, data)), 100),
     switch.PATH: switch.read_switch,
     pinfile.PATH: lambda data: pinfile.parse(mapping_of(data, pinfile.PATH)),
     ports.PATH: lambda data: ports.port_sources(Held(ports.PATH, data), dict.fromkeys(ports.BOUNDS, 100)),

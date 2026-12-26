@@ -1,6 +1,7 @@
 import posixpath
 import re
 
+from quality.declared.defaults import BUILTINS as DEFAULT_BUILTINS
 from quality.gate import code_hit, row_hits
 from quality.generic import markdown, python, shell
 from quality.generic.delivery.checks import BUILTINS as DELIVERY_BUILTINS
@@ -166,6 +167,7 @@ BUILTINS = {
     **WORKFLOW_BUILTINS,
     **NAMING_BUILTINS,
     **DELIVERY_BUILTINS,
+    **DEFAULT_BUILTINS,
     "name-pattern": name_pattern,
     "markdown-broken-link": broken_markdown_links,
     "credit-mismatch": credits.credit_mismatches,
@@ -192,6 +194,7 @@ BUILTINS = {
     "all-imported-name": outside_trees(python.all_imported_name),
     "mixed-tuple-return": per_file(python.mixed_tuple_return),
     "python-encoding": per_data(misread),
+    "typed-pass": per_file(python.typed_passes),
     "python-shebang": scripts.python_shebang,
     "shell-not-executable": scripts.not_executable,
     "self-path-reference": scripts.self_reference,

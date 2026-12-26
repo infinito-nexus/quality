@@ -1,9 +1,15 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from quality import QualityError
+from quality.declared import pinfile
 from quality.declared.pins import Pin, discover
 from tests.unit.deep.support import snapshot_of
 
+SERVICE = Path(__file__).resolve().parents[3] / "service"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 PINS_FILE = ".quality/pins.yml"
 SERVICES = "roles/app/meta/services.yml"
 DOCKERFILE = (
@@ -228,6 +234,34 @@ def test_the_waiver_also_marks_builtin_pins(tmp_path):
     assert pins_of(tmp_path, files) == [Pin("Dockerfile", 3, "dockerfile", "alpine", "3.20", None, True)]
 
 
+def test_a_waiver_that_repeats_a_repeat_costs_no_more_than_a_plain_one(tmp_path):
+    text = "# " + "a" * 5_000 + "!\nFROM alpine:3.20\n"
+    declared = PINS_TEXT.replace("nocheck:\\s*docker-version", "(a+)+$")
+    assert pins_of(tmp_path, {"Dockerfile": text, PINS_FILE: declared}) == [Pin("Dockerfile", 2, "dockerfile", "alpine", "3.20", None, False)]
+
+
+def test_a_source_with_many_stars_costs_no_more_than_a_plain_one(tmp_path):
+    long_name = "a" * 200
+    declared = PINS_TEXT.replace("roles/*/meta/services.yml", long_name + ", '*a" + "*a" * 20 + "*b'")
+    assert pins_of(tmp_path, {long_name: SERVICES_TEXT, PINS_FILE: declared}) == [
+        Pin(long_name, 4, "declared", "python", "3.12-slim", None, True),
+        Pin(long_name, 6, "declared", "postgres", "16", None, False),
+    ]
+
+
+def test_a_waiver_that_costs_too_much_on_the_lines_read_stops_the_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(pinfile, "MARKER_WORK", 200)
+    text = "# abcdefghijklmnopqrstuvwxyz\nFROM alpine:3.20\n"
+    with pytest.raises(QualityError, match="waiver costs more than 200 steps on the lines of this repository"):
+        pins_of(tmp_path, {"Dockerfile": text, PINS_FILE: PINS_TEXT.replace("nocheck:", "[a-z]{40}")})
+
+
+@pytest.mark.parametrize("mark", ["\r", "\u2028"], ids=["CR", "LS"])
+def test_a_pin_behind_the_last_line_break_git_knows_is_not_waived(tmp_path, mark):
+    files = {"compose.yml": COMPOSE.replace("\n", mark), PINS_FILE: PINS_TEXT}
+    assert [(pin.line, pin.waived) for pin in pins_of(tmp_path, files)] == [(3, False)]
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -246,3 +280,25 @@ def test_the_waiver_also_marks_builtin_pins(tmp_path):
 def test_a_malformed_pins_file_is_refused(tmp_path, text):
     with pytest.raises(QualityError, match=r"^\.quality/pins\.yml"):
         pins_of(tmp_path, {PINS_FILE: text, "Dockerfile": "FROM alpine:3.20\n"})
+
+
+def service_pins(root) -> list:
+    paths = [*SERVICE.glob("*/Dockerfile"), SERVICE / "compose.yml"]
+    return pins_of(root, {path.relative_to(SERVICE).as_posix(): path.read_text(encoding="utf-8") for path in paths})
+
+
+def unpinned(pins: list) -> list:
+    return [pin for pin in pins if pin.version is None or DIGEST.fullmatch(pin.digest or "") is None]
+
+
+def test_a_service_dockerfile_names_each_base_image_once_by_tag_and_digest(tmp_path):
+    pins = [pin for pin in service_pins(tmp_path) if pin.origin == "dockerfile"]
+    assert {SERVICE / pin.path for pin in pins} == set(SERVICE.glob("*/Dockerfile"))
+    assert unpinned(pins) == []
+    assert len({(pin.path, pin.name) for pin in pins}) == len(pins)
+
+
+def test_the_dev_stack_names_a_base_image_by_tag_and_digest_too(tmp_path):
+    pins = service_pins(tmp_path)
+    base_images = {pin.name for pin in pins if pin.origin == "dockerfile"}
+    assert unpinned([pin for pin in pins if pin.origin == "compose" and pin.name in base_images]) == []

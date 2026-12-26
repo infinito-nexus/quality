@@ -3,8 +3,9 @@ import json
 import os
 import shutil
 import subprocess
-import unittest
 import unittest.mock
+
+import pytest
 
 from tests.skills.gitcase import committed, submodule
 
@@ -166,7 +167,7 @@ class TestCoverage(support.SecurityCase):
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((found["security"], found["files"], found["not_covered"]), (100, 1, ["app.py", "tpl.conf.j2"]))
 
-    @unittest.skipIf(os.geteuid() == 0, "root enters a mode 0000 folder")
+    @pytest.mark.needs("a user bound by file modes")
     def test_a_changed_file_in_a_folder_nobody_may_enter_is_named(self):
         self.write("web/a.py", "x = 1\n")
         self.git("add", "-A")
@@ -178,7 +179,7 @@ class TestCoverage(support.SecurityCase):
         self.assertEqual(result.returncode, 4, result.stderr)
         self.assertIn("none of its files could be read, not covered: web/a.py", result.stdout)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0000 file")
+    @pytest.mark.needs("a user bound by file modes")
     def test_a_changed_file_nobody_may_read_is_named_and_gives_no_score_alone(self):
         self.write("new.py", "x = 1  # MARK-CRITICAL\n")
         (self.repo / "new.py").chmod(0)

@@ -68,11 +68,12 @@ def test_make_goals_of_scripts_and_workflows_are_looked_up_in_the_makefile(targe
 def test_make_goals_an_agent_guide_names_are_looked_up_in_the_makefile(target):
     target.write("Makefile", "include more.mk\n.PHONY: build\nbuild:\n\techo\n")
     target.write("more.mk", ".PHONY: lint\nlint:\n\techo\n")
-    text = "# Guide\n\nRun `make build`, `make lint` or `make <target>`, never `make gone`.\n\n```bash\nmake lost\n```\n"
-    target.write("AGENTS.md", text)
-    target.write("docs/guide.md", text)
+    text = "# Guide\n\nRun `make build`, `make lint` or `make <target>`, and make haste.\nNever run `make gone`.\n\n```bash\nmake lost\n```\n"
+    guides = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+    for path in (*guides, "docs/guide.md"):
+        target.write(path, text)
     target.stage()
-    assert findings_of_rule(target.check("--staged", "--json"), "coding.make-missing-target") == [("AGENTS.md", 3), ("AGENTS.md", 6)]
+    assert findings_of_rule(target.check("--staged", "--json"), "coding.make-missing-target") == [(path, line) for path in guides for line in (4, 7)]
 
 
 def test_a_file_of_another_format_is_no_env_file(target):

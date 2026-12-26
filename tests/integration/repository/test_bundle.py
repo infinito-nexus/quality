@@ -25,6 +25,7 @@ from tests.integration.support import (
     rules_without_pending,
 )
 from tests.service.support import load_launcher
+from tests.unit.needs import demand_blamed
 from tests.unit.stubs import install_stub
 
 
@@ -129,11 +130,13 @@ def test_hosted_scan_command_reads_the_bundle_it_names(target, tmp_path):
     }
     argv = [*load_launcher().SCAN_COMMAND, str(target.path), str(TEST_DB), str(TOOL_THREADS)]
     result = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+    demand_blamed(result.returncode, result.stderr, env["PATH"])
     document = report(result)
     assert note in document["notes"]
     assert "coding.unused-import" in {item["rule"] for item in document["findings"]}
 
 
+@pytest.mark.needs("a user bound by file modes")
 def test_db_update_refuses_a_bundle_it_cannot_swap_whole(target, tmp_path):
     mount = tmp_path / "ro" / "db"
     mount.mkdir(parents=True)

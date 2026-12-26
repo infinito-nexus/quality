@@ -57,7 +57,7 @@ flowchart TD
 
 ### Unchanged
 
-- [ ] Every fixture of `tests/integration/rules/test_comments.py` keeps its findings, apart from the module docstring of `test_docstring_is_checked`, now a header. Open: five more fixtures lost the finding on their top comment, which decision 5 makes a header.
+- [x] Every fixture of `tests/integration/rules/test_comments.py` keeps its findings, apart from the comments decision 5 makes a header: the module docstring of `test_docstring_is_checked` and the top comments of `strict.py`, `scope.py`, `covers.py`, `covers.js` and `CORE_MARKER`. Since `d06d51d` a line of code stands above that comment in these five, so it is a finding as before: `test_comment_rule_edges`, `test_a_declared_directive_is_no_narration`, `test_a_language_limited_group_stays_in_its_language`, `test_docstring_is_checked`.
 
 ### Tests
 

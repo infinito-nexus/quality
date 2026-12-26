@@ -26,6 +26,7 @@ from tests.egress.isolation_support import (
     wait_until,
 )
 from tests.egress.support import FETCH_NETWORK, STACK_PROXY, docker
+from tests.unit.needs import demand_variable
 
 pytestmark = pytest.mark.usefixtures("vulnerability_database", "quiet_stack", "pair")
 CORE_DIR = "INFINITO_CORE_DIR"
@@ -65,9 +66,7 @@ def bench(tmp_path, runtime):
 
 @pytest.fixture(scope="module")
 def core_wrapper():
-    if CORE_DIR not in os.environ:
-        pytest.skip(f"{CORE_DIR} names no core checkout, so core's container wrapper is not at hand")
-    wrapper = Path(os.environ[CORE_DIR]) / CORE_WRAPPER
+    wrapper = Path(demand_variable(CORE_DIR, "it names the core checkout that holds core's container wrapper")) / CORE_WRAPPER
     assert wrapper.is_file(), wrapper
     return wrapper
 

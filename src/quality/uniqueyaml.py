@@ -12,6 +12,9 @@ MERGE_TAG = "tag:yaml.org,2002:merge"
 VALUE_TAG = "tag:yaml.org,2002:value"
 TEXT_TAG = "tag:yaml.org,2002:str"
 MERGED_PAIRS = 1_000_000
+NUMBER_TAGS = ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float")
+BASE_60 = ":"
+BASE_60_CHARACTERS = 1_000
 UNTAKEN = (ValueError, OverflowError)
 YAML_LOADER = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
 DEEPEST = 100
@@ -178,6 +181,12 @@ class Merges:
                 raise
             kind = node.tag.rpartition(":")[2]
             raise yaml.constructor.ConstructorError(None, None, f"the text in line {node.start_mark.line + 1} does not fit its tag !!{kind}", node.start_mark) from None
+
+    def construct_scalar(self, node) -> str:
+        text = super().construct_scalar(node)
+        if node.tag in NUMBER_TAGS and BASE_60 in text and len(text) > BASE_60_CHARACTERS:
+            raise yaml.constructor.ConstructorError(None, None, f"the number in line {node.start_mark.line + 1} is longer than {BASE_60_CHARACTERS} characters", node.start_mark)
+        return text
 
     def flatten_mapping(self, node) -> None:
         """

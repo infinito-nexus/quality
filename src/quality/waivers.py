@@ -9,6 +9,7 @@ from quality.declared import content
 from quality.directives import declared_comment
 from quality.fixturecopy import copy_note
 from quality.gate import code_hit
+from quality.generic.delivery.rights import CALLER_RIGHTS, rights_note
 from quality.ignorefile import entry_lines, folder_entries, folder_lines, split_ignored
 from quality.ignorefile import parse as parse_ignore
 from quality.repo import IGNORE_FILE, NOCHECK_FILE
@@ -286,18 +287,20 @@ def finding_notes(hits: list) -> list:
 
     Returns:
         One note per fixture copy naming the copied static file and per
-        refused waiver naming the rule it names, in report order; repository
-        paths and rule ids only.
+        refused waiver naming the rule it names, and per caller that gives
+        too few rights one naming both jobs and one per line of the
+        `permissions` it needs, in report order; repository paths, rule
+        ids, job ids and names of rights only.
     """
-    return [note for hit in sorted_hits(hits) if (note := finding_note(hit)) is not None]
+    return [note for hit in sorted_hits(hits) for note in finding_note(hit)]
 
 
-def finding_note(hit) -> str | None:
+def finding_note(hit) -> list:
     if hit.rule.enforcer == FIXTURE_COPY:
-        return copy_note(hit)
+        return [copy_note(hit)]
     if hit.rule.enforcer == REFUSED_WAIVER:
-        return refusal_note(hit)
-    return None
+        return [refusal_note(hit)]
+    return rights_note(hit) if hit.rule.id == CALLER_RIGHTS else []
 
 
 def suppressed(data: RuleData, snapshot, paths: list, hits: list, waivers: tuple) -> tuple:

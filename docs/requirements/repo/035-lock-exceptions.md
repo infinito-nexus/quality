@@ -43,22 +43,22 @@ flowchart TD
 
 ### Accounts
 
-- [ ] A bypass actor that is an account or an app counts as spared only when its kind and id are those GitHub gives for a login under `spared`; every other bypass actor except a deploy key is reported.
-- [ ] An actor that may bypass a lock only in a pull request is reported for the default branch and a release branch, where it could merge, and not for other branches and tags.
-- [ ] An account GitHub does not know, a list or a ruleset it refuses and bypass actors it hides make the lock `not_covered` with the reason, never a pass.
+- [x] A bypass actor that is an account or an app counts as spared only when its kind and id are those GitHub gives for a login under `spared`; every other bypass actor except a deploy key is reported: `test_app_is_named_by_its_bot_login_and_is_no_account_with_the_same_id`, `test_only_the_account_the_repository_names_may_pass`, `test_lock_another_may_pass_is_reported`.
+- [x] An actor that may bypass a lock only in a pull request is reported for the default branch and a release branch, where it could merge, and not for other branches and tags: `test_lock_another_may_pass_is_reported`, `test_who_may_pass_the_lock_of_another_branch_is_judged_too`, `test_version_tag_another_may_change_past_its_lock_is_reported`.
+- [x] An account GitHub does not know, a list or a ruleset it refuses and bypass actors it hides make the lock `not_covered` with the reason, never a pass: `test_only_the_account_the_repository_names_may_pass`, `test_lists_github_refuses_are_not_covered`, `test_ruleset_github_refuses_is_no_lock_and_no_gap`, `test_hidden_bypass_is_not_covered_while_a_missing_lock_is_still_reported`, `test_hidden_bypass_of_a_tag_ruleset_is_not_covered_while_a_missing_lock_is_still_reported`.
 
 ### Branches and tags
 
-- [ ] The default branch needs a lock against merges, pushes without a pull request, forced pushes and deletion; a rule that lets nobody update the branch counts for the first three. In a fork such a rule does not stop merges when it lets the fork follow its origin.
-- [ ] Each branch below `release/` needs the same locks, every other branch one against forced pushes and one against deletion. A finding names the first branch it is true for.
-- [ ] A version tag that is not free needs a lock against its creation, too, and so does the next major version after the newest of them, free ones left out. A repository without such a tag needs none.
-- [ ] A pattern is read as GitHub reads it, by Ruby's `File.fnmatch` with `FNM_PATHNAME`: `**/` goes through any number of levels, a `**` at the end through one.
-- [ ] A branch below `dependabot/` or `update/` and a ref that matches `free_refs` are not judged; `free_refs` changes nothing for the default branch or a release branch.
-- [ ] `merge` under `open_locks` drops only the lock against merges, for the default branch and the release branches; `branch-deletion` drops only the lock against the deletion of other branches.
+- [x] The default branch needs a lock against merges, pushes without a pull request, forced pushes and deletion; a rule that lets nobody update the branch counts for the first three. In a fork such a rule does not stop merges when it lets the fork follow its origin: `test_branch_nobody_locked_takes_every_push`, `test_each_lock_the_rulesets_leave_out_is_reported`, `test_only_in_a_fork_an_update_rule_may_let_a_branch_follow_its_origin`.
+- [x] Each branch below `release/` needs the same locks, every other branch one against forced pushes and one against deletion. A finding names the first branch it is true for: `test_release_branch_needs_the_locks_of_the_default_branch`, `test_each_open_lock_drops_no_other_lock`, `test_a_release_branch_of_a_fork_takes_a_merge_when_it_may_follow_its_origin`, `test_every_branch_needs_a_lock_against_overwriting_and_deletion`, `test_a_finding_names_the_first_branch_it_is_true_for`.
+- [x] A version tag that is not free needs a lock against its creation, too, and so does the next major version after the newest of them, free ones left out. A repository without such a tag needs none: `test_version_tag_needs_a_ruleset_that_names_it`, `test_next_version_nobody_has_set_yet_needs_its_lock_too`, `test_next_version_is_not_counted_from_a_tag_that_is_free`, `test_next_version_that_is_free_does_not_hide_the_one_after_it`, `test_repository_without_a_version_tag_needs_no_tag_lock`.
+- [ ] A pattern is read as GitHub reads it, by Ruby's `File.fnmatch` with `FNM_PATHNAME`: `**/` goes through any number of levels, a `**` at the end through one. Open: no test compares the reading with Ruby's `File.fnmatch` itself.
+- [x] A branch below `dependabot/` or `update/` and a ref that matches `free_refs` are not judged; `free_refs` changes nothing for the default branch or a release branch: `test_only_the_refs_every_repository_or_the_file_leaves_free_need_no_lock`, `test_free_refs_change_nothing_for_the_default_branch`.
+- [x] `merge` under `open_locks` drops only the lock against merges, for the default branch and the release branches; `branch-deletion` drops only the lock against the deletion of other branches: `test_each_open_lock_drops_no_other_lock`, `test_locks_a_repository_leaves_open_on_purpose_are_not_asked_for_and_all_others_are`.
 
 ### File
 
-- [ ] An entry of `spared`, `free_refs` or `open_locks` without a reason, a repeated account, a ref that does not start with `refs/heads/` or `refs/tags/` and another lock than those two stop the check with exit 2 and name the entry.
+- [x] An entry of `spared`, `free_refs` or `open_locks` without a reason, a repeated account, a ref that does not start with `refs/heads/` or `refs/tags/` and another lock than those two stop the check with exit 2 and name the entry: `test_a_malformed_agents_file_stops_the_check_and_names_the_entry`, `test_malformed_file_names_the_entry`.
 
 ### Tests
 

@@ -6,25 +6,32 @@ import pytest
 from tests.egress.isolation_support import build_images, stack_launcher_stopped
 from tests.egress.support import docker, peer, remove_labelled
 from tests.integration import conftest as integration
+from tests.unit.needs import demand, demand_variable, lacking
 
 RUNTIMES = "EGRESS_RUNTIMES"
 vulnerability_database = integration.vulnerability_database
 
 
-def selected_runtimes():
-    runtimes = os.environ.get(RUNTIMES, "").split()
-    if not runtimes:
-        pytest.fail(f'{RUNTIMES} must name the container runtimes the egress tests run under, such as "runc sysbox-runc"', pytrace=False)
-    return runtimes
+def selected_runtimes() -> list:
+    return os.environ.get(RUNTIMES, "").split()
 
 
 def pytest_generate_tests(metafunc):
-    if "runtime" in metafunc.fixturenames:
+    if "runtime" in metafunc.fixturenames and selected_runtimes():
         metafunc.parametrize("runtime", selected_runtimes(), scope="module")
 
 
+@pytest.fixture(scope="session")
+def runtime():
+    demand_variable(RUNTIMES, 'it names the container runtimes the egress tests run under, such as "runc sysbox-runc"')
+    pytest.fail(f"{RUNTIMES} is set and names no runtime")
+
+
 @pytest.fixture(scope="session", autouse=True)
-def offered_runtimes():
+def offered_runtimes(request):
+    if not selected_runtimes():
+        request.getfixturevalue("runtime")
+    demand("docker")
     offered = json.loads(docker("info", "--format", "{{json .Runtimes}}"))
     missing = [runtime for runtime in selected_runtimes() if runtime not in offered]
     if missing:
@@ -33,7 +40,7 @@ def offered_runtimes():
 
 
 @pytest.fixture(scope="session", autouse=True)
-def labelled_containers():
+def labelled_containers(offered_runtimes):
     remove_labelled()
     yield
     remove_labelled()
@@ -58,4 +65,4 @@ def internet_reachable():
 @pytest.fixture
 def internet(internet_reachable, request):
     if not internet_reachable:
-        pytest.skip(f"[internet] {request.node.nodeid}: example.org:443 is not reachable from a container on the default bridge")
+        lacking("the internet inside a container", f"[internet] {request.node.nodeid}: example.org:443 is not reachable on the default bridge")

@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from quality.bots.catalogue import rule_note
 from quality.ruledata import RuleData
 from quality.scanning import from_snapshot
 
@@ -22,6 +23,21 @@ def disabled_tools(scanning, known: dict) -> dict:
 
 def not_covered_notes(disabled: dict) -> list:
     return [f"{TOOL_OFF}{name}: {reason}" for name, reason in disabled.items()]
+
+
+def tier_notes(data: RuleData, tier: str, modes: tuple) -> list:
+    """
+    Args:
+        data: Rule data of the run.
+        tier: A tier the mode of the run leaves out.
+        modes: The modes that run it.
+
+    Returns:
+        One not_covered line per rule of that tier this run would hold
+        otherwise, naming the modes that run it.
+    """
+    reason = f"runs only with {' or '.join(f'--{mode}' for mode in modes)}"
+    return [rule_note(rule.id, reason) for rule in data.rules if rule.tier == tier and not rule.pending and data.runs(rule)]
 
 
 def without_tools(data: RuleData, tools) -> RuleData:
@@ -50,13 +66,10 @@ def silenced(data: RuleData, tools) -> set:
         tools: Names of tools.yml the repository switched off.
 
     Returns:
-        The ids of the rules every binding of which names one of them.
+        The ids of the rules that lose a binding with them, since a finding
+        their waiver names may be one of that tool.
     """
-    bound = {}
-    for tool, bindings in data.bindings().items():
-        for binding in bindings:
-            bound.setdefault(binding.rule.id, set()).add(tool)
-    return {rule_id for rule_id, names in bound.items() if names <= set(tools)}
+    return {binding.rule.id for tool, bindings in data.bindings().items() if tool in tools for binding in bindings}
 
 
 def switch_off(collector, snapshot) -> dict:
@@ -64,12 +77,14 @@ def switch_off(collector, snapshot) -> dict:
     Args:
         collector: The run's collector; its rule data loses the bindings of
             every tool the repository switches off.
-        snapshot: The checked side, holding `.quality/scanning.yml`.
+        snapshot: The checked side, holding `.quality/scanning.yml`; its
+            `unjudged` gains the rules silenced().
 
     Returns:
         Per tool switched off, its reason.
     """
     disabled = disabled_tools(from_snapshot(snapshot, True), collector.data.tools)
+    snapshot.unjudged.update(silenced(collector.data, disabled))
     collector.data = without_tools(collector.data, disabled)
     return disabled
 
@@ -84,8 +99,8 @@ def checked_entries(data: RuleData, entries: list, disabled: dict, unjudged: set
 
     Returns:
         The entries whose rules all ran: --rule kept them, none of them is
-        unjudged or enforced by switched-off or missing tools only, so an
-        unused one is stale. A group with one such member, or with an online
+        unjudged or enforced by a switched-off or missing tool, so an unused
+        one is stale. A group with one such member, or with an online
         rule among its members, is left out, since the finding it waives may
         be that member's. An entry naming a rule that refuses waivers is left
         out: the refused-waiver check reports it instead; a group name stays

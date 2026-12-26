@@ -1,5 +1,8 @@
 import base64
+import threading
 from dataclasses import replace
+
+import pytest
 
 from quality.bots.agents.online import AGENT_CHECKS
 from quality.bots.automerge.online import ONLINE_CHECKS
@@ -10,6 +13,7 @@ from quality.bots.catalogue import (
     SETTING_OFF,
     load_catalogue,
 )
+from quality.bots.github import MOST_PAGES, urllib_transport
 from quality.bots.online import (
     NO_PULL,
     NO_STATE,
@@ -18,8 +22,10 @@ from quality.bots.online import (
     online_outcome,
     remote_of,
 )
+from quality.bots.protection import ACTOR_BYPASS, Branch
 from quality.report import Outcome, exit_code
 from tests.unit.bots.support import (
+    API,
     BRANCH_RUNS,
     CHECK_RUNS,
     REPO,
@@ -37,9 +43,19 @@ from tests.unit.bots.support import (
     uncovered,
     variant,
 )
+from tests.unit.online.support import LOCAL, Site
 
 ONLINE = (MISSING_EVIDENCE, SETTING_OFF, *ONLINE_CHECKS, *AGENT_CHECKS)
 PULLS = f"GET {REPO}/pulls?state=all&sort=created&direction=desc&per_page=1"
+RULE_PLACE = f"{REPO}/rules/branches/main"
+OTHER_RULE = {"type": "deletion", "ruleset_id": 7}
+CHECK_RULE = {
+    "type": "required_status_checks",
+    "ruleset_id": 9,
+    "parameters": {"required_status_checks": [{"context": "test", "integration_id": 1}]},
+}
+UNPROTECTED = {f"GET {REPO}/branches/main": {"status": 200, "body": {"name": "main", "protected": False}}}
+BYPASSED = {f"GET {REPO}/rulesets/9": {"status": 200, "body": {"id": 9, "bypass_actors": [{"actor_type": "Integration"}]}}}
 
 
 def empty_outcome() -> Outcome:
@@ -170,3 +186,88 @@ def test_scanning_opt_out_on_the_default_branch_is_not_covered(tmp_path):
     assert outcome.notes == [
         "not_covered: repo.bots.missing-evidence: rater: disabled in .quality/scanning.yml: the org rates centrally"
     ]
+
+
+def page(place: str, number: int) -> str:
+    return f"{API}{place}?per_page=100&page={number}"
+
+
+def rules_page(number: int, rules: list, following: str | None) -> dict:
+    """
+    Args:
+        number: Place of the page, 1 for the first.
+        rules: The branch rules on it.
+        following: The address its Link header calls the next page, None on
+            the last page, whose header still names the first one.
+
+    Returns:
+        Its request key to the answer.
+    """
+    query = "per_page=100" if number == 1 else f"per_page=100&page={number}"
+    first = f'<{page(RULE_PLACE, 1)}>; rel="first"'
+    link = first if following is None else f'{first}, <{following}>; rel="next", <{page(RULE_PLACE, 99)}>; rel="last"'
+    return {f"GET {RULE_PLACE}?{query}": {"status": 200, "body": rules, "link": link}}
+
+
+def branch_on(*pages: dict) -> tuple:
+    github, transport = fake_github(variant({**UNPROTECTED, **BYPASSED, **{key: entry for part in pages for key, entry in part.items()}}))
+    return Branch(github, SLUG, "main"), transport
+
+
+@pytest.mark.parametrize("place", [RULE_PLACE, "/repositories/77/rules/branches/main"])
+def test_branch_rule_on_the_last_page_counts(place: str):
+    branch, transport = branch_on(
+        rules_page(1, [OTHER_RULE] * 100, page(place, 2)), rules_page(2, [OTHER_RULE], page(place, 3)), rules_page(3, [CHECK_RULE], None)
+    )
+    assert branch.problems(False) == ([ACTOR_BYPASS], [])
+    asked = [path for _method, path, _body in transport.calls if path.startswith(RULE_PLACE)]
+    assert asked == [f"{RULE_PLACE}?per_page=100{query}" for query in ("", "&page=2", "&page=3")]
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_page_of_branch_rules_github_refuses_is_not_covered(status: int):
+    refused = {f"GET {RULE_PLACE}?per_page=100&page=2": {"status": status, "body": {"message": "no"}}}
+    branch, _transport = branch_on(rules_page(1, [CHECK_RULE], page(RULE_PLACE, 2)), refused)
+    reason = f"GitHub answered {status} for GET {RULE_PLACE}"
+    assert branch.problems(False) == ([], [reason])
+
+
+@pytest.mark.parametrize("following", ["https://api.github.com.example.org/repos/x?page=2", "http://api.github.com/repos/x?page=2", "https://[/"])
+def test_page_of_branch_rules_on_another_host_is_not_covered_and_never_asked(following: str):
+    branch, transport = branch_on(rules_page(1, [CHECK_RULE], following))
+    assert branch.problems(False) == ([], [f"GitHub names a next page that lies elsewhere for GET {RULE_PLACE}"])
+    assert [path for _method, path, _body in transport.calls if "/rules/" in path] == [f"{RULE_PLACE}?per_page=100"]
+
+
+@pytest.mark.parametrize("body", [None, {"message": "later"}, "later"])
+def test_page_of_branch_rules_that_is_no_list_is_not_covered(body: object):
+    later = {f"GET {RULE_PLACE}?per_page=100&page=2": {"status": 200, "body": body}}
+    branch, _transport = branch_on(rules_page(1, [CHECK_RULE], page(RULE_PLACE, 2)), later)
+    reason = f"GitHub sent no list for GET {RULE_PLACE}"
+    assert branch.problems(False) == ([], [reason])
+
+
+def test_next_page_with_characters_no_request_can_hold_is_asked_for_escaped():
+    escaped = {f"GET {RULE_PLACE}?page=2&after=%C3%A9%20%01%2B": {"status": 200, "body": [CHECK_RULE]}}
+    branch, _transport = branch_on(rules_page(1, [OTHER_RULE], f"{API}{RULE_PLACE}?page=2&after=\u00e9 \x01%2B"), escaped)
+    assert branch.problems(False) == ([ACTOR_BYPASS], [])
+
+
+def test_branch_rules_without_a_last_page_are_not_covered():
+    again = rules_page(2, [CHECK_RULE], page(RULE_PLACE, 2))
+    branch, transport = branch_on(rules_page(1, [CHECK_RULE], page(RULE_PLACE, 2)), again)
+    assert branch.problems(False) == ([], [f"GitHub has more than {MOST_PAGES} pages for GET {RULE_PLACE}"])
+    assert len([path for _method, path, _body in transport.calls if "/rules/" in path]) == MOST_PAGES
+
+
+@pytest.mark.parametrize(("status", "headers", "link"), [(200, {"Link": "<x>"}, "<x>"), (200, {}, None), (404, {"link": "<y>"}, "<y>")])
+def test_transport_hands_on_the_link_header(status: int, headers: dict, link: str | None):
+    site = Site({})
+    host = f"{LOCAL}:{site.server_port}"
+    site.answers[f"{host}/rules"] = (status, headers, b"[]")
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    try:
+        assert urllib_transport({"timeout": 5, "max_bytes": 100}, {})("GET", f"http://{host}/rules", {}, None) == (status, b"[]", link)
+    finally:
+        site.shutdown()
+        site.server_close()

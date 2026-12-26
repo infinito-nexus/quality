@@ -5,6 +5,7 @@ import pytest
 from quality import QualityError
 from quality.adapters.pymodules import Index
 from quality.adapters.textpresence import Tests
+from tests.unit.needs import lacking
 from tests.unit.support import Files, def_lines, flagged_by
 
 PATH = "tests/test_lint.py"
@@ -454,16 +455,15 @@ def test_an_assertion_requiring_a_text_in_a_file_is_reported(form):
     assert flagged(ASSERTION.format(assertion="assert 'set -x' not in text")) == []
 
 
-def parses(source: str) -> bool:
+def demand_parser() -> None:
     try:
-        ast.parse(source)
-    except (RecursionError, SyntaxError, MemoryError):
-        return False
-    return True
+        ast.parse(DEEP)
+    except (RecursionError, SyntaxError, MemoryError) as error:
+        lacking("a parser for deep expressions", f"the one of this interpreter stops with {type(error).__name__}")
 
 
-@pytest.mark.skipif(not parses(DEEP), reason="this interpreter's parser rejects the expression before the analysis runs")
 def test_an_analysis_that_exhausts_the_recursion_limit_aborts_the_run():
+    demand_parser()
     with pytest.raises(QualityError, match="tests/test_deep.py"):
         flagged_by(Tests, "tests/test_deep.py", {"tests/test_deep.py": DEEP})
 

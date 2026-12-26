@@ -1,16 +1,19 @@
+import ast
 import gettext
 import importlib.util
-import re
 import shutil
 from pathlib import Path
 
-from flask import url_for
+import pytest
+import yaml
+from flask import abort, template_rendered, url_for
+from jinja2 import nodes
 from quality_web import ERRORS, i18n
 
-from tests.service.support import ROOT
+from tests.service.support import ROOT, ident
 from tests.service.webapp import build, headers
 
-TEMPLATES = Path(i18n.__file__).parent / "templates"
+PACKAGE = Path(i18n.__file__).parent
 ARABIC = "فحص جودة الشيفرة"
 
 
@@ -41,12 +44,89 @@ def page(app, path, **extra):
     return response
 
 
-def test_every_source_key_is_used_and_every_used_key_exists():
-    used = set()
-    for template in TEMPLATES.glob("*.html.j2"):
-        used |= set(re.findall(r"""\bt\(["']([\w.]+)["']\s*[,)]""", template.read_text(encoding="utf-8")))
-    used |= {"pending.queued", "pending.running", "logout.limited"} | {f"error.{code}" for code in ERRORS}
-    assert used == set(i18n.SOURCE)
+def template_keys(environment):
+    """
+    Args:
+        environment: Jinja environment of the web app.
+
+    Yields:
+        (template name, key) of every call of t() in its templates, the key None where the template computes it.
+    """
+    for name in environment.list_templates(extensions=["html", "j2"]):
+        tree = environment.parse(environment.loader.get_source(environment, name)[0])
+        for call in tree.find_all(nodes.Call):
+            if isinstance(call.node, nodes.Name) and call.node.name == "t":
+                yield name, call.args[0].value if isinstance(call.args[0], nodes.Const) else None
+
+
+def code_keys():
+    """
+    Yields:
+        Every key written out where the Python code translates one or hands it to a template.
+    """
+    for path in sorted(PACKAGE.glob("*.py")):
+        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(call, ast.Call):
+                name = ast.unparse(call.func).rpartition(".")[2]
+                keys = [word.value for word in call.keywords if name == "render_template" and word.arg == "key"]
+                keys += call.args[:1] if name == "translate" else []
+                yield from (key.value for key in keys if isinstance(key, ast.Constant))
+
+
+def served_keys(app, state, monkeypatch):
+    """
+    Returns:
+        (keys, template names) the pages ask for and render whose templates or handlers compute a key: a waiting scan, a running one and each error.
+    """
+    asked, rendered = set(), set()
+    translate = i18n.translate
+
+    def record(key, **values):
+        asked.add(key)
+        return translate(key, **values)
+
+    def note(_app, template, **_context):
+        rendered.add(template.name)
+
+    monkeypatch.setattr(i18n, "translate", record)
+    app.add_url_rule("/error/<int:code>", view_func=abort)
+    (state / "spool" / f"2-{ident(1)}.json").touch()
+    (state / "reports" / f"{ident(2)}.running").touch()
+    client = app.test_client(use_cookies=False)
+    answers = {f"/r/{ident(1)}": 200, f"/r/{ident(2)}": 200} | {f"/error/{code}": code for code in ERRORS}
+    with template_rendered.connected_to(note, app):
+        assert {path: client.get(path, headers=headers()).status_code for path in answers} == answers
+    return asked, rendered
+
+
+def test_the_pages_ask_for_exactly_the_texts_of_the_source(tmp_path, monkeypatch):
+    app, state = build(tmp_path)
+    found = list(template_keys(app.jinja_env))
+    asked, rendered = served_keys(app, state, monkeypatch)
+    computing = {name for name, key in found if key is None}
+    assert computing
+    assert computing <= rendered
+    written = {key for _name, key in found if key is not None}
+    assert written.union(code_keys(), asked) == set(i18n.SOURCE)
+
+
+def test_the_web_service_reads_the_source_as_yaml_does():
+    source = i18n.LOCALE / f"{i18n.DOMAIN}.yml"
+    assert yaml.safe_load(source.read_text(encoding="utf-8")) == i18n.SOURCE
+
+
+def test_the_source_may_hold_comments_and_escaped_characters(tmp_path):
+    source = tmp_path / "quality.yml"
+    source.write_text('# nocheck: untranslatable\nbrand: "say \\"hi\\": \\u00e9"\n\nnav.login: "# in"\n', encoding="utf-8")
+    assert i18n.read_source(source) == {"brand": 'say "hi": é', "nav.login": "# in"}
+
+
+@pytest.mark.parametrize("line", ["brand", "brand: Back", 'brand: "\\q"', '"brand": "Back",', 'nav.login: "Again"'])
+def test_a_wrong_line_of_the_source_is_named(tmp_path, line):
+    source = tmp_path / "quality.yml"
+    source.write_text(f'nav.login: "Log in"\n{line}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"quality\.yml:2: "):
+        i18n.read_source(source)
 
 
 def test_the_catalogs_are_read_at_the_root_of_a_checkout_and_beside_the_code_in_the_image(tmp_path):

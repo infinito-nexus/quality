@@ -8,7 +8,7 @@ import yaml
 
 from quality import QualityError
 from quality.declared.reader import loaded
-from quality.linearre import Unsupported, program
+from quality.linearre import Unsupported, check_regex, program
 
 NOCHECK = re.compile(r"nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)\s+--\s+\S")
 QUOTES = "\"'`"
@@ -39,7 +39,7 @@ def compiled(pattern: object, key: str) -> str:
     if not isinstance(pattern, str):
         refuse(key, "must hold regex strings")
     try:
-        re.compile(pattern)
+        check_regex(pattern)
     except UNCOMPILED as error:
         refuse(key, f"holds a regex that does not compile: {reason(error)}")
     return pattern

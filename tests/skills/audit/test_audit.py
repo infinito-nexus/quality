@@ -226,6 +226,17 @@ def test_a_ledger_candidate_without_a_record_leaves_the_audit_unfinished(target)
 
 
 @needs_node
+@pytest.mark.parametrize("other", ["trace", "evidence"])
+def test_a_rejection_that_names_the_seed_in_one_of_both_counts(target, other):
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    rejected = rejected_high()
+    rejected[other] = [{**item, "file": "lib.py"} for item in rejected[other]]
+    result = audited(target, [rejected], ledger(["app.py"]), findings=[HIGH])
+    assert result.returncode == 1, result.stderr
+    assert json.loads(result.stdout)["verdict"] == "partial"
+
+
+@needs_node
 def test_a_rejection_that_never_names_the_seed_is_refused(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     elsewhere = rejected_high()
@@ -358,7 +369,10 @@ def test_a_blocked_audit_records_no_acceptance(target):
     target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
     result = audited(target, [rejected_high(), record("needs_validation", "audit:token")], ledger(["app.py"]), findings=[HIGH])
     assert result.returncode == 1, result.stderr
-    assert json.loads(result.stdout)["accepted"] == []
+    document = json.loads(result.stdout)
+    assert (document["verdict"], document["accepted"]) == ("blocked", [])
+    assert " accept " not in result.stderr
+    assert (target.out / f"accept-{document['tree']}.txt").read_text(encoding="utf-8") == ""
     assert not (Path(target.env["AGENTS_COUNCIL_ROOT"]) / "security-accepted.jsonl").exists()
 
 

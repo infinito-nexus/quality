@@ -401,10 +401,10 @@ def test_notices_list_every_flake_package_at_its_locked_revision(tmp_path):
 def test_notices_list_every_web_image_package(tmp_path):
     app, _state = build(tmp_path, controller=CONTROLLER)
     web = table(page_of(app, "/notices"), "web")
-    requirements = (ROOT / "service" / "web" / "requirements.txt").read_text(encoding="utf-8").split()
+    requirements = (ROOT / "service" / "web" / "requirements.txt").read_text(encoding="utf-8")
     dockerfile = (ROOT / "service" / "web" / "Dockerfile").read_text(encoding="utf-8")
     widget = re.search(r"registry\.npmjs\.org/altcha/-/altcha-([0-9.]+)\.tgz", dockerfile).group(1)
-    pins = [pin.split("==") for pin in requirements] + [["altcha (widget)", widget]]
+    pins = [*re.findall(r"^([^\s=]+)==(\S+)", requirements, re.M), ("altcha (widget)", widget)]
     for name, version in pins:
         row = rf"<tr><td><code>{re.escape(name)}</code></td><td>{re.escape(version)}</td><td>[^<]+</td>"
         assert re.search(row, web), name

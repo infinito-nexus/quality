@@ -1,9 +1,16 @@
+from quality.bots.agents.online import AGENT_CHECKS
 from quality.bots.automerge.online import ONLINE_CHECKS
 from quality.bots.catalogue import MISSING_EVIDENCE, SETTING_OFF
 from quality.ruledata import load
 from tests.integration.support import RULES, quality, report
 
 BOT_RULES = {rule.id: rule.enforcer for rule in load(RULES).rules if rule.id.startswith("repo.bots.") and isinstance(rule.enforcer, str)}
+ASKING_AGENT_RULES = sorted(rule.id for rule in load(RULES).rules if rule.enforcer in AGENT_CHECKS)
+MALFORMED = {
+    "secrets: []\n": " has unknown keys ['secrets']",
+    "spared: []\nspared: []\n": ": found duplicate key 'spared'",
+    "spared:\n  - account: octocat\n": ": spared entry 1 is missing key 'reason'",
+}
 MISSING = "repo.bots.missing-config"
 DRIFT = "repo.bots.config-drift"
 COVERAGE = "repo.bots.dependabot-coverage"
@@ -135,16 +142,27 @@ def test_github_without_token_reports_every_online_rule_not_covered(target):
     assert VISIBILITY_NOTE in notes
 
 
-def test_an_open_secret_without_a_reason_stops_the_check(target):
+def test_the_agent_rules_ask_github_only_with_the_flag(target):
+    on_github(target)
+    target.write(".quality/agents.yml", "")
+    target.commit()
+    asking = [f"not_covered: {rule}: no GITHUB_TOKEN or GH_TOKEN in the environment" for rule in ASKING_AGENT_RULES]
+    for flags, told in (((), []), (("--github",), asking)):
+        notes = report(target.check("--all", "--json", *flags))["notes"]
+        assert sorted(note for note in notes if "repo.agents." in note) == told
+
+
+def test_a_malformed_agents_file_stops_the_check_and_names_the_entry(target):
     target.write("app.py", "x = 1\n")
     target.write(".quality/agents.yml", "")
     target.commit()
     assert target.check("--all", "--json").returncode != 2
-    target.write(".quality/agents.yml", "open_secrets:\n  - name: KEY\n")
-    target.commit()
-    refused = target.check("--all", "--json")
-    assert refused.returncode == 2
-    assert ".quality/agents.yml: open_secrets entry 1 is missing key 'reason'" in refused.stderr
+    for text, error in MALFORMED.items():
+        target.write(".quality/agents.yml", text)
+        target.commit()
+        refused = target.check("--all", "--json", "--rule", "repo.agents.guide")
+        assert refused.returncode == 2
+        assert f".quality/agents.yml{error}" in refused.stderr
 
 
 def test_merge_the_operator_never_approved_is_reported_once_it_is_new(target):

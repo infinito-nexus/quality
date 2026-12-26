@@ -1,7 +1,7 @@
 from functools import cached_property
 from urllib.parse import quote
 
-from quality.bots.github import read
+from quality.bots.github import read, read_linked
 
 CHECKS = "required_status_checks"
 OFF = "off"
@@ -64,9 +64,10 @@ class Branch:
     def rules(self) -> tuple:
         """
         Returns:
-            (rules, reason): every ruleset rule that applies to the branch.
+            (rules, reason): every ruleset rule that applies to the branch,
+            None when GitHub refuses a page of them.
         """
-        return read(self.github, f"{self.base}/rules/branches/{self.path}?per_page=100")
+        return read_linked(self.github, f"{self.base}/rules/branches/{self.path}?per_page=100")
 
     def enforcement(self) -> tuple:
         """

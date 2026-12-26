@@ -17,10 +17,10 @@ READ_VARIABLE = re.compile(r"(?<!\\)\$\{?[#!]?([A-Za-z_]\w*)")
 ARITHMETIC = re.compile(r"\(\(([^()\n]*)\)\)")
 DECLARED = re.compile(r"\b(?:declare|local|typeset)[ \t]([^\n;&|]*)")
 FUNCTION_END = re.compile(r"(?m)^\}")
-SCRIPT_TEXT = r"(?<=\btrap ['\"])|(?<=sh -c ['\"])"
+SCRIPT_TEXT = re.compile(r"(\btrap[ \t]+(?:--[ \t]+)?|sh[ \t]+-[A-Za-z]*c[ \t]+)['\"]")
 CALLED = re.compile(
-    rf"(?m)(?:^|[;&|()`]|{SCRIPT_TEXT}|(?:(?<![^\s;&|()`])|{SCRIPT_TEXT})\{{(?=\s))[ \t]*"
-    r"(?:(?:!|command|do|elif|else|exec|if|then|time|trap|until|while)[ \t]+)*"
+    r"(?m)(?:^|[;&|()`]|(?<![^\s;&|()`])\{(?=\s))[ \t]*"
+    r"(?:(?:!|command|do|elif|else|exec|if|then|time|trap(?:[ \t]+--)?|until|while)[ \t]+)*"
     r"(?:\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|[^ \t\n\"';&|()`]*)[ \t]+)*"
     r"([A-Za-z_]\w*)\b(?![ \t]*\([ \t]*\)|=)"
 )
@@ -123,7 +123,8 @@ def statements(script: str) -> str:
     Returns:
         The script without the words that stand where a command can stand and
         are none: text of a heredoc, labels of a case, items of an array and
-        arguments on a continued line.
+        arguments on a continued line. A text that `trap` or `sh -c` runs
+        starts behind a `;` in place of its quote.
     """
     lines = script.split("\n")
     present = {line.strip() for line in lines}
@@ -135,7 +136,7 @@ def statements(script: str) -> str:
             end = opened[1] if opened and opened[1] in present else None
         elif line.strip() == end:
             end = None
-    return CASE_LABEL.sub(")", ARRAY.sub("=", CONTINUED.sub(" ", "\n".join(kept))))
+    return SCRIPT_TEXT.sub(r"\1;", CASE_LABEL.sub(")", ARRAY.sub("=", CONTINUED.sub(" ", "\n".join(kept)))))
 
 
 def used_names(script: str) -> set:
