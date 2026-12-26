@@ -83,7 +83,9 @@ def test_pin_is_asked_where_a_pull_would_ask(tmp_path, name: str, image: Image):
 
 def test_image_a_compose_file_builds_and_a_local_tag_are_never_asked(tmp_path):
     services = "services:\n  app:\n    build: .\n    image: team/app:1.2.3\n  tool:\n    image: tool:local\n"
-    assert pinned(tmp_path, image_places, {"compose.yml": services}) == []
+    assert pinned(tmp_path / "own", image_places, {"compose.yml": services}) == []
+    other = f"{services}  old:\n    image: team/app:1.2.2\n"
+    assert pinned(tmp_path / "other", image_places, {"compose.yml": other}) == [Image(HUB, "team/app", "1.2.2")]
 
 
 def test_image_of_a_workflow_and_of_a_declared_source_is_asked(tmp_path):

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.skills.gitcase import left_out
 from tests.skills.review.support import EXCEPTIONS, run
 
 COMMENT = "# Exception: the tool reads x"
@@ -61,6 +62,28 @@ def test_no_program_the_repository_names_runs_while_its_index_is_read(repo, tmp_
     assert run(EXCEPTIONS, repo, "--repo", str(repo), "--staged").returncode == 1
     assert not mark.exists()
     git(repo, "ls-files", "--stage")
+    assert mark.exists()
+
+
+def test_a_commit_in_the_index_is_never_shown_through_a_program_of_the_repository(repo, tmp_path_factory):
+    mark = tmp_path_factory.mktemp("mark") / "ran"
+    git(repo, "config", "diff.own.textconv", f"touch '{mark}'; cat")
+    (repo / ".gitattributes").write_text("*.py diff=own\n", encoding="utf-8")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    git(repo, "update-index", "--add", "--cacheinfo", f"160000,{head},sub")
+    assert run(EXCEPTIONS, repo, "--repo", str(repo), "--staged").returncode == 0
+    assert not mark.exists()
+    git(repo, "show", ":sub")
+    assert mark.exists()
+
+
+def test_a_file_a_partial_clone_left_out_is_never_fetched(repo, tmp_path_factory):
+    mark = tmp_path_factory.mktemp("mark") / "ran"
+    change(repo, COMMENT)
+    blob = left_out(repo, "a.py", mark)
+    assert run(EXCEPTIONS, repo, "--repo", str(repo), "--staged").returncode == 2
+    assert not mark.exists()
+    subprocess.run(["git", "cat-file", "blob", blob], cwd=repo, capture_output=True, check=False)
     assert mark.exists()
 
 

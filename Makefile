@@ -4,6 +4,7 @@ export QUALITY_WEB_PORT QUALITY_WEB_ID
 INSPECT_COMPOSE := docker compose -f service/compose.yml
 WEB_SECRET := build/web-secret
 DEV_CONFIG := build/dev-config.json
+PRIVATE_LOG = { mkdir -p build; umask 077; tee build/$@.log; }
 QUALITY_DEV_DB := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/quality-check/dev-db
 QUALITY_DEV_PORT := 18098
 export QUALITY_DEV_PORT
@@ -135,16 +136,16 @@ up: $(WEB_SECRET)
 # Param: VERIFY_VARIANT - variant round the deploy pins; 1 turns anonymous submissions off
 verify-compose: verify-test
 	set -o pipefail; VERIFY_APPS='$(VERIFY_APPS)' VERIFY_DISABLE='$(VERIFY_DISABLE)' VERIFY_VARIANT='$(VERIFY_VARIANT)' \
-		bash service/verify/core.sh deploy 2>&1 | tee /tmp/quality-check-verify-compose.log
+		bash service/verify/core.sh deploy 2>&1 | $(PRIVATE_LOG)
 
 # Runs the role's browser tests on the deployed stack.
 # Param: INFINITO_CORE_DIR (required) - core checkout whose stack verify-compose deployed
 verify-playwright:
 	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
-	set -o pipefail; bash service/verify/core.sh playwright 2>&1 | tee /tmp/quality-check-verify-playwright.log
+	set -o pipefail; bash service/verify/core.sh playwright 2>&1 | $(PRIVATE_LOG)
 
 # Runs core's tests for this role.
 # Param: INFINITO_CORE_DIR (required) - core checkout with custom-role support (make roles-pull)
 verify-test:
 	@test -n "$(INFINITO_CORE_DIR)" || { echo "INFINITO_CORE_DIR is required" >&2; exit 2; }
-	set -o pipefail; bash service/verify/core.sh test 2>&1 | tee /tmp/quality-check-verify-test.log
+	set -o pipefail; bash service/verify/core.sh test 2>&1 | $(PRIVATE_LOG)

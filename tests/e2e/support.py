@@ -159,13 +159,14 @@ class Stack:
         self.web = web
         self.config = json.loads(core.app(WEB, command("cat", WEB_CONFIG)))
         self.url = self.config["public_url"].rstrip("/")
-        hosts = [urlsplit(self.url).hostname]
+        addresses = [self.url]
         if self.config["oidc"] is not None:
-            hosts.append(urlsplit(self.config["oidc"]["issuer"]).hostname)
+            addresses.append(self.config["oidc"]["issuer"])
+        self.hosts = [urlsplit(address).netloc for address in addresses]
         authorities = core.shell("ls /etc/*/ca/root-ca.crt").split()
         assert len(authorities) == 1, f"the stack host holds {len(authorities)} root CAs below /etc/*/ca"
         self.curl_options = ["--cacert", authorities[0]]
-        for host in hosts:
+        for host in self.hosts:
             self.curl_options += ["--resolve", f"{host}:443:{LOOPBACK}"]
 
     def holders(self, container: str, needles: list, directories: list) -> str:
@@ -199,9 +200,27 @@ class Client:
         self.stack = stack
         self.address = loopback_address()
 
+    def called(self, url: str, *options: str) -> str:
+        """
+        Args:
+            url: Address of the request, which a page or a redirect may name.
+            options: curl options of the request.
+
+        Returns:
+            The curl command for it.
+
+        Raises:
+            ValueError: The address is none of the stack: no https, or a host
+                the role does not name.
+        """
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.netloc not in self.stack.hosts:
+            raise ValueError(f"{url!r} is no https address of {' or '.join(self.stack.hosts)}")
+        argv = ["curl", "--silent", "--max-time", str(CURL_SECONDS), "--interface", self.address]
+        return command(*argv, *self.stack.curl_options, *options, "--url", url)
+
     def curl(self, url: str, *options: str, stdin: bytes = b"") -> str:
-        argv = ["curl", "--silent", "--show-error", "--max-time", str(CURL_SECONDS), "--interface", self.address]
-        return self.stack.core.shell(command(*argv, *self.stack.curl_options, *options, url), stdin)
+        return self.stack.core.shell(self.called(url, "--show-error", *options), stdin)
 
     def request(self, url: str, *options: str, stdin: bytes = b"") -> Response:
         status, address, location = self.curl(url, "--output", "/dev/null", "--write-out", WRITE_OUT, *options, stdin=stdin).split(" ", 2)
@@ -229,6 +248,5 @@ class Client:
         Returns:
             The exit status of make, non-zero when curl gave up.
         """
-        argv = ["curl", "--silent", "--max-time", str(CURL_SECONDS), "--interface", self.address, "--output", "/dev/null"]
-        line = command(*argv, *self.stack.curl_options, *options, url)
+        line = self.called(url, "--output", "/dev/null", *options)
         return self.stack.core.make("compose-exec", stdin, cmd=line).returncode

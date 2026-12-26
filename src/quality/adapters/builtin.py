@@ -1,6 +1,7 @@
 import json
 import re
 from collections import Counter
+from dataclasses import replace
 from fnmatch import fnmatchcase
 
 import yaml
@@ -32,6 +33,7 @@ from quality.generic.checks import BUILTINS as GENERIC_BUILTINS
 from quality.generic.python import parsed
 from quality.ids.checks import BUILTINS as IDS_BUILTINS
 from quality.legal.checks import BUILTINS as LEGAL_BUILTINS
+from quality.limit.board import BOARD, Shown
 from quality.port.checks import BUILTINS as PORT_BUILTINS
 from quality.ruledata import require
 from quality.suppress import waived_row
@@ -426,8 +428,9 @@ def run_builtin(item, snapshot, resources: dict) -> list:
         QualityError: No builtin has that name.
     """
     name = item.binding.settings["builtin"]
-    if name in RESOURCE_BUILTINS:
-        return RESOURCE_BUILTINS[name](item, snapshot, resources)
-    if name not in BUILTINS:
-        raise QualityError(f"rule {item.binding.rule.id}: unknown builtin {name!r}")
-    return BUILTINS[name](item, snapshot)
+    rule_id = item.binding.rule.id
+    if name not in RESOURCE_BUILTINS and name not in BUILTINS:
+        raise QualityError(f"rule {rule_id}: unknown builtin {name!r}")
+    item = replace(item, files=Shown(item.files, rule_id))
+    with BOARD.rule(rule_id):
+        return RESOURCE_BUILTINS[name](item, snapshot, resources) if name in RESOURCE_BUILTINS else BUILTINS[name](item, snapshot)

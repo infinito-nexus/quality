@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -23,6 +24,7 @@ AUDIT_TOOL = "kvb-quality-audit"
 AUDIT_PREFIX = "run-"
 AUDIT_PROPERTIES = ("verdict", "range", "tree")
 AUDIT_BINDING = "audit-binding.json"
+AUDIT_FINDINGS = "findings.json"
 AUDIT_RULES = {
     "confirmed": "A vulnerability the release audit confirmed",
     "needs_validation": "A suspected vulnerability the release audit has not validated yet",
@@ -163,6 +165,45 @@ def audit_result(item: dict) -> dict:
     }
 
 
+def attested_findings(folder: Path, digests: dict) -> list:
+    """
+    Args:
+        folder: A run directory of an audit.
+        digests: The sha256 an attestation names per file of it.
+
+    Returns:
+        Its findings.
+
+    Raises:
+        QualityError: One of the files is not the one the attestation names.
+    """
+    files = {name: (folder / name).read_bytes() for name in digests}
+    if any(hashlib.sha256(files[name]).hexdigest() != digests[name] for name in digests):
+        message = f"--audit: {folder} changed since it was attested or carried from"
+        raise QualityError(message)
+    findings = json.loads(files[AUDIT_FINDINGS])
+    if not isinstance(findings, list):
+        raise TypeError(findings)
+    return findings
+
+
+def carried_over(folder: Path, attestation: dict) -> list:
+    """
+    Args:
+        folder: As audit_run() takes it.
+        attestation: Its attestation.
+
+    Returns:
+        The findings the attestation took over from earlier runs beside
+        folder.
+    """
+    found = []
+    for tree, kept in attestation["carried"].items() if "carried" in attestation else ():
+        earlier = attested_findings(folder.parent / f"{AUDIT_PREFIX}{tree}", attestation["sources"][tree])
+        found += [item for item in earlier if item["fingerprint"] in kept["records"]]
+    return found
+
+
 def audit_run(folder: Path) -> dict:
     """
     Args:
@@ -171,12 +212,13 @@ def audit_run(folder: Path) -> dict:
 
     Returns:
         The run `kvb-quality-audit`: one result per confirmed or unvalidated
-        finding, and the attestation's verdict, range and tree in
-        `properties`. Rejected findings refute a suspicion and stay out.
+        finding, those taken over from earlier runs included, and the
+        attestation's verdict, range and tree in `properties`. Rejected findings refute a suspicion and stay out.
 
     Raises:
         QualityError: The directory is no audit run, a file in it does not
-            follow the audit's schema, or the range its `audit-binding.json`
+            follow the audit's schema or is not the one its attestation
+            names, or the range its `audit-binding.json`
             names differs from the attestation's: a run left by an earlier
             request under the same tree, beside a newer attestation such as a
             docs-only skip, never lends it findings.
@@ -191,9 +233,7 @@ def audit_run(folder: Path) -> dict:
         if bound["range"] != attestation["range"]:
             message = f"--audit {folder} holds the run of another request than its attestation: {bound['range']}"
             raise QualityError(message)
-        findings = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
-        if not isinstance(findings, list):
-            raise TypeError(findings)
+        findings = attested_findings(folder, attestation["sha256"]) + carried_over(folder, attestation)
         results = [audit_result(item) for item in findings if item["verdict"] in AUDIT_RULES]
         properties = {key: attestation[key] for key in AUDIT_PROPERTIES}
     except AUDIT_FAILURES as error:
@@ -261,18 +301,19 @@ def encoded_document(runs: list, limits: dict) -> bytes:
     return encoded
 
 
-def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
+def upload(outcome, audit: str | None, rules: str | None) -> bytes:
     """
     Args:
         outcome: A finished --all check.
-        target: The --sarif file.
         audit: The --audit run directory, or None.
         rules: The --rules value, or None for the packaged rule data.
 
+    Returns:
+        The content of its --sarif file.
+
     Raises:
-        QualityError: A GitHub limit is broken, the audit run is unreadable
-            or attests another tree than the one --all scanned, or the file
-            cannot be written.
+        QualityError: A GitHub limit is broken, or the audit run is unreadable
+            or attests another tree than the one --all scanned.
     """
     runs = tool_runs(outcome)
     if audit is not None:
@@ -282,7 +323,18 @@ def save(outcome, target: str, audit: str | None, rules: str | None) -> None:
             raise QualityError(message)
         runs.append(run)
     limits = read_yaml(locate(rules) / "limits.yml")
-    encoded = encoded_document(runs, limits)
+    return encoded_document(runs, limits)
+
+
+def save(encoded: bytes, target: str) -> None:
+    """
+    Args:
+        encoded: What upload() returned.
+        target: The --sarif file.
+
+    Raises:
+        QualityError: The file cannot be written.
+    """
     try:
         Path(target).write_bytes(encoded)
     except OSError as error:

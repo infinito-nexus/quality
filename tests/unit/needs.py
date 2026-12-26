@@ -172,10 +172,10 @@ def unanswered(host: str) -> str:
         return ""
     except urllib.error.URLError as error:
         return "" if isinstance(error.reason, ssl.SSLCertVerificationError) else f"it does not answer: {printed(str(error.reason))}"
+    except (ValueError, http.client.InvalidURL):
+        return "the address of the proxy is not readable"
     except (OSError, http.client.HTTPException) as error:
         return f"it does not answer: {printed(str(error))}"
-    except ValueError:
-        return "the address of the proxy is not readable"
 
 
 def host_of(locked: dict) -> str:

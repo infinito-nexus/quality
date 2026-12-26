@@ -101,6 +101,7 @@ class Snapshot:
     automata: dict = field(default_factory=dict)
     markup_cache: dict = field(default_factory=dict)
     settings_cache: dict = field(default_factory=dict)
+    built_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
@@ -114,6 +115,14 @@ class Snapshot:
     @cached_property
     def ordered(self) -> list:
         return sorted(self.files)
+
+    @cached_property
+    def tracked(self) -> frozenset:
+        return frozenset((*self.files, *self.unchecked, *self.irregular))
+
+    @cached_property
+    def basenames(self) -> frozenset:
+        return frozenset(posixpath.basename(path) for path in self.tracked)
 
     def file_under(self, folder: str) -> str | None:
         """

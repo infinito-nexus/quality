@@ -321,7 +321,8 @@ def added_lines(repo: Path, *, staged: bool, base: str | None) -> dict[str, set[
         numbers of the lines the diff adds there; an edit inside a
         submodule is none of them, and its work tree is never read. git runs
         unfiltered() with the caller's own settings, such as core.autocrlf,
-        and may fetch what a partial clone left out.
+        and may fetch what a partial clone left out, unless the environment
+        holds OFFLINE of quality.repo.
 
     Raises:
         DiffError: git fails, base starts with `-`, or a changed path is no

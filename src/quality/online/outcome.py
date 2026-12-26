@@ -9,6 +9,7 @@ from quality.bots.catalogue import not_covered, rule_note
 from quality.environment import open_repository, validated_path
 from quality.gate import code_hit
 from quality.ignorefile import split_ignored
+from quality.limit.board import BOARD
 from quality.online.client import Client, Cut, bounds_of, sweep
 from quality.online.images import digest_judge, digest_places, image_judge, image_places
 from quality.online.links import link_judge, link_places
@@ -136,7 +137,8 @@ def online_outcome(outcome, requests: Requests):
     with Scratch("quality-", None) as scratch:
         scope = scope_of(requests.repo, requests.data, requests.sides, scratch)
         for binding in requests.bindings:
-            outcome = with_answers(outcome, binding, scope, requests)
+            with BOARD.rule(binding.rule.id):
+                outcome = with_answers(outcome, binding, scope, requests)
     return outcome
 
 

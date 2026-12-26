@@ -1,5 +1,6 @@
 import ast
 import contextlib
+import http.client
 import os
 import ssl
 import subprocess
@@ -106,8 +107,9 @@ def test_an_account_that_no_file_mode_binds_is_named(monkeypatch):
         (TimeoutError("timed out"), "it does not answer: timed out"),
         (OSError("Tunnel failed: 502 \x1b[31mred"), "it does not answer: Tunnel failed: 502 [31mred"),
         (ValueError("no address: http:/user:password@proxy.example"), "the address of the proxy is not readable"),
+        (http.client.InvalidURL("nonnumeric port: 'password@proxy.example'"), "the address of the proxy is not readable"),
     ],
-    ids=["refused", "untrusted", "cut", "unreachable", "slow", "steers-the-terminal", "names-a-password"],
+    ids=["refused", "untrusted", "cut", "unreachable", "slow", "steers-the-terminal", "names-a-password", "quotes-a-password"],
 )
 def test_a_host_that_answers_anything_is_reached(monkeypatch, raised, why):
     def urlopen(*_args, **_options):

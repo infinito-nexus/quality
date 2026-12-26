@@ -100,3 +100,11 @@ def test_a_report_is_gone_after_its_hours_though_the_launcher_did_not_run(tmp_pa
         os.utime(path, (time.time() - age, time.time() - age))
         seen.append(client.get(f"/r/{ident(1)}", headers=webapp.headers()).status_code)
     assert seen == [200, 404]
+
+
+def test_a_scan_at_its_limit_shows_what_was_open_as_text(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    report = {"status": "failed", "reason": "timeout after 570 seconds, still open: rule clean.comment at <b>.py", "finished": 0}
+    (state / "reports" / f"{ident(1)}.json").write_text(json.dumps(report), encoding="utf-8")
+    page = app.test_client(use_cookies=False).get(f"/r/{ident(1)}", headers=webapp.headers()).get_data(as_text=True)
+    assert "rule clean.comment at &lt;b&gt;.py" in page

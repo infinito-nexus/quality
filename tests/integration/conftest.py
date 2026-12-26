@@ -10,12 +10,20 @@ import yaml
 
 from quality import QualityError
 from quality.db import NETWORK_VARIABLES, open_bundle
-from tests.integration.support import RULES, TEST_CACHE, TEST_DB, Target, quality, tools
+from tests.integration.support import (
+    OWN_FOLDER,
+    RULES,
+    TEST_CACHE,
+    TEST_DB,
+    Target,
+    quality,
+    tools,
+)
 from tests.unit.needs import NETWORK, demand
 
 WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 RUN = os.environ.get("PYTEST_XDIST_TESTRUNUID")
-RUN_STAMP = TEST_CACHE.parent / "quality-test-cache.run"
+RUN_STAMP = OWN_FOLDER / "cache.run"
 
 
 def max_age_days() -> int:
@@ -58,7 +66,7 @@ def set_writable(root: Path, writable: bool) -> None:
 @pytest.fixture(scope="session")
 def vulnerability_database():
     TEST_CACHE.mkdir(exist_ok=True)
-    with (TEST_CACHE.parent / "quality-test-cache.lock").open("w") as lock:
+    with (OWN_FOLDER / "cache.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         decided = RUN is not None and RUN_STAMP.is_file() and RUN_STAMP.read_text(encoding="utf-8") == RUN
         if not decided and not fresh(TEST_DB):

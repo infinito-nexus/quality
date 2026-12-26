@@ -4,7 +4,15 @@ from quality import ignorefile, scanning, suppress, waivers
 from quality.adapters import astgrep, rg
 from quality.architecture import contract
 from quality.bots.agents import switch
-from quality.declared import conventions, defaults, document, mapping_of, pinfile, ports
+from quality.declared import (
+    conventions,
+    defaults,
+    document,
+    limits,
+    mapping_of,
+    pinfile,
+    ports,
+)
 from quality.legal.spdx import config
 from quality.ruledata import load, locate
 from quality.snapshot import Snapshot
@@ -49,6 +57,7 @@ READERS = {
     conventions.PATH: lambda data: conventions.silenced(mapping_of(data, conventions.PATH), ["convention.a", "convention.b"]),
     defaults.PATH: lambda data: defaults.scopes(defaults.strict_entries(Held(defaults.PATH, data)), 100),
     switch.PATH: switch.read_switch,
+    limits.PATH: lambda data: limits.check_seconds(mapping_of(data, limits.PATH)),
     pinfile.PATH: lambda data: pinfile.parse(mapping_of(data, pinfile.PATH)),
     ports.PATH: lambda data: ports.port_sources(Held(ports.PATH, data), dict.fromkeys(ports.BOUNDS, 100)),
     LEGAL: lambda data: config(Held(LEGAL, data), LEGAL),

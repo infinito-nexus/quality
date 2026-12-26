@@ -6,6 +6,7 @@ import yaml
 
 from quality.gate import code_hit
 from quality.kinds import TEMPLATE_KIND, KindMap
+from quality.limit.board import BOARD
 from quality.ruledata import FIXTURE_COPY, RuleData
 from quality.uniqueyaml import YAML_LOADER, roots_of
 
@@ -35,7 +36,12 @@ def fixture_copies(data: RuleData, snapshot, changed: set | None) -> list:
     rule = data.runner_rule(FIXTURE_COPY)
     if not data.runs(rule):
         return []
-    fixtures, statics = test_and_static_files(snapshot, data.kinds)
+    with BOARD.rule(rule.id):
+        return copies_of(rule, data.kinds, snapshot, changed)
+
+
+def copies_of(rule, kind_map: KindMap, snapshot, changed: set | None) -> list:
+    fixtures, statics = test_and_static_files(snapshot, kind_map)
     digests = static_digests(snapshot, hashed_statics(fixtures, statics, changed))
     if not digests:
         return []

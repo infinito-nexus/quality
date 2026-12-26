@@ -1,9 +1,9 @@
 import ast
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from quality.adapters.pycalls import CutSummaries, Work
+from quality.adapters.pycalls import BLANK, CUT, CutSummaries, Summary, Work
 from quality.adapters.pychecks import Analyzer, returned
 from quality.adapters.pylabels import (
     ARG,
@@ -51,36 +51,6 @@ class Scope:
     module: Module
     cls: object
     depth: int
-
-
-@dataclass(frozen=True)
-class Summary:
-    """
-    Args:
-        ret: Taint of what the function returns, ARG labels standing for
-            its parameters.
-        read: The labels of the text in it the function read itself, for
-            which ret holds one label.
-        plain: The presence tags of the returned expressions themselves,
-            without those of the conditions around the return.
-        checks: Taint of each assertion it makes.
-        acts: True where it runs, writes or patches anything.
-        test: True where it lives in a test module.
-        cut: True where a call below it went past the depth bound, so the
-            summary is not kept.
-    """
-
-    ret: frozenset
-    read: frozenset
-    plain: frozenset
-    checks: tuple
-    acts: bool
-    test: bool
-    cut: bool
-
-
-BLANK = Summary(EMPTY, EMPTY, EMPTY, (), False, False, False)
-CUT = Summary(EMPTY, EMPTY, EMPTY, (), False, False, True)
 
 
 def parameters(function) -> list:
@@ -221,6 +191,8 @@ class Program:
         self.summaries = {}
         self.cuts = CutSummaries()
         self.unfinished = set()
+        self.opened = set()
+        self.seen = set()
         self.methods = {}
         self.named = {}
         self.work = Work()
@@ -238,15 +210,25 @@ class Program:
             build: Gives the value.
 
         Returns:
-            The value held for the key, built on the first call.
+            The value held for the key, built on the first call as if no
+            function were open, since the value stays.
         """
         if key not in held:
             held[key] = start
             self.unfinished.add(key)
-            held[key] = build()
+            around = self.cuts, self.opened, self.seen
+            self.cuts, self.opened, self.seen = CutSummaries(), set(), set()
+            found = held[key] = build()
             self.unfinished.discard(key)
+            early = self.seen & self.unfinished
+            self.cuts, self.opened, self.seen = around
             self.cuts.changed(key, None)
+            if early and held is self.globals:
+                del held[key]
+                self.seen |= early
+            return found
         elif key in self.unfinished:
+            self.seen.add(key)
             self.cuts.read(key)
         return held[key]
 
@@ -409,6 +391,8 @@ class Program:
         first = ast.unparse(call.args[0]) if call.args else ""
         label = f"{TEXT}{scope.module.path}:{function.name}({first})"
         analyzer.cut = analyzer.cut or summary.cut
+        analyzer.height = max(analyzer.height, summary.height + 1)
+        analyzer.open |= summary.open
         if summary.test:
             analyzer.checks += [substitute(check, actual, label) for check in summary.checks]
         analyzer.acts = analyzer.acts or acted(summary, statement)
@@ -439,25 +423,50 @@ class Program:
 
     def summary(self, scope: Scope, function, signature: tuple) -> Summary:
         key = (scope.module.path, getattr(scope.cls, "name", None), function.name, function.lineno, signature)
-        reader = (key, scope.depth)
-        found = self.summaries.get(key)
-        if found is None:
-            found = CUT if scope.depth > DEPTH else self.cuts.kept.get(reader) or self.settled(scope, function, reader)
-        if found is BLANK:
+        if key in self.opened:
             self.cuts.read(key, (BLANK, key))
-        elif found.cut:
-            self.cuts.read(key, reader)
+            return replace(BLANK, open=frozenset({key}))
+        reader = (key, scope.depth)
+        found = self.known(key, scope.depth)
+        if found is None:
+            found = CUT if scope.depth > DEPTH else self.settled(scope, function, reader)
+        if found.cut or found.open:
+            self.cuts.read(reader)
+        if self.opened:
+            self.seen |= found.through
         return found
+
+    def known(self, key: tuple, depth: int) -> Summary | None:
+        """
+        Args:
+            key: Key of a summary.
+            depth: Depth of the call that asks for it.
+
+        Returns:
+            The finished summary, or the one kept for that depth, None where
+            neither counts now.
+        """
+        found = self.summaries.get(key)
+        if found is None or depth + found.height > DEPTH or not self.counts(found):
+            found = self.cuts.kept.get((key, depth))
+        return found if found is not None and self.counts(found) else None
+
+    def counts(self, found: Summary) -> bool:
+        return self.opened & found.through <= found.open
 
     def settled(self, scope: Scope, function, reader: tuple) -> Summary:
         key = reader[0]
         self.work.spend(scope.module.path, function, self.work.reach(function))
-        self.summaries[key] = BLANK
+        around, self.seen = self.seen, {key}
+        self.opened.add(key)
         self.cuts.changed(key, None)
         self.cuts.begin(reader)
         summary = self.analysed(scope, function, dict(key[-1]))
-        if summary.cut:
-            del self.summaries[key]
+        self.opened.discard(key)
+        early = self.seen & self.unfinished
+        summary = replace(summary, open=summary.open - {key} | early, through=frozenset(self.seen - early))
+        self.seen = around | early
+        if summary.cut or summary.open:
             self.cuts.end(summary, (BLANK, key))
         else:
             self.summaries[key] = summary
@@ -473,4 +482,4 @@ class Program:
         analyzer.block(function.body)
         checks = tuple(dict.fromkeys(map(canonical, analyzer.checks)))
         ret = analyzer.ret
-        return Summary(canonical(ret), own_texts(ret), analyzer.plain & TAGS, checks, analyzer.acts, scope.module.test, analyzer.cut)
+        return Summary(canonical(ret), own_texts(ret), analyzer.plain & TAGS, checks, analyzer.acts, scope.module.test, analyzer.cut, analyzer.height, analyzer.open, EMPTY)

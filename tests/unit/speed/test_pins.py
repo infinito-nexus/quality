@@ -65,10 +65,37 @@ def test_a_file_outside_the_run_that_nests_too_deep_stops_the_check(tmp_path, co
     snapshot = snapshot_of(tmp_path, {"app/Dockerfile": DOCKERFILE, "compose.yml": compose})
     bound = bound_of("version.image-pin-class", "builtin", {"app/Dockerfile": "dockerfile"})
     if stops:
-        with pytest.raises(QualityError, match="compose.yml nests too deep to parse"):
+        with pytest.raises(QualityError, match="compose.yml is too large to parse: nests more"):
             BUILTINS["image-pin-class"](bound, snapshot)
     else:
         assert [(hit.path, hit.line) for hit in BUILTINS["image-pin-class"](bound, snapshot)] == [("app/Dockerfile", 1)]
+
+
+BUILT = "services:\n  a: {{build: ., image: '{built}'}}\n  b: {{image: '{pulled}'}}\n"
+
+
+@pytest.mark.parametrize(
+    ("built", "pulled", "expected"),
+    [
+        ("app:1.2", "app:latest", [3]),
+        ("app:nightly", "app:nightly", []),
+        ("app:nightly", "app:nightly@sha256:0123abcd", [3]),
+        ("app", "app:latest", []),
+        ("app:latest", "app", []),
+        ("app:1.2", "app", [3]),
+    ],
+)
+def test_only_the_image_a_service_builds_goes_without_a_version(tmp_path, built, pulled, expected):
+    snapshot = snapshot_of(tmp_path, {"compose.yml": BUILT.format(built=built, pulled=pulled)})
+    hits = BUILTINS["image-pin-class"](bound_of("version.image-pin-class", "builtin", {"compose.yml": "compose"}), snapshot)
+    assert [hit.line for hit in hits] == expected
+
+
+def test_a_tag_a_build_names_goes_without_a_version(tmp_path):
+    built = "services:\n  a: {build: {context: ., tags: ['app:dev']}, image: 'app:1.2'}\n"
+    snapshot = snapshot_of(tmp_path, {"compose.yml": f"{built}  b: {{image: 'app:dev'}}\n  c: {{image: 'app:nightly'}}\n"})
+    hits = BUILTINS["image-pin-class"](bound_of("version.image-pin-class", "builtin", {"compose.yml": "compose"}), snapshot)
+    assert [hit.line for hit in hits] == [4]
 
 
 def test_a_compose_file_is_read_once_for_all_its_images(tmp_path, monkeypatch):

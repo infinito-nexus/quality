@@ -18,19 +18,22 @@ from quality.ignorefile import parse as parse_ignored
 from quality.scanning import parse as parse_scanning
 from quality.suppress import declaration
 from quality.uniqueyaml import (
-    DEEPEST,
-    YAML_LOADER,
-    TooDeep,
     by_either,
     composed,
     document,
     load_unique,
     load_yaml,
     roots_of,
-    too_deep,
 )
 from quality.version.pinrules import built_images
-from quality.yamltree import height
+from quality.yamltree import (
+    DEEPEST,
+    TAG_CHARACTERS,
+    YAML_LOADER,
+    TooLarge,
+    height,
+    oversize,
+)
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 LINE_SEPARATOR = "\u2028".encode()
@@ -91,7 +94,7 @@ class Held:
 def test_a_hundred_levels_are_read_and_more_are_refused(shape, loader):
     build = SHAPES[shape]
     assert len(roots_of(build(DEEPEST), loader)) == 1
-    with pytest.raises(TooDeep):
+    with pytest.raises(TooLarge):
         roots_of(build(DEEPEST + 2), loader)
 
 
@@ -110,8 +113,24 @@ def chained(levels: int) -> bytes:
 @pytest.mark.parametrize("loader", [YAML_LOADER, yaml.SafeLoader], ids=["fast", "python"])
 def test_aliases_nest_like_what_they_name(loader):
     assert len(roots_of(chained(DEEPEST - 1), loader)) == 1
-    with pytest.raises(TooDeep, match="aliases"):
+    with pytest.raises(TooLarge, match="aliases"):
         roots_of(chained(DEEPEST), loader)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("loader", [YAML_LOADER, yaml.SafeLoader], ids=["fast", "python"])
+def test_tags_are_read_up_to_the_most_characters_and_more_are_refused(loader, encoding):
+    tagged = TAG_CHARACTERS // 1_000
+    start = "\ufeff%TAG !a! " + "x" * 999 + "\n---\n"
+    assert len(roots_of((start + "- !a!b c\n" * tagged).encode(encoding), loader)) == 1
+    with pytest.raises(TooLarge, match="tags"):
+        roots_of((start + "- !a!b c\n" * (tagged + 1)).encode(encoding), loader)
+
+
+@pytest.mark.parametrize("tag", ["int", "bool", "timestamp"])
+def test_a_mapping_under_the_tag_of_a_number_is_no_valid_yaml(tag):
+    with pytest.raises(yaml.YAMLError):
+        load_yaml(f"x: !!{tag} {{=: ''}}\n")
 
 
 @pytest.mark.parametrize("name", READERS)
@@ -150,7 +169,7 @@ def test_text_only_the_fast_reader_takes_is_read_like_any_other():
         roots_of(ONLY_THE_FAST_READER, yaml.SafeLoader)
     assert not yaml_error(ONLY_THE_FAST_READER)[0]
     assert load_yaml(ONLY_THE_FAST_READER) == load_yaml(blanks) == load_unique(blanks)
-    assert built_images(ONLY_THE_FAST_READER) == {"web"}
+    assert {name for name, _tag, _digest in built_images(ONLY_THE_FAST_READER)} == {"web"}
     assert [node.value for _labels, _key, node in script_nodes(ONLY_THE_FAST_READER, True)] == ["make\ta"]
     assert document(ONLY_THE_FAST_READER) is not None
     assert len(merged_entries(b"- rule: a\t# b\n")) == 1
@@ -158,7 +177,7 @@ def test_text_only_the_fast_reader_takes_is_read_like_any_other():
 
 @pytest.mark.parametrize(
     ("refusal", "expected"),
-    [(RecursionError(), TooDeep), (yaml.constructor.ConstructorError(), yaml.constructor.ConstructorError)],
+    [(RecursionError(), TooLarge), (yaml.constructor.ConstructorError(), yaml.constructor.ConstructorError)],
     ids=["too deep", "no document"],
 )
 def test_a_text_one_reader_takes_is_asked_of_no_other(refusal, expected):
@@ -174,7 +193,7 @@ def test_a_text_one_reader_takes_is_asked_of_no_other(refusal, expected):
 
 
 def test_many_brackets_side_by_side_are_not_deep():
-    assert not too_deep(b"[" + b"[1], " * 10 * DEEPEST + b"]")
+    assert oversize(b"[" + b"[1], " * 10 * DEEPEST + b"]") is None
 
 
 @pytest.mark.parametrize("content", HOSTILE.values(), ids=HOSTILE)
@@ -220,7 +239,7 @@ def test_the_depth_is_counted_in_linear_time(shape):
     def beside(size: int) -> bytes:
         return b"\n".join(b"- " + SHAPES[shape](DEEPEST // 2).strip() for _ in range(size))
 
-    assert min(slowdowns(too_deep, 20, beside)) < SLOWDOWN_LIMIT
+    assert min(slowdowns(oversize, 20, beside)) < SLOWDOWN_LIMIT
 
 
 def test_a_chain_of_aliases_is_measured_in_linear_time():

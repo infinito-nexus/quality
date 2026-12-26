@@ -16,12 +16,14 @@ Exit codes:
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 from quality.agent.diff import DiffError, added_lines, git
+from quality.repo import OFFLINE
 
 MARKER = re.compile(r"(?:#|//|/\*+|\{#|<!--|--|\"\"\"|''')\s*Exception:")
 QUESTION = (
@@ -52,7 +54,7 @@ def lines(root: Path, path: str, staged: bool) -> list[str]:
         The file's lines, none for a file git or the disk cannot give.
     """
     if staged:
-        shown = subprocess.run(["git", "-c", "core.fsmonitor=false", "show", f":{path}"], cwd=root, capture_output=True, check=False)
+        shown = subprocess.run(["git", "-c", "core.fsmonitor=false", "cat-file", "blob", f":{path}"], cwd=root, capture_output=True, check=False)
         data = shown.stdout if shown.returncode == 0 else b""
     else:
         try:
@@ -79,6 +81,7 @@ def unconfirmed(root: Path, args: argparse.Namespace) -> list[str]:
 
 def main(argv: list[str]) -> int:
     args = options(argv)
+    os.environ.update(OFFLINE)
     try:
         hits = unconfirmed(Path(git(Path(args.repo), "rev-parse", "--show-toplevel").strip()), args)
     except (DiffError, OSError) as error:

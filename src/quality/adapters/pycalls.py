@@ -1,5 +1,6 @@
 import ast
 import sys
+from dataclasses import dataclass
 
 from quality import QualityError
 from quality.adapters.pylabels import (
@@ -78,6 +79,46 @@ def enumerates(node) -> frozenset:
     if name in GLOBS and literal and not any(mark in first.value for mark in "*?["):
         return EMPTY
     return ENUMERATED_ONLY
+
+
+@dataclass(frozen=True)
+class Summary:
+    """
+    Args:
+        ret: Taint of what the function returns, ARG labels standing for
+            its parameters.
+        read: The labels of the text in it the function read itself, for
+            which ret holds one label.
+        plain: The presence tags of the returned expressions themselves,
+            without those of the conditions around the return.
+        checks: Taint of each assertion it makes.
+        acts: True where it runs, writes or patches anything.
+        test: True where it lives in a test module.
+        cut: True where a call below it went past the depth bound, so the
+            summary counts for a call at that depth alone.
+        height: Calls the analysis followed below it, so one from deeper
+            than DEPTH allows for them is cut whatever was analysed before.
+        open: What it read before it was known, so it counts only until it
+            is: the summary keys of the callers it calls back into and the
+            keys of Program.once().
+        through: The summary keys of the functions it went through. It counts
+            only while each of them that is open is in `open` as well.
+    """
+
+    ret: frozenset
+    read: frozenset
+    plain: frozenset
+    checks: tuple
+    acts: bool
+    test: bool
+    cut: bool
+    height: int
+    open: frozenset
+    through: frozenset
+
+
+BLANK = Summary(EMPTY, EMPTY, EMPTY, (), False, False, False, 0, EMPTY, EMPTY)
+CUT = Summary(EMPTY, EMPTY, EMPTY, (), False, False, True, 0, EMPTY, EMPTY)
 
 
 class CutSummaries:

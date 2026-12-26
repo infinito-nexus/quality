@@ -128,7 +128,7 @@ def test_hosted_scan_command_reads_the_bundle_it_names(target, tmp_path):
         "PYTHON": sys.executable,
         "LAUNCHER": LAUNCHER,
     }
-    argv = [*load_launcher().SCAN_COMMAND, str(target.path), str(TEST_DB), str(TOOL_THREADS)]
+    argv = [*load_launcher().SCAN_COMMAND, str(target.path), str(TEST_DB), str(TOOL_THREADS), "600"]
     result = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
     demand_blamed(result.returncode, result.stderr, env["PATH"])
     document = report(result)

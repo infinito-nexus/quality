@@ -7,7 +7,8 @@ import yaml
 
 from quality import QualityError
 from quality.declared import pinfile
-from quality.uniqueyaml import Merged, TooDeep, read_roots
+from quality.declared.dockerlines import instructions
+from quality.uniqueyaml import Merged, TooLarge, read_roots
 
 DOCKERFILE = "dockerfile"
 COMPOSE = "compose"
@@ -23,10 +24,6 @@ NULL_TAG = "tag:yaml.org,2002:null"
 BYTE_ORDER_MARK = "\ufeff"
 FROM = re.compile(r"^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(?P<ref>\S+)", re.IGNORECASE)
 STAGE = re.compile(r"[ \t]AS[ \t]+(?P<stage>\S+)\s*$", re.IGNORECASE)
-HEREDOC = re.compile(r"(?<!\S)\d*<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>[^\s<\"']+)(?P=quote)(?!\S)")
-HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:ONBUILD\s+)?(?:RUN|COPY|ADD)(?:\s|$)", re.IGNORECASE)
-COMMENT = re.compile(r"^\s*#")
-CONTINUED = re.compile(r"\\\s*$")
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[^/]+)?\.ya?ml", re.IGNORECASE)
 WORKFLOW_KEYS = {
     ("jobs", None, "container"): CONTAINER,
@@ -156,91 +153,9 @@ def dockerfile_pins(scanned: Scanned) -> list:
     """
     stages = {SCRATCH}
     found = []
-    for located in instructions(scanned.masked):
+    for located in instructions(scanned.masked, scanned.original):
         found += from_pins(scanned, located, stages)
     return found
-
-
-def instructions(masked: str) -> list:
-    """
-    Args:
-        masked: Text of a Dockerfile.
-
-    Returns:
-        (row of its first line, text, offset of its first character) per
-        instruction. Lines a trailing backslash continues form one text in
-        which that backslash, the line break and comment lines inside the
-        instruction are blanked, so every character keeps its offset.
-        Comment lines outside an instruction and heredoc bodies are left out.
-    """
-    found = []
-    bodies = []
-    pending = None
-    offset = 0
-    for row, line in enumerate(masked.split("\n"), start=1):
-        bodies, pending, done = next_line(bodies, pending, (row, line, offset))
-        found += done
-        offset += len(line) + 1
-    return found if pending is None else [*found, (pending[0], "".join(pending[1]), pending[2])]
-
-
-def next_line(bodies: list, pending: tuple | None, located: tuple) -> tuple:
-    """
-    Args:
-        bodies: (delimiter, tab-stripping) of the heredocs still open, the
-            next one first.
-        pending: (row, parts of its text, offset) of an instruction a
-            backslash continues, or None.
-        located: (row, line, offset of the line in the text).
-
-    Returns:
-        (bodies, pending, finished instructions) after the line.
-    """
-    row, line, offset = located
-    if bodies:
-        return (bodies[1:] if closes(line, *bodies[0]) else bodies), pending, []
-    if COMMENT.match(line):
-        if pending is not None:
-            pending[1].append(" " * (len(line) + 1))
-        return bodies, pending, []
-    first, parts, start = (row, [], offset) if pending is None else pending
-    tail = CONTINUED.search(line)
-    if tail is not None:
-        parts.append(line[: tail.start()] + " " * (len(tail.group()) + 1))
-        return bodies, (first, parts, start), []
-    text = "".join([*parts, line])
-    return heredocs(text), None, [(first, text, start)]
-
-
-def heredocs(text: str) -> list:
-    """
-    Args:
-        text: One whole instruction.
-
-    Returns:
-        (delimiter, tab-stripping) of the heredocs it opens, in order,
-        tab-stripping true for `<<-`. Only RUN, COPY and ADD take heredocs,
-        also under ONBUILD; `<<EOF` in any other instruction is text.
-    """
-    if HEREDOC_INSTRUCTION.match(text) is None:
-        return []
-    return [(match["word"], match["dash"] == "-") for match in HEREDOC.finditer(text)]
-
-
-def closes(line: str, delimiter: str, strip_tabs: bool) -> bool:
-    """
-    Args:
-        line: A line inside a heredoc body.
-        delimiter: The heredoc's delimiter.
-        strip_tabs: Whether the heredoc opened with `<<-`.
-
-    Returns:
-        Whether the line ends the body: the delimiter exactly, after leading
-        tabs only for `<<-` and a CRLF line end's carriage return; an
-        indented delimiter is body text.
-    """
-    text = line.removesuffix("\r")
-    return (text.lstrip("\t") if strip_tabs else text) == delimiter
 
 
 def from_pins(scanned: Scanned, located: tuple, stages: set) -> list:
@@ -326,13 +241,13 @@ def yaml_nodes(scanned: Scanned, patterns: tuple) -> list:
         text no YAML parser reads, which the syntax rules report.
 
     Raises:
-        QualityError: The file nests too deep to parse.
+        QualityError: The file is too large to parse, see oversize().
     """
     seen, merged = set(), Merged(scanned.path)
     try:
         documents = read_roots(scanned.masked.removeprefix(BYTE_ORDER_MARK))
-    except TooDeep:
-        raise QualityError(f"{scanned.path} nests too deep to parse") from None
+    except TooLarge as error:
+        raise QualityError(f"{scanned.path} is too large to parse: {error}") from None
     except yaml.YAMLError:
         return []
     return [found for document in documents for found in walked(document, (), patterns, seen, merged)]

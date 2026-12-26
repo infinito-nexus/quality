@@ -107,6 +107,8 @@ id: test.text-presence/tsx
 language: tsx
 severity: warning
 message: test only checks that a file contains or lacks a text; parse, render or run it and assert on the result
+metadata:
+  unless_built: true
 utils:
   read-call:
     kind: call_expression
@@ -222,8 +224,26 @@ utils:
         - matches: containment-call
         - matches: text-equality
         - matches: constant-positive
+  builds:
+    any:
+      - kind: identifier
+        matches: build-name
+      - kind: member_expression
+        has:
+          field: property
+          matches: build-name
+  build-name:
+    regex: '(?i)^\w*(?:build|bundle|generate|emit)\w*$'
+    not:
+      regex: '(?i)(?:path|dir|file|folder|name|url|root)$'
   acts:
     any:
+      - matches: read-call
+        has:
+          field: arguments
+          has:
+            nthChild: 1
+            regex: '^__filename$'
       - kind: call_expression
         not:
           regex: '^require\(\s*[''"](?:node:)?(?:fs|path)[''"]\s*\)$'
@@ -237,6 +257,7 @@ utils:
               has:
                 field: property
                 regex: '(?i)^\w*(?:parse|load|render|compile|eval|exec|spawn|fork|require|import|write|copy|mkdtemp|tmpdir|transform|run|goto|fetch|request)\w*$'
+            - matches: builds
       - kind: new_expression
         has:
           field: constructor

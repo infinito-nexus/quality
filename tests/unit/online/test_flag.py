@@ -5,8 +5,10 @@ from dataclasses import replace
 
 import pytest
 
-from quality import modes
+from quality import QualityError, modes
 from quality.cli import main
+from quality.limit.board import BOARD
+from quality.online.client import CLOSING_SECONDS
 from quality.ruledata import load, locate
 from tests.integration.support import Target
 from tests.unit.needs import demand_blamed
@@ -175,6 +177,25 @@ def test_target_nobody_can_ask_for_is_not_covered_with_the_count(target, online,
     code, report = checked(capsys, "--all", "--online")
     assert (code, hits(report), not_covered(report)) == (0, [], [LINK, LINK, MISSING])
     assert [note.rpartition(": ")[2] for note in report["notes"] if LINK in note] == ["2 links not asked", "1 links"]
+
+
+def test_requests_without_time_left_are_not_covered_and_do_not_stop_the_check(target, online, serve, capsys):
+    site = online(serve(SERVED), {})
+    filled(target)
+    code, report = checked(capsys, "--all", "--online", "--check-seconds", str(CLOSING_SECONDS - 1))
+    assert (code, hits(report), not_covered(report), site.asked) == (0, [], sorted(ONLINE_RULES), [])
+    assert [note.rpartition(": ")[2] for note in report["notes"] if LINK in note] == ["3 links not asked"]
+
+
+def test_rule_that_asks_is_open_while_it_asks(target, online, serve, capsys, monkeypatch):
+    def shown(*_arguments):
+        raise QualityError(str(BOARD.read()[0]))
+
+    online(serve(SERVED), {})
+    filled(target)
+    monkeypatch.setattr("quality.online.outcome.with_answers", shown)
+    assert main(["check", "--all", "--online", "--rule", LINK]) == 2
+    assert LINK in capsys.readouterr().err
 
 
 def test_repository_without_a_target_sends_nothing(target, online, serve, capsys):

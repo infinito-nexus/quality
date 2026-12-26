@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[3] / "skills" / "kvb-quality-audit" / "scripts"
-PLAN = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4}
+PLAN = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4, "carry": None}
 
 
 def loaded(name: str, path: Path):

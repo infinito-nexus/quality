@@ -17,6 +17,7 @@ from quality.declared.reader import (
 from quality.export.command import scanning_of
 from quality.ignorefile import IGNORE_FILE, entry_lines, parse
 from quality.scanning import SCANNING_FILE
+from quality.yamltree import DEEPEST, TooLarge
 from tests.unit.settings.support import DATA, READERS, Held
 
 PATH = "settings.yml"
@@ -106,6 +107,17 @@ def test_the_most_directives_are_read_and_one_more_is_refused(encoding, line_bre
 def test_a_line_of_a_text_that_starts_like_a_directive_is_none(repeats):
     text = b"a: 'b" + b"\n%c" * (DIRECTIVES + 1) + b"'\n"
     assert loaded(text, PATH, repeats) == {"a": "b" + " %c" * (DIRECTIVES + 1)}
+
+
+@pytest.mark.parametrize("closed", [0, 2 * DEEPEST], ids=["opened", "closed before"])
+@pytest.mark.parametrize("bracket", [b"[", b"{"], ids=["sequence", "mapping"])
+def test_the_scan_for_directives_stops_at_the_deepest_level(bracket, closed, monkeypatch):
+    drawn, scan = [], yaml.scan
+    monkeypatch.setattr(reader.yaml, "scan", lambda *given, **named: (drawn.append(token) or token for token in scan(*given, **named)))
+    text = b"a: 'b" + b"\n%c" * (DIRECTIVES + 1) + b"'\nb: "
+    with pytest.raises(TooLarge):
+        loaded(text + b"]" * closed + bracket * 100 * DEEPEST, PATH, repeats=False)
+    assert len(drawn) < closed + 2 * DEEPEST
 
 
 @BOTH

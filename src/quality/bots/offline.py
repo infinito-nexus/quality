@@ -27,9 +27,11 @@ from quality.bots.catalogue import (
 from quality.bots.export import drifted, render
 from quality.bots.github import hosted
 from quality.gate import Hit
+from quality.limit.board import BOARD
 from quality.scanning import from_snapshot
 
 DEFAULT_OWNER = "*"
+BOT_RULES = "repo.bots.*"
 OFFLINE = (MISSING_CONFIG, CONFIG_DRIFT, *OFFLINE_CHECKS)
 
 
@@ -204,9 +206,11 @@ def guide_hits(data, rules_dir: Path, snapshot, touched) -> list:
     rule = rule_of(data, AGENT_GUIDE)
     if rule is None or (PATH not in snapshot.files and PATH not in touched):
         return []
-    return [file_hit(rule, path, reason) for path, reason in faults(snapshot.files, snapshot.data, common_part(rules_dir))]
+    with BOARD.rule(rule.id):
+        return [file_hit(rule, path, reason) for path, reason in faults(snapshot.files, snapshot.data, common_part(rules_dir))]
 
 
+@BOARD.rule(BOT_RULES)
 def bot_hits(session, snapshot, head_side: bool, touched) -> list:
     """
     Args:

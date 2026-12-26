@@ -46,6 +46,7 @@ from pathlib import Path
 
 from quality import QualityError
 from quality.agent.diff import DiffError, added_lines
+from quality.repo import OFFLINE
 from quality.snapshot import safe_path
 
 DESCRIPTION = "Report the principle-lens hits of ruff, lizard and jscpd on the lines a change touches."
@@ -310,6 +311,7 @@ def main() -> int:
     parser.add_argument("--min-tokens", type=int, required=True)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    os.environ.update(OFFLINE)
     try:
         hits = collect(Path(args.repo), args.staged, args.file, args)
     except (ScanError, DiffError, QualityError) as error:

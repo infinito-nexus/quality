@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -24,6 +25,7 @@ from quality.sarif import (
     level_of,
     save,
     tool_runs,
+    upload,
 )
 from quality.snapshot import Snapshot
 from quality.waivers import suppressed
@@ -186,7 +188,7 @@ def test_sarif_refuses_a_rule_filter(tmp_path, capsys):
 def test_an_unwritable_sarif_destination_is_a_quality_error(tmp_path):
     target = tmp_path / "missing" / "out.sarif"
     with pytest.raises(QualityError, match=r"out\.sarif could not be written \(.+\)"):
-        save(outcome([], ("ruff",)), str(target), None, str(RULES))
+        save(upload(outcome([], ("ruff",)), None, str(RULES)), str(target))
     assert not target.exists()
 
 
@@ -212,12 +214,16 @@ def audit_finding(verdict: str, severity: str, fingerprint: str) -> dict:
     }
 
 
-def audit_folder(tmp_path: Path, findings: list) -> Path:
+def digests(folder: Path) -> dict[str, str]:
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in folder.iterdir()}
+
+
+def audit_folder(tmp_path: Path, findings: list | dict) -> Path:
     folder = tmp_path / f"run-{TREE}"
     folder.mkdir()
     (folder / "findings.json").write_text(json.dumps(findings), encoding="utf-8")
     (folder / "audit-binding.json").write_text(json.dumps({"range": "v1.2.0..HEAD"}), encoding="utf-8")
-    attestation = {"tree": TREE, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
+    attestation = {"tree": TREE, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick", "sha256": digests(folder)}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     return folder
 
@@ -252,6 +258,49 @@ def test_an_audit_run_converts_to_its_own_run_with_the_attestation_in_properties
     assert_valid(document_of([run]))
 
 
+def carrying_folder(tmp_path: Path) -> tuple[Path, Path]:
+    """
+    Returns:
+        An audit folder that took a finding over from an earlier run, and the
+        findings file of that run.
+    """
+    folder = audit_folder(tmp_path, [audit_finding("confirmed", "low", "a:1")])
+    earlier = tmp_path / "run-0a1b" / "findings.json"
+    earlier.parent.mkdir()
+    earlier.write_text(json.dumps([audit_finding("confirmed", "high", "a:2"), audit_finding("confirmed", "high", "a:1")]), encoding="utf-8")
+    stored = tmp_path / f"attestation-{TREE}.json"
+    earlier.with_name("coverage-ledger.json").write_text("[]", encoding="utf-8")
+    sources = {"0a1b": digests(earlier.parent)}
+    taken = {"carried": {"0a1b": {"units": 1, "records": ["a:2"]}}, "sources": sources}
+    stored.write_text(json.dumps(json.loads(stored.read_text(encoding="utf-8")) | taken), encoding="utf-8")
+    return folder, earlier
+
+
+def test_a_finding_taken_over_from_an_earlier_run_is_exported_too(tmp_path):
+    folder, _earlier = carrying_folder(tmp_path)
+    results = audit_run(folder)["results"]
+    assert [(item["partialFingerprints"]["auditFingerprint"], item["level"]) for item in results] == [("a:1", "note"), ("a:2", "error")]
+
+
+@pytest.mark.parametrize("part", ["findings.json", "coverage-ledger.json"])
+def test_an_earlier_run_that_changed_or_is_gone_stops_the_export(tmp_path, part):
+    folder, earlier = carrying_folder(tmp_path)
+    changed = earlier.with_name(part)
+    changed.write_text("[ ]", encoding="utf-8")
+    with pytest.raises(QualityError, match="run-0a1b changed since"):
+        audit_run(folder)
+    changed.unlink()
+    with pytest.raises(QualityError, match="no attested audit run"):
+        audit_run(folder)
+
+
+def test_findings_replaced_after_the_attestation_stop_the_export(tmp_path):
+    folder = audit_folder(tmp_path, [audit_finding("confirmed", "high", "a:1")])
+    (folder / "findings.json").write_text(json.dumps([audit_finding("rejected", "high", "a:1")]), encoding="utf-8")
+    with pytest.raises(QualityError, match="changed since it was attested"):
+        audit_run(folder)
+
+
 def test_an_audit_folder_without_an_attestation_is_refused(tmp_path):
     folder = audit_folder(tmp_path, [])
     (tmp_path / f"attestation-{TREE}.json").unlink()
@@ -261,8 +310,7 @@ def test_an_audit_folder_without_an_attestation_is_refused(tmp_path):
 
 @pytest.mark.parametrize("document", [{}, {"findings": []}])
 def test_findings_that_are_no_json_array_are_refused(tmp_path, document):
-    folder = audit_folder(tmp_path, [])
-    (folder / "findings.json").write_text(json.dumps(document), encoding="utf-8")
+    folder = audit_folder(tmp_path, document)
     with pytest.raises(QualityError, match="no attested audit run"):
         audit_run(folder)
 
@@ -275,29 +323,29 @@ def test_an_empty_findings_array_is_an_audit_run_without_results(tmp_path):
 def test_an_audit_of_another_tree_than_the_scan_is_refused_and_nothing_written(tmp_path, tree):
     target = tmp_path / "out.sarif"
     with pytest.raises(QualityError, match="attests another tree"):
-        save(replace(outcome([], ("ruff",)), tree=tree), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+        save(upload(replace(outcome([], ("ruff",)), tree=tree), str(audit_folder(tmp_path, [])), str(RULES)), str(target))
     assert not target.exists()
 
 
 def test_an_audit_attesting_no_tree_is_refused_when_the_scanned_tree_is_unknown(tmp_path):
     target = tmp_path / "out.sarif"
     folder = audit_folder(tmp_path, [])
-    attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick"}
+    attestation = {"tree": None, "range": "v1.2.0..HEAD", "verdict": "blocked", "profile": "quick", "sha256": digests(folder)}
     (tmp_path / f"attestation-{TREE}.json").write_text(json.dumps(attestation), encoding="utf-8")
     with pytest.raises(QualityError, match="attests another tree"):
-        save(replace(outcome([], ("ruff",)), tree=None), str(target), str(folder), str(RULES))
+        save(upload(replace(outcome([], ("ruff",)), tree=None), str(folder), str(RULES)), str(target))
     assert not target.exists()
 
 
 def test_an_audit_of_the_scanned_tree_is_written_as_its_own_run(tmp_path):
     target = tmp_path / "out.sarif"
-    save(replace(outcome([], ("ruff",)), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    save(upload(replace(outcome([], ("ruff",)), tree=TREE), str(audit_folder(tmp_path, [])), str(RULES)), str(target))
     assert driver_names(json.loads(target.read_text(encoding="utf-8"))["runs"])[-1] == AUDIT_TOOL
 
 
 def test_beside_an_audit_only_the_run_of_a_work_tree_tool_is_marked_as_a_work_tree_run(tmp_path):
     target = tmp_path / "out.sarif"
-    save(replace(outcome([], ("passledger", "ruff")), tree=TREE), str(target), str(audit_folder(tmp_path, [])), str(RULES))
+    save(upload(replace(outcome([], ("passledger", "ruff")), tree=TREE), str(audit_folder(tmp_path, [])), str(RULES)), str(target))
     document = json.loads(target.read_text(encoding="utf-8"))
     properties = {run["tool"]["driver"]["name"]: run.get("properties") for run in document["runs"]}
     assert properties["passledger"] == WORK_TREE_RUN
