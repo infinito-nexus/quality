@@ -85,6 +85,9 @@ def test_a_foreign_folder_cannot_waive_its_own_missing_licence():
     [
         ("a\\ ", "a ", True),
         ("a  ", "a", True),
+        ("a \n", "a", True),
+        ("a\r\n", "a", True),
+        ("a\\ \n", "a ", True),
         ("[ab", "[ab", True),
         ("[]a]", "]", True),
         ("[]", "[]", True),

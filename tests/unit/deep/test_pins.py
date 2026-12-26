@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from quality import QualityError
+from quality.declared import pinfile
 from quality.declared.pins import Pin, discover
 from tests.unit.deep.support import snapshot_of
 
@@ -231,6 +232,34 @@ def test_the_pins_file_adds_its_keys_and_waiver(tmp_path):
 def test_the_waiver_also_marks_builtin_pins(tmp_path):
     files = {"Dockerfile": "# nocheck: docker-version  base\n\nFROM alpine:3.20\n", PINS_FILE: PINS_TEXT}
     assert pins_of(tmp_path, files) == [Pin("Dockerfile", 3, "dockerfile", "alpine", "3.20", None, True)]
+
+
+def test_a_waiver_that_repeats_a_repeat_costs_no_more_than_a_plain_one(tmp_path):
+    text = "# " + "a" * 5_000 + "!\nFROM alpine:3.20\n"
+    declared = PINS_TEXT.replace("nocheck:\\s*docker-version", "(a+)+$")
+    assert pins_of(tmp_path, {"Dockerfile": text, PINS_FILE: declared}) == [Pin("Dockerfile", 2, "dockerfile", "alpine", "3.20", None, False)]
+
+
+def test_a_source_with_many_stars_costs_no_more_than_a_plain_one(tmp_path):
+    long_name = "a" * 200
+    declared = PINS_TEXT.replace("roles/*/meta/services.yml", long_name + ", '*a" + "*a" * 20 + "*b'")
+    assert pins_of(tmp_path, {long_name: SERVICES_TEXT, PINS_FILE: declared}) == [
+        Pin(long_name, 4, "declared", "python", "3.12-slim", None, True),
+        Pin(long_name, 6, "declared", "postgres", "16", None, False),
+    ]
+
+
+def test_a_waiver_that_costs_too_much_on_the_lines_read_stops_the_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(pinfile, "MARKER_WORK", 200)
+    text = "# abcdefghijklmnopqrstuvwxyz\nFROM alpine:3.20\n"
+    with pytest.raises(QualityError, match="waiver costs more than 200 steps on the lines of this repository"):
+        pins_of(tmp_path, {"Dockerfile": text, PINS_FILE: PINS_TEXT.replace("nocheck:", "[a-z]{40}")})
+
+
+@pytest.mark.parametrize("mark", ["\r", "\u2028"], ids=["CR", "LS"])
+def test_a_pin_behind_the_last_line_break_git_knows_is_not_waived(tmp_path, mark):
+    files = {"compose.yml": COMPOSE.replace("\n", mark), PINS_FILE: PINS_TEXT}
+    assert [(pin.line, pin.waived) for pin in pins_of(tmp_path, files)] == [(3, False)]
 
 
 @pytest.mark.parametrize(

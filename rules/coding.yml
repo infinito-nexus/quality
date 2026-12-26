@@ -349,6 +349,36 @@
     workflow: &missing-file {builtin: workflow-missing-file, size_guard: false}
     shell: *missing-file
     make: *missing-file
+- id: coding.workflow-caller-rights
+  severity: medium
+  summary: Job calls a workflow that asks for more rights than the job gives, so GitHub starts no job of the run; give the job every right the called jobs ask for, or let those ask for less
+  enforcer:
+    workflow:
+      builtin: workflow-caller-rights
+      parses: true
+      size_guard: false
+      shared: infinito-nexus/quality/.github/workflows/quality.yml
+      unsure: [code-quality, copilot-requests]
+      rights:
+        actions: [read, write]
+        artifact-metadata: [read, write]
+        attestations: [read, write]
+        checks: [read, write]
+        code-quality: [read, write]
+        contents: [read, write]
+        copilot-requests: [write]
+        deployments: [read, write]
+        discussions: [read, write]
+        id-token: [write]
+        issues: [read, write]
+        models: [read]
+        packages: [read, write]
+        pages: [read, write]
+        pull-requests: [read, write]
+        repository-projects: [read, write]
+        security-events: [read, write]
+        statuses: [read, write]
+        vulnerability-alerts: [read]
 - id: coding.workflow-input-undocumented
   severity: low
   summary: Workflow reads a secret or a variable its page of the documentation does not name; an unset one is an empty string, so nobody learns that it is missing

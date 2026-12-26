@@ -44,7 +44,9 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from quality import QualityError
 from quality.agent.diff import DiffError, added_lines
+from quality.snapshot import safe_path
 
 DESCRIPTION = "Report the principle-lens hits of ruff, lizard and jscpd on the lines a change touches."
 RUFF_LENSES = {
@@ -235,7 +237,7 @@ def jscpd(scan: Scan) -> list[Hit]:
 
 
 def git_bytes(root: Path, *args: str, stdin: bytes) -> bytes:
-    result = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
+    result = subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=root, input=stdin, capture_output=True, check=False)
     if result.returncode != 0:
         raise ScanError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout
@@ -247,7 +249,7 @@ def snapshot(root: Path, target: Path) -> None:
         meta, _, path = record.partition(b"\t")
         fields = meta.split()
         if len(fields) == 3 and fields[0] in BLOBS and fields[2] == b"0":
-            entries.append((fields[1], os.fsdecode(path)))
+            entries.append((fields[1], safe_path(os.fsdecode(path))))
     data = git_bytes(root, "cat-file", "--batch", stdin=b"".join(oid + b"\n" for oid, _ in entries))
     offset = 0
     for _, path in entries:
@@ -310,7 +312,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         hits = collect(Path(args.repo), args.staged, args.file, args)
-    except (ScanError, DiffError) as error:
+    except (ScanError, DiffError, QualityError) as error:
         print(f"principles: {error}", file=sys.stderr)
         return 2
     except (KeyError, ValueError) as error:

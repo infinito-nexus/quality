@@ -177,5 +177,5 @@ def test_export_write_refuses_symlinks_and_rewrites_regular_files(monkeypatch, t
 
 
 def test_unknown_export_is_refused():
-    with pytest.raises(QualityError, match="quality export knows coderabbit, dependabot"):
+    with pytest.raises(QualityError, match="no export named 'renovate'"):
         render(catalogue(), "renovate", [])

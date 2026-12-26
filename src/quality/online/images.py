@@ -1,7 +1,7 @@
 import json
 import re
 from dataclasses import dataclass
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urlencode
 
 from quality.declared.pins import COMPOSE, discover
 from quality.online.client import (
@@ -15,6 +15,7 @@ from quality.online.client import (
 )
 from quality.online.links import Place
 from quality.online.network import Call, Reply, Unanswered
+from quality.online.paging import next_query
 from quality.ruledata import require
 from quality.version.pinrules import IMAGE_ORIGINS, built_images
 
@@ -34,7 +35,7 @@ BEARER = "bearer "
 TOKEN_KEYS = ("token", "access_token")
 LONGEST_CHALLENGE = 4096
 LONGEST_TOKEN = 16384
-NEXT_PAGE = re.compile(r'<([^<>]+)>\s*;\s*rel="?next"?', re.IGNORECASE)
+TAGS = "tags/list"
 UNAUTHORIZED = 401
 UNREADABLE = "an answer no registry gives"
 MANIFEST_TYPES = ("application/vnd.oci.", "application/vnd.docker.")
@@ -197,15 +198,19 @@ class Registry:
             The tags of the image, page by page.
 
         Raises:
-            Unanswered: See tags_in() and next_path(); or the registry has
-                more pages.
+            Unanswered: See tags_in(); or the next page lies elsewhere, or
+                the registry has more pages.
         """
-        path = "tags/list?n=1000"
+        tags = f"https://{image.host}/v2/{image.repository}/{TAGS}"
+        query = "n=1000"
         for _page in range(most):
-            reply = self.ask(GET, image, path, self.client.bounds.body_bytes)
+            reply = self.ask(GET, image, f"{TAGS}?{query}", self.client.bounds.body_bytes)
             yield tags_in(reply)
-            path = next_path(reply.headers.get("Link"), image)
-            if path is None:
+            try:
+                query = next_query(reply.headers.get("Link"), tags, f"{tags}?")
+            except ValueError as elsewhere:
+                raise Unanswered(str(elsewhere)) from None
+            if query is None:
                 return
         raise Unanswered(f"more than {most} pages of tags")
 
@@ -270,33 +275,6 @@ def document_of(body: bytes):
         return json.loads(body)
     except (ValueError, RecursionError):
         return None
-
-
-def next_path(link: str | None, image: Image) -> str | None:
-    """
-    Args:
-        link: The Link header of a page of tags.
-        image: The image.
-
-    Returns:
-        The next page as a path below the image's repository, or None for
-        the last page.
-
-    Raises:
-        Unanswered: The next page lies elsewhere.
-    """
-    match = None if link is None else NEXT_PAGE.search(link)
-    if match is None:
-        return None
-    base = f"https://{image.host}/v2/{image.repository}/"
-    try:
-        url = urljoin(f"{base}tags/list", match.group(1))
-    except ValueError:
-        raise Unanswered(UNREADABLE) from None
-    if not url.startswith(f"{base}tags/list?"):
-        raise Unanswered(UNREADABLE)
-    parts = urlsplit(url)
-    return f"tags/list?{parts.query}"
 
 
 def image_judge(client: Client, _item):

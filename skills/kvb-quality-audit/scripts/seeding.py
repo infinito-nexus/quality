@@ -22,6 +22,7 @@ UNSCANNED_SEVERITY = "info"
 RAW = "* !text !eol !ident !filter !working-tree-encoding\n"
 AUTHOR = ("-c", "user.name=audit", "-c", "user.email=audit@localhost")
 REASON_CHARS = 200
+DEADLINE = "21600"
 
 
 @contextlib.contextmanager
@@ -69,10 +70,11 @@ def scanned(root: Path, start: str, end: str, pin: dict) -> dict:
         The LISTS of the `security.py --json` report this process takes of
         the range itself, each sorted: no report is handed in, and the scan
         cache, which the audit agents can write, is neither read nor filled.
+        MEDUSA has DEADLINE seconds, since a release reads every file anew.
         What security.py says about the medusa it ran goes to stderr.
     """
     with range_end(root, start, end) as (copy, base):
-        command = [sys.executable, str(SECURITY), "--repo", str(copy), "--base", base, "--json", "--no-cache", "--package-sha256", pin["sha256"]]
+        command = [sys.executable, str(SECURITY), "--repo", str(copy), "--base", base, "--json", "--no-cache", "--deadline", DEADLINE, "--package-sha256", pin["sha256"]]
         result = subprocess.run(command, capture_output=True, text=True, check=False)
     try:
         report = json.loads(result.stdout)

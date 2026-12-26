@@ -15,7 +15,7 @@ rule:
 id: test.text-presence/go
 language: go
 severity: warning
-message: test only checks that a file contains text; parse, render or run it and assert on the result
+message: test only checks that a file contains or lacks a text; parse, render or run it and assert on the result
 utils:
   read-call:
     kind: call_expression

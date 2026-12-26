@@ -27,6 +27,7 @@ As somebody who runs quality on repositories of other people, I want a broken or
 6. **No text with a NUL character or half a surrogate pair**: no file name, command or report can hold one, and an ast-grep rule or a path with one ended in an error of its own. It is refused in every text of a settings file, a `reason` included. The two halves of one character, as JSON writes an emoji, are put together. A map with the tag of a text or a number, such as `!!int {=: 5}`, is refused too: YAML builds one from it past decision 3. Rejected: a check only where a text reaches a command, because each new use would have to remember it.
 7. **The limits are checked before any tool runs**, for `.qualityignore.yml` and every `.yml` file below `.quality/`, because the rules on YAML files read them too and took longest. A file no snapshot holds for its size is refused there as well; until now one of `.quality/comments.yml` or `.quality/architecture.yml` was only named as unchecked. Every other mistake is left to the reader of the file, which knows its message, so a file whose rules do not run may still be wrong. Rejected: a list of the files that have a reader, because it would be the second list of names.
 8. **Messages that name the file today stay word for word**, also where they name no line. Only a file that ended in `internal error` or in an error of a tool, breaks a new limit or falls under decisions 5 to 7 gets a new sentence.
+9. **The `waiver` of `.quality/pins.yml` is matched like a regex of `.quality/comments.yml`**: in linear time, without a look-around or a backreference, in at most 1,000 steps for the regex and 2,000,000 for all lines it is matched on. Rejected: a time limit, because the same file would pass on one machine and fail on another.
 
 ## Approach
 
@@ -72,6 +73,7 @@ flowchart TD
 - [x] 2,000 values are read, 20,000 in `.qualityignore.yml`, one more is refused, also when an alias stands for them.
 - [x] 524,288 characters are read, one more is refused, also when an alias or a long tag stands for them; 10 directives are read, one more is refused.
 - [x] A map over the limit is refused before a map is built from it.
+- [x] A `waiver` of `.quality/pins.yml` without a linear-time match is refused with a sentence naming the key, one that repeats a repeat reads a line of 5,000 characters like any other, and one that costs too much on the lines read stops the check: `test_a_waiver_without_a_linear_match_is_refused_by_its_key`, `test_a_waiver_that_repeats_a_repeat_costs_no_more_than_a_plain_one`, `test_a_waiver_that_costs_too_much_on_the_lines_read_stops_the_check`.
 - [x] A file over a limit stops the check before a rule on YAML files reads it.
 
 ### One reader

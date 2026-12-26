@@ -19,6 +19,7 @@ As a maintainer of any repository that quality checks, I want a finding wherever
 5. **Stays clean**: `sqlx::query_file!`, `query_file_as!`, a query read from a `.sql` file (`include_str!("*.sql")`, `open(...).read()`), a query builder or ORM call without SQL text, and SQL in `.sql` files and migrations.
 6. **Waivers**: `nocheck: clean.inline-sql -- <reason>` on or above the call, as for every rule (requirement 007), for a query that cannot move, such as a one-off health probe.
 7. **Rollout**: `--staged` and `--base` report only new hits, as for every rule; Security 2.0 moves the security repository's queries out, starting with `src/web.rs`.
+8. **A keyword ends as SQL ends it** (proposal of an agent, 2026-12-25): a keyword with a hyphen behind it is another word, so the git commands `update-ref`, `update-index` and `merge-base` handed to a call named `raw` or `text` stay clean; a comment, `--`, right behind the keyword still counts.
 
 ## Approach
 
@@ -52,6 +53,7 @@ flowchart TD
 
 - [x] Per language of decision 4, one hit fixture (a literal statement in a database call) yields one finding, and one clean fixture (the query read from a `.sql` file or built by a query builder) yields none.
 - [x] A log message `"select a file"` passed to a logger yields none.
+- [x] `git.raw("update-ref", ...)` and `git.text("merge-base", ...)` yield none, a statement whose keyword a comment or an escaped line break ends yields one: `test_a_statement_handed_to_a_database_call_is_found_and_a_file_or_builder_is_not`.
 
 ### Waivers
 

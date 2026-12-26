@@ -26,6 +26,7 @@ FROM scratch AS scan
 COPY --from=scan-closure /image/ /
 COPY src /opt/quality/src
 COPY rules /opt/quality/rules
+COPY .github/workflows/quality.yml /opt/quality/.github/workflows/quality.yml
 ENV PATH=/bin \
     PYTHONPATH=/opt/quality/src \
     PYTHONSAFEPATH=1 \

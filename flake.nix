@@ -167,6 +167,7 @@
             (lib.fileset.fileFilter (file: file.hasExt "py") ./src)
             (lib.fileset.fileFilter (file: file.hasExt "yml") ./rules)
             ./rules/agents.md
+            ./.github/workflows/quality.yml
           ];
         };
         build-system = [ python.pkgs.setuptools python.pkgs.wheel ];

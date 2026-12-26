@@ -67,7 +67,7 @@ class Catalogue:
 
     def export(self, name: str) -> dict:
         if name not in self.exports:
-            raise QualityError(f"quality export knows {', '.join(sorted(self.exports))}, not {name!r}")
+            raise QualityError(f"{BOTS_FILE}: no export named {name!r}")
         return self.exports[name]
 
 

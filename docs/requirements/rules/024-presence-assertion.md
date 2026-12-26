@@ -14,6 +14,7 @@ As a maintainer of any repository that quality checks, I want every single asser
 6. **Coexistence**: `test.text-presence` keeps reporting presence-only tests on their def line; a line inside such a test is not reported twice, so `test.presence-assertion` reports only tests the older rule does not.
 7. **Out of scope**: an `assertEqual` of a loaded config field against a literal inside a mixed test (parked draft decision 5) belongs to `test.value-pinning` and gets its own requirement if wanted.
 8. **Order and hit lists**: lands after 021; before the release the hit lists for core `origin/main`, the IAM line HEAD and the skills main (19 REWRITE rows in Skills' `classification.tsv`) go to Main 2.0, Stage 2.0 and Skills.
+9. **The rollout is over** (operator, decision 5a6afc1065288890, 2026-12-25): the box on the hit lists of decision 8 is dropped, since the rule has been in use for several releases. Rejected: asking again with new hit lists.
 
 ## Approach
 
@@ -54,10 +55,6 @@ flowchart TD
 - [x] `assertIn('ok', result.stdout)`, an assertion on a rendered template and one on a file under `tmp_path` are not reported.
 - [x] `assertNotIn('python -c', text)` on read file text is not reported.
 - [x] A presence-only test reported by `test.text-presence` gets no `test.presence-assertion` finding.
-
-### Hit lists
-
-- [ ] The hit lists for core `origin/main`, the IAM line HEAD and skills main reach Main 2.0, Stage 2.0 and Skills, and each confirms, before the release is cut.
 
 ### Tests
 

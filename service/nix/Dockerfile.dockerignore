@@ -3,5 +3,6 @@
 !flake.lock
 !src
 !rules
+!.github/workflows/quality.yml
 !service/nix/squid.conf
 **/__pycache__

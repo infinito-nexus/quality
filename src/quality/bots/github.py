@@ -7,6 +7,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from quality import QualityError
+from quality.online.paging import next_query
 from quality.ruledata import require
 
 TOKEN_VARIABLES = ("GITHUB_TOKEN", "GH_TOKEN")
@@ -17,6 +18,7 @@ READ = "GET"
 API_WHERE = "bots.yml api"
 UNREADABLE = (403, 404, 409)
 PAGE_SIZE = 100
+MOST_PAGES = 20
 
 
 def github_url(url: str) -> bool:
@@ -51,8 +53,16 @@ def hosted(repo) -> bool:
 
 @dataclass(frozen=True)
 class Response:
+    """
+    Args:
+        status: The status of the answer.
+        body: Its body.
+        link: Its Link header, None without one.
+    """
+
     status: int
     body: bytes
+    link: str | None
 
     def ok(self) -> bool:
         return 200 <= self.status < 300
@@ -85,7 +95,8 @@ class GitHub:
     """
     Args:
         token: The API token; it leaves only in the Authorization header.
-        transport: Function (method, url, headers, body) to (status, bytes).
+        transport: Function (method, url, headers, body) to (status, bytes,
+            Link header or None).
         url: API root, such as https://api.github.com.
     """
 
@@ -116,8 +127,7 @@ class GitHub:
             body = json.dumps(document).encode("utf-8")
             headers["Content-Type"] = "application/json"
         self.log.append((method, path))
-        status, data = self.transport(method, f"{self.url}{path}", headers, body)
-        return Response(status, data)
+        return Response(*self.transport(method, f"{self.url}{path}", headers, body))
 
     def get(self, path: str) -> Response:
         return self.request(READ, path, None)
@@ -180,14 +190,14 @@ def urllib_transport(api: dict, environ: dict):
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with open_url(request, timeout=timeout) as response:
-                status, data = response.status, response.read(limit + 1)
+                status, data, link = response.status, response.read(limit + 1), response.headers.get("Link")
         except urllib.error.HTTPError as error:
-            status, data = error.code, error.read(limit + 1)
+            status, data, link = error.code, error.read(limit + 1), error.headers.get("Link")
         except (OSError, http.client.HTTPException):
             raise QualityError(f"GitHub API unreachable for {method} {url.split('?', 1)[0]}") from None
         if len(data) > limit:
             raise QualityError(f"GitHub answered more than {limit} bytes for {method} {url.split('?', 1)[0]}")
-        return status, data
+        return status, data, link
 
     return send
 
@@ -265,3 +275,36 @@ def read_all(github, path: str, items) -> tuple:
         if len(batch) < PAGE_SIZE:
             return found, None
         page += 1
+
+
+def read_linked(github, path: str) -> tuple:
+    """
+    Args:
+        github: The GitHub client.
+        path: API path below the root, with its query, of a list.
+
+    Returns:
+        (every item of every page, None) as the Link headers name the pages,
+        or (None, reason) as read() does, also when a page is no list, one
+        names a page on another host or they do not end after MOST_PAGES.
+        Only the query of a next page is taken, so the token stays with the
+        path.
+    """
+    place = path.partition("?")[0]
+    found = []
+    for _page in range(MOST_PAGES):
+        response = github.get(path)
+        document, reason = readable(response, path)
+        if reason:
+            return None, reason
+        if not isinstance(document, list):
+            return None, f"GitHub sent no list for GET {place}"
+        found += document
+        try:
+            query = next_query(response.link, f"{github.url}{path}", f"{github.url}/")
+        except ValueError as elsewhere:
+            return None, f"GitHub names {elsewhere} for GET {place}"
+        if query is None:
+            return found, None
+        path = f"{place}?{query}"
+    return None, f"GitHub has more than {MOST_PAGES} pages for GET {place}"

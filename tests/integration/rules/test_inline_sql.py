@@ -41,6 +41,11 @@ FIXTURES = {
         'logger.info("select a file")\n'
         "session.execute(select(Order))\n"
         "cursor.execute(statement)\n"
+        'git.raw("update-ref", "refs/heads/main", commit)\n'
+        'git.text("merge-base", "--all", main, head)\n'
+        'cursor.execute("""select-- newest first\n'
+        '    id from orders""")\n'
+        'cursor.execute("DELETE\\nFROM orders")\n'
     ),
     "db.js": (
         'await pool.query("SELECT id FROM orders WHERE id = $1", [1]);\n'
@@ -132,7 +137,7 @@ FIXTURES = {
 }
 HITS = {
     "lib.rs": [2, 3, 4, 5, 8, 9, 10],
-    "app.py": [3, 4, 7, 8, 9],
+    "app.py": [3, 4, 7, 8, 9, 17, 19],
     "db.js": [1, 2, 4, 5],
     "db.ts": [1],
     "view.tsx": [1],

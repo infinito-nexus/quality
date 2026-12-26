@@ -187,8 +187,8 @@ def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) 
     with room() as work:
         tree, active = work / "tree", work / "venv"
         tree.mkdir()
-        (active / "bin").mkdir(parents=True)
         names, unread, unfollowed = copy(root, changed(root, base, work / "index"), tree)
+        (active / "bin").mkdir(parents=True)
         if not names and unread:
             raise Uncovered(f"none of its files could be read, not covered: {shown(unread)}")
         if not names:

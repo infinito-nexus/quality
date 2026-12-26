@@ -10,6 +10,7 @@ from quality.repo import IGNORE_FILE
 from quality.uniqueyaml import (
     MERGE_LOADERS,
     MERGE_TAG,
+    NUMBER_TAGS,
     UNTAKEN,
     YAML_LOADER,
     UniqueKeyLoader,
@@ -25,7 +26,6 @@ MAP_ENTRIES = 512
 KEY_CHARACTERS = 1_024
 DIRECTIVES = 10
 DIRECTIVE = re.compile("(?:^\ufeff?|[\r\n\x85\u2028\u2029])%")
-NUMBER_TAGS = ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float")
 SCALAR_TAGS = (*NUMBER_TAGS, *(f"tag:yaml.org,2002:{kind}" for kind in ("null", "bool", "binary", "timestamp", "str")))
 HALVES = re.compile("[\ud800-\udfff]")
 UNWRITABLE = r'a text holds a NUL character ("\0") or half of an escaped character such as "\ud83d"'

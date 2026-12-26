@@ -8,6 +8,7 @@ from quality.generic.delivery import compose, inputs, references
 from quality.generic.delivery.codeql import BUILTINS as CODEQL_BUILTINS
 from quality.generic.delivery.coverage import BUILTINS as COVERAGE_BUILTINS
 from quality.generic.delivery.mounts import missing_sources, variables
+from quality.generic.delivery.rights import BUILTINS as RIGHTS_BUILTINS
 from quality.generic.delivery.tree import Tree
 from quality.kinds import TEMPLATE_KIND, lower_suffix
 from quality.ruledata import require
@@ -199,6 +200,7 @@ def input_undocumented(item, snapshot) -> list:
 BUILTINS = {
     **CODEQL_BUILTINS,
     **COVERAGE_BUILTINS,
+    **RIGHTS_BUILTINS,
     "workflow-input-undocumented": input_undocumented,
     "workflow-missing-file": workflow_missing_file,
     "compose-build-host-network": per_text(compose.host_network_builds),

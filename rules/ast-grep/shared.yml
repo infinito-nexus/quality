@@ -233,7 +233,7 @@ documents:
         any:
           - kind: string_literal
           - kind: raw_string_literal
-        regex: &sql-literal '^[A-Za-z]*#*(?:"""|''''''|["''`])(?s:\s|--[^\n]*\n|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)\b'
+        regex: &sql-literal '^[A-Za-z]*#*(?:"""|''''''|["''`])(?s:\s|--[^\n]*\n|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)(?:[^\w-]|--)'
     rule:
       any:
         - kind: call_expression
@@ -264,7 +264,7 @@ documents:
         kind: string
         any:
           - regex: *sql-literal
-          - regex: &sql-cooked '^[A-QS-Za-qs-z]*(?:"""|''''''|["''`])(?s:\s|\\(?:[nrtfv]|x(?:20|0[9a-dA-D])|u(?:0020|000[9a-dA-D]|\{0*(?:20|[9a-dA-D])\})|U(?:00000020|0000000[9a-dA-D])|0?(?:1[1-5]|40))|--[^\n]*(?:\n|\\n)|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)\b'
+          - regex: &sql-cooked '^[A-QS-Za-qs-z]*(?:"""|''''''|["''`])(?s:\s|\\(?:[nrtfv]|x(?:20|0[9a-dA-D])|u(?:0020|000[9a-dA-D]|\{0*(?:20|[9a-dA-D])\})|U(?:00000020|0000000[9a-dA-D])|0?(?:1[1-5]|40))|--[^\n]*(?:\n|\\n)|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)(?:[^\w-]|--)'
       sql-text:
         any:
           - matches: sql-string

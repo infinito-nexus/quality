@@ -323,6 +323,17 @@ def test_a_medusa_script_planted_first_on_path_hides_no_finding(scanning):
     assert seeded(target) == [("FAKE-HIGH", "app.py", 2)]
 
 
+def test_the_scan_of_a_release_may_take_longer_than_a_scan_by_hand(scanning):
+    target, _case = scanning
+    target.commit({"app.py": HOLE})
+    launch = target.scripts / "launch.py"
+    launch.write_text(f"{launch.read_text(encoding='utf-8')}\nDEADLINE = 1\n", encoding="utf-8")
+    target.env["MEDUSA_FAKE_SLEEP"] = "3"
+    scan = subprocess.run([sys.executable, str(target.scripts / "security.py"), "--repo", str(target.repo), "--base", "HEAD~1", "--no-cache"], env=target.env, capture_output=True, text=True, check=False)
+    assert "medusa ran past its 1 s --deadline" in scan.stdout + scan.stderr
+    assert seeded(target) == [("FAKE-HIGH", "app.py", 2)]
+
+
 def test_a_medusa_other_than_the_one_the_lock_names_is_refused(scanning):
     target, case = scanning
     target.commit({"app.py": HOLE})

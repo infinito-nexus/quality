@@ -254,7 +254,8 @@ def drop_app_runs(responses: dict, app: str) -> dict:
 class FakeTransport:
     """
     Args:
-        responses: Request key `METHOD path` to its status and JSON body.
+        responses: Request key `METHOD path` to its status and JSON body, and
+            to its Link header as `link` where the answer has one.
     """
 
     def __init__(self, responses: dict):
@@ -270,7 +271,7 @@ class FakeTransport:
         assert key in self.responses, f"unrecorded request {key}"
         entry = self.responses[key]
         data = b"" if entry["body"] is None else json.dumps(entry["body"]).encode("utf-8")
-        return entry["status"], data
+        return entry["status"], data, entry.get("link")
 
     def writes(self) -> list:
         return [(method, path) for method, path, _body in self.calls if method != "GET"]

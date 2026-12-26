@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from quality import QualityError
@@ -5,9 +7,10 @@ from quality.architecture import contract
 from quality.bots.agents import switch
 from quality.declared import conventions, defaults, pinfile, ports
 from quality.ignorefile import IGNORE_FILE
+from quality.linearre import LONGEST
 from quality.scanning import SCANNING_FILE
 from quality.suppress import DECLARATION_FILE
-from tests.unit.settings.support import BY_SNAPSHOT, LEGAL, READERS, Held
+from tests.unit.settings.support import BY_SNAPSHOT, LEGAL, READERS, STEPS, Held
 
 LONG_NUMBER = b"0x" + b"f" * 5000
 CLEAN = {
@@ -64,7 +67,7 @@ WORDED = {
 }
 NO_WORDS = {"a date": b"2020-01-01", "a number": b"5", "true": b"true", "a long number": LONG_NUMBER, "a zero character": b'"a\\0"'}
 DEEP = {"alone": b"[" * 10_000 + b"]" * 10_000, "below a key": b"tools: " + b"[" * 10_000 + b"]" * 10_000, "a thousand": b"[" * 1000 + b"]" * 1000}
-UNCOMPILED = [b"a{99999999999}", b"(" * 5000 + b")" * 5000, b"(?a)(?u)x"]
+UNCOMPILED = [b"a{99999999999}", b"(" * 5000 + b")" * 5000, b"(?a)(?u)x", b"a" * (LONGEST + 1)]
 
 
 def refusal(path: str, content: bytes) -> str:
@@ -170,10 +173,34 @@ def test_a_waiver_no_reader_compiles_is_refused_by_its_key(regex):
     assert refusal(pinfile.PATH, b"sources:\n- {files: [a], image: a}\nwaiver: '" + regex + b"'\n").startswith(f"{pinfile.PATH}: waiver does not compile")
 
 
+@pytest.mark.parametrize("regex", [b"(?=a)a", b"(?P<x>a)[^b]+[(]?(?P=x)", b"(a{40}){40}"])
+def test_a_waiver_without_a_linear_match_is_refused_by_its_key(regex):
+    assert refusal(pinfile.PATH, b"sources:\n- {files: [a], image: a}\nwaiver: '" + regex + b"'\n").startswith(f"{pinfile.PATH}: waiver has no linear-time match")
+
+
 @pytest.mark.parametrize("regex", UNCOMPILED)
 @pytest.mark.parametrize("place", [b"directives:\n- {spellings: ['%s']}\n", b"directives:\n- {spellings: [a], marker: '%s'}\n", b"pragmas_allowed: ['%s']\n"])
 def test_a_comment_regex_no_reader_compiles_is_refused_by_its_key(place, regex):
     assert "holds a regex that does not compile" in refusal(DECLARATION_FILE, place % regex)
+
+
+@pytest.mark.parametrize(
+    ("path", "place"),
+    [
+        (pinfile.PATH, "sources:\n- {files: [a], image: a}\nwaiver: '%s'\n"),
+        (DECLARATION_FILE, "directives:\n- {spellings: ['%s']}\n"),
+        (DECLARATION_FILE, "directives:\n- {spellings: [a], marker: '%s'}\n"),
+        (DECLARATION_FILE, "pragmas_allowed: ['%s']\n"),
+    ],
+)
+def test_a_regex_over_the_step_cap_is_refused_before_anything_compiles_it(path, place, monkeypatch):
+    regex = "[a-c]" * (STEPS + 1)
+    given = []
+    real = re._compiler.compile
+    re.purge()
+    monkeypatch.setattr(re._compiler, "compile", lambda pattern, flags: given.append(pattern) or real(pattern, flags))
+    assert refusal(path, (place % regex).encode()).endswith(f"expands to more than {STEPS} steps")
+    assert regex not in given
 
 
 def test_a_directive_group_with_an_empty_tool_is_read_like_one_without_a_tool():

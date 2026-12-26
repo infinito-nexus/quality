@@ -193,6 +193,39 @@ def commit_file(repository: Path, name: str, text: str) -> None:
     git(repository, "commit", "--quiet", "--no-verify", "--message", name)
 
 
+def calling_repository(directory: Path, level: str) -> Path:
+    """
+    Args:
+        directory: Path for a new repository.
+        level: What its calling job gives of the contents.
+
+    Returns:
+        The repository, whose called workflow asks to write them.
+    """
+    workflows = directory / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    git(directory, "init", "--quiet")
+    calls = f"on: push\njobs:\n  call:\n    permissions: {{contents: {level}}}\n    uses: ./.github/workflows/called.yml\n"
+    works = "on: workflow_call\njobs:\n  work:\n    runs-on: ubuntu-24.04\n    permissions: {contents: write}\n    steps: []\n"
+    commit_file(directory, ".github/workflows/caller.yml", calls)
+    commit_file(directory, ".github/workflows/called.yml", works)
+    return directory
+
+
+@pytest.mark.parametrize(("level", "lines"), [("read", [5]), ("write", [])], ids=["too few", "enough"])
+def test_host_and_image_judge_a_caller_alike(tmp_path, sides, level, lines):
+    binary, image, bundle, runtime = sides
+    rule = "coding.workflow-caller-rights"
+    repository = calling_repository(tmp_path / "work" / "calls", level)
+    flags = ("--all", "--rule", rule)
+    reports = [
+        outcome(host_run(binary, repository, flags, bundle.root), "host"),
+        outcome(image_run(image, runtime, repository, flags, bundle.root), "image"),
+    ]
+    assert reports[0] == reports[1]
+    assert [item["line"] for item in reports[0]["findings"] if item["rule"] == rule] == lines
+
+
 def vulnerable_repository(directory: Path) -> tuple:
     """
     Args:

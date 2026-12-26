@@ -7,7 +7,7 @@ import yaml
 
 from quality.gate import code_hit, row_hits
 from quality.ruledata import require
-from quality.uniqueyaml import document
+from quality.uniqueyaml import YAML_LOADER, document, roots_of
 from quality.yamltree import below
 
 FOLDER = ".github/workflows/"
@@ -37,6 +37,22 @@ def text_of(node) -> str:
 
 def composed(data: bytes):
     return document(data.decode("utf-8", "replace"))
+
+
+def quick_document(text):
+    """
+    Args:
+        text: Text of a YAML file.
+
+    Returns:
+        What uniqueyaml.document() returns, sooner: libyaml reads first, and PyYAML
+        only what it refuses.
+    """
+    try:
+        roots = roots_of(text, YAML_LOADER)
+    except yaml.YAMLError:
+        return document(text)
+    return roots[0] if len(roots) == 1 else None
 
 
 def cancels(root) -> bool:

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from quality import QualityError, printable
 from quality.bots.agents.guide import EXPORT, GUIDE, common_part, placed
+from quality.bots.catalogue import load_catalogue
 from quality.bots.export import execute_export, write_in_tree
 from quality.declared.reader import FILE_BYTES
 from quality.environment import open_repository, validated_path
@@ -111,13 +112,17 @@ def execute(name: str, write: bool, rules: str | None, cwd: str) -> int:
         0 once rendered.
 
     Raises:
-        QualityError: See execute_guide, execute_tool_export and
-            execute_export.
+        QualityError: Nothing is exported under that name, or see
+            execute_guide, execute_tool_export and execute_export.
     """
     rules_dir = locate(rules)
     data = load(rules_dir)
     if name == EXPORT:
         return execute_guide(write, rules_dir, data, cwd)
-    if name in require(drift_settings(data), "exports", WHERE):
+    tools = require(drift_settings(data), "exports", WHERE)
+    if name in tools:
         return execute_tool_export(name, write, data, cwd)
+    bots = load_catalogue(rules_dir.resolve()).exports
+    if name not in bots:
+        raise QualityError(f"quality export knows {', '.join(sorted([EXPORT, *tools, *bots]))}, not {name!r}")
     return execute_export(name, write, rules, cwd)

@@ -1,6 +1,6 @@
 import pytest
 
-from tests.integration.support import findings_of_rule
+from tests.integration.support import findings_of_rule, report
 
 WORKFLOW = ".github/workflows/ci.yml"
 
@@ -152,6 +152,54 @@ def test_cancel_always_reaches_only_workflows_a_cancel_can_reach(target, always,
         target.write(path, text)
     target.stage()
     assert findings_of_rule(target.check("--staged", "--json"), "coding.workflow-cancel-always") == expected
+
+
+def calling(level: str) -> str:
+    return f"on: push\njobs:\n  scan:\n    permissions:\n      contents: {level}\n    uses: ./.github/workflows/callee.yml\n"
+
+
+def called(level: str) -> str:
+    return f"on: workflow_call\npermissions:\n  contents: {level}\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps: []\n"
+
+
+@pytest.mark.parametrize("mode", ["--staged", "--all"])
+def test_a_caller_with_too_few_rights_is_reported_with_the_rights_it_needs(target, mode):
+    rule = "coding.workflow-caller-rights"
+    target.write(WORKFLOW, calling("read"))
+    target.write(".github/workflows/callee.yml", called("write"))
+    target.stage()
+    result = target.check(mode, "--rule", rule, "--json")
+    assert findings_of_rule(result, rule) == [(WORKFLOW, 6)]
+    assert report(result)["notes"][-3:] == [
+        f"{rule}: {WORKFLOW}:6 job scan gives too few rights: job build of .github/workflows/callee.yml asks for contents: write; let job scan say",
+        "    permissions:",
+        "      contents: write",
+    ]
+    target.write(WORKFLOW, calling("write"))
+    target.stage()
+    assert findings_of_rule(target.check(mode, "--rule", rule, "--json"), rule) == []
+
+
+@pytest.mark.parametrize(("before", "expected"), [("read", [(WORKFLOW, 6)]), ("write", [])], ids=["raised", "known"])
+def test_a_called_workflow_that_asks_for_more_reports_the_caller_nobody_touched(target, before, expected):
+    rule = "coding.workflow-caller-rights"
+    target.write(WORKFLOW, calling("read"))
+    target.write(".github/workflows/callee.yml", called(before))
+    target.commit()
+    target.write(".github/workflows/callee.yml", called("write") + "  # changed\n")
+    target.stage()
+    assert findings_of_rule(target.check("--staged", "--rule", rule, "--json"), rule) == expected
+
+
+def test_a_caller_with_too_few_rights_can_be_waived_at_its_line(target):
+    rule = "coding.workflow-caller-rights"
+    waived = calling("read").replace("callee.yml\n", f"callee.yml  # nocheck: {rule} -- the token of the app is used instead\n")
+    target.write(WORKFLOW, waived)
+    target.write(".github/workflows/callee.yml", called("write"))
+    target.stage()
+    result = target.check("--staged", "--rule", rule, "--json")
+    assert findings_of_rule(result, rule) == []
+    assert report(result)["nocheck"] == [{"path": WORKFLOW, "line": 6, "rule": rule}]
 
 
 def test_a_download_in_a_bounded_retry_loop_is_retried(target):

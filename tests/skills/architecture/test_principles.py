@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.skills.gitcase import GitCase
+from tests.skills.gitcase import GitCase, rename_in_index
 from tests.unit.stubs import install_stub
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -216,6 +216,24 @@ class TestPrinciples(GitCase, unittest.TestCase):
             self._hits("--file", "extra.py"),
             (1, [("extra.py:4", "fail fast", "ruff", "BLE001"), ("extra.py:4", "fail fast", "ruff", "S110")]),
         )
+
+    def test_no_program_the_repository_names_runs_while_its_index_is_read(self):
+        self.commit({"app.py": SWALLOW})
+        mark = self.tmp / "ran"
+        self.git("config", "core.fsmonitor", f": >'{mark}'; false")
+        self.assertEqual(self._run("--repo", str(self.repo), *LIMITS, "--staged").returncode, 0)
+        self.assertFalse(mark.exists())
+        self.git("ls-files", "--stage")
+        self.assertTrue(mark.exists())
+
+    def test_a_path_git_never_checks_out_is_written_nowhere(self):
+        plain, leaving = b"up0up0app.py", b"../../app.py"
+        self.commit({plain.decode(): SWALLOW})
+        rename_in_index(self.repo, plain, leaving)
+        result = self._run("--repo", str(self.repo), *LIMITS, "--staged")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(f"unsafe path in the git tree: {leaving.decode()!r}", result.stderr)
+        self.assertEqual(list(self.tmp.glob("*.py")), [])
 
     def test_usage_and_git_errors(self):
         self.commit({"app.py": SWALLOW})

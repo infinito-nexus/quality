@@ -1,4 +1,5 @@
 import json
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pytest
 import yaml
 
 from quality.export.render import drift_settings, limit_of
-from quality.ruledata import load
+from quality.ruledata import BOTS_FILE, load
 from tests.integration.support import (
     RULES,
     findings_of_rule,
@@ -114,6 +115,24 @@ def test_the_common_guide_is_not_written_through_a_link(target):
     (target.path / "AGENTS.md").symlink_to("docs/guide.md")
     result = quality(target.path, "export", "agents", "--write")
     assert (result.returncode, (target.path / "docs/guide.md").read_text(encoding="utf-8")) == (2, "# Rules\n")
+
+
+@pytest.mark.parametrize("name", ["nothing", "Ruff", ""])
+def test_an_unknown_name_lists_every_name_that_can_be_exported(target, name: str):
+    refused = quality(target.path, "export", name)
+    assert (refused.returncode, refused.stdout) == (2, "")
+    listed = refused.stderr.partition("quality export knows ")[2].partition(", not ")[0].split(", ")
+    bots = yaml.safe_load((RULES / BOTS_FILE).read_text(encoding="utf-8"))["exports"]
+    assert listed == sorted(["agents", *drift_settings(load(RULES))["exports"], *bots])
+    for known in listed:
+        export(target, known)
+
+
+def test_the_guide_is_exported_without_the_rule_on_tool_configs(target, tmp_path):
+    rules = tmp_path / "rules"
+    shutil.copytree(RULES, rules)
+    (rules / "repo.yml").write_text("[]\n", encoding="utf-8")
+    assert export(target, "agents", "--rules", str(rules)).stdout == export(target, "agents").stdout
 
 
 def test_ruff_loads_the_export(target):

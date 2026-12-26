@@ -324,6 +324,8 @@ def test_report_views_are_limited_per_address(tmp_path):
     statuses = [client.get(f"/r/{'1' * 32}", headers=headers()).status_code for _ in range(3)]
     assert statuses == [200, 200, 429]
     assert client.get(f"/r/{'1' * 32}", headers=headers(address="203.0.113.8")).status_code == 200
+    line = ("2001:db8::1", "2001:db8:0:ff::1", "2001:db8:0:fe::1", "2001:db8:1::1")
+    assert [client.get(f"/r/{'1' * 32}", headers=headers(address=address)).status_code for address in line] == [200, 200, 429, 200]
     for _ in range(5):
         assert client.get(f"/r/{'2' * 32}", headers=headers()).status_code == 200
         assert client.get(f"/r/{'3' * 32}", headers=headers()).status_code == 404

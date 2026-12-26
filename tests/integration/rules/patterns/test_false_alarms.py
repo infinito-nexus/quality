@@ -73,6 +73,49 @@ def test_a_function_the_sourced_script_does_not_call_is_reported_unused(target, 
     assert found == [("check/run.sh", 3)]
 
 
+CALLING = {
+    "trap": "trap 'greet' EXIT",
+    "trap-options-end": "trap -- 'greet' EXIT",
+    "trap-options-end-double": 'trap -- "greet" EXIT',
+    "trap-options-end-bare": "trap -- greet EXIT",
+    "trap-options-end-group": "trap -- '{ greet; }' EXIT",
+    "sh-c": "sh -c 'greet'",
+    "bash-ec": "bash -ec 'greet'",
+    "bash-euxc": 'bash -euxc "greet"',
+    "bash-Eec": "bash -Eec 'greet'",
+}
+NOT_CALLING = {
+    "trap-message": "trap -- 'echo greet' EXIT",
+    "trap-signal": "trap -- '' greet",
+    "bundle-without-c": "bash -eu 'greet'",
+    "bundle-message": "bash -ec 'echo greet'",
+    "long-option": "bash --exec 'greet'",
+}
+
+
+def beside_library(target, line: str) -> list:
+    """
+    Args:
+        target: Repository the files go into.
+        line: What the sourced library does.
+
+    Returns:
+        The findings on a script that defines greet and sources that library.
+    """
+    script = "#!/bin/bash\n. ../lib/tool.sh\ngreet() { echo hi; }\nexit 0\n"
+    return hits(target, SHELL_LINT, {"lib/tool.sh": f"#!/bin/bash\n{line}\n", "check/run.sh": script})
+
+
+@pytest.mark.parametrize("name", sorted(CALLING))
+def test_a_function_the_sourced_script_runs_from_a_text_is_called(target, name):
+    assert beside_library(target, CALLING[name]) == []
+
+
+@pytest.mark.parametrize("name", sorted(NOT_CALLING))
+def test_a_function_only_named_in_such_a_text_is_reported_unused(target, name):
+    assert ("check/run.sh", 3) in beside_library(target, NOT_CALLING[name])
+
+
 @pytest.mark.parametrize("source", ["./missing.sh", '"$1"', "/etc/os-release"])
 def test_an_unused_name_beside_a_source_outside_the_repository_is_reported(target, source):
     found = hits(target, SHELL_LINT, {"lib/tool.sh": LIBRARY, "run.sh": SOURCING.format(source=source)})
