@@ -1,5 +1,55 @@
 # Changelog
 
+## [1.9.0] - 2026-12-26
+
+Added:
+
+- Rules: *coding.workflow-caller-rights* flags a call with too few rights
+- Rules: *.quality/defaults.yml* names where an empty default counts too
+- Check: *--staged* names each rule it leaves to *--base* and *--all*
+
+Changed:
+
+- Rules: *coding.distro-codename-tag* knows eleven codenames and version keys
+- Rules: *coding.empty-except* flags a named error that only passes too
+- Rules: *clean.inline-shell-script* names the keyword it found
+- Rules: *clean.default-value* passes an object made on its first use
+- Rules: *security.workflow-fork-checkout* passes a job behind a trust gate
+- Rules: *repo.bots.dependabot-coverage* reads *bun.lock* and *Containerfile*
+- Export: *dependabot* writes each ecosystem the coverage rule asks for
+- Images: base images are pinned by digest and Python packages by hash
+
+Fixed:
+
+- Settings: *waiver* and *files* of *pins.yml* are matched in linear time
+- Settings: a glob with a line break at its end matches again
+- Checks: large YAML, Dockerfiles and import lists no longer slow a check
+- Checks: a manifest nested without measure no longer ends a check
+- Scan: scancode leaves no folders in the temporary directory
+- Rules: *coding.shell-lint* knows a function that a trap runs
+- Rules: *clean.inline-sql* no longer reports *git update-ref*
+- Waivers: an entry is not stale while a tool of its rule is switched off
+- Bots: all pages of the branch rules are read, not only the first
+- Review: a message with *Closes:#10* or a bold issue number is refused
+- Skills: two review scripts ignore the git settings of the repository
+- Audit: the MEDUSA scan of a large release may take six hours
+
+Upgrade notes:
+
+- A caller of *quality.yml* gives *actions: read* and *contents: read*
+- The same caller gives *security-events: write* as well
+- *waiver* in *pins.yml* takes no look-around and no backreference
+- A regex of *pins.yml* or *comments.yml* holds at most 10,000 characters
+- In *pins.yml*, *folder/\*\*/* names no file directly in the folder
+- Run *quality export dependabot --write* where *config-drift* reports it
+- Delete a *workflow-fork-checkout* waiver of a job behind the trust gate
+- A dismissed alert of *workflow-fork-checkout* may open again
+- The hosted scan takes this version together with its Ansible role
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, settings, images
+
 ## [1.8.1] - 2026-12-24
 
 Added:
