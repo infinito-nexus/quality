@@ -1,6 +1,6 @@
 import re
 
-from quality.bots.automerge.shell.signature.verdict import answer, opened
+from quality.bots.automerge.shell.signature.verdict import LOST, answer, opened
 
 STEP = r"\.?\[\s*\"\w+\"\s*\]|\.\"\w+\"|\.[A-Za-z_]\w*"
 PATH = rf"(?:(?:{STEP})+|\.)"
@@ -49,7 +49,7 @@ def stepped(text: str, part: str) -> str:
         part: The program, or what stands between two `|` of it.
 
     Returns:
-        As filtered().
+        As filtered(). A part of an answer that may be LOST may be so too.
     """
     given, found = opened(text), PROGRAM.fullmatch(part)
     if given is None or found is None:
@@ -57,4 +57,5 @@ def stepped(text: str, part: str) -> str:
     way, commit = given
     names = tuple(NAMED.findall(found.group(1)))
     left = way[len(names) :]
-    return answer(left, commit) if way[: len(names)] == names and not (left and found.group(2)) else ""
+    lost = LOST if left and LOST in text else ""
+    return lost + answer(left, commit) if way[: len(names)] == names and not (left and found.group(2)) else ""

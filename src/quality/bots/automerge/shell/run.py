@@ -123,6 +123,7 @@ class Shell:
         self.loops = 0
         self.saved = None
         self.returns = False
+        self.ending = None
         self.changed = set()
         self.last = TRUE
         self.count = 0
@@ -403,6 +404,7 @@ class Shell:
         if name in BUILTINS:
             return BUILTINS[name](self, (self.scope.listed(node.words, words) if name == "set" else words)[start:])
         if name in (SOURCE, "."):
+            self.lend(node)
             return source(self, self.scope.listed(node.words, words)[start:], tested)
         if name == "eval":
             self.scope.doubt(self.scope.texts)
@@ -411,8 +413,8 @@ class Shell:
     def lend(self, node: Simple) -> None:
         """
         Args:
-            node: A command that calls a function. The variables set in front
-                of it may stay set behind it.
+            node: A command that calls a function or a sourced file. The
+                variables set in front of it may stay set behind it.
         """
         for variable, texts in given(node, self.scope).items() if self.scope.unsigned else ():
             self.changed.add(variable)

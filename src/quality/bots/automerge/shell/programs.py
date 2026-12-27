@@ -385,6 +385,23 @@ def clear(scope: Scope, words: list) -> None:
     scope.doubt(settable(scope, {}, True) if cleared else ())
 
 
+def unread(shell, path: str, scope: Scope, known: bool) -> None:
+    """
+    Args:
+        shell: The Shell that runs the file.
+        path: A tracked code file that nobody can follow.
+        scope: The scope it starts with.
+        known: Whether it ran in that scope before.
+    """
+    merges = shell.files.merges(path, scope)
+    shell.merges += [] if known else merges
+    if merges:
+        shell.trail.merges()
+    shell.outputs.doubt(shell.files.writes(path))
+    shell.outputs.foreign()
+    shell.outputs.complete = False
+
+
 def followed(shell, path: str, named: str, scope: Scope) -> int:
     """
     Args:
@@ -395,8 +412,9 @@ def followed(shell, path: str, named: str, scope: Scope) -> int:
 
     Returns:
         TRUE, FALSE or both. A file is followed once per scope, and one that
-        runs itself adds nothing that is not known yet; while the job is
-        followed for a commit nobody can follow that.
+        runs itself adds nothing that is not known yet. While the job is
+        followed for a commit nobody can follow that, and a file is followed
+        each time, because it can write the same again.
     """
     if path in shell.active and scope.unsigned:
         raise Unreadable
@@ -404,16 +422,10 @@ def followed(shell, path: str, named: str, scope: Scope) -> int:
     code = shell.files.text(path)
     tree = None if split_by(named or code.partition("\n")[0], code, scope) else shell.files.tree(path)
     if tree is None:
-        merges = shell.files.merges(path, scope)
-        shell.merges += [] if key in shell.known else merges
-        if merges:
-            shell.trail.merges()
-        shell.outputs.doubt(shell.files.writes(path))
-        shell.outputs.foreign()
-        shell.outputs.complete = False
+        unread(shell, path, scope, key in shell.known)
         return shell.known.setdefault(key, EITHER)
     with shell.trail.into(tree):
-        if key not in shell.known:
+        if key not in shell.known or scope.unsigned:
             shell.known[key] = EITHER
             if path not in shell.active:
                 shell.active.add(path)

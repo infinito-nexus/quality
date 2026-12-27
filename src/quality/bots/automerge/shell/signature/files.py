@@ -1,9 +1,13 @@
+import re
 from posixpath import basename, normpath
 
 from quality.bots.automerge.shell.texts import UNSURE
 
-FILE = "\0file\0"
+FILE, END = "\0file\0", "\0"
 FIRM = ("/", "$", "~")
+OWN_FILE = re.compile(r"\$(\(mktemp\b[^()]*\)|\{GITHUB_(?:OUTPUT|ENV|PATH|STATE|STEP_SUMMARY|EVENT_PATH|SHA|RUN_\w+)\})")
+UNKNOWN = re.compile(rf"\$|{UNSURE}")
+CLOSING = re.compile(r"[)}\]]")
 
 
 def place_of(path: str) -> str:
@@ -19,8 +23,29 @@ def may_be(one: str, other: str) -> bool:
     Returns:
         Whether a variable in one of them may make both the same file.
     """
-    names = [basename(place.removeprefix(FILE)) for place in (one, other)]
-    return names[0] == names[1] and "$" in one + other
+    if UNKNOWN.search(one + other) is None:
+        return False
+    (start, end), (begin, close) = edges(one), edges(other)
+    return (start.startswith(begin) or begin.startswith(start)) and (end.endswith(close) or close.endswith(end))
+
+
+def edges(place: str) -> tuple:
+    """
+    Args:
+        place: The place_of() a file.
+
+    Returns:
+        What its name surely begins and ends with, twice the name when no
+        variable is in it that can be any other name.
+    """
+    path = OWN_FILE.sub(r"\1", place.removeprefix(FILE)).replace(UNSURE, "${}")
+    before, sign, _behind = path.partition("$")
+    last = path.rpartition("$")[2]
+    after = CLOSING.split(last)[-1] if CLOSING.search(last) else ""
+    if sign and "/" not in after:
+        return basename(before), after
+    name = basename(after if sign else path)
+    return name + END, END + name
 
 
 def named_in(scope, words: list) -> list:
@@ -65,8 +90,7 @@ def keep(scope, path: str, texts: tuple) -> None:
     if scope.writes[place] == 1:
         alike = [each for each in scope.writes if each != place and may_be(each, place)]
         scope.loose.update([place, *alike] if alike else [])
-        scope.texts.update(dict.fromkeys(alike, (UNSURE,)))
-    scope.texts[place] = (UNSURE,) if place in scope.loose else texts
+    scope.texts.update(dict.fromkeys(scope.loose, (UNSURE,)) if place in scope.loose else {place: texts})
 
 
 def scattered(scope) -> None:
@@ -96,7 +120,8 @@ def lose(scope, writes: dict) -> None:
         writes: Its `writes` before another shell ran, whose files nobody
             can tell when they are written.
     """
-    scope.texts.update({place: (UNSURE,) for place, count in scope.writes.items() if writes.get(place) != count})
+    lost = {place for place, count in scope.writes.items() if writes.get(place) != count}
+    scope.texts.update(dict.fromkeys(lost if lost.isdisjoint(scope.loose) else lost | scope.loose, (UNSURE,)))
 
 
 def loosen(scope, writes: dict) -> None:

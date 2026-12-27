@@ -48,7 +48,7 @@ STEP_NAMED = re.compile(r"(?<![.\w])steps\.([\w-]+)")
 OWN_CONTEXT = re.compile(r"(?:steps|inputs)\.")
 ENTRIES = ("main", "post", "entrypoint", "post-entrypoint")
 CODE_INPUT = re.compile(r"command|script|args|\brun\b|\bcmd\b", re.IGNORECASE)
-CUSTOM_SHELL = "{0}"
+CUSTOM_SHELL, ANY_SHELL = "{0}", "${{"
 STOPPING = re.compile(r"(?:/(?:usr/)?bin/)?(?:ba|da)?sh(?: --noprofile| --norc| -[ux]+)* -[ux]*e(?:[ux]*o pipefail|[ux]*)(?: --noprofile| --norc| -[ux]+| -o pipefail)* \{0\}")
 OFF = ("", "false")
 OLD_WAY = "ACTIONS_ALLOW_UNSECURE_COMMANDS"
@@ -426,11 +426,13 @@ class Steps:
         """
         Returns:
             Whether a failure ends the script of the step, which a shell of
-            its own does with `-e`. That is read only while the job is
-            followed for a commit.
+            its own does with `-e` and one that nobody can tell may not do.
+            Both are read only while the job is followed for a commit.
         """
         shells = [shell for shell in (text_at(step, "shell"), *self.shells) if shell]
-        return not shells or CUSTOM_SHELL not in shells[0] or (bool(scope.unsigned) and STOPPING.fullmatch(shells[0]) is not None)
+        if not shells or not scope.unsigned:
+            return not shells or CUSTOM_SHELL not in shells[0]
+        return ANY_SHELL not in shells[0] and (CUSTOM_SHELL not in shells[0] or STOPPING.fullmatch(shells[0]) is not None)
 
     def programs(self, folder: str, runs, scope: Scope) -> list:
         """

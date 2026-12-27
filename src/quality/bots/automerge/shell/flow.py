@@ -318,7 +318,7 @@ def through(shell, nodes: tuple, args: tuple | None, tested: bool) -> int:
         state = shell.body(nodes, tested)
     shell.after(([shell.scope] if state & EITHER else []) + [scope for levels, scope in shell.exits[mark:] if levels == inf])
     shell.exits[mark:] = [(levels, scope) for levels, scope in shell.exits[mark:] if levels < inf]
-    shell.scope.args, shell.returns = outer, returns
+    shell.ending, shell.scope.args, shell.returns = shell.scope.args, outer, returns
     returned = (TRUE if state & RETURNED else 0) | (FALSE if state & REFUSED else 0)
     return state & ~(RETURNED | REFUSED) | returned
 
@@ -362,4 +362,25 @@ def source(shell, words: list, tested: bool) -> int:
         shell.outputs.foreign()
         shell.scope.doubt(shell.scope.texts)
         return EITHER
-    return entered(shell, trees[0], tuple(words[2:]) or shell.scope.args, tested)
+    given, outer = tuple(words[2:]), shell.scope.args
+    mark, shell.ending = len(shell.exits), None
+    state = entered(shell, trees[0], given or outer, tested)
+    if shell.scope.unsigned:
+        handed_back(shell, given, outer, shell.exits[mark:])
+    return state
+
+
+def handed_back(shell, given: tuple, outer: tuple | None, exits: list) -> None:
+    """
+    Args:
+        shell: The Shell behind a sourced file.
+        given: The arguments of the file. Nobody can tell what is left of
+            the ones around it when the file changes its own, and without
+            any it changes those.
+        outer: The arguments in front of it.
+        exits: The exits() by which the file leaves a loop around it.
+    """
+    if shell.ending != (given or outer):
+        shell.scope.args = None if given else shell.ending
+    for _levels, scope in exits if given else ():
+        scope.args = None

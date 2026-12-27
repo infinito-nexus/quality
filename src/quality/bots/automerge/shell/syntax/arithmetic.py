@@ -8,6 +8,7 @@ from quality.bots.automerge.shell.syntax.parts import (
 )
 
 LET, TESTING = "let", "[["
+DEPTH = 8
 OPENED, OLD = "((", "$["
 ORDERS = frozenset({"-eq", "-ne", "-gt", "-ge", "-lt", "-le"})
 NAMED = re.compile(r"[A-Za-z_]\w*")
@@ -65,12 +66,19 @@ def changed_by(texts: list, held: dict) -> set:
 
     Returns:
         The variables they set: every one, when a variable in them holds a
-        text that sets one itself or the name of the one they set.
+        text that sets one itself or the name of the one they set. The
+        variables in such a text count too, and past DEPTH nobody can tell.
     """
     if any(map(SET_BY_NAME.search, texts)):
         return set(held)
-    names = {name for text in texts for name in NAMED.findall(text)} & held.keys()
-    return set(held) if any(set_in([text]) for name in names for text in held[name]) else set_in(texts)
+    found, inner = set(), texts
+    for _round in range(DEPTH):
+        names = {name for text in inner for name in NAMED.findall(text)} & held.keys() - found
+        found |= names
+        inner = [text for name in names for text in held[name]]
+        if not inner or set_in(inner):
+            return set(held) if inner else set_in(texts)
+    return set(held)
 
 
 def set_in(texts: list) -> set:

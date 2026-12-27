@@ -32,9 +32,25 @@ UNREAD_WRITES = {
     ENV_FILE: re.compile(rf"\b(?:{ENV_FILE}|exportVariable)\b"),
     OUTPUT_FILE: re.compile(rf"\b(?:{OUTPUT_FILE}|setOutput)\b"),
 }
+KNOWN = r"\$\{?(?:(?:GITHUB|RUNNER)_\w+|0\b)\}?"
+NAME = rf"[\"']?(?:[\w./~]|{KNOWN})(?:[\w./~^-]|{KNOWN})*[\"']?"
+FIELD = r"\.[\w.\[\]?]*(?:number|sha|[oO]id|url|login|id|count|length)[\]?]*"
+PRINTING = "|".join(
+    (
+        r"date(?![^()]*\0-(?:\w*f|-f))(?:[\"'\w.,:/+=\0@-]|%[-_0^#]*[a-mo-zA-DF-NP-Z%])*",
+        rf"mktemp(?:\0-{{1,2}}[\w=-]+|\0{NAME})*",
+        rf"git\0rev-parse(?![^()]*(?:\.\.|\^[@!-]))(?:\0--(?:short(?:=\d+)?|verify|abbrev-ref|quiet))*\0(?:--show-toplevel|{NAME})",
+        rf"wc(?:\0-\w+)*(?:\0<?\0?{NAME})?",
+        rf"basename\0{NAME}(?:\0{NAME})?",
+        rf"dirname\0{NAME}",
+        r"nproc(?:\0--(?:all|ignore=\d+))?",
+        r"hostname(?:\0-[fsdi])?",
+        rf"(?:gh|jq)\0[^()|;&]*\0(?:{FIELD}|'{FIELD}'|\"{FIELD}\")",
+    )
+)
 ONE_LINE = re.compile(
     rf"{HARMLESS_VALUE.pattern}|{re.escape(VERDICT)}|{re.escape(FAILURE)}|\$\{{\{{[^{{}}|]*(?:ref|name|actor|id|draft|state)\0?\}}\}}"
-    r"|\$\((?:date|mktemp|git\0rev-parse|wc|basename|dirname|nproc|hostname)\b[^()]*\)|\$\([^()|;&]*(?:number|sha|[oO]id|url|login|id|count|length)\W*\)"
+    rf"|\$\((?:{PRINTING})\)"
 )
 OPEN_TEXT = re.compile(r"[$\0\\]")
 SET_LINE = re.compile(r"([A-Za-z_][\w-]*)(=|<<)(.*)")
