@@ -59,7 +59,7 @@ flowchart TD
 ### Limits
 
 - [x] `repo.bots.automerge-gate`, `repo.bots.merge-pin`, `repo.bots.workflow-owner` and `repo.bots.environment-policy` report the same as before.
-- [x] Twice the steps or twice the lines of a script make at most twice the work of the rule, counted in calls and not with a clock (tests/unit/linear/test_signature_linear.py).
+- [x] Twice the steps or twice the lines of a script make at most twice the work of the rule, counted in calls and not with a clock (tests/unit/bots/automerge/shell/test_signature_linear.py).
 - [x] The workflows of this repository are clean under the rule.
 
 ### End to end
