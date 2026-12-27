@@ -2,6 +2,7 @@ import posixpath
 import re
 from bisect import bisect_right
 from collections import Counter
+from itertools import accumulate
 
 from quality.adapters.jstokens import CLOSES, DECLARES, OPENS, READS, Tokens
 
@@ -11,6 +12,7 @@ WRITES = ("write", "copy", "compile", "exec", "spawn", "mkdtemp", "transform")
 MAKES = ("build", "bundle", "generate", "emit")
 PLACES = ("path", "dir", "file", "folder", "name", "url", "root")
 JOINS = frozenset({"join", "resolve", "normalize", "require", "fileURLToPath", "URL"})
+OWN_PLACES = frozenset({"__dirname", "__filename"})
 MODULE_URL = ["import", "meta", "url"]
 OUTPUT = re.compile(r"(?:out|output|dist|build)(?:Path|Dir|Folder)")
 NO_NAME = re.compile(r"\s|://|\\")
@@ -19,6 +21,7 @@ COMPARES = ("!", "<", ">")
 PARTS = frozenset(",+")
 EXTENSION = re.compile(r"[^./]\.[A-Za-z]\w{0,5}\Z")
 FILLED = "${"
+STAYS = frozenset({"", "."})
 FOLDER = "folder"
 FILE = "file"
 UNKNOWN = ""
@@ -139,11 +142,58 @@ def below_built(tokens: Tokens, value: range, values: dict) -> bool:
         if handed is None and calls_unknown(tokens, index):
             handed = depth
         elif handed is None and built_folder(tokens, index, values):
-            return kept(tokens, range(index + 1, value.stop))
+            return kept(tokens, range(index + 1, value.stop)) and not replaced(tokens, value, index)
         depth += (tokens.sign(index) in OPENS) - (tokens.sign(index) in CLOSES)
         if depth == handed:
             handed = None
     return False
+
+
+def replaced(tokens: Tokens, value: range, folder: int) -> bool:
+    """
+    Args:
+        tokens: A test.
+        value: See made().
+        folder: Index of the folder the path names.
+
+    Returns:
+        True where a call of `resolve` around the folder is handed an
+        absolute path behind it, which takes its place.
+    """
+    around = []
+    for index in value:
+        if tokens.sign(index) in OPENS:
+            around.append(index)
+        elif tokens.sign(index) in CLOSES and around:
+            around.pop()
+        elif index > folder and starts_at_root(tokens, index):
+            call = argument_of(tokens, index, around)
+            if call is not None and call < folder and tokens.word(call - 1) == "resolve":
+                return True
+    return False
+
+
+def starts_at_root(tokens: Tokens, index: int) -> bool:
+    name = tokens.name(index)
+    return tokens.word(index) in OWN_PLACES if name is None else name.startswith("/")
+
+
+def argument_of(tokens: Tokens, index: int, around: list) -> int | None:
+    """
+    Args:
+        tokens: A test.
+        index: Index of a token.
+        around: Index of each bracket open around it.
+
+    Returns:
+        The bracket of the call that has a later argument begin with the
+        token, also as the first part of a path joined there; None without.
+    """
+    if tokens.sign(index - 1) == ",":
+        return around[-1] if around else None
+    inner = around[-1:] == [index - 1] and tokens.word(index - 2) in {"join", "normalize", "resolve"}
+    start = index - 4 if inner and tokens.sign(index - 3) == "." else index - 2
+    return around[-2] if inner and len(around) > 1 and tokens.sign(start - 1) == "," else None
 
 
 def kept(tokens: Tokens, rest: range) -> bool:
@@ -191,11 +241,18 @@ def departs(tokens: Tokens, index: int, own: bool, held: bool) -> bool:
 def leaves(tokens: Tokens, index: int) -> bool:
     """
     Returns:
-        True where the token is a string that goes up a folder or holds an
-        escape, which may.
+        True where the token is a string that goes up further than down or
+        holds an escape, which may. What fills a template may be no folder,
+        and what a `+` puts behind a name without a slash is none.
     """
     name = tokens.name(index)
-    return name is not None and ("\\" in name or ".." in name.split("/"))
+    if name is None:
+        return False
+    parts = name.split("/")
+    if tokens.sign(index - 1) == "+":
+        parts[0] = ""
+    steps = accumulate(-1 if part == ".." else part not in STAYS and FILLED not in part for part in parts)
+    return "\\" in name or min(steps) < 0
 
 
 def changes(tokens: Tokens, index: int) -> bool:

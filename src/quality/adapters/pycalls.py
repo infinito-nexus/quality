@@ -101,8 +101,8 @@ class Summary:
         open: What it read before it was known, so it counts only until it
             is: the summary keys of the callers it calls back into and the
             keys of Rings.once().
-        through: The summary keys of the functions it went through. It counts
-            only while each of them that is open is in `open` as well.
+        through: Its trail, none before it is analysed. It counts only while
+            each function it went through that is open is in `open` as well.
     """
 
     ret: frozenset

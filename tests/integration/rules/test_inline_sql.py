@@ -255,6 +255,17 @@ def test_a_javascript_concatenation_of_more_than_two_parts_is_found(target):
     assert found_in(target, fixtures) == {("n.js", 1)}
 
 
+def test_a_comment_between_the_parts_of_a_javascript_concatenation_is_no_part(target):
+    source = (
+        'db.query("count=" + /* note */ "SELECT 1" * 2);\n'
+        'db.query("count=" /* one */ + /* two */ "SELECT 1" * 2);\n'
+        'db.query("SELECT id " + /* note */ "FROM orders");\n'
+        'db.query("SELECT id " /* note */ + "FROM " + "orders");\n'
+    )
+    paths = ["n.js", "n.ts", "n.tsx"]
+    assert found_in(target, dict.fromkeys(paths, source)) == {(path, line) for path in paths for line in (3, 4)}
+
+
 def test_a_statement_joined_from_thousands_of_parts_is_judged(target):
     plus = '"select 1"' + ' + "x"' * PARTS
     fixtures = {

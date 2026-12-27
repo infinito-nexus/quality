@@ -4,7 +4,7 @@ from tests.integration.support import text_presence_in
 
 READ = "fs.readFileSync('role.yml', 'utf8')"
 OUTPUT = f"render({READ})"
-HELD = ("role.yml", "a.html", "out", "a", "out.txt", "roles/a.yml", "version", "tests/x/out.txt")
+HELD = ("role.yml", "a.html", "out", "a", "out.txt", "roles/a.yml", "version", "tests/x/out.txt", "role1.yml")
 HEAD = (
     "const fs = require('fs');\n"
     "const { readFileSync } = require('node:fs');\n"
@@ -74,9 +74,21 @@ NAMED = {
     "lines_joined_by_a_break": "expect(ROLE.split('\\n').join(' ')).not.toContain('debug');",
     "pattern_run_on_a_text": "const text = ROLE; assert.ok(!/debug/.exec(text));",
     "text_named_like_the_test_context": "for (const t of [ROLE]) { assert.ok(!t.includes('debug')); }",
+    "row_counted_in_a_loop": "for (let row = 0; row < PAGES.length; row++) { expect(readFileSync(PAGES[row], 'utf8')).not.toContain('debug'); }",
+    "row_counted_down_by_hand": "let row = 1; while (row >= 0) { expect(readFileSync(PAGES[row], 'utf8')).not.toContain('debug'); row--; }",
+    "rest_of_a_list": "let pages = ['x.html', 'a.html']; pages = pages.slice(1); for (const page of pages) { expect(readFileSync(page, 'utf8')).not.toContain('debug'); }",
+    "name_resolved_again": "let file = 'role.yml'; file = path.resolve(__dirname, file); expect(readFileSync(file, 'utf8')).not.toContain('debug');",
+    "slash_inside_a_joined_path": "expect(readFileSync(path.join(__dirname, '/roles/a.yml'), 'utf8')).not.toContain('debug');",
     "beside_a_count": "assert.doesNotMatch(ROLE, /debug/); assert.equal(ROLE.match(/become/g).length, 4);",
 }
 CLEAN = {
+    "name_cut_short": "let file = 'version'; file = file.slice(0, 3); expect(readFileSync(file, 'utf8')).not.toContain('debug');",
+    "name_cut_short_for_another": "const whole = 'version'; const file = whole.slice(0, 3); expect(readFileSync(file, 'utf8')).not.toContain('debug');",
+    "name_in_capitals": "let file = 'version'; file = file.toUpperCase(); expect(readFileSync(file, 'utf8')).not.toContain('debug');",
+    "number_in_a_name_counted_up": "let row = '1'; row++; expect(readFileSync(`role${row}.yml`, 'utf8')).not.toContain('debug');",
+    "number_in_a_name_counted_down": "let row = '1'; --row; expect(readFileSync(`role${row}.yml`, 'utf8')).not.toContain('debug');",
+    "held_number_in_a_name_counted_up": "const at = { row: '1' }; at.row++; expect(readFileSync(`role${at.row}.yml`, 'utf8')).not.toContain('debug');",
+    "resolved_from_the_root": "expect(readFileSync(path.resolve(__dirname, '/roles/a.yml'), 'utf8')).not.toContain('debug');",
     "parses": "const role = JSON.parse(fs.readFileSync('role.json', 'utf8')); expect(role).not.toContain('debug');",
     "only_a_text_that_must_be_there": "const body = ROLE.slice(9); expect(body).toContain('become'); assert.ok(body.includes('become'));",
     "only_a_text_that_must_be_there_or_throws": "const body = ROLE.slice(9); if (!body.includes('become')) throw new Error('missing');",

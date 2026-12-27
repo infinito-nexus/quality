@@ -65,10 +65,10 @@ flowchart TD
 - [x] A second check over the same files starts no scancode and finds the same as the first and as one without the store (`test_a_second_run_finds_the_same_and_starts_no_scanner`, `test_the_licence_scan_finds_the_same_with_and_without_its_store`).
 - [x] Only a changed file is scanned again; a changed licence file is too and judges the kept answers anew (`test_only_a_changed_file_is_scanned_again`, `test_a_changed_licence_file_is_scanned_again_and_judges_the_kept_answers_anew`).
 - [x] Another version, another installation, other rule data, another option and another year each scan every file again (`test_another_scanner_or_option_scans_every_file_again`, `test_a_new_year_scans_every_file_again`).
-- [x] A file scancode gave up on, may have left early or matched in another file is never kept (`test_a_file_the_scanner_gave_up_on_stays_unchecked_in_every_run`, `test_an_answer_that_may_lack_or_borrow_something_is_never_kept`), nor is any file of a run quality refuses (`test_a_run_quality_refuses_leaves_no_answer`).
+- [x] A file scancode gave up on, may have left early or matched in another file is never kept (`test_a_file_the_scanner_gave_up_on_stays_unchecked_in_every_run`, `test_an_answer_that_may_lack_or_borrow_something_is_never_kept`), nor is any file of a run quality refuses (`test_a_run_quality_refuses_leaves_no_answer`, `test_a_report_the_adapter_refuses_leaves_no_answer`).
 - [x] A damaged, cut off, moved, linked or foreign entry counts as absent (`tests/unit/legal/test_answers.py`).
 - [x] A repository that brings a store has no part in the check, and `--no-scan-store` leaves none behind, as in the hosted scan (`test_a_repository_cannot_bring_a_store_of_its_own`, `test_the_switch_goes_without_the_store`, `test_hosted_scan_command_reads_the_bundle_it_names`).
-- [x] Runs side by side leave only whole entries, and the entries nobody used for the longest time go first at the size bound (`tests/unit/legal/test_answers.py`), to which each run cuts the store back (`test_each_run_cuts_the_store_back_to_its_bound`).
+- [x] Runs side by side leave only whole entries, and the entries nobody used for the longest time go first at the size bound (`tests/unit/legal/test_answers.py`), to which every check that runs the licence scan cuts the store back, also one that adds no answer (`test_each_run_cuts_the_store_back_to_its_bound`, `test_a_check_that_keeps_no_new_answer_cuts_the_store_back_too`).
 
 ### CI
 

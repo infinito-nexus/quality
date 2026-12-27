@@ -14,9 +14,6 @@
     - /tests/integration/rules/patterns
     - "!/tests/integration/rules/patterns/**"
   reason: one test file per rule family, as in tests/unit; sorting them into further subfolders changes every test id, some of which requirements name as proof, and is a refactor of its own
-- rule: version.duplicate-literal
-  paths: ["service/compose.yml", "service/dev/Dockerfile"]
-  reason: the state helper of the inspect stack and the dev launcher image both pin the same docker:*-cli tag and digest, which the docker and docker-compose ecosystems of .github/dependabot.yml bump in separate pull requests; requirement 016 hands this hint to the operator checkpoint, which decides whether one file derives the tag from the other
 - rule: coding.import-both-forms
   paths: ["ansible/roles/web-app-cst-quality-check/files/python/script.py"]
   reason: the launcher tests read the report schema and storage helpers as attributes of the launcher module (launcher.fits, launcher.REPORT) and patch the helper modules through it (monkeypatch.setattr(launcher.reports, ...) in tests/service/launcher/test_report_store.py), so script.py keeps both the module imports and the names it re-exports

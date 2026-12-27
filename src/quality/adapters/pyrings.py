@@ -1,5 +1,7 @@
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
+from operator import attrgetter
 
 from quality.adapters.pycalls import CutSummaries
 from quality.adapters.pylabels import EMPTY
@@ -11,13 +13,49 @@ def joined(before: dict, now: dict) -> dict:
     return {name: EMPTY.union(*(held[name] for held in (before, now) if name in held)) for name in before | now}
 
 
+@dataclass(frozen=True, eq=False, slots=True)
+class Trail:
+    """
+    Args:
+        key: Summary key of a function.
+        number: How many trails were made before it, more than for each of
+            those below.
+        below: The trails of the functions it called. Every caller of a
+            function points to the same one, so each keeps its own calls.
+    """
+
+    key: tuple
+    number: int
+    below: frozenset
+
+    def passes(self, key: tuple, first: int, known: dict) -> bool:
+        """
+        Args:
+            key: A summary key.
+            first: Number of the first trail made for that key.
+            known: Trail to what this returned for it and that key; each one
+                it comes across is added.
+
+        Returns:
+            Whether the function went through that one.
+        """
+        found, waiting = {self} - known.keys(), [self]
+        while waiting:
+            ahead = {trail for trail in waiting.pop().below if trail.number >= first} - known.keys() - found
+            found |= ahead
+            waiting += ahead
+        for trail in sorted(found, key=attrgetter("number")):
+            known[trail] = trail.key == key or any(known[below] for below in trail.below if below.number >= first)
+        return known[self]
+
+
 class Rings:
     """
     Attributes:
         cuts: The summaries that count for the value worked out now.
         opened: The summary keys of the functions under analysis.
-        seen: What was read since the innermost function or value began: the
-            summary keys it went through and the keys of unfinished values.
+        seen: The keys of the unfinished values read since the innermost
+            function or value began.
         asked: The key of each value the one worked out now asked for.
         unfinished: The key of each value being worked out, and of each ring
             being settled, to the number of those begun before it.

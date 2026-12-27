@@ -13,6 +13,8 @@ from quality.process import Completed, run
 
 INPUT = "in"
 ERROR_PATH = "Path: "
+TIMEOUT = "ERROR: Processing interrupted: timeout after "
+SPDX_ID = "1-spdx-id"
 FORMAT = 1
 PROCESSES = "--processes"
 RULE_INDEX = "licensedcode/data/cache/license_index/index_cache"
@@ -76,6 +78,20 @@ def told(document: dict) -> bool:
     return not any(set(header["errors"]) - owned for header in document["headers"])
 
 
+def whole(document: dict, given: set) -> bool:
+    """
+    Args:
+        document: scancode's JSON report.
+        given: Paths of the files scancode was given.
+
+    Returns:
+        Whether it reports every one of them and no error but the timeout of
+        a file; quality refuses any other report.
+    """
+    reported_paths = {entry["path"] for entry in document["files"]}
+    return given <= reported_paths and all(TIMEOUT in error for entry in document["files"] for error in entry["scan_errors"])
+
+
 def in_time(spent: dict, limit: int) -> bool:
     """
     Args:
@@ -118,7 +134,21 @@ class Recall:
         Returns:
             What process.run() returns for them. scancode starts only for the
             files whose answer the store does not hold, and not at all without
-            one; the stored answers complete its report.
+            one; the stored answers complete its report. The store is cut back
+            to its bound afterwards.
+        """
+        try:
+            return self.answered(argv, cwd, env, timeout)
+        finally:
+            self.answers.trim()
+
+    def answered(self, argv: list, cwd: str, env: dict, timeout: float) -> Completed:
+        """
+        Args:
+            argv, cwd, env, timeout: As run() takes them.
+
+        Returns:
+            What run() returns for them.
         """
         workers = argv.index(PROCESSES) + 1
         context = [FORMAT, scanner(argv[0]), year(), [*argv[1 : workers - 1], *argv[workers + 1 :]]]
@@ -144,12 +174,12 @@ class Recall:
 
         Returns:
             The run with the stored answers in its report, whose new answers
-            are stored. One without a report the adapter reads stays as it is,
-            for the adapter to refuse.
+            are stored. One without a report the adapter reads stays as it is
+            and keeps nothing, for the adapter to refuse.
         """
         try:
             document = json.loads(done.stdout)
-            if done.code not in self.exit_codes or not told(document):
+            if done.code not in self.exit_codes or not told(document) or not whole(document, keys.keys() - known.keys()):
                 return done
             self.keep(document, keys)
             return replace(done, stdout=reported(document, known))
@@ -158,11 +188,15 @@ class Recall:
 
     def keep(self, document: dict, keys: dict) -> None:
         rules = {rule["identifier"]: rule for rule in document["license_rule_references"]}
+        found = {}
         for entry in document["files"]:
-            if entry["type"] == "file" and self.finished(entry):
-                used = {match["rule_identifier"] for match in matches_of(entry)}
-                self.answers.write(keys[entry["path"]], {"file": entry, "rules": [rules[name] for name in sorted(used & rules.keys())]})
-        self.answers.trim()
+            if entry["type"] == "file" and not entry["scan_errors"]:
+                used = {match["rule_identifier"] for match in matches_of(entry) if match["matcher"] != SPDX_ID}
+                answer = {"file": entry, "rules": [rules[name] for name in sorted(used)]}
+                if self.finished(entry):
+                    found[keys[entry["path"]]] = answer
+        for key, answer in found.items():
+            self.answers.write(key, answer)
 
     def finished(self, entry: dict) -> bool:
         """

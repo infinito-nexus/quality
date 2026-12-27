@@ -319,7 +319,7 @@ documents:
           - matches: sql-start
           - all:
               - matches: joined
-              - has: {stopBy: {any: [{not: {matches: joined}}, {nthChild: 2}]}, nthChild: 1, matches: sql-start}
+              - has: {stopBy: {any: [{not: {matches: joined}}, {nthChild: {position: 2, ofRule: {not: {kind: comment}}}}]}, nthChild: 1, matches: sql-start}
     rule:
       kind: call_expression
       all:

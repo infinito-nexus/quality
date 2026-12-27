@@ -10,12 +10,51 @@ documents:
         all:
           - has: {field: function, regex: '^(?:test|it)(?:\.(?:only|skip|concurrent|fixme|fail|slow))?$'}
           - has: {field: arguments, has: {any: [{kind: arrow_function}, {kind: function_expression}]}}
+      test-body:
+        any: [{kind: arrow_function}, {kind: function_expression}]
+        inside: {kind: arguments, inside: {matches: test-call}}
+      fixture:
+        any:
+          - {kind: identifier, inside: {field: parameter, matches: test-body}}
+          - inside: {stopBy: &pattern {not: {any: [{kind: object_pattern}, {kind: array_pattern}, {kind: pair_pattern}, {kind: assignment_pattern}, {kind: object_assignment_pattern}, {kind: rest_pattern}]}}, any: [{matches: fixtures}, {inside: {matches: fixtures}}]}
+            not:
+              any:
+                - {inside: {stopBy: *pattern, field: right, any: [{kind: assignment_pattern}, {kind: object_assignment_pattern}]}}
+                - {inside: {field: value, regex: '=', not: {kind: pair_pattern}}}
+      fixtures:
+        kind: formal_parameters
+        inside: {matches: test-body}
       read-call:
         kind: call_expression
         has: {field: function, regex: '(?:^|\.)(?:readFileSync|readFile|readTextFile|readTextFileSync)$'}
       module-call:
         kind: call_expression
         regex: '^require\(\s*[''"](?:node:)?(?:assert|fs|path|url)(?:/\w+)?[''"]\s*\)$'
+      own-require:
+        kind: call_expression
+        regex: '^(?:require|import)\('
+        not: &path-module {regex: '[''"](?:(?:node:)?(?:path|process|url)(?:/\w+)?|(?:@[\w-]+/)?[\w-]*path[\w-]*)[''"]'}
+      path-call:
+        kind: identifier
+        any:
+          - regex: '^(?:join|resolve|dirname|basename|relative|normalize|fileURLToPath|pathToFileURL|cwd)$'
+            inside: {field: function, kind: call_expression}
+          - inside: {field: object, kind: member_expression, regex: '\.(?:resolve|dirname|basename|relative|normalize|fileURLToPath|pathToFileURL|cwd)$', inside: {field: function, kind: call_expression}}
+      same-path:
+        kind: call_expression
+        any:
+          - all: [{has: {field: function, regex: '\.replace(?:All)?$'}}, {has: {field: arguments, regex: '^\(\s*(?:/(?:\\\\|\[(?:\\\\(?:\\?/)?|\\?/\\\\)\])\+?/g?|[''"`]\\\\[''"`])\s*,\s*[''"`]/[''"`]\s*,?\s*\)$'}}]
+          - all: [{has: {field: function, regex: '\.split$'}}, {has: {field: arguments, regex: '^\(\s*(?:(?:path\.(?:win32\.|posix\.)?)?sep|/(?:\\\\|\[(?:\\\\(?:\\?/)?|\\?/\\\\)\])\+?/|[''"`](?:/|\\\\)[''"`])\s*\)$'}}]
+            inside:
+              any:
+                - kind: spread_element
+                - kind: member_expression
+                  inside:
+                    kind: call_expression
+                    all: [{has: {field: function, regex: '\.join$'}}, {has: {field: arguments, regex: '^\(\s*(?:(?:path\.(?:posix\.)?)?sep|[''"`]/[''"`])\s*\)$'}}]
+      resolved-part:
+        kind: arguments
+        inside: {kind: call_expression, has: {field: function, regex: '(?:^|\.)resolve$'}}
       text-call:
         kind: call_expression
         has:
@@ -219,6 +258,55 @@ documents:
     id: test.text-presence/fact/list
     rule: {any: [{kind: array}, {kind: object}]}
   - <<: *fact
+    id: test.text-presence/fact/changed
+    rule:
+      any:
+        - {kind: update_expression}
+        - {kind: property_identifier, regex: '^(?:at|slice|split|substr|substring|toLowerCase|toUpperCase|replace|replaceAll)$', not: {any: [{not: {inside: {kind: member_expression, inside: {field: function, kind: call_expression}}}}, {inside: {kind: member_expression, inside: {field: function, matches: same-path}}}]}}
+  - <<: *fact
+    id: test.text-presence/fact/counted
+    rule: {kind: update_expression, has: {field: argument, any: [{kind: member_expression}, {kind: subscript_expression}]}, not: {inside: {field: index, kind: subscript_expression}}}
+  - <<: *fact
+    id: test.text-presence/fact/rooted
+    rule:
+      any: [{kind: string}, {kind: template_string}]
+      regex: '^./'
+      not:
+        not:
+          any:
+            - inside: {matches: resolved-part}
+            - inside: {field: left, kind: binary_expression, inside: {stopBy: {not: {kind: binary_expression}}, matches: resolved-part}}
+            - nthChild: 1
+              inside: {kind: arguments, inside: {kind: call_expression, has: {field: function, regex: '(?:^|\.)(?:join|normalize)$'}, inside: {matches: resolved-part}}}
+  - <<: *fact
+    id: test.text-presence/fact/own
+    rule:
+      any: [{kind: identifier}, {kind: shorthand_property_identifier_pattern}]
+      not:
+        not:
+          any:
+            - inside: {stopBy: {kind: import_statement}, kind: import_statement, not: *path-module}
+              not: {inside: {field: name, kind: import_specifier, has: {field: alias, kind: identifier}}}
+            - inside:
+                stopBy: *pattern
+                field: name
+                kind: variable_declarator
+                has: {field: value, any: [{matches: own-require}, {any: [{kind: member_expression}, {kind: await_expression}], has: {stopBy: {not: {any: [{kind: member_expression}, {kind: await_expression}]}}, matches: own-require}}]}
+  - <<: *fact
+    id: test.text-presence/fact/called
+    rule: {kind: identifier, not: {not: {matches: path-call}}}
+  - <<: *fact
+    id: test.text-presence/fact/stirring
+    rule:
+      kind: identifier
+      not:
+        any:
+          - not: {matches: path-call}
+          - not:
+              any:
+                - inside: {stopBy: end, matches: hook}
+                - inside: {stopBy: {matches: own-body}, any: &statement [{kind: expression_statement}, {kind: lexical_declaration}, {kind: variable_declaration}, {kind: if_statement}, {kind: for_statement}, {kind: for_in_statement}, {kind: try_statement}], inside: {matches: opening}}
+  - <<: *fact
     id: test.text-presence/fact/planted
     rule: {matches: planting}
   - <<: *fact
@@ -229,7 +317,7 @@ documents:
         - {matches: hook, has: {field: arguments, has: {kind: identifier}}}
         - {matches: hook, has: {stopBy: {matches: hook}, matches: strange}}
         - matches: building-call
-        - {any: [{kind: expression_statement}, {kind: lexical_declaration}, {kind: variable_declaration}, {kind: if_statement}, {kind: for_statement}, {kind: for_in_statement}, {kind: try_statement}], inside: {matches: opening}, has: {stopBy: {matches: own-body}, matches: outer-call}}
+        - {any: *statement, inside: {matches: opening}, has: {stopBy: {matches: own-body}, matches: outer-call}}
         - {kind: import_statement, not: {has: {kind: import_clause}}, has: {field: source, regex: '^.\.'}}
         - {kind: expression_statement, regex: '^require\(\s*[''"]\.'}
   - <<: *fact
@@ -241,6 +329,10 @@ documents:
         - {kind: assignment_expression, all: [{has: {field: left, pattern: $NAME, not: {any: [{kind: member_expression}, {kind: subscript_expression}]}}}, {has: {field: right, pattern: $VALUE}}]}
         - {kind: assignment_expression, pattern: $VALUE, has: {field: left, pattern: $NAME, any: [{kind: member_expression}, {kind: subscript_expression}]}}
         - {kind: augmented_assignment_expression, pattern: $VALUE, has: {field: left, pattern: $NAME}}
+        - {kind: update_expression, pattern: $VALUE, has: {field: argument, any: [{kind: identifier, pattern: $NAME}, {any: [{kind: member_expression}, {kind: subscript_expression}], has: {field: object, pattern: $NAME}}]}}
+        - any: [{kind: identifier}, {kind: shorthand_property_identifier_pattern}]
+          all: [{pattern: $NAME}, {pattern: $VALUE}]
+          not: {not: {matches: fixture}}
         - {kind: for_in_statement, all: [{has: {field: left, pattern: $NAME}}, {has: {field: right, pattern: $VALUE}}]}
         - kind: call_expression
           all:
