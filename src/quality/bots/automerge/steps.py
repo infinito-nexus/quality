@@ -426,13 +426,16 @@ class Steps:
         """
         Returns:
             Whether a failure ends the script of the step, which a shell of
-            its own does with `-e` and one that nobody can tell may not do.
-            Both are read only while the job is followed for a commit.
+            its own does with `-e` and one that nobody can tell or that an
+            action starts may not do. These are read only while the job is
+            followed for a commit.
         """
         shells = [shell for shell in (text_at(step, "shell"), *self.shells) if shell]
-        if not shells or not scope.unsigned:
+        if not scope.unsigned:
             return not shells or CUSTOM_SHELL not in shells[0]
-        return ANY_SHELL not in shells[0] and (CUSTOM_SHELL not in shells[0] or STOPPING.fullmatch(shells[0]) is not None)
+        shell = shells[0] if shells else ""
+        plain = ANY_SHELL not in shell and not text_at(step, "uses")
+        return plain and (CUSTOM_SHELL not in shell or STOPPING.fullmatch(shell) is not None)
 
     def programs(self, folder: str, runs, scope: Scope) -> list:
         """

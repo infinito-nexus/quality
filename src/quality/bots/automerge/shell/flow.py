@@ -361,6 +361,7 @@ def source(shell, words: list, tested: bool) -> int:
         shell.outputs.complete = False
         shell.outputs.foreign()
         shell.scope.doubt(shell.scope.texts)
+        shell.scope.args = None if shell.scope.unsigned else shell.scope.args
         return EITHER
     given, outer = tuple(words[2:]), shell.scope.args
     mark, shell.ending = len(shell.exits), None

@@ -38,6 +38,10 @@ def test_arguments_that_a_sourced_file_changes_are_those_behind_it(before: str, 
     assert judged(f"{before}\n{BY_ARGUMENT}", {ARGS: f"{sourced}\n"}) == {holds}
 
 
+def test_arguments_behind_a_sourced_file_nobody_knows_are_unknown():
+    assert judged(f'set -- "$SHA"\n. "$OTHER"\n{BY_ARGUMENT}', {}) == {False}
+
+
 def test_arguments_that_a_function_changes_are_its_own():
     assert judged(f'leave() {{ set -- {OTHER}; }}\nset -- "$SHA"\nleave\n{BY_ARGUMENT}', {}) == {True}
 
@@ -71,6 +75,10 @@ def test_variable_set_in_front_of_a_sourced_file_counts_in_it(prefix: str, holds
         ("$(dirname a b)", False),
         ("$(wc -l a b)", False),
         ("$(cat id)", False),
+        ('$(jq -nr --arg id "$BODY" $id .id)', False),
+        ("$(gh pr view 5 .id)", False),
+        ("$(jq -r .login)", False),
+        ("$(jq -r < payload.json '.login')", False),
         ('$(gh pr view "$url")', False),
         ("$(gh pr view 5 --json body --jq '.body, .id')", False),
     ],
@@ -98,8 +106,10 @@ def test_file_that_runs_a_second_time_writes_its_file_again(name: str, holds: bo
         ("$GITHUB_STEP_SUMMARY", True),
         ("$TARGET.log", True),
         ("log-$GITHUB_RUN_ID", True),
-        ("log-${{ inputs.name }}", True),
+        ("log-${{ inputs.name }}.txt", True),
+        ("log-${{ inputs.name }}", False),
         ("$(mktemp)", True),
+        ("$TARGET/other.json", True),
         ("$TARGET", False),
         ("$TARGET.json", False),
         ("answer.$TARGET", False),
@@ -138,8 +148,14 @@ def test_name_that_is_read_may_be_that_of_the_file_with_the_answer():
 
 
 @pytest.mark.parametrize(("answer", "holds"), [(f'"$({CALL})"', True), (f'"$({CALL} || true)"', False)])
-def test_part_of_an_answer_that_may_be_an_error_may_be_one_too(answer: str, holds: bool):
-    assert judged(f'answer={answer}\npart="$(jq .commit <<<"$answer")"\njq -e .verification.verified <<<"$part"', {}) == {holds}
+@pytest.mark.parametrize(("first", "then"), [(".commit", ".verification.verified"), (FIELD, "."), (f"'{FIELD} | .'", ".")])
+def test_what_jq_prints_of_an_answer_that_may_be_an_error_may_be_one_too(answer: str, holds: bool, first: str, then: str):
+    assert judged(f'answer={answer}\npart="$(jq {first} <<<"$answer")"\njq -e {then} <<<"$part"', {}) == {holds}
+
+
+@pytest.mark.parametrize("answer", [f'"$({CALL})"', f'"$({CALL} || true)"'])
+def test_what_jq_prints_of_it_is_still_compared_with_true(answer: str):
+    assert judged(f'answer={answer}\npart="$(jq -r {FIELD} <<<"$answer")"\n[ "$part" = true ]', {}) == {True}
 
 
 @pytest.mark.parametrize("sum_of", ["let a", ": $((a))", "(( a )) || true"])
@@ -168,3 +184,8 @@ def test_sum_of_variables_that_name_each_other_ends():
 )
 def test_shell_nobody_knows_may_go_on_after_a_failure(shell: str, check: str, holds: bool):
     assert clean({"shell": shell, "run": check}, {"run": MERGE}, files={}) is holds
+
+
+@pytest.mark.parametrize(("check", "holds"), [(VERIFIED, False), (f"{VERIFIED} || exit 1", True)])
+def test_command_that_an_action_runs_may_go_on_after_a_failure(check: str, holds: bool):
+    assert clean({"uses": "nick-fields/retry@v3", "with": {"command": f"{check}\n{MERGE}"}}, files={}) is holds

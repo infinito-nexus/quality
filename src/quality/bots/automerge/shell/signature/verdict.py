@@ -3,8 +3,8 @@ import re
 from quality.bots.automerge.shell.texts import FAILURE, PLAIN_WORDS, SUCCESS
 
 VERDICT, BARE = "\0verdict\0", "\0bare\0"
-FRESH, LOST = "\0fresh\0", "\0lost\0"
-MARKS = re.compile(f"{BARE}|{FRESH}|{LOST}")
+FRESH, LOST, VOID = "\0fresh\0", "\0lost\0", "\0void\0"
+MARKS = re.compile(f"{BARE}|{FRESH}|{LOST}|{VOID}")
 ANSWER, END = "\0answer\0", "\0"
 VERIFIED = "true"
 FOR_TRUE = frozenset({VERIFIED, "^true$", "^true", "true$"})
@@ -37,6 +37,14 @@ def unheeded(texts) -> tuple:
         is LOST, it may be an error or nothing at all.
     """
     return tuple(text.replace(FRESH, LOST) for text in texts)
+
+
+def unsure(text: str) -> bool:
+    """
+    Returns:
+        Whether the text may be nothing at all since a request may have failed.
+    """
+    return LOST in text or VOID in text
 
 
 def answer(way: tuple, commit: str) -> str:

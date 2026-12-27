@@ -20,7 +20,6 @@ from quality.bots.automerge.shell.signature.question import GITHUB, replied
 from quality.bots.automerge.shell.signature.verdict import (
     FOR_TRUE,
     FRESH,
-    LOST,
     OTHER_WORDS,
     TESTS,
     VERDICT,
@@ -29,6 +28,7 @@ from quality.bots.automerge.shell.signature.verdict import (
     refused,
     unheeded,
     unmarked,
+    unsure,
 )
 from quality.bots.automerge.shell.syntax.grammar import (
     Chain,
@@ -309,7 +309,7 @@ def examined(words: list, given: tuple, scope) -> tuple:
     if name in scope.functions:
         return ()
     if name == JQ and any(map(JQ_FAILS.fullmatch, filter(JQ_FLAGS.fullmatch, rest))):
-        return () if any(LOST in text for text in read_by(words, given, scope)) else by_words(words, given, scope)
+        return () if any(map(unsure, read_by(words, given, scope))) else by_words(words, given, scope)
     flags = [*takewhile(lambda word: word[:1] == "-", rest)]
     pattern, paths = rest[len(flags) : len(flags) + 1], rest[len(flags) + 1 :]
     return read_from(paths, given, scope) if name == GREP and pattern and looks_for_true(flags + pattern) else ()

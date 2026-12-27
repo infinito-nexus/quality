@@ -45,7 +45,7 @@ PRINTING = "|".join(
         rf"dirname\0{NAME}",
         r"nproc(?:\0--(?:all|ignore=\d+))?",
         r"hostname(?:\0-[fsdi])?",
-        rf"(?:gh|jq)\0[^()|;&]*\0(?:{FIELD}|'{FIELD}'|\"{FIELD}\")",
+        rf"gh\0[^()|;&]*\0(?:--jq|-q)[\0=](?:{FIELD}|'{FIELD}'|\"{FIELD}\")",
     )
 )
 ONE_LINE = re.compile(

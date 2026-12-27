@@ -36,14 +36,14 @@ def edges(place: str) -> tuple:
 
     Returns:
         What its name surely begins and ends with, twice the name when no
-        variable is in it that can be any other name.
+        variable is in it that can be any other name. One that is may hold a
+        folder, so nothing in front of it is sure.
     """
     path = OWN_FILE.sub(r"\1", place.removeprefix(FILE)).replace(UNSURE, "${}")
-    before, sign, _behind = path.partition("$")
-    last = path.rpartition("$")[2]
+    _before, sign, last = path.rpartition("$")
     after = CLOSING.split(last)[-1] if CLOSING.search(last) else ""
     if sign and "/" not in after:
-        return basename(before), after
+        return "", after
     name = basename(after if sign else path)
     return name + END, END + name
 

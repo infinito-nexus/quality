@@ -1,6 +1,12 @@
 import re
 
-from quality.bots.automerge.shell.signature.verdict import LOST, answer, opened
+from quality.bots.automerge.shell.signature.verdict import (
+    LOST,
+    VOID,
+    answer,
+    opened,
+    unsure,
+)
 
 STEP = r"\.?\[\s*\"\w+\"\s*\]|\.\"\w+\"|\.[A-Za-z_]\w*"
 PATH = rf"(?:(?:{STEP})+|\.)"
@@ -49,7 +55,9 @@ def stepped(text: str, part: str) -> str:
         part: The program, or what stands between two `|` of it.
 
     Returns:
-        As filtered(). A part of an answer that may be LOST may be so too.
+        As filtered(). A part of an answer that may be LOST may be so too,
+        and whether GitHub verified the commit is VOID then: it may be
+        nothing, but no text of an error.
     """
     given, found = opened(text), PROGRAM.fullmatch(part)
     if given is None or found is None:
@@ -57,5 +65,5 @@ def stepped(text: str, part: str) -> str:
     way, commit = given
     names = tuple(NAMED.findall(found.group(1)))
     left = way[len(names) :]
-    lost = LOST if left and LOST in text else ""
+    lost = (LOST if left else VOID) if unsure(text) else ""
     return lost + answer(left, commit) if way[: len(names)] == names and not (left and found.group(2)) else ""
