@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 from quality.bots.automerge.calls import program
 from quality.bots.automerge.shell.scope import Scope
-from quality.bots.automerge.shell.signature.commits import HARMLESS_VALUE
+from quality.bots.automerge.shell.signature.commits import EVENT, HARMLESS_VALUE
 from quality.bots.automerge.shell.signature.verdict import (
     VERDICT,
     opened,
@@ -34,7 +34,11 @@ UNREAD_WRITES = {
 }
 KNOWN = r"\$\{?(?:(?:GITHUB|RUNNER)_\w+|0\b)\}?"
 NAME = rf"[\"']?(?:[\w./~]|{KNOWN})(?:[\w./~^-]|{KNOWN})*[\"']?"
-FIELD = r"\.[\w.\[\]?]*(?:number|sha|[oO]id|url|login|id|count|length)[\]?]*"
+STEPS = r"(?:\.\w+|\.?\[\d+\])*"
+FIELD = rf"{STEPS}\.(?:number|sha|merge_commit_sha|oid|(?:head|base)RefOid|id|node_id|databaseId|url|html_url|login|total_count|totalCount)"
+ASKED = rf"\0(?:--jq|-q)[\0=](?:{FIELD}|'{FIELD}'|\"{FIELD}\")"
+REPOSITORY = r"(?:[\w-]+/(?!\.\.)[\w.-]+|\$\{?GITHUB_REPOSITORY\}?|\{owner\}/\{repo\})"
+ENDPOINT = rf"[\"']?/?(?:user|repos/{REPOSITORY}/(?:pulls|issues|commits)/(?:\w+|\$\{{?GITHUB_SHA\}}?))[\"']?"
 PRINTING = "|".join(
     (
         r"date(?![^()]*\0-(?:\w*f|-f))(?:[\"'\w.,:/+=\0@-]|%[-_0^#]*[a-mo-zA-DF-NP-Z%])*",
@@ -45,11 +49,13 @@ PRINTING = "|".join(
         rf"dirname\0{NAME}",
         r"nproc(?:\0--(?:all|ignore=\d+))?",
         r"hostname(?:\0-[fsdi])?",
-        rf"gh\0[^()|;&]*\0(?:--jq|-q)[\0=](?:{FIELD}|'{FIELD}'|\"{FIELD}\")",
+        rf"gh\0(?:pr|issue|run|release|repo)\0(?:view|list)\0[^()|;&\n]*{ASKED}",
+        rf"gh\0api\0{ENDPOINT}{ASKED}",
     )
 )
+OWN_LINE = rf"(?:github\.(?:(?:head_|base_)?ref|ref_name|event_name|run_number|run_attempt)|{EVENT}\.(?:ref|draft|state)|runner\.(?:os|arch))"
 ONE_LINE = re.compile(
-    rf"{HARMLESS_VALUE.pattern}|{re.escape(VERDICT)}|{re.escape(FAILURE)}|\$\{{\{{[^{{}}|]*(?:ref|name|actor|id|draft|state)\0?\}}\}}"
+    rf"{HARMLESS_VALUE.pattern}|{re.escape(VERDICT)}|{re.escape(FAILURE)}|\$\{{\{{\0?{OWN_LINE}\0?\}}\}}"
     rf"|\$\((?:{PRINTING})\)"
 )
 OPEN_TEXT = re.compile(r"[$\0\\]")

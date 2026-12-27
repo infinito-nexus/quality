@@ -329,15 +329,17 @@ class Scope:
             part: A substitution.
 
         Returns:
-            Every text it may stand for. Each `mktemp` of a script is another
-            file while the job is followed for a commit.
+            Every text it may stand for, a line for each of its lines. Each
+            `mktemp` of a script is another file while the job is followed for
+            a commit.
         """
         said = spoken(part, self) if self.unsigned else ()
         if said:
             return self.limited(said)
         place = f"\0{id(part)}" if self.unsigned and NEW_FILE in part.text else ""
         found = event_field(part.text.translate(QUOTES).strip())
-        return (found if found else "$(" + "\0".join(part.text.split()) + place + ")",)
+        lines = ["\0".join(line.split()) for line in part.text.strip().splitlines()]
+        return (found if found else "$(" + "\n".join(lines) + place + ")",)
 
     def ways(self, words: tuple) -> list:
         """

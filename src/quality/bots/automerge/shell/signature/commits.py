@@ -3,7 +3,9 @@ import re
 from quality.bots.automerge.shell.texts import ACTOR
 
 HEAD = "\0head\0"
-HARMLESS_VALUE = re.compile(rf"{HEAD}|\$\{{\{{[^{{}}|]*(?:sha|number|url|login|repository)\0?\}}\}}|\$\{{GITHUB_\w+\}}")
+EVENT = r"github\.event\.(?:pull_request|issue|comment|review|repository|sender|workflow_run|check_suite|check_run|merge_group|release|head_commit)(?:\.\w+|\[\d+\])*"
+OWN_VALUE = rf"(?:github\.(?:sha|repository|server_url|api_url|run_id|event\.number)|{EVENT}\.(?:(?:\w+_)?sha|number|(?:html_)?url|login|id))"
+HARMLESS_VALUE = re.compile(rf"{HEAD}|\$\{{\{{\0?{OWN_VALUE}\0?\}}\}}|\$\{{GITHUB_\w+\}}")
 SHA = re.compile(r"[0-9a-f]{40}")
 KEY = r"(?:\.[\w-]+|\[\d+\]|\['[\w-]+'\])"
 GIVEN = rf"(?:github\.event{KEY}+|github\.sha|(?:inputs|matrix){KEY}+|needs{KEY}\.outputs{KEY})"
