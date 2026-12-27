@@ -377,12 +377,18 @@ def planned_notes(entries: list, paths: frozenset) -> list:
         One note per entry that waits for its files.
 
     Raises:
-        QualityError: A file of such an entry is there.
+        QualityError: Such an entry waives a file that is there.
     """
     planned = [entry for entry in entries if entry.planned]
-    arrived = [entry for entry in planned if not paths.isdisjoint(entry.literal_paths())]
-    if arrived:
-        raise QualityError("; ".join(f"{entry.source} entry is {PLANNED}, but its file is there, so remove {PLANNED}: {describe(entry)}" for entry in arrived))
+    arrived = [(entry, min(filter(entry.spec.match_file, paths), default=None)) for entry in planned]
+    said = [
+        f"{entry.source} entry is {PLANNED}, but it waives {path!r}, which is there, so remove {PLANNED} or name another file from the root, "
+        f"with a / in front: {describe(entry)}"
+        for entry, path in arrived
+        if path is not None
+    ]
+    if said:
+        raise QualityError("; ".join(said))
     return [f"{PLANNED} {entry.source} entry, its file is not there yet: {describe(entry)}" for entry in planned]
 
 
@@ -430,10 +436,11 @@ def audit_lines(old: list, new: list) -> list:
     for key in sorted(after.keys() - before.keys()):
         lines.append(f"audit: {IGNORE_FILE} added {describe(after[key])}")
     for key in sorted(before.keys() & after.keys()):
-        if before[key].reason != after[key].reason:
+        if describe(before[key]) != describe(after[key]):
             lines.append(f"audit: {IGNORE_FILE} changed {describe(after[key])}")
     return lines
 
 
 def describe(entry: IgnoreEntry) -> str:
-    return f"rule={entry.rule} paths={list(entry.paths)} reason={entry.reason}"
+    state = f" {PLANNED}=true" if entry.planned else ""
+    return f"rule={entry.rule} paths={list(entry.paths)}{state} reason={entry.reason}"

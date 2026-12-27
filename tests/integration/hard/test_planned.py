@@ -59,6 +59,41 @@ def test_an_entry_that_stays_planned_beside_its_file_is_refused(planned, scan):
         assert "remove planned" in result.stderr
 
 
+@pytest.mark.parametrize("named", ["new.py", "/pkg", "pkg"])
+def test_a_planned_entry_is_refused_beside_any_file_it_waives(target, scan, named):
+    target.write("a.py", "x = 1\n")
+    target.write("pkg/new.py", EVAL_LINE)
+    target.write(IGNORE, entry(EVAL, f"[{named}]") + PLANNED)
+    target.commit()
+    result = scan()
+    assert result.returncode == 2
+    assert "'pkg/new.py'" in result.stderr
+
+
+def test_a_planned_entry_named_from_the_root_waits_beside_a_file_of_the_same_name(target, scan):
+    target.write("pkg/__init__.py", "")
+    target.write("pkg/new.py", "x = 1\n")
+    target.write(IGNORE, entry(EVAL, "[/new.py]") + PLANNED)
+    target.commit()
+    result = scan()
+    assert result.returncode == 0, result.stderr
+    target.write("pkg/new.py", EVAL_LINE)
+    target.commit()
+    assert EVAL in rule_ids(scan())
+
+
+@pytest.mark.parametrize(("before", "after", "said"), [(PLANNED, "", False), ("", PLANNED, True)])
+def test_the_audit_names_a_change_of_planned(target, before, after, said):
+    target.write("a.py", "x = 1\n")
+    target.write(IGNORE, entry(EVAL, "[new.py]") + before)
+    target.start_feature("base")
+    target.write(IGNORE, entry(EVAL, "[new.py]") + after)
+    target.commit()
+    (line,) = [note for note in report(target.check("--base", "main", "--json"))["notes"] if note.startswith("audit: ")]
+    assert " changed " in line
+    assert ("planned" in line) is said
+
+
 def test_a_change_cannot_plan_an_entry_for_its_own_finding(target, scan):
     target.write("a.py", "x = 1\n")
     target.start_feature("base")
