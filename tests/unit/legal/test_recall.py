@@ -27,6 +27,7 @@ FILES = {
     "d.py": "",
 }
 FOUND = [(COPYRIGHT, "b.py", 2), (ORIGIN, "a.py", 1)]
+MID_YEAR = datetime(2026, 7, 1, tzinfo=timezone.utc)
 STAGED = ["file", "file.py", "file.py", "file.py", "file.sh"]
 SOFT_LIMIT = int(DATA.tool("scancode")["file_timeout"] / scancode.SOFT_SHARE)
 
@@ -85,13 +86,14 @@ class Machine:
 
 
 @pytest.fixture
-def machine(tmp_path):
+def machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(recall, "utc_now", lambda: MID_YEAR)
     made = Machine(tmp_path, tmp_path / "cache" / "quality" / "scancode", {}, "scanner")
     install_stub(tmp_path / "scanner" / "bin", "scancode", "python/scancode.py", {"log": tmp_path / "log", "errors": "", "exit": 0})
     index = made.packages() / recall.RULE_INDEX
     index.parent.mkdir(parents=True)
     index.write_bytes(b"rules")
-    (made.packages() / "scancode_toolkit-1.0.dist-info").mkdir()
+    (made.packages() / "scanner-1.0.dist-info").mkdir()
     return made
 
 
@@ -122,7 +124,7 @@ def test_the_place_of_a_file_does_not_matter_but_the_name_the_scanner_sees_does(
 
 
 def new_version(machine: Machine) -> None:
-    (machine.packages() / "scancode_toolkit-1.0.dist-info").rename(machine.packages() / "scancode_toolkit-1.1.dist-info")
+    (machine.packages() / "scanner-1.0.dist-info").rename(machine.packages() / "scanner-1.1.dist-info")
 
 
 def new_place(machine: Machine) -> None:

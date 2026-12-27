@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from quality import db
-from quality.legal import answers, index
-from quality.legal.recall import RULE_INDEX
+from quality.legal import answers, index, recall
 from tests.integration.support import edit_yaml, keep_rules, report, rules_copy
+from tests.unit.needs import STEADY_YEAR, lacking
 from tests.unit.stubs import install_stub
 
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software\n"
@@ -378,10 +378,17 @@ def licence_scan(target, tmp_path):
     return scan
 
 
+@pytest.fixture
+def steady_year():
+    if recall.year() is None:
+        lacking(STEADY_YEAR, "it turns within a day")
+
+
 def kept(home: Path) -> list:
     return sorted(path.name for path in home.glob("quality/scancode/*"))
 
 
+@pytest.mark.usefixtures("steady_year")
 def test_the_licence_scan_finds_the_same_with_and_without_its_store(target, tmp_path, licence_scan):
     target.write("LICENSE", OWNED_MIT)
     target.write("a.py", GPL_HEADER + "y = 1\n")
@@ -414,7 +421,7 @@ def stubbed(target, root: Path) -> None:
     target.write("a.py", "GPL\n")
     target.commit()
     install_stub(root / "bin", "scancode", "python/scancode.py", {"log": root / "log", "errors": "", "exit": 0})
-    rules = root / "lib" / "python3.14" / "site-packages" / RULE_INDEX
+    rules = root / "lib" / "python3.14" / "site-packages" / recall.RULE_INDEX
     rules.parent.mkdir(parents=True)
     rules.write_bytes(b"rules")
 
@@ -439,6 +446,7 @@ def stub_scan(target, tmp_path, licence_scan):
     return scan
 
 
+@pytest.mark.usefixtures("steady_year")
 def test_a_repository_cannot_bring_a_store_of_its_own(target, tmp_path, stub_scan):
     assert stub_scan(tmp_path / "cache") == ([ORIGIN], 1)
     for entry in (tmp_path / "cache" / "quality" / "scancode").iterdir():
@@ -453,6 +461,7 @@ def test_a_repository_cannot_bring_a_store_of_its_own(target, tmp_path, stub_sca
     assert stub_scan(tmp_path / "fresh") == ([ORIGIN], 3)
 
 
+@pytest.mark.usefixtures("steady_year")
 def test_the_switch_goes_without_the_store(tmp_path, stub_scan):
     assert stub_scan(tmp_path / "cache", "--no-scan-store") == ([ORIGIN], 1)
     assert kept(tmp_path / "cache") == []

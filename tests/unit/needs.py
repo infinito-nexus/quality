@@ -34,6 +34,7 @@ OTHER_TOOLS = ("ansible-playbook", "bandit", "make", "node", "prospector")
 STOPPED = 2
 LIVE_STACK = "the live stack"
 FREE_HOUR = "a free hour of the live stack"
+STEADY_YEAR = "a day away from the turn of the year"
 FLAKE_INPUTS = "inputs of flake.lock"
 REGISTRIES = {"github": "github.com"}
 OUTSIDE_CI = {
@@ -44,6 +45,7 @@ OUTSIDE_CI = {
     "QUALITY_E2E_BINARY": "`make test-e2e` clones two more repositories and runs under the docker runtime of a sandbox host",
     LIVE_STACK: "`make verify-compose` deploys it through a checkout of core",
     FREE_HOUR: "the live stack counts the submissions of everybody per hour",
+    STEADY_YEAR: "no licence answer is kept on 31 December and 1 January",
     "the internet inside a container": "the egress tests that ask it run beside the stack of `make up`",
     "a quiet host": "nobody but the provider decides how busy a shared runner is, and a budget holds on a quiet one only",
     "an adapter for every rule": "a pending rule has none yet",
