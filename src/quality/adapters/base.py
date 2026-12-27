@@ -58,6 +58,8 @@ class Command:
             run could not read.
         regexes: Key and text of each regex the target declares for the
             rules the command runs.
+        second: Arguments before the files of the second run, where they
+            differ from the prefix.
     """
 
     prefix: list
@@ -66,6 +68,7 @@ class Command:
     log: bytes = b""
     rescan: bool = False
     regexes: tuple = ()
+    second: list | None = None
 
 
 def all_files(bound: list) -> list:

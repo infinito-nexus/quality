@@ -10,9 +10,16 @@ SOURCED = re.compile(r"Not following: (.+) was not specified as input")
 SCRIPT_FOLDER = "SCRIPTDIR/"
 UNUSED_VARIABLE = 2034
 UNUSED_FUNCTION = 2329
+UNASSIGNED = 2154
 VARIABLE = re.compile(r"\w+")
 FUNCTION = re.compile(r"(?:function[ \t]+)?(\w+)[ \t]*[({]")
 COMMENT = re.compile(r"(?m)(?:^|[ \t])#.*$")
+SOURCES = re.compile(r"(?m)(?:^|[;&|{]|\b(?:do|else|then)[ \t])[ \t]*(?:(?:source|\.)[ \t]|#[ \t]*shellcheck[ \t]+source=)(.*)$")
+WORD_END = re.compile(r"[\s\"'(){};&|<>]")
+ASSIGNED = re.compile(r"(?<![\w$-])([A-Za-z_]\w*)(?:\[[^\[\]\n]*\])?(?:[-+*/%]?=|:=|\+\+|--|\}[<>])")
+NAMING = re.compile(r"\b(?:coproc|for|select|printf[ \t]+-v|wait[ \t]+-p|getopts[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+))[ \t]+([A-Za-z_]\w*)")
+FILLING = re.compile(r"\b(?:declare|export|local|mapfile|read|readarray|readonly|typeset)[ \t]([^\n;&|<]*)")
+QUOTED = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'")
 READ_VARIABLE = re.compile(r"(?<!\\)\$\{?[#!]?([A-Za-z_]\w*)")
 ARITHMETIC = re.compile(r"\(\(([^()\n]*)\)\)")
 DECLARED = re.compile(r"\b(?:declare|local|typeset)[ \t]([^\n;&|]*)")
@@ -66,16 +73,31 @@ class Sourced:
             snapshot: Snapshot the scripts lie in.
         """
         self.snapshot = snapshot
+        self.read = {}
         self.libraries = {item["file"]: set() for item in comments if item["code"] in (UNUSED_VARIABLE, UNUSED_FUNCTION)}
-        self.users = {}
         for item in comments:
             found = SOURCED.match(item["message"]) if item["code"] == NOT_FOLLOWED else None
             if found and item["file"] in self.libraries:
                 self.libraries[item["file"]] |= self.places(item["file"], found[1])
-        for library in set().union(*self.libraries.values()):
-            script = COMMENT.sub("", snapshot.data(library).decode("utf-8", "replace"))
-            for use in used_names(script):
-                self.users.setdefault(use, set()).add(library)
+        self.users = self.named_by(self.libraries, used_names)
+        self.beside = {path: self.all_sources(path) for path in {item["file"] for item in comments if item["code"] == UNASSIGNED}}
+        self.knowing = self.named_by(self.beside, known_names)
+
+    def named_by(self, libraries: dict, names) -> dict:
+        """
+        Args:
+            libraries: Script to the scripts it sources.
+            names: Function giving the names a script without its comments
+                holds.
+
+        Returns:
+            Each name to the sourced scripts that hold it.
+        """
+        found = {}
+        for library in set().union(*libraries.values()):
+            for name in names(COMMENT.sub("", self.text(library))):
+                found.setdefault(name, set()).add(library)
+        return found
 
     def places(self, script: str, name: str) -> set:
         """
@@ -92,6 +114,54 @@ class Sourced:
         places = {posixpath.normpath(place) for place in (beside, name)}
         return {place for place in places if place in self.snapshot.files and place not in self.snapshot.links}
 
+    def sources(self, script: str) -> set:
+        """
+        Args:
+            script: Path of a shell script.
+
+        Returns:
+            The files of the snapshot its `source` lines can mean, a leading
+            variable or substitution cut.
+        """
+        words = {word for line in SOURCES.findall(self.text(script)) for word in WORD_END.split(line)}
+        names = {word.partition("/")[2] if word.startswith(("$", "/")) else word for word in words} - {""}
+        return set().union(*[self.places(script, name) for name in names])
+
+    def text(self, script: str) -> str:
+        return self.snapshot.data(script).decode("utf-8", "replace")
+
+    def all_sources(self, script: str) -> set:
+        """
+        Args:
+            script: Path of a shell script.
+
+        Returns:
+            The files it sources, and those these source.
+        """
+        seen, ahead = {script}, [script]
+        while ahead:
+            path = ahead.pop()
+            if path not in self.read:
+                self.read[path] = self.sources(path)
+            ahead += self.read[path] - seen
+            seen |= self.read[path]
+        return seen - {script}
+
+    def explains(self, item: dict) -> bool:
+        """
+        Args:
+            item: One comment of shellcheck.
+
+        Returns:
+            Whether a script the file sources settles it: it knows a name
+            called unassigned, or uses one called unused. Shellcheck reads
+            that script only where both stand in one command.
+        """
+        if item["code"] == UNASSIGNED:
+            knowing = self.knowing.get(self.named(item))
+            return knowing is not None and not knowing.isdisjoint(self.beside[item["file"]])
+        return self.uses(item)
+
     def uses(self, item: dict) -> bool:
         """
         Args:
@@ -101,11 +171,11 @@ class Sourced:
             Whether it calls a name unused that a script the file sources
             uses, which shellcheck did not read.
         """
-        users = self.users.get((item["code"], self.unused_name(item)))
+        users = self.users.get((item["code"], self.named(item)))
         return users is not None and not users.isdisjoint(self.libraries[item["file"]])
 
-    def unused_name(self, item: dict) -> str | None:
-        if item["code"] == UNUSED_VARIABLE:
+    def named(self, item: dict) -> str | None:
+        if item["code"] in (UNUSED_VARIABLE, UNASSIGNED):
             found = VARIABLE.match(item["message"])
             return found and found[0]
         if item["code"] == UNUSED_FUNCTION:
@@ -155,6 +225,22 @@ def used_names(script: str) -> set:
         read |= {*READ_VARIABLE.findall(function), *counted} - declared
     called = CALLED.findall(statements(script))
     return {(UNUSED_VARIABLE, name) for name in read} | {(UNUSED_FUNCTION, name) for name in called}
+
+
+def known_names(script: str) -> set:
+    """
+    Args:
+        script: A shell script without its comments.
+
+    Returns:
+        Each variable it may set or read. Shellcheck calls a name unassigned
+        once, where it is read first, so one that a sourced script reads is
+        reported there.
+    """
+    joined = CONTINUED.sub(" ", script)
+    listed = " ".join([*FILLING.findall(QUOTED.sub("", joined)), *ARITHMETIC.findall(joined)])
+    found = {name for names in (ASSIGNED, NAMING, READ_VARIABLE) for name in names.findall(joined)}
+    return found.union(VARIABLE.findall(listed))
 
 
 def quoted_text(item: dict, snapshot) -> str:
@@ -233,5 +319,5 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
             snapshot,
         )
         for item in comments
-        if item["code"] != NOT_FOLLOWED and not sourced.uses(item) and not written_out(item, dollars, snapshot)
+        if item["code"] != NOT_FOLLOWED and not sourced.explains(item) and not written_out(item, dollars, snapshot)
     ]

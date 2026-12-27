@@ -33,17 +33,16 @@ utils:
     has:
       field: function
       regex: '^(?:strings|bytes)\.Contains(?:Any)?$|(?:^|\.)Match(?:String)?$'
+  wrapping:
+    any:
+      - {kind: unary_expression, regex: '^!'}
+      - {kind: parenthesized_expression}
   containment:
     any:
       - matches: contains-call
-      - kind: unary_expression
-        regex: '^!'
-        has:
-          field: operand
-          matches: containment
-      - kind: parenthesized_expression
-        has:
-          matches: containment
+      - all:
+          - matches: wrapping
+          - has: {stopBy: {not: {matches: wrapping}}, matches: contains-call}
   fails:
     has:
       stopBy: end

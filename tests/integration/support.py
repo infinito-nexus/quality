@@ -451,3 +451,19 @@ def findings_of_rule(result: subprocess.CompletedProcess, rule: str) -> list:
     return sorted(
         (item["path"], item["line"]) for item in report(result)["findings"] if item["rule"] == rule
     )
+
+
+def text_presence_in(target, tests: dict, held: tuple) -> list:
+    """
+    Args:
+        target: A repository to fill.
+        tests: Path to the source of each test file.
+        held: The files the repository holds beside them.
+
+    Returns:
+        Path and line of each finding of test.text-presence.
+    """
+    for path, source in {**tests, **dict.fromkeys(held, "become: true\n")}.items():
+        target.write(path, source)
+    target.commit()
+    return findings_of_rule(target.check("--all", "--json"), "test.text-presence")

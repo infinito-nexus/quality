@@ -1,9 +1,9 @@
 import ast
 import sys
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 
-from quality.adapters.pycalls import BLANK, CUT, CutSummaries, Summary, Work
+from quality.adapters.pycalls import BLANK, CUT, Summary, Work
 from quality.adapters.pychecks import Analyzer, returned
 from quality.adapters.pylabels import (
     ARG,
@@ -29,6 +29,7 @@ from quality.adapters.pylabels import (
     texts,
 )
 from quality.adapters.pymodules import Index, Module
+from quality.adapters.pyrings import Rings
 from quality.adapters.pytaint import Names
 
 DEPTH = 5
@@ -180,79 +181,43 @@ def canonical(taint) -> frozenset:
     return (taint - own) | {TEXT} if own else taint
 
 
-class Program:
+class Program(Rings):
     """
     Args:
         index: Parsed Python modules of the snapshot.
     """
 
     def __init__(self, index: Index):
+        super().__init__()
         self.index = index
         self.summaries = {}
-        self.cuts = CutSummaries()
-        self.unfinished = set()
-        self.opened = set()
-        self.seen = set()
         self.methods = {}
         self.named = {}
         self.work = Work()
         self.envs = {}
         self.attributes = {}
-        self.globals = {}
-
-    def once(self, held: dict, key, start, build):
-        """
-        Args:
-            held: Key to its value.
-            key: The key asked for.
-            start: What the key holds while build() runs, which can ask for
-                it again.
-            build: Gives the value.
-
-        Returns:
-            The value held for the key, built on the first call as if no
-            function were open, since the value stays.
-        """
-        if key not in held:
-            held[key] = start
-            self.unfinished.add(key)
-            around = self.cuts, self.opened, self.seen
-            self.cuts, self.opened, self.seen = CutSummaries(), set(), set()
-            found = held[key] = build()
-            self.unfinished.discard(key)
-            early = self.seen & self.unfinished
-            self.cuts, self.opened, self.seen = around
-            self.cuts.changed(key, None)
-            if early and held is self.globals:
-                del held[key]
-                self.seen |= early
-            return found
-        elif key in self.unfinished:
-            self.seen.add(key)
-            self.cuts.read(key)
-        return held[key]
 
     def module_env(self, module: Module) -> dict:
-        env = {}
-        return self.once(self.envs, module.path, env, lambda: self.assigned(module, env))
+        return self.once(self.envs, module.path, partial(self.assigned, module))
 
-    def assigned(self, module: Module, env: dict) -> dict:
+    def assigned(self, module: Module) -> dict:
+        env = self.envs[module.path]
         analyzer = Analyzer(self, Scope(module, None, 0), env, {})
         for node in module.assignments:
             analyzer.stmt_Assign(node) if isinstance(node, ast.Assign) else analyzer.stmt_AnnAssign(node)
         return env
 
     def global_taint(self, module: Module, name: str) -> frozenset:
-        return self.once(self.globals, (module.path, name), EMPTY, lambda: self.resolved_global(module, name))
-
-    def resolved_global(self, module: Module, name: str) -> frozenset:
-        env = self.module_env(module)
-        if name in env:
-            return env[name]
-        found = self.index.lookup(module, name, 0)
-        if found is None or found[0] != "constant":
-            return EMPTY
-        return self.global_taint(found[1], name)
+        asked = set()
+        while module.path not in asked:
+            asked.add(module.path)
+            env = self.module_env(module)
+            if name in env:
+                return env[name]
+            found = self.index.lookup(module, name, 0)
+            if found is not None and found[0] == "constant":
+                module = found[1]
+        return EMPTY
 
     def member_taint(self, module: Module, owner: str, attr: str) -> frozenset | None:
         found = self.index.lookup(module, owner, 0)
@@ -278,7 +243,7 @@ class Program:
         return found[0] == "module" and not found[1].test
 
     def class_attrs(self, module: Module, cls) -> dict:
-        return self.once(self.attributes, (module.path, cls.name), {}, lambda: self.collect_attrs(module, cls))
+        return self.once(self.attributes, ("class", module.path, cls.name), partial(self.collect_attrs, module, cls))
 
     def collect_attrs(self, module: Module, cls) -> dict:
         attrs = {}
@@ -477,7 +442,7 @@ class Program:
         self.cuts.begin(reader)
         summary = self.analysed(scope, function, dict(key[-1]))
         self.opened.discard(key)
-        early = self.seen & self.unfinished
+        early = self.seen & self.unfinished.keys()
         summary = replace(summary, open=summary.open - {key} | early, through=frozenset(self.seen - early))
         self.seen = around | early
         if summary.cut or summary.open:

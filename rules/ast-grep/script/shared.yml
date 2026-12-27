@@ -1,0 +1,232 @@
+documents:
+  - &judged
+    id: test.text-presence/fact/candidate
+    languages: [bash]
+    severity: warning
+    message: test only checks that a file contains or lacks text; parse, render or run it and assert on the result
+    utils: &utils
+      grep:
+        kind: command
+        has: {field: name, regex: '^[ef]?grep$'}
+      show:
+        kind: command
+        has: {field: name, regex: '^(?:echo|printf)$'}
+      read-call:
+        kind: command
+        has: {field: name, regex: '^(?:cat|[ef]?grep)$'}
+      known-call:
+        kind: command
+        any:
+          - has: {field: name, regex: '^(?:cat|[ef]?grep|echo|printf|fail|true|false|:|exit|return|set|cd|pwd|dirname|basename|realpath|readlink|assert(?:Not)?(?:Contains|Null|Equals))$'}
+          - regex: '^git(?:\s+-C\s+\S+)?\s+rev-parse\s+--show-toplevel$'
+      argument:
+        any: [{kind: word}, {kind: string}, {kind: raw_string}, {kind: ansi_c_string}, {kind: concatenation}, {kind: number}, {kind: simple_expansion}, {kind: expansion}, {kind: command_substitution}, {kind: arithmetic_expansion}, {kind: process_substitution}, {kind: array}, {kind: regex}, {kind: extglob_pattern}]
+        not: {inside: {kind: command_name}}
+      operand:
+        all: [{matches: argument}, {not: {regex: '^-'}}]
+      later-operand:
+        matches: operand
+        follows: {stopBy: end, matches: operand}
+      searched:
+        matches: operand
+        inside: {matches: grep}
+        not: {matches: later-operand}
+      filled:
+        any: [{kind: simple_expansion}, {kind: expansion}, {kind: command_substitution}, {has: {stopBy: end, any: [{kind: simple_expansion}, {kind: expansion}, {kind: command_substitution}]}}]
+      input:
+        any: [{kind: file_redirect, regex: '^<[^<]'}, {kind: herestring_redirect}]
+      judged-grep:
+        matches: grep
+        any:
+          - has: {matches: later-operand}
+          - has: {matches: input}
+          - inside: {any: [{kind: redirected_statement, has: {matches: input}}, {kind: negated_command, inside: {kind: redirected_statement, has: {matches: input}}}]}
+          - follows: &shown {stopBy: end, any: [{matches: show}, {kind: command, has: {field: name, regex: '^cat$'}}, {kind: negated_command, has: {any: [{matches: show}, {kind: command, has: {field: name, regex: '^cat$'}}]}}]}
+          - inside: {kind: redirected_statement, follows: *shown}
+      found:
+        matches: filled
+        has: {stopBy: end, matches: grep}
+      pattern-test:
+        kind: binary_expression
+        any:
+          - has: {field: operator, regex: '^=~$'}
+          - all: [{has: {field: operator, regex: '^(?:==?|!=)$'}}, {has: {field: right, regex: '\*'}}]
+        has: {field: left, matches: filled}
+      judged-test:
+        any:
+          - matches: pattern-test
+          - {kind: unary_expression, regex: '^-[nz]\b', has: {matches: found}}
+          - {kind: binary_expression, all: [{has: {field: left, matches: found}}, {regex: '(?:-(?:eq|ne|gt|ge|lt|le)|==?|!=)\s*["'']?\d+["'']?$'}]}
+      assert-call:
+        kind: command
+        has: {field: name, regex: '^assert(?:Contains|NotContains)$'}
+      judged-assert:
+        kind: command
+        any:
+          - {matches: assert-call, has: {matches: filled}}
+          - {has: {matches: found}, all: [{has: {field: name, regex: '^assert(?:Not)?Null$'}}]}
+          - {has: {matches: found}, all: [{has: {field: name, regex: '^assert(?:Not)?Equals$'}}, {has: {matches: argument, regex: '^["'']?\d+["'']?$'}}]}
+      check:
+        any: [{matches: grep}, {kind: test_command}, {kind: command, has: {field: name, regex: '^assert'}}]
+      judged-check:
+        any:
+          - matches: judged-grep
+          - matches: judged-assert
+          - {kind: test_command, has: {any: [{matches: judged-test}, {kind: unary_expression, regex: '^!', has: {matches: judged-test}}]}}
+      failing:
+        any:
+          - {matches: failing-command}
+          - {any: [{kind: compound_statement}, {kind: subshell}], has: {matches: failing-command}}
+      failing-command:
+        kind: command
+        any: [{has: {field: name, regex: '^fail$'}}, {regex: '^(?:exit|return)\s+(?:[1-9]|["'']?\$)'}]
+      absent-test:
+        kind: test_command
+        any:
+          - regex: '^\[\[?\s*(?:-z|!\s*-n)\b'
+          - {regex: '(?:-(?:eq|le)|[^!=]==?)\s*["'']?0["'']?\s*\]\]?$', not: {regex: '^\[\[?\s*!'}}
+          - {has: {kind: binary_expression, all: [{has: {field: operator, regex: '^!=$'}}, {has: {field: right, regex: '\*'}}]}, not: {regex: '^\[\[?\s*!'}}
+          - {regex: '^\[\[?\s*!', has: {stopBy: end, kind: binary_expression, has: {field: operator, regex: '^(?:=~|==?)$'}}, not: {regex: '\s["'']?0["'']?\s*\]\]?$'}}
+      present-test:
+        kind: test_command
+        any:
+          - regex: '^\[\[?\s*(?:-n|!\s*-z)\b'
+          - {regex: '(?:(?:-(?:ne|gt)|!=)\s*["'']?0|-ge\s*["'']?1)["'']?\s*\]\]?$', not: {regex: '^\[\[?\s*!'}}
+          - {has: {kind: binary_expression, any: [{has: {field: operator, regex: '^=~$'}}, {all: [{has: {field: operator, regex: '^==?$'}}, {has: {field: right, regex: '\*'}}]}]}, not: {regex: '^\[\[?\s*!'}}
+      listing:
+        matches: grep
+        has: {regex: '^-(?:[A-Za-z]*L|-files-without-match$)'}
+      rejected:
+        any:
+          - inside: {stopBy: &joined {not: {any: [{kind: list}, {kind: pipeline}, {kind: negated_command}, {kind: redirected_statement}]}}, field: condition, kind: if_statement, has: {matches: failing}}
+          - inside: {stopBy: *joined, kind: list, all: [{has: {regex: '^&&$'}}, {has: {matches: failing}}]}
+      asked:
+        inside: {stopBy: *joined, field: condition, kind: if_statement}
+      lack:
+        any:
+          - {any: [{matches: absent-test, not: {inside: {kind: negated_command}}}, {kind: negated_command, not: {has: {matches: absent-test}}}, {matches: listing}], not: {any: [{matches: rejected}, {matches: asked}]}}
+          - {any: [{matches: grep, not: {matches: listing}}, {matches: present-test}], all: [{matches: rejected}], not: {inside: {stopBy: *joined, any: [{kind: negated_command}, {kind: pipeline, has: {nthChild: 1, kind: negated_command}}]}}}
+          - {matches: assert-call, has: {field: name, regex: 'NotContains$'}}
+          - {kind: command, any: [{has: {field: name, regex: '^assertNull$'}}, {all: [{has: {field: name, regex: '^assertEquals$'}}, {has: {matches: argument, regex: '^["'']?0["'']?$'}}]}]}
+      strange:
+        any:
+          - {kind: command, not: {matches: known-call}}
+          - {kind: command, has: {field: name, regex: '^cat$'}, not: {has: {matches: operand}}}
+          - {kind: variable_assignment, regex: '^\w+(?:\[[^\]]*\])?\+='}
+          - {kind: process_substitution}
+          - {kind: file_redirect, regex: '>', not: {regex: '/dev/null$|>&\d$'}}
+          - {kind: simple_expansion, regex: '^\$[1-9@*#?!$-]'}
+          - {kind: expansion, not: {regex: '^\$\{(?:0|[A-Za-z_]\w*(?:\[[@*0-9]+\])?)\}$'}}
+          - any: [{kind: word, regex: '[*?\[]'}, {any: [{kind: string_content}, {kind: raw_string}], regex: '/\*|\*\*|\*\.[a-z]+''?$'}]
+            not:
+              any:
+                - {matches: searched}
+                - {inside: {matches: searched}}
+                - {inside: {stopBy: end, kind: test_command}, not: {inside: {stopBy: {kind: test_command}, kind: command}}}
+          - {matches: grep, has: {regex: '^-(?:[A-Za-z]*[rRfvd]|-(?:dereference-recursive|recursive|directories|file|include|invert-match)\b)'}}
+      running-command:
+        kind: command
+        all:
+          - matches: strange
+          - not: {has: {field: name, regex: '^(?:\.|source|trap|shopt|umask|read|mapfile|readarray|unset|command|type|hash|which)$'}}
+          - not: {has: {field: name, regex: '^(?:find|ls|git|mktemp|sed|awk|sort|uniq|head|tail|cut|tr|wc|seq|date|uname|id|whoami|hostname|jq|yq|compgen|declare|tput|nproc)$'}, inside: {stopBy: end, any: [{kind: command_substitution}, {kind: process_substitution}]}}
+      building-command:
+        kind: command
+        any:
+          - has: {field: name, regex: '(?i)^(?:make|npm|npx|yarn|pnpm|cargo|cmake|gradle|mvn|tsc)$|build|generat|render|compil'}
+          - regex: '(?i)^(?:ba|z)?sh\s+\S*(?:build|generat|render|compil)|^(?:python3?|node)\s+\S*(?:build|gen|render|compil)|^(?:\.|source)\s+\S*(?:build|generat|render|compil)'
+      running:
+        any: [{matches: running-command}, {has: {stopBy: {kind: function_definition}, matches: running-command}}]
+        not: {kind: function_definition}
+      tested:
+        any:
+          - {kind: function_definition, has: {field: name, regex: '^test'}}
+          - {any: [{kind: command}, {kind: list}, {kind: negated_command}, {kind: redirected_statement}, {kind: if_statement}], regex: '(?:^|\s)["'']?test_?\w|^(?:\.|source)\s.*shunit2'}
+      planting:
+        any: [{kind: string}, {kind: concatenation}]
+        all: [{has: {any: [{kind: string_content}, {kind: word}, {kind: raw_string}]}}, {has: {any: [{kind: simple_expansion}, {kind: expansion}, {kind: command_substitution}, {kind: string}]}}]
+    rule: &rule
+      kind: function_definition
+      has: {field: name, regex: '^test', pattern: $AT}
+      all:
+        - not: {has: {field: body, has: {stopBy: end, any: [{matches: strange}, {matches: check, not: {matches: judged-check}}]}}}
+        - has: {field: body, has: {stopBy: end, matches: judged-check}}
+        - has: {field: body, has: {stopBy: end, matches: lack}}
+  - &fact
+    <<: *judged
+    id: test.text-presence/fact/test
+    rule: {kind: function_definition, has: {field: name, regex: '^test'}}
+  - <<: *fact
+    id: test.text-presence/fact/strange
+    rule: {matches: strange}
+  - <<: *fact
+    id: test.text-presence/fact/read
+    rule: {any: [{matches: read-call}, {kind: file_redirect, regex: '^<[^<]', inside: {kind: command_substitution}}]}
+  - <<: *fact
+    id: test.text-presence/fact/planted
+    rule: {matches: planting}
+  - <<: *fact
+    id: test.text-presence/fact/acts
+    rule:
+      any:
+        - {kind: function_definition, has: {field: name, regex: '(?i)^(?:(?:one_?time_?)?set_?up(?:_\w+)?|before_?(?:all|each))$'}, all: [{has: {stopBy: end, matches: strange}}]}
+        - {kind: file_redirect, regex: '>', not: {regex: '/dev/null$|>&\d$'}, inside: {kind: redirected_statement, not: {inside: {stopBy: end, kind: function_definition}}}}
+        - {kind: command, has: {field: name, regex: '^\.{0,2}/'}, inside: {stopBy: {not: {kind: list}}, kind: program}}
+        - matches: building-command
+        - matches: running-command
+          not: {any: [{inside: {stopBy: end, kind: function_definition}}, {has: {field: name, regex: '(?i)test|main|suite|summary|finish|report|result'}}]}
+        - matches: tested
+          follows: {stopBy: {matches: tested}, matches: running, not: {matches: tested}}
+          not: {inside: {stopBy: end, kind: function_definition, has: {field: name, regex: '^test'}}}
+  - <<: *fact
+    id: test.text-presence/fact/bound
+    rule:
+      any:
+        - {kind: variable_assignment, all: [{has: {field: name, pattern: $NAME}}, {has: {field: value, pattern: $VALUE}}], not: {regex: '^\w+(?:\[[^\]]*\])?\+='}}
+        - {kind: variable_assignment, regex: '^\w+(?:\[[^\]]*\])?\+=', pattern: $VALUE, has: {field: name, pattern: $NAME}}
+        - {matches: argument, pattern: $VALUE, inside: {kind: for_statement, has: {field: variable, pattern: $NAME}}}
+        - {kind: command, all: [{pattern: $NAME}, {pattern: $VALUE}, {has: {field: name, regex: '^(?:read|mapfile|readarray)$'}}]}
+  - <<: *fact
+    id: test.text-presence/fact/name
+    rule:
+      any:
+        - {kind: variable_name, not: {regex: '^(?:0|PWD|BASH_SOURCE)$'}}
+        - {kind: word, matches: operand, not: {not: {inside: {kind: command, has: {field: name, regex: '^(?:read|mapfile|readarray)$'}}}}}
+  - <<: *fact
+    id: test.text-presence/fact/text
+    rule:
+      any:
+        - {matches: argument, inside: {kind: herestring_redirect}}
+        - {matches: argument, all: [{matches: filled}], inside: {matches: show, any: [{inside: {kind: pipeline}}, {inside: {kind: negated_command, inside: {kind: pipeline}}}]}}
+        - {matches: argument, inside: {field: left, matches: pattern-test}}
+        - {matches: argument, precedes: {matches: argument, not: {precedes: {matches: argument}}}, inside: {matches: assert-call}}
+  - <<: *fact
+    id: test.text-presence/fact/needle
+    rule:
+      any:
+        - {matches: searched}
+        - {matches: argument, follows: {stopBy: end, regex: '^(?:=~|==?|!=)$'}, inside: {matches: pattern-test}}
+        - {matches: argument, not: {precedes: {matches: argument}}, inside: {matches: assert-call}}
+  - <<: *fact
+    id: test.text-presence/fact/path
+    rule: {matches: argument, inside: {kind: command, has: {field: name, regex: '^cd$'}}, not: {inside: {stopBy: end, kind: command_substitution, inside: {stopBy: end, kind: variable_assignment}}}}
+  - <<: *fact
+    id: test.text-presence/fact/word
+    rule:
+      any: [{kind: word}, {kind: string_content}, {kind: raw_string}]
+      not:
+        any:
+          - regex: '^-'
+          - inside: {any: [{kind: command_name}, {kind: subscript}]}
+          - inside: {stopBy: {kind: command_substitution}, kind: command, has: {field: name, regex: '^(?:git|exit|return)$'}}
+  - <<: *fact
+    id: test.text-presence/fact/list
+    rule: {kind: array}
+  - <<: *fact
+    id: test.text-presence/fact/file
+    rule:
+      matches: argument
+      any:
+        - {matches: later-operand, inside: {matches: grep}}
+        - {inside: {kind: command, has: {field: name, regex: '^cat$'}}}
+        - {inside: {kind: file_redirect, regex: '^<[^<]'}}

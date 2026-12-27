@@ -18,8 +18,7 @@ from quality.agent.scratch import Scratch
 from quality.baseside import comparing
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
-from quality.declared import refuse_unfit
-from quality.declared.limits import ruling_seconds
+from quality.declared import limits, refuse_unfit
 from quality.declared.ownruff import without_known
 from quality.environment import (
     git_hardening,
@@ -159,11 +158,13 @@ class Session:
                 checked side's own.
 
         Returns:
-            Its snapshot.
+            Its snapshot, built under that limit.
         """
+        settings = self.snapshot([entry for entry in entries if entry.path == limits.PATH], "limits")
+        refuse_unfit(settings)
+        BOARD.allow(limits.ruling_seconds(settings, base, self.data.limit("blob_max_bytes")))
         head = self.snapshot(entries, "head")
         refuse_unfit(head)
-        BOARD.allow(ruling_seconds(head, base, self.data.limit("blob_max_bytes")))
         return head
 
     def oversized(self, snapshot: Snapshot, paths: list) -> list:

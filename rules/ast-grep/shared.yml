@@ -265,21 +265,22 @@ documents:
         any:
           - regex: *sql-literal
           - regex: &sql-cooked '^[A-QS-Za-qs-z]*(?:"""|''''''|["''`])(?s:\s|\\(?:[nrtfv]|x(?:20|0[9a-dA-D])|u(?:0020|000[9a-dA-D]|\{0*(?:20|[9a-dA-D])\})|U(?:00000020|0000000[9a-dA-D])|0?(?:1[1-5]|40))|--[^\n]*(?:\n|\\n)|/\*.*?\*/)*(?i:select|insert|update|delete|merge|with|create|alter|drop|truncate|replace|upsert)(?:[^\w-]|--)'
-      sql-text:
+      sql-start:
         any:
           - matches: sql-string
           - kind: concatenated_string
             has:
               nthChild: 1
               matches: sql-string
-          - kind: binary_operator
-            all:
-              - has:
-                  field: operator
-                  regex: '^\+$'
-              - has:
-                  field: left
-                  matches: sql-text
+      joined:
+        kind: binary_operator
+        has: {field: operator, regex: '^\+$'}
+      sql-text:
+        any:
+          - matches: sql-start
+          - all:
+              - matches: joined
+              - has: {stopBy: {not: {matches: joined}}, nthChild: 1, matches: sql-start}
     rule:
       kind: call
       all:
@@ -305,16 +306,20 @@ documents:
     message: *inline-sql
     metadata: *sql-waiver
     utils:
-      sql-text:
+      sql-start:
         any:
           - kind: string
             regex: *sql-cooked
           - kind: template_string
             regex: *sql-cooked
-          - kind: binary_expression
-            has:
-              field: left
-              matches: sql-text
+      joined:
+        kind: binary_expression
+      sql-text:
+        any:
+          - matches: sql-start
+          - all:
+              - matches: joined
+              - has: {stopBy: {any: [{not: {matches: joined}}, {nthChild: 2}]}, nthChild: 1, matches: sql-start}
     rule:
       kind: call_expression
       all:
@@ -334,20 +339,21 @@ documents:
     message: *inline-sql
     metadata: *sql-waiver
     utils:
-      sql-text:
+      sql-start:
         any:
           - kind: interpreted_string_literal
             regex: *sql-cooked
           - kind: raw_string_literal
             regex: *sql-literal
-          - kind: binary_expression
-            all:
-              - has:
-                  field: operator
-                  regex: '^\+$'
-              - has:
-                  field: left
-                  matches: sql-text
+      joined:
+        kind: binary_expression
+        has: {field: operator, regex: '^\+$'}
+      sql-text:
+        any:
+          - matches: sql-start
+          - all:
+              - matches: joined
+              - has: {stopBy: {not: {matches: joined}}, nthChild: 1, matches: sql-start}
     rule:
       kind: call_expression
       any:
@@ -381,18 +387,19 @@ documents:
     message: *inline-sql
     metadata: *sql-waiver
     utils:
-      sql-text:
+      sql-start:
         any:
           - kind: string_literal
             regex: *sql-cooked
-          - kind: binary_expression
-            all:
-              - has:
-                  field: operator
-                  regex: '^\+$'
-              - has:
-                  field: left
-                  matches: sql-text
+      joined:
+        kind: binary_expression
+        has: {field: operator, regex: '^\+$'}
+      sql-text:
+        any:
+          - matches: sql-start
+          - all:
+              - matches: joined
+              - has: {stopBy: {not: {matches: joined}}, nthChild: 1, matches: sql-start}
     rule:
       any:
         - kind: method_invocation
@@ -420,14 +427,18 @@ documents:
     message: *inline-sql
     metadata: *sql-waiver
     utils:
-      sql-text:
+      sql-start:
         any:
           - kind: string_literal
             regex: *sql-literal
-          - kind: additive_expression
-            has:
-              nthChild: 1
-              matches: sql-text
+      joined:
+        kind: additive_expression
+      sql-text:
+        any:
+          - matches: sql-start
+          - all:
+              - matches: joined
+              - has: {stopBy: {not: {matches: joined}}, nthChild: 1, matches: sql-start}
     rule:
       any:
         - kind: call_expression
@@ -462,20 +473,21 @@ documents:
     message: *inline-sql
     metadata: *sql-waiver
     utils:
-      sql-text:
+      sql-start:
         any:
           - kind: string
             regex: *sql-literal
           - kind: encapsed_string
             regex: *sql-literal
-          - kind: binary_expression
-            all:
-              - has:
-                  field: operator
-                  regex: '^\.$'
-              - has:
-                  field: left
-                  matches: sql-text
+      joined:
+        kind: binary_expression
+        has: {field: operator, regex: '^\.$'}
+      sql-text:
+        any:
+          - matches: sql-start
+          - all:
+              - matches: joined
+              - has: {stopBy: {not: {matches: joined}}, nthChild: 1, matches: sql-start}
     rule:
       kind: member_call_expression
       all:

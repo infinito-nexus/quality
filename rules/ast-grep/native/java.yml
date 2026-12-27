@@ -56,17 +56,20 @@ utils:
       - has:
           stopBy: end
           matches: read-call
+  text-search:
+    kind: method_invocation
+    has:
+      field: name
+      regex: '^(?:contains|matches)$'
+  negation:
+    kind: unary_expression
+    regex: '^!'
   includes:
     any:
-      - kind: method_invocation
-        has:
-          field: name
-          regex: '^(?:contains|matches)$'
-      - kind: unary_expression
-        regex: '^!'
-        has:
-          field: operand
-          matches: includes
+      - matches: text-search
+      - all:
+          - matches: negation
+          - has: {stopBy: {not: {matches: negation}}, matches: text-search}
   matcher:
     regex: '^(?:not\(\s*)?(?:\w+\.)?(?:containsString|matchesPattern|matchesRegex)\('
   assert-that:

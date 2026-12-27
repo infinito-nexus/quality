@@ -27,16 +27,20 @@ utils:
     any:
       - kind: member_call_expression
       - kind: scoped_call_expression
+  text-search:
+    kind: function_call_expression
+    has:
+      field: function
+      regex: '^\\?(?:str_contains|preg_match)$'
+  negation:
+    kind: unary_op_expression
+    regex: '^!'
   includes:
     any:
-      - kind: function_call_expression
-        has:
-          field: function
-          regex: '^\\?(?:str_contains|preg_match)$'
-      - kind: unary_op_expression
-        regex: '^!'
-        has:
-          matches: includes
+      - matches: text-search
+      - all:
+          - matches: negation
+          - has: {stopBy: {not: {matches: negation}}, matches: text-search}
   check-call:
     matches: method-call
     has:

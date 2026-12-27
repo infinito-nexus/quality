@@ -1,5 +1,6 @@
 import pytest
 
+from quality import modes
 from quality.cli import main
 from quality.limit.board import BOARD, DEFAULT_SECONDS
 
@@ -51,6 +52,23 @@ def test_the_file_gives_the_run_its_seconds(target, checked, mode):
     target.write(PATH, "check_seconds: 1800\n")
     target.stage()
     assert checked(mode) == (0, "", 1800)
+
+
+@pytest.mark.parametrize("mode", ["--staged", "--all"])
+def test_the_seconds_of_the_file_hold_while_the_checked_side_is_read(target, checked, mode, monkeypatch, tmp_path_factory):
+    allowed = tmp_path_factory.mktemp("allowed")
+    build = modes.Session.snapshot
+
+    def snapshot(session, entries: list, label: str):
+        (allowed / label).write_text(str(BOARD.seconds()))
+        return build(session, entries, label)
+
+    monkeypatch.setattr(modes.Session, "snapshot", snapshot)
+    target.write("a.py", "x = 1\n")
+    target.write(PATH, "check_seconds: 1800\n")
+    target.stage()
+    assert checked(mode) == (0, "", 1800)
+    assert (allowed / "head").read_text() == "1800"
 
 
 @pytest.mark.parametrize("name", FAULTY)

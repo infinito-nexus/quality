@@ -246,7 +246,7 @@ def prefixes(documents: list) -> set:
 def test_ast_grep_rule_files_match_the_catalogue():
     bindings = ast_grep_bindings()
     languages = {language for _, language in bindings}
-    assert sorted(path.stem for path in AST_GREP.glob("*/*.yml")) == sorted(languages)
+    assert sorted(path.stem for path in AST_GREP.glob("*/*.yml") if path.name != astgrep.SHARED_FILE) == sorted(languages)
     assert (AST_GREP / astgrep.SHARED_FILE).is_file()
     assert all(path.name == astgrep.SHARED_FILE for path in AST_GREP.glob("*.yml"))
     shared = yaml.safe_load((AST_GREP / astgrep.SHARED_FILE).read_text(encoding="utf-8"))
@@ -263,9 +263,23 @@ def test_ast_grep_rule_files_match_the_catalogue():
         assert '"@' not in json.dumps(composed), language
 
 
+def folder_shares() -> list:
+    shares = [(path.parent, document) for path in sorted(AST_GREP.glob(f"*/{astgrep.SHARED_FILE}")) for document in read_yaml(path)["documents"]]
+    return [pytest.param(folder, language, document, id=f"{language}-{document['id']}") for folder, document in shares for language in document["languages"]]
+
+
+@pytest.mark.parametrize("folder, language, document", folder_shares())
+def test_a_folder_shares_a_document_with_the_grammars_beside_it(folder, language, document):
+    composed = {found["id"]: found for found in astgrep.composed(AST_GREP, language, load(RULES).tool("ast-grep"))}
+    assert (folder / f"{language}.yml").is_file()
+    assert document["id"] not in [found["id"] for found in ast_grep_documents(language)]
+    assert composed[document["id"]] == {**{key: value for key, value in document.items() if key != "languages"}, "language": language}
+    assert (*prefixes([document]), language) in ast_grep_bindings()
+
+
 @pytest.mark.parametrize(
     "path",
-    [*sorted(RULES.glob("*.yml")), AST_GREP / astgrep.SHARED_FILE],
+    [*sorted(RULES.glob("*.yml")), *sorted(AST_GREP.glob(f"**/{astgrep.SHARED_FILE}"))],
     ids=lambda path: str(path.relative_to(RULES)),
 )
 def test_rule_data_reads_alike_with_its_loader_and_the_pure_python_one(path):
