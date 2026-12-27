@@ -14,14 +14,30 @@ UNASSIGNED = 2154
 VARIABLE = re.compile(r"\w+")
 FUNCTION = re.compile(r"(?:function[ \t]+)?(\w+)[ \t]*[({]")
 COMMENT = re.compile(r"(?m)(?:^|[ \t])#.*$")
-SOURCES = re.compile(r"(?m)(?:^|[;&|{]|\b(?:do|else|then)[ \t])[ \t]*(?:(?:source|\.)[ \t]|#[ \t]*shellcheck[ \t]+source=)(.*)$")
-WORD_END = re.compile(r"[\s\"'(){};&|<>]")
+SOURCES = re.compile(r"(?m)(?:^|[;&|{]|\b(?:do|else|then)[ \t])[ \t]*(?:(?:source|\.)[ \t]+(?:--[ \t]+)?|#[ \t]*shellcheck[ \t]+source=)")
+WORD_PART = re.compile(r"\\.|'[^'\n]*'|[\"`(){}\s;&|]|[<>](?!\()")
+PAIRS = {'"': '"', "`": "`", "(": ")", "{": "}"}
+WORD_END = re.compile(r"[\s\"'`(){};&|<>]")
 ASSIGNED = re.compile(r"(?<![\w$-])([A-Za-z_]\w*)(?:\[[^\[\]\n]*\])?(?:[-+*/%]?=|:=|\+\+|--|\}[<>])")
 NAMING = re.compile(r"\b(?:coproc|for|select|printf[ \t]+-v|wait[ \t]+-p|getopts[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+))[ \t]+([A-Za-z_]\w*)")
+QUOTE = re.compile(r"[\"']")
+PART = r"\\.|'[^'\n]*'|\"(?:[^\"\\\n]|\\.)*\""
+QUOTED_PART = re.compile(PART)
+EXPANDED = re.compile(r"(?<!\\)(?:\$\{[^{}\n]*\}?|\$\([^()\n]*|`[^`\n]*|\$\w+)")
+COMMANDS = rf"(?m)(?:^|[;&|(){{`]|\b(?:do|elif|else|if|then|until|while)[ \t])[ \t]*(?:(?:!|builtin|command|time)[ \t]+)*(?:\w+=(?:{PART}|[^\s;&|\"'\\])*[ \t]+)*\\?"
+RUNNING = re.compile(rf"{COMMANDS}(?:eval|let|trap)[ \t][^\n]*")
+SETTING = re.compile(rf"{COMMANDS}(?:declare|export|local|readonly|typeset)[ \t]((?:{PART}|[^\n;&|])*)")
+WORD = re.compile(rf"(?:{PART}|\S)+")
+STARTING = re.compile(r"[\"']?([A-Za-z_]\w*)(?:\[[^\[\]\n]*\])?\+?=")
+CHECKED = re.compile(r"(?<!\\)\$\{([A-Za-z_]\w*)(?:\[[^\[\]\n]*\])?:?[-+?]")
+TESTED = re.compile(r"(?:\[|&&|\|\||!)[ \t]+(?:-[nz][ \t]+(?:\"\")?\$\{?|(?:\"\")?\$\{?(?=\w+\}?[ \t]+(?:\]|&&|\|\|)))([A-Za-z_]\w*)")
 FILLING = re.compile(r"\b(?:declare|export|local|mapfile|read|readarray|readonly|typeset)[ \t]([^\n;&|<]*)")
 QUOTED = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'")
+VALUE = re.compile(r"=(?:\$?\((?:[^()\n]|\([^()\n]*\))*\)|\$\{[^{}\n]*\}|`[^`\n]*`|[^\s;&|])*")
 READ_VARIABLE = re.compile(r"(?<!\\)\$\{?[#!]?([A-Za-z_]\w*)")
+LISTED = re.compile(r"(?<![\w${=])[A-Za-z_]\w*")
 ARITHMETIC = re.compile(r"\(\(([^()\n]*)\)\)")
+COUNTED = re.compile(r"(?:(?<=\+\+)|(?<=--))[A-Za-z_]\w*|(?<!\w)[A-Za-z_]\w*(?=(?:\[[^\[\]\n]*\])?[ \t]*(?:(?:[-+*/%&^|]|<<|>>)?=(?!=)|\+\+|--))")
 DECLARED = re.compile(r"\b(?:declare|local|typeset)[ \t]([^\n;&|]*)")
 FUNCTION_END = re.compile(r"(?m)^\}")
 SCRIPT_TEXT = re.compile(r"(\btrap[ \t]+(?:--[ \t]+)?|sh[ \t]+-[A-Za-z]*c[ \t]+)['\"]")
@@ -123,7 +139,7 @@ class Sourced:
             The files of the snapshot its `source` lines can mean, a leading
             variable or substitution cut.
         """
-        words = {word for line in SOURCES.findall(self.text(script)) for word in WORD_END.split(line)}
+        words = {word for name in sourced_words(self.text(script)) for word in WORD_END.split(name)}
         names = {word.partition("/")[2] if word.startswith(("$", "/")) else word for word in words} - {""}
         return set().union(*[self.places(script, name) for name in names])
 
@@ -185,6 +201,59 @@ class Sourced:
         return None
 
 
+def sourced_words(script: str) -> list:
+    """
+    Args:
+        script: A shell script.
+
+    Returns:
+        The word behind each `source`, `.` and source directive: the name of
+        the file, without the arguments and the comment behind it.
+    """
+    found, end = [], 0
+    while source := SOURCES.search(script, end):
+        end = word_end(script, source.end())
+        found.append(script[source.end() : end])
+    return found
+
+
+def word_end(script: str, start: int) -> int:
+    """
+    Args:
+        script: A shell script.
+        start: Start of a word in it.
+
+    Returns:
+        The end of the word, a blank in a quote or a substitution belongs to
+        it; the end of its line where one of them stays open.
+    """
+    around = []
+    for part in WORD_PART.finditer(script, start):
+        mark = part[0]
+        if mark == "\n" or (not around and mark in " \t\r;&|<>)"):
+            return part.start()
+        if around and mark == PAIRS[around[-1]]:
+            around.pop()
+        elif begins_inner(script, part, around):
+            around.append(mark)
+    return len(script)
+
+
+def begins_inner(script: str, part: re.Match, around: list) -> bool:
+    """
+    Args:
+        script: A shell script.
+        part: A mark in a word of it.
+        around: The quotes and brackets open before it.
+
+    Returns:
+        Whether a quote or a substitution begins there; a bracket without a
+        dollar sign is text, a round one only in a quote.
+    """
+    free = part[0] in "\"`" or (part[0] == "(" and around[-1:] != ['"'])
+    return free or (part[0] in "({" and script.startswith("$", part.start() - 1))
+
+
 def statements(script: str) -> str:
     """
     Args:
@@ -233,14 +302,39 @@ def known_names(script: str) -> set:
         script: A shell script without its comments.
 
     Returns:
-        Each variable it may set or read. Shellcheck calls a name unassigned
-        once, where it is read first, so one that a sourced script reads is
-        reported there.
+        Each variable it may set or asks for a value of, as `${name:?}` and
+        `[ -n "$name" ]` do; shellcheck calls neither unassigned. One it only
+        reads stays unknown, since the script may not be checked itself.
     """
     joined = CONTINUED.sub(" ", script)
-    listed = " ".join([*FILLING.findall(QUOTED.sub("", joined)), *ARITHMETIC.findall(joined)])
-    found = {name for names in (ASSIGNED, NAMING, READ_VARIABLE) for name in names.findall(joined)}
-    return found.union(VARIABLE.findall(listed))
+    plain, blank = unquoted(joined), VALUE.sub("=", QUOTED.sub('""', joined))
+    found = {name for names in (ASSIGNED, NAMING, CHECKED, TESTED) for name in names.findall(plain)}
+    found.update(ASSIGNED.findall("\n".join(RUNNING.findall(joined))))
+    found.update(start[1] for words in SETTING.findall(joined) for word in WORD.findall(words) if (start := STARTING.match(word)))
+    found.update(NAMING.findall(blank), LISTED.findall("\n".join(FILLING.findall(blank))))
+    return found.union(COUNTED.findall("\n".join(ARITHMETIC.findall(joined))))
+
+
+def unquoted(script: str) -> str:
+    """
+    Args:
+        script: A shell script.
+
+    Returns:
+        The script with the text of each quote left out but for what the
+        shell expands in it. A line stays as it stands where a quote may be
+        open at its start or its end.
+    """
+    kept, within = [], False
+    for line in script.split("\n"):
+        across = QUOTE.search(QUOTED_PART.sub("", line)) is not None
+        kept.append(line if within or across else QUOTED_PART.sub(expanded, line))
+        within ^= across
+    return "\n".join(kept)
+
+
+def expanded(part: re.Match) -> str:
+    return '""' + " ".join(EXPANDED.findall(part[0]) if part[0].startswith('"') else [])
 
 
 def quoted_text(item: dict, snapshot) -> str:

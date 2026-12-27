@@ -29,7 +29,7 @@ from quality.environment import (
 from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
-from quality.ignorefile import audit_lines, refuse_stale, stale_names
+from quality.ignorefile import audit_lines, planned_notes, refuse_stale, stale_names
 from quality.legal import answers, index, registry
 from quality.legal.checks import split_unchecked, unchecked_notes
 from quality.limit.board import BOARD
@@ -430,7 +430,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     checked = checked_entries(session.data, soft, {**disabled, **head.uncovered}, head.unjudged)
     refuse_stale([entry for entry in checked if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_known(without_changed_only(kept + unused), hits, session.data.bindings()))
-    notes = session.database_notes() + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
+    notes = session.database_notes() + planned_notes(head_entries, head.tracked) + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]

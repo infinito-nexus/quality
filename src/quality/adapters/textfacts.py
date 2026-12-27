@@ -16,6 +16,14 @@ SQUARED_LINES = 10**8
 NESTED = 1_000
 BRACKET = re.compile(rb"[()\[\]{}]")
 ACTS = "acts"
+CHANGED = "changed"
+COUNTED = "counted"
+ROOTED = "rooted"
+OWN = "own"
+CALLED = "called"
+STIRRING = "stirring"
+WORDY = frozenset({"name", "word", OWN, CALLED, STIRRING})
+UNNAMED = frozenset({""})
 WANTED = {"text": TEXT, "needle": PLAIN, "file": PLAIN}
 
 
@@ -48,7 +56,7 @@ def fact_of(kind: str, match: dict, row: int) -> Fact:
         The fact.
     """
     parts = {name: extent(node) for name, node in match["metaVariables"]["single"].items()} if "metaVariables" in match else {}
-    text = match["text"] if kind in ("name", "word") else ""
+    text = match["text"] if kind in WORDY else ""
     return Fact(parts["PART"] if "PART" in parts else extent(match), row, text, parts.get("NAME"), parts.get("VALUE"))
 
 
@@ -81,15 +89,18 @@ class Facts:
     Args:
         facts: What one file gave for each kind of fact: its candidate
             tests, all tests, bindings, names, words, lists, texts a check searches,
-            needles it searches for, files it reads, folders it enters, and
-            nodes that read a file, plant text into another one, or do what
-            no pattern knows.
+            needles it searches for, files it reads, folders it enters,
+            names from the root of the file system, nodes that read a
+            file, plant text into another one, change a name, or do what no
+            pattern knows, names imported from the project and names of
+            calls that look like a path operation.
         spelling: The Spelling of the file.
     """
 
     def __init__(self, facts: dict, spelling):
         self.spelling = spelling
-        self.spans = {kind: sorted(fact.span for fact in facts.get(kind, ())) for kind in ("read", "planted", "strange", "list", "path", *WANTED)}
+        self.spans = {kind: sorted(fact.span for fact in facts.get(kind, ())) for kind in ("read", "planted", "strange", "list", "path", CHANGED, COUNTED, ROOTED, *WANTED)}
+        self.spans["strange"] = sorted(self.spans["strange"] + own_calls(facts, CALLED))
         around = outermost(sorted(self.spans["file"] + self.spans["needle"]))
         self.spans["planted"] = [found for found in self.spans["planted"] if not surrounded(around, found[0])]
         self.words = sorted((*fact.span, fact.text.strip("'")) for fact in facts.get("word", ()))
@@ -97,6 +108,7 @@ class Facts:
         self.tests = outermost(sorted(fact.span for fact in facts.get("test", ())))
         self.values = self.bound(facts.get("bound", ()))
         self.texts = {}
+        self.lists = set()
         self.kinds = self.resolved()
 
     def bound(self, bindings) -> dict:
@@ -106,15 +118,21 @@ class Facts:
 
         Returns:
             Test and name of each binding to its values, none for one that
-            stands with very many others.
+            stands with very many others. A name a test only counts up is
+            the one outside the tests.
         """
         found = {}
-        for binding in bindings:
+        for binding in sorted(bindings, key=self.counts):
             names = self.within(*binding.name)
             values = [binding.value] if len(names) * len(self.within(*binding.value)) <= MANY else []
             for start, _end, name in names:
-                found.setdefault((self.test_of(start), name), []).extend(values)
+                key = (self.test_of(start), name)
+                found.setdefault((None, name) if self.counts(binding) and key not in found else key, []).extend(values)
         return found
+
+    def counts(self, binding: Fact) -> bool:
+        start, end = binding.value
+        return start <= binding.name[0] and binding.name[1] <= end and binding.name != binding.value and not touches(self.spans["strange"], start, end)
 
     def within(self, start: int, end: int) -> list:
         return among(self.names, start, end)
@@ -154,14 +172,33 @@ class Facts:
 
         Returns:
             The texts it may spell, none for one that starts at the root of
-            the file system.
+            the file system or changes a name.
         """
+        if touches(self.spans[ROOTED], start, end) or self.changes(start, end, self.used(start, end)):
+            return frozenset()
         meant = [(first, last, self.meant(self.test_of(start), name)) for first, last, name in self.within(start, end)]
         names = [(first, last, self.texts[key]) for first, last, key in meant if key in self.texts]
         words = [(first, last, {word}) for first, last, word in among(self.words, start, end)]
         if any(self.spelling.rooted(start, first, word) for first, _last, word in among(self.words, start, end)[:1]):
             return frozenset()
         return self.spelling.joined(sorted(names + words, key=itemgetter(0)), among(self.spans["list"], start, end))
+
+    def changes(self, start: int, end: int, used: set) -> bool:
+        """
+        Args:
+            start: Start of an expression.
+            end: Its end.
+            used: The bindings its names mean.
+
+        Returns:
+            True where it cuts, counts up or rewrites a name; a part of a
+            list still holds names of the list unless one of them is counted.
+        """
+        counted = touches(self.spans[COUNTED], start, end)
+        return counted or (touches(self.spans[CHANGED], start, end) and not self.lists_names(start, end, used))
+
+    def lists_names(self, start: int, end: int, used: set) -> bool:
+        return touches(self.spans["list"], start, end) or not used.isdisjoint(self.lists)
 
     def holds_files(self, start: int, end: int) -> bool:
         return all(self.spelling.held(self.spelled(*path)) for path in among(self.spans["file"], start, end))
@@ -185,9 +222,21 @@ class Facts:
                 values = list(zip(self.values[key], uses[key])) if key in uses else []
                 found = {self.renewed(key, value, used, kinds) for value, used in values} - {None}
                 kinds[key] = found.pop() if len(found) == 1 else FOREIGN
+                self.lists |= self.listed(key, values)
                 self.texts[key] = self.texts_of(key, values)
             sorter.done(*ready)
         return kinds
+
+    def listed(self, key: tuple, values: list) -> set:
+        """
+        Args:
+            key: A binding.
+            values: Its values, as in texts_of().
+
+        Returns:
+            The binding where one of them holds a list, else nothing.
+        """
+        return {key for value, used in values if self.lists_names(*value, used)}
 
     def texts_of(self, key: tuple, values: list) -> frozenset:
         """
@@ -198,9 +247,10 @@ class Facts:
 
         Returns:
             The texts its values may spell, without those that reshape what
-            it held before.
+            it held before. No name stays where one of these changes it.
         """
-        return frozenset().union(*[self.spelled(*value) for value, used in values if key not in used])
+        texts = frozenset().union(*[self.spelled(*value) for value, used in values if key not in used])
+        return texts & UNNAMED if any(key in used and self.changes(*value, used) for value, used in values) else texts
 
     def renewed(self, key: tuple, value: tuple, used: set, kinds: dict) -> str | None:
         """
@@ -285,6 +335,20 @@ def among(nodes: list, start: int, end: int) -> list:
     return nodes[bisect_left(nodes, (start,)) : bisect_left(nodes, (end,))]
 
 
+def own_calls(facts: dict, kind: str) -> list:
+    """
+    Args:
+        facts: As Facts takes them.
+        kind: CALLED for all calls named like a path operation, STIRRING for
+            those that run before the tests.
+
+    Returns:
+        Start and end of each that calls a function of the project.
+    """
+    own = {fact.text for fact in facts.get(OWN, ())}
+    return [fact.span for fact in facts.get(kind, ()) if fact.text in own]
+
+
 def proven(facts: dict, spelling) -> list:
     """
     Args:
@@ -293,9 +357,11 @@ def proven(facts: dict, spelling) -> list:
 
     Returns:
         The candidate tests that only check the text of a file they name
-        and the repository holds, none where the file runs or builds something before its tests.
+        and the repository holds, without a call no pattern knows; none
+        where the file runs or builds something before its tests.
     """
-    if facts.get(ACTS):
+    if facts.get(ACTS) or own_calls(facts, STIRRING):
         return []
     traced = Facts(facts, spelling)
-    return [fact for fact in facts.get(CANDIDATE, ()) if traced.proves_text(*fact.span)]
+    known = [fact for fact in facts.get(CANDIDATE, ()) if not touches(traced.spans["strange"], *fact.span)]
+    return [fact for fact in known if traced.proves_text(*fact.span)]

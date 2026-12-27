@@ -1,8 +1,10 @@
 import importlib.util
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -32,6 +34,13 @@ def docs(scope, monkeypatch):
 def rundir(scope, monkeypatch):
     monkeypatch.setitem(sys.modules, "scope", scope)
     return loaded("audit_rundir", SCRIPTS / "rundir.py")
+
+
+@pytest.fixture
+def audit_script(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    with mock.patch.dict(sys.modules):
+        yield loaded("audit_script", SCRIPTS / "audit.py")
 
 
 @pytest.mark.parametrize(
@@ -160,6 +169,72 @@ def test_an_interrupted_write_leaves_the_earlier_file_whole(scope, tmp_path, mon
     assert (folder / "plan.json").read_text(encoding="utf-8") == "earlier"
     scope.put(folder, "plan.json", "newer")
     assert {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()} == {"plan.json": "newer"}
+
+
+def written(folder: Path) -> dict:
+    return {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+
+
+@pytest.fixture
+def overlapping(scope, tmp_path, monkeypatch):
+    """
+    Returns:
+        A function that writes plan.json and lets another run of the same
+        --out do its whole write just before this one puts its file in place.
+    """
+    folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    real = os.fsync
+
+    def run(other, text: str) -> dict:
+        def between(handle: int) -> None:
+            monkeypatch.setattr(os, "fsync", real)
+            other(folder)
+            real(handle)
+
+        monkeypatch.setattr(os, "fsync", between)
+        scope.put(folder, "plan.json", text)
+        return written(folder)
+
+    return run
+
+
+def test_two_runs_writing_one_file_at_once_each_finish(scope, overlapping):
+    assert overlapping(lambda folder: scope.put(folder, "plan.json", "second"), "first") == {"plan.json": "first"}
+
+
+def test_an_interrupted_run_takes_nothing_from_another_run(scope, overlapping, monkeypatch):
+    def interrupted(folder: Path) -> None:
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "fsync", stopped)
+            with pytest.raises(KeyboardInterrupt):
+                scope.put(folder, "plan.json", "interrupted")
+
+    assert overlapping(interrupted, "whole") == {"plan.json": "whole"}
+
+
+def test_an_interrupted_attestation_leaves_the_earlier_one_whole(audit_script, tmp_path, monkeypatch):
+    folder = audit_script.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    earlier = {"tree": PLAN["tree"], "verdict": "pass"}
+    audit_script.written(folder, earlier)
+    real = os.fdopen
+
+    def cut_off(*args, **options):
+        stream = real(*args, **options)
+        write = stream.write
+
+        def half(text: str) -> None:
+            write(text[: len(text) // 2])
+            stream.flush()
+            raise KeyboardInterrupt
+
+        stream.write = half
+        return stream
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fdopen", cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            audit_script.written(folder, earlier | {"verdict": "partial"})
+    assert {name: json.loads(body) for name, body in written(folder).items()} == {f"attestation-{PLAN['tree']}.json": earlier}
 
 
 def test_an_out_path_through_a_symbolic_link_is_refused(scope, tmp_path):

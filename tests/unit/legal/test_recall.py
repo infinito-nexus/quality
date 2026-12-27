@@ -211,6 +211,24 @@ def test_a_run_quality_refuses_leaves_no_answer(machine, behaviour, message):
     assert machine.check("second", FILES) == (FOUND, STAGED)
 
 
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [("BROKEN", "could not scan a file"), ("UNLISTED", "does not document"), ("UNTIMED", "does not document"), ("UNREFERENCED", "does not document")],
+    ids=["error-that-is-no-timeout", "file-left-out", "file-without-its-times", "match-without-its-rule"],
+)
+def test_a_report_the_adapter_refuses_leaves_no_answer(machine, line, message):
+    with pytest.raises(QualityError, match=message):
+        machine.check("first", {**FILES, "z.py": f"{line}\n"})
+    assert list(machine.store.iterdir()) == []
+    assert machine.check("second", FILES) == (FOUND, STAGED)
+
+
+def test_the_answer_of_a_file_with_an_spdx_identifier_is_kept(machine):
+    files = {**FILES, "e.py": "SPDX\n"}
+    first = machine.check("first", files)
+    assert machine.check("second", files) == (first[0], [])
+
+
 def test_each_run_cuts_the_store_back_to_its_bound(machine):
     machine.check("first", FILES)
     [youngest, *_] = [size for _, size, _ in answers.by_age(machine.store)]
@@ -218,6 +236,19 @@ def test_each_run_cuts_the_store_back_to_its_bound(machine):
     machine.settings = {"store_mib": youngest / MIB}
     machine.check("second", {"new.py": "GPL\n\n"})
     assert len(list(machine.store.iterdir())) == 1
+
+
+@pytest.mark.parametrize(
+    ("now", "scanned"),
+    [(MID_YEAR, []), (datetime(2026, 12, 31, tzinfo=timezone.utc), STAGED)],
+    ids=["all-answers-from-the-store", "turn-of-the-year"],
+)
+def test_a_check_that_keeps_no_new_answer_cuts_the_store_back_too(machine, monkeypatch, now, scanned):
+    machine.check("first", FILES)
+    monkeypatch.setattr(recall, "utc_now", lambda: now)
+    machine.settings = {"store_mib": 0}
+    assert machine.check("second", FILES) == (FOUND, scanned)
+    assert list(machine.store.iterdir()) == []
 
 
 def test_a_damaged_entry_is_scanned_again_and_replaced(machine):

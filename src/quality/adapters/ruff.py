@@ -42,6 +42,8 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         "json",
         "--target-version",
         require(settings, "target_version", "tools.yml ruff"),
+        "--line-length",
+        str(require(settings, "line_length", "tools.yml ruff")),
         "--select",
         ",".join(codes),
         "--",

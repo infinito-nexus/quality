@@ -380,16 +380,26 @@ def licence_scan(target, tmp_path):
 
 @pytest.fixture
 def steady_year():
-    if recall.year() is None:
-        lacking(STEADY_YEAR, "it turns within a day")
+    """
+    Returns:
+        A function that hands back what a test is about to judge of the store,
+        once the date still lets the store keep and use answers. The test is
+        skipped when it does not, at its start or at such a later look.
+    """
+
+    def judged(seen):
+        if recall.year() is None:
+            lacking(STEADY_YEAR, "it turns within a day")
+        return seen
+
+    return judged(judged)
 
 
 def kept(home: Path) -> list:
     return sorted(path.name for path in home.glob("quality/scancode/*"))
 
 
-@pytest.mark.usefixtures("steady_year")
-def test_the_licence_scan_finds_the_same_with_and_without_its_store(target, tmp_path, licence_scan):
+def test_the_licence_scan_finds_the_same_with_and_without_its_store(target, tmp_path, licence_scan, steady_year):
     target.write("LICENSE", OWNED_MIT)
     target.write("a.py", GPL_HEADER + "y = 1\n")
     target.write("b.py", MIT_HEADER.format(holder="Foreign Author") + "y = 1\n")
@@ -400,13 +410,13 @@ def test_the_licence_scan_finds_the_same_with_and_without_its_store(target, tmp_
     assert kept(tmp_path / "bare") == []
     first = licence_scan(tmp_path / "cache", path_value=None)
     entries = kept(tmp_path / "cache")
-    assert len(entries) == 4
-    assert [first, licence_scan(tmp_path / "cache", path_value=None)] == [bare, bare]
+    assert len(steady_year(entries)) == 4
+    assert steady_year([first, licence_scan(tmp_path / "cache", path_value=None)]) == [bare, bare]
     target.write("own.py", GPL_HEADER + "y = 2\n")
     target.stage()
     changed = licence_scan(tmp_path / "cache", path_value=None)
     assert changed == licence_scan(tmp_path / "bare", "--no-scan-store", path_value=None) != bare
-    assert len(set(kept(tmp_path / "cache")) - set(entries)) == 1
+    assert len(steady_year(set(kept(tmp_path / "cache")) - set(entries))) == 1
 
 
 def stubbed(target, root: Path) -> None:
@@ -446,27 +456,25 @@ def stub_scan(target, tmp_path, licence_scan):
     return scan
 
 
-@pytest.mark.usefixtures("steady_year")
-def test_a_repository_cannot_bring_a_store_of_its_own(target, tmp_path, stub_scan):
-    assert stub_scan(tmp_path / "cache") == ([ORIGIN], 1)
+def test_a_repository_cannot_bring_a_store_of_its_own(target, tmp_path, stub_scan, steady_year):
+    assert steady_year(stub_scan(tmp_path / "cache")) == ([ORIGIN], 1)
     for entry in (tmp_path / "cache" / "quality" / "scancode").iterdir():
         body = entry.read_text(encoding="utf-8").partition("\n")[2].replace("GPL-3.0-or-later", "MIT")
         entry.write_text(f"{answers.sealed(entry.name, body)}\n{body}", encoding="utf-8")
-    assert stub_scan(tmp_path / "cache") == ([], 1)
+    assert steady_year(stub_scan(tmp_path / "cache")) == ([], 1)
     for name in ("brought", ".cache", ".quality"):
         shutil.copytree(tmp_path / "cache", target.path / name)
     target.write(".quality/scancode.yml", "scan_store: brought\n")
     target.commit()
-    assert stub_scan(target.path / "brought") == ([ORIGIN], 2)
-    assert stub_scan(tmp_path / "fresh") == ([ORIGIN], 3)
+    assert steady_year(stub_scan(target.path / "brought")) == ([ORIGIN], 2)
+    assert steady_year(stub_scan(tmp_path / "fresh")) == ([ORIGIN], 3)
 
 
-@pytest.mark.usefixtures("steady_year")
-def test_the_switch_goes_without_the_store(tmp_path, stub_scan):
-    assert stub_scan(tmp_path / "cache", "--no-scan-store") == ([ORIGIN], 1)
+def test_the_switch_goes_without_the_store(tmp_path, stub_scan, steady_year):
+    assert steady_year(stub_scan(tmp_path / "cache", "--no-scan-store")) == ([ORIGIN], 1)
     assert kept(tmp_path / "cache") == []
-    assert stub_scan(tmp_path / "cache") == ([ORIGIN], 2)
-    assert stub_scan(tmp_path / "cache", "--no-scan-store") == ([ORIGIN], 3)
+    assert steady_year(stub_scan(tmp_path / "cache")) == ([ORIGIN], 2)
+    assert steady_year(stub_scan(tmp_path / "cache", "--no-scan-store")) == ([ORIGIN], 3)
 
 
 def test_a_cache_folder_that_cannot_be_made_leaves_the_check_as_it_was(tmp_path, stub_scan):

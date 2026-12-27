@@ -3,6 +3,7 @@ ruff:
   memory_mib: [50, 5]
   exit_codes: [0, 1]
   target_version: py314
+  line_length: 320
   loads:
     - pyproject.toml
     - ruff.toml

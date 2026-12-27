@@ -7,8 +7,28 @@ SHELL = "#!/bin/bash\n"
 WEB_TEST = "test('nothing left', () => { expect(fs.readFileSync(FILE, 'utf8')).not.toContain('debug'); });\n"
 WEB_LOOP = "test('nothing left', () => { for (const file of FILES) { expect(fs.readFileSync(file, 'utf8')).not.toContain('debug'); } });\n"
 SHELL_TEST = 'test_nothing_left() { ! grep -q debug "$FILE" || fail left; }\n'
-HELD = ("role.yml", "roles/role.yml", "a.yml", "b.yml", "dist/app.js", "out.txt", "out.log", "out.yml", ".env")
+HELD = ("role.yml", "role1.yml", "roles/role.yml", "a.yml", "b.yml", "dist/app.js", "out.txt", "out.log", "out.yml", ".env")
+OWN = "import fs from 'fs';\nimport { normalize } from '../src/role';\nimport role from '../src/role';\nconst FILE = 'role.yml';\n"
+REQUIRED = WEB + "const { normalize } = require('../src/role');\nconst role = require('../src/role');\nconst FILE = 'role.yml';\n"
 NAMED = {
+    "fixture_of_another_name.test.js": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", "({ page })", 1),
+    "fixture_from_the_key_of_that_name.test.js": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", "({ FILE: page })", 1),
+    "fixture_that_starts_as_the_constant.test.js": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", "({ page = FILE })", 1),
+    "path_operations_by_name.test.js": "import fs from 'fs';\nimport { join, normalize } from 'node:path';\nconst FILE = normalize(join(__dirname, 'role.yml'));\n" + WEB_TEST,
+    "path_operations_of_a_renamed_module.test.js": "import fs from 'fs';\nimport * as at from 'path';\nconst FILE = at.resolve('role.yml');\n" + WEB_TEST,
+    "own_list_in_the_message.test.js": "import fs from 'fs';\nimport { NAMES } from '../src/role';\nconst FILE = 'role.yml';\n" + WEB_TEST.replace("'utf8')", "'utf8'), NAMES.join(', ')"),
+    "slashes_turned.test.js": WEB + "const FILE = path.join(__dirname, 'role.yml').replace(/\\\\/g, '/');\n" + WEB_TEST,
+    "slashes_turned_later.test.js": WEB + "let FILE = 'role.yml';\nFILE = FILE.replaceAll('\\\\', '/');\n" + WEB_TEST,
+    "folder_with_either_slash_turned.test.js": WEB + "const HERE = __dirname.split(/[\\\\/]/).join('/');\nconst FILE = path.join(HERE, 'role.yml').replace(/[/\\\\]+/g, '/');\n" + WEB_TEST,
+    "folder_with_its_slashes_turned.test.js": WEB + "const HERE = __dirname.split(path.sep).join('/');\nconst FILE = path.join(HERE, 'role.yml');\n" + WEB_TEST,
+    "path_spread_from_its_parts.test.js": WEB + "const FILE = path.join(__dirname, '..', ...'roles/role.yml'.split('/'));\n" + WEB_TEST,
+    "counter_in_an_object.test.js": WEB + "const seen = { n: 0 };\nconst FILE = 'role.yml';\nbeforeEach(() => { seen.n++; });\n" + WEB_TEST.replace("{ expect", "{ seen[FILE]++; expect"),
+    "own_function_renamed_beside_a_path_operation.test.js": "import fs from 'fs';\nimport { resolve } from 'path';\nimport { resolve as role } from '../src/role';\nconst FILE = resolve(__dirname, 'role.yml');\n"
+    + WEB_TEST,
+    "item_picked_by_a_counter_in_an_object.test.js": WEB + "const at = { n: 0 };\nconst FILES = ['a.yml', 'b.yml'];\n" + WEB_TEST.replace("{ expect", "{ const file = FILES[at.n++]; expect").replace("FILE,", "file,"),
+    "item_picked_by_a_counter.test.js": WEB + "let at = 0;\nconst FILES = ['a.yml', 'b.yml'];\n" + WEB_TEST.replace("FILE,", "FILES[at++],"),
+    "path_operation_of_a_package.test.js": WEB + "import upath from 'upath';\nconst FILE = 'role.yml';\n" + WEB_TEST.replace("'utf8')", "'utf8'), upath.basename(FILE)"),
+    "slash_behind_a_folder.test.js": WEB + "const FILE = path.resolve(__dirname, '..', 'roles' + '/role.yml');\n" + WEB_TEST,
     "constant.test.js": WEB + "const FILE = path.join(__dirname, 'role.yml');\n" + WEB_TEST,
     "constant_of_a_suite.test.js": WEB + "describe('role', () => {\nconst FILE = 'role.yml';\n" + WEB_TEST + "});\n",
     "loop_around_the_test.test.js": WEB + "for (const FILE of ['a.yml', 'b.yml']) {\n" + WEB_TEST + "}\n",
@@ -51,6 +71,20 @@ REPORTED_BEFORE = {
     "without_comments_test.sh": SHELL + "test_role() { ! grep -vE '^#' role.yml | grep -q debug; }\n",
 }
 CLEAN = {
+    "path_of_a_fixture_named_like_a_constant.test.js": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", "({ FILE })", 1),
+    "path_of_a_renamed_fixture.test.js": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", "({ page: FILE })", 1),
+    "path_of_a_bare_fixture.test.js": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", "FILE", 1),
+    "own_function_named_like_a_path_operation.test.js": OWN + WEB_TEST.replace("{ expect", "{ normalize(FILE); expect"),
+    "own_method_named_like_a_path_operation.test.js": OWN + WEB_TEST.replace("{ expect", "{ role.normalize(FILE); expect"),
+    "own_function_so_named_before_the_tests.test.js": OWN + "normalize(FILE);\n" + WEB_TEST,
+    "number_in_a_name_counted_in_a_test.test.js": WEB + "let at = '1';\ntest('counted', () => { at++; });\n" + WEB_TEST.replace("FILE,", "`role${at}.yml`,"),
+    "parts_joined_by_another_sign.test.js": WEB + "const FILE = 'role.yml'.split('/').join('-');\n" + WEB_TEST,
+    "first_part_of_a_path.test.js": WEB + "const FILE = 'role.yml/a'.split('/')[0];\n" + WEB_TEST,
+    "root_joined_to_a_name.test.js": WEB + "const NAME = 'role.yml';\nconst FILE = path.resolve(__dirname, '/' + NAME);\n" + WEB_TEST,
+    "root_joined_by_a_call.test.js": WEB + "const FILE = path.resolve(__dirname, path.join('/', 'role.yml'));\n" + WEB_TEST,
+    "own_function_so_named_in_a_hook.test.js": OWN + "beforeAll(() => { normalize(FILE); });\n" + WEB_TEST,
+    "required_function_named_like_a_path_operation.test.js": REQUIRED + WEB_TEST.replace("{ expect", "{ normalize(FILE); expect"),
+    "required_method_named_like_a_path_operation.test.js": REQUIRED + WEB_TEST.replace("{ expect", "{ role.normalize(FILE); expect"),
     "imported_path.test.js": "import fs from 'fs';\nimport { FILE } from './setup.js';\n" + WEB_TEST,
     "path_of_a_module.test.js": WEB + "const { FILE } = require('./setup');\n" + WEB_TEST,
     "built_path.test.js": WEB + "const FILE = build();\n" + WEB_TEST,
@@ -130,3 +164,8 @@ def test_what_the_rule_reported_before_stays_a_finding(target, suffix):
 def test_what_surrounds_a_test_decides_whether_it_reads_a_named_file(target, suffix):
     tests = {f"tests/{name.replace('.js', f'.{suffix}')}": text for name, text in {**NAMED, **CLEAN}.items()}
     assert [path for path, _line in text_presence_in(target, tests, HELD)] == sorted(f"tests/{name.replace('.js', f'.{suffix}')}" for name in NAMED)
+
+
+def test_the_type_of_a_parameter_names_no_fixture(target):
+    typed = {f"tests/{name}.test.ts": WEB + "const FILE = 'role.yml';\n" + WEB_TEST.replace("()", f"({name}: typeof FILE)", 1) for name in ("page", "FILE")}
+    assert [path for path, _line in text_presence_in(target, typed, HELD)] == ["tests/page.test.ts"]

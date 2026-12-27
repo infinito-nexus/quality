@@ -76,8 +76,13 @@ def printed(folder, language: str, source: str) -> int:
     ("language", "start", "part", "end"),
     [
         ("javascript", "const held = part", ".step()\n", ";\n"),
+        ("javascript", "const held = part", ".slice(1)\n", ";\n"),
         ("javascript", "const held = ", "new Part(\n", ")"),
         ("javascript", "const held = part", "\n()", ";\n"),
+        ("javascript", "const held = ", "path.resolve('/a',\n", ")"),
+        ("javascript", "test('kept', ({ page", ",\npage", " }) => {});\n"),
+        ("javascript", "import { normalize } from './role';\nconst held = ", "normalize(\n", ")"),
+        ("javascript", "const held = part", ".split('/')\n.join('/')\n", ";\n"),
         ("bash", "read", " \\\n  name", "\n"),
     ],
 )

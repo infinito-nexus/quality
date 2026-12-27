@@ -2,6 +2,7 @@ import ast
 import sys
 from dataclasses import dataclass, replace
 from functools import lru_cache, partial
+from itertools import count
 
 from quality.adapters.pycalls import BLANK, CUT, Summary, Work
 from quality.adapters.pychecks import Analyzer, returned
@@ -29,7 +30,7 @@ from quality.adapters.pylabels import (
     texts,
 )
 from quality.adapters.pymodules import Index, Module
-from quality.adapters.pyrings import Rings
+from quality.adapters.pyrings import Rings, Trail
 from quality.adapters.pytaint import Names
 
 DEPTH = 5
@@ -185,6 +186,13 @@ class Program(Rings):
     """
     Args:
         index: Parsed Python modules of the snapshot.
+
+    Attributes:
+        passed: The trails of the functions called since the innermost
+            function began.
+        first: Summary key to the number of the first trail made for it.
+        passing: Summary key of an open function to each trail asked whether
+            it passes that one, with the answer.
     """
 
     def __init__(self, index: Index):
@@ -196,6 +204,10 @@ class Program(Rings):
         self.work = Work()
         self.envs = {}
         self.attributes = {}
+        self.passed = set()
+        self.first = {}
+        self.passing = {}
+        self.numbers = count()
 
     def module_env(self, module: Module) -> dict:
         return self.once(self.envs, module.path, partial(self.assigned, module))
@@ -412,7 +424,7 @@ class Program(Rings):
         if found.cut or found.open:
             self.cuts.read(reader)
         if self.opened:
-            self.seen |= found.through
+            self.passed |= found.through
         return found
 
     def known(self, key: tuple, depth: int) -> Summary | None:
@@ -431,20 +443,25 @@ class Program(Rings):
         return found if found is not None and self.counts(found) else None
 
     def counts(self, found: Summary) -> bool:
-        return self.opened & found.through <= found.open
+        ringed = self.first.keys() & self.opened - found.open
+        return not any(trail.passes(key, self.first[key], self.passing.setdefault(key, {})) for key in ringed for trail in found.through)
 
     def settled(self, scope: Scope, function, reader: tuple) -> Summary:
         key = reader[0]
         self.work.spend(scope.module.path, function, self.work.reach(function))
-        around, self.seen = self.seen, {key}
+        around, self.seen = self.seen, set()
+        passed, self.passed = self.passed, set()
         self.opened.add(key)
         self.cuts.changed(key, None)
         self.cuts.begin(reader)
         summary = self.analysed(scope, function, dict(key[-1]))
         self.opened.discard(key)
+        self.passing.pop(key, None)
         early = self.seen & self.unfinished.keys()
-        summary = replace(summary, open=summary.open - {key} | early, through=frozenset(self.seen - early))
-        self.seen = around | early
+        trail = Trail(key, next(self.numbers), frozenset(self.passed))
+        self.first.setdefault(key, trail.number)
+        summary = replace(summary, open=summary.open - {key} | early, through=frozenset({trail}))
+        self.seen, self.passed = around | early, passed
         if summary.cut or summary.open:
             self.cuts.end(summary, (BLANK, key))
         else:

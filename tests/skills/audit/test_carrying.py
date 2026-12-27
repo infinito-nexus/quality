@@ -426,7 +426,7 @@ def test_a_damaged_file_an_attestation_names_is_a_usage_error(target, part, text
     stored.write_text(json.dumps(document | {"sha256": digests}), encoding="utf-8")
     refused = target.prepare("--carry", old)
     assert refused.returncode == 2
-    assert "is no attestation to carry from" in refused.stderr
+    assert f"the audit of {old} is no attestation to carry from" in refused.stderr
 
 
 @needs_node

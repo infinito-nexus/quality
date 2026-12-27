@@ -12,7 +12,8 @@ from quality.repo import IGNORE_FILE, NOCHECK_FILE
 from quality.ruledata import RuleData
 from quality.suppress import nocheck_names, rule_matches
 
-ALLOWED_KEYS = {"rule", "paths", "reason"}
+PLANNED = "planned"
+ALLOWED_KEYS = {"rule", "paths", "reason", PLANNED}
 GLOB_CHARACTERS = re.compile(r"[*?\[\\]")
 FOLDER_DIRECTIVE = re.compile(r"#\s*nocheck:\s*(?P<rule>[A-Za-z0-9_.\-]+)(?:\s+--\s+(?P<reason>\S.*))?")
 
@@ -32,6 +33,7 @@ class IgnoreEntry:
     reason: str
     spec: object
     source: str
+    planned: bool
 
     def covers(self, rule_id: str, path: str) -> bool:
         if not rule_matches(rule_id, self.rule):
@@ -90,11 +92,40 @@ def check_hard(rule: str, paths: tuple, position: int, data: RuleData) -> None:
             )
 
 
+def literal_file(pattern: str) -> bool:
+    return bool(pattern) and not pattern.startswith("!") and not pattern.endswith("/") and GLOB_CHARACTERS.search(pattern) is None
+
+
+def planned_in(raw: dict, paths: tuple, position: int, data: RuleData) -> bool:
+    """
+    Args:
+        raw: One entry of the file.
+        paths: Its paths.
+        position: Its place in the file.
+        data: Rule data naming the rules whose entries the base side holds.
+
+    Returns:
+        Whether it stands there before its files do.
+
+    Raises:
+        QualityError: It says so without need or without naming the files.
+    """
+    if PLANNED not in raw:
+        return False
+    if raw[PLANNED] is not True:
+        raise QualityError(f"{IGNORE_FILE}: entry {position} {PLANNED} must be true or absent")
+    if not any(member.waived_from_base() for member in data.members(raw["rule"])):
+        raise QualityError(f"{IGNORE_FILE}: entry {position} is {PLANNED}, but the change that adds the file can bring the entry for its rule")
+    if not paths or not all(map(literal_file, paths)):
+        raise QualityError(f"{IGNORE_FILE}: entry {position} is {PLANNED} and needs a list of literal file paths")
+    return True
+
+
 def check_literal(rule: str, paths: tuple, position: int, data: RuleData) -> None:
     if not any(member.id == rule and member.file_gap() for member in data.rules):
         return
     for pattern in paths or ("",):  # nocheck: clean.default-value -- an entry without paths is rejected like an empty path
-        if not pattern or pattern.startswith("!") or pattern.endswith("/") or GLOB_CHARACTERS.search(pattern):
+        if not literal_file(pattern):
             raise QualityError(
                 f"{IGNORE_FILE}: entry {position} names {rule}, which only a list of literal file paths waives, "
                 f"and rejects {pattern!r}"
@@ -112,7 +143,7 @@ def parse_entry(raw: object, position: int, data: RuleData) -> IgnoreEntry:
     reason = text_field(raw, "reason", position)
     check_hard(rule, paths, position, data)
     check_literal(rule, paths, position, data)
-    return IgnoreEntry(rule, paths, reason, glob_spec(list(paths)) if paths else None, IGNORE_FILE)
+    return IgnoreEntry(rule, paths, reason, glob_spec(list(paths)) if paths else None, IGNORE_FILE, planned_in(raw, paths, position, data))
 
 
 def parse(content: bytes | None, data: RuleData) -> list:
@@ -247,8 +278,8 @@ def folder_entry(rule: str, reason: str | None, where: str, folder: str, data: R
     if all(member.waived_from_base() for member in data.members(rule)):
         raise QualityError(f"{where}: {rule} names a hard or changed_only rule, which only {IGNORE_FILE} waives")
     if not folder:
-        return IgnoreEntry(rule, (), reason, None, where)
-    return IgnoreEntry(rule, (f"/{folder}/",), reason, FolderSpec(f"{folder}/"), where)
+        return IgnoreEntry(rule, (), reason, None, where, False)
+    return IgnoreEntry(rule, (f"/{folder}/",), reason, FolderSpec(f"{folder}/"), where, False)
 
 
 def split_ignored(hits: list, soft_entries: list, hard_entries: list) -> tuple:
@@ -336,7 +367,27 @@ class Waivers:
         return found
 
 
-def refuse_stale(stale: list) -> None:
+def planned_notes(entries: list, paths: frozenset) -> list:
+    """
+    Args:
+        entries: The checked side's `.qualityignore.yml` entries.
+        paths: Every file of that side.
+
+    Returns:
+        One note per entry that waits for its files.
+
+    Raises:
+        QualityError: A file of such an entry is there.
+    """
+    planned = [entry for entry in entries if entry.planned]
+    arrived = [entry for entry in planned if not paths.isdisjoint(entry.literal_paths())]
+    if arrived:
+        raise QualityError("; ".join(f"{entry.source} entry is {PLANNED}, but its file is there, so remove {PLANNED}: {describe(entry)}" for entry in arrived))
+    return [f"{PLANNED} {entry.source} entry, its file is not there yet: {describe(entry)}" for entry in planned]
+
+
+def refuse_stale(entries: list) -> None:
+    stale = [entry for entry in entries if not entry.planned]
     if stale:
         raise QualityError("; ".join(f"stale {entry.source} entry: {describe(entry)}" for entry in stale))
 

@@ -22,11 +22,21 @@ documents:
       argument:
         any: [{kind: word}, {kind: string}, {kind: raw_string}, {kind: ansi_c_string}, {kind: concatenation}, {kind: number}, {kind: simple_expansion}, {kind: expansion}, {kind: command_substitution}, {kind: arithmetic_expansion}, {kind: process_substitution}, {kind: array}, {kind: regex}, {kind: extglob_pattern}]
         not: {inside: {kind: command_name}}
+      option:
+        matches: argument
+        any:
+          - regex: '^(?:-|["'']-(?:[A-Zabcg-z]*e|-(?:["'']|regexp\b)))'
+          - regex: '^["'']-(?:[A-Za-z]{1,3}["'']|-(?:file|include|invert-match|recursive|dereference-recursive|directories|files-without-match)\b)'
+            precedes: {matches: argument, precedes: {matches: argument}}
+        not: {follows: {matches: argument, regex: '^["'']?-(?:[A-Za-z]*e|-(?:regexp)?)["'']?$'}}
+      attached:
+        matches: option
+        regex: '^(?:-(?:-regexp=|[A-Za-z]*e.)|["'']-(?:-regexp=|[A-Za-z]*e[^"'']))'
       operand:
-        all: [{matches: argument}, {not: {regex: '^-'}}]
+        all: [{matches: argument}, {not: {matches: option}}]
       later-operand:
         matches: operand
-        follows: {stopBy: end, matches: operand}
+        follows: {stopBy: end, any: [{matches: operand}, {matches: attached}]}
       searched:
         matches: operand
         inside: {matches: grep}
@@ -95,7 +105,7 @@ documents:
           - {has: {kind: binary_expression, any: [{has: {field: operator, regex: '^=~$'}}, {all: [{has: {field: operator, regex: '^==?$'}}, {has: {field: right, regex: '\*'}}]}]}, not: {regex: '^\[\[?\s*!'}}
       listing:
         matches: grep
-        has: {regex: '^-(?:[A-Za-z]*L|-files-without-match$)'}
+        has: {matches: option, regex: '^["'']?-(?:[A-Zabcdf-z]*L|-files-without-match["'']?$)'}
       rejected:
         any:
           - inside: {stopBy: &joined {not: {any: [{kind: list}, {kind: pipeline}, {kind: negated_command}, {kind: redirected_statement}]}}, field: condition, kind: if_statement, has: {matches: failing}}
@@ -123,7 +133,7 @@ documents:
                 - {matches: searched}
                 - {inside: {matches: searched}}
                 - {inside: {stopBy: end, kind: test_command}, not: {inside: {stopBy: {kind: test_command}, kind: command}}}
-          - {matches: grep, has: {regex: '^-(?:[A-Za-z]*[rRfvd]|-(?:dereference-recursive|recursive|directories|file|include|invert-match)\b)'}}
+          - {matches: grep, has: {matches: option, regex: '^["'']?-(?:[A-Zabcdf-z]*[rRfvd]|-(?:dereference-recursive|recursive|directories|file|include|invert-match)\b)'}}
       running-command:
         kind: command
         all:
@@ -205,6 +215,7 @@ documents:
     rule:
       any:
         - {matches: searched}
+        - {matches: attached, inside: {matches: grep}}
         - {matches: argument, follows: {stopBy: end, regex: '^(?:=~|==?|!=)$'}, inside: {matches: pattern-test}}
         - {matches: argument, not: {precedes: {matches: argument}}, inside: {matches: assert-call}}
   - <<: *fact
