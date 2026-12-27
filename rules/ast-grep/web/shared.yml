@@ -1,0 +1,280 @@
+documents:
+  - &judged
+    id: test.text-presence/fact/candidate
+    languages: [javascript, typescript, tsx]
+    severity: warning
+    message: test only checks that a file contains or lacks text; parse, render or run it and assert on the result
+    utils: &utils
+      test-call:
+        kind: call_expression
+        all:
+          - has: {field: function, regex: '^(?:test|it)(?:\.(?:only|skip|concurrent|fixme|fail|slow))?$'}
+          - has: {field: arguments, has: {any: [{kind: arrow_function}, {kind: function_expression}]}}
+      read-call:
+        kind: call_expression
+        has: {field: function, regex: '(?:^|\.)(?:readFileSync|readFile|readTextFile|readTextFileSync)$'}
+      module-call:
+        kind: call_expression
+        regex: '^require\(\s*[''"](?:node:)?(?:assert|fs|path|url)(?:/\w+)?[''"]\s*\)$'
+      text-call:
+        kind: call_expression
+        has:
+          field: function
+          any:
+            - regex: '^(?:expect(?:\.soft)?|console\.\w+|t\.(?:plan|diagnostic)|String|RegExp|Array\.from|Object\.(?:keys|values|entries))$'
+            - {kind: member_expression, regex: '\.exec$', has: {field: object, kind: regex}}
+            - regex: '(?:^|\.)(?:join|resolve|dirname|basename|relative|normalize|fileURLToPath|pathToFileURL|cwd)$'
+            - regex: '\.(?:to(?:String|LowerCase|UpperCase)|trim(?:Start|End)?|slice|substring|substr|split|at|includes|indexOf|lastIndexOf|search|test|match(?:All)?|(?:starts|ends)With|filter|map|flatMap|forEach|some|every|find|entries|keys|values|sort|reverse)$'
+      squeezing-call:
+        kind: call_expression
+        all:
+          - has: {field: function, regex: '\.replace(?:All)?$'}
+          - has: {field: arguments, regex: '^\(\s*(?:/(?:\\[\\nrtfvsSdDwWbB]|[^\\a-zA-Z0-9])*/[a-z]*|["''`](?:\\[\\nrt]|[^\\a-zA-Z0-9])*["''`])\s*,\s*["''`](?:\\[\\nrt]|[^\\a-zA-Z0-9])*["''`]\s*,?\s*\)$'}
+      assert-call:
+        kind: call_expression
+        has: {field: function, regex: '^(?:assert(?:\.\w+)?|(?:t\.(?:assert\.)?)?(?:ok|notOk|true|false|truthy|falsy|equal|strictEqual|deepEqual|is|match|doesNotMatch|notMatch|include|notInclude|regex|notRegex))$'}
+      expect-call:
+        kind: call_expression
+        has: {field: function, regex: '^expect(?:\.soft)?\s*\('}
+      search:
+        kind: call_expression
+        has: {field: function, kind: member_expression, regex: '\.(?:includes|match|startsWith|endsWith|indexOf|lastIndexOf|search|test|exec)$'}
+        not: {matches: claim}
+      search-of-text:
+        matches: search
+        has: {field: function, not: {regex: '\.(?:test|exec)$'}}
+      search-by-pattern:
+        matches: search
+        has: {field: function, regex: '\.(?:test|exec)$'}
+      found:
+        any: [{matches: search}, {has: {stopBy: end, matches: search}}]
+        not: {has: {stopBy: end, any: [{kind: identifier}, {kind: this}], not: {any: [{inside: {stopBy: end, matches: search}}, {inside: {stopBy: end, kind: formal_parameters}}, {inside: {kind: arrow_function, field: parameter}}]}}}
+      verdict:
+        regex: '^(?:true|false|null|undefined|-?\s*\d+)$'
+      judged-found:
+        not: {has: {stopBy: end, matches: claim}}
+        any:
+          - all:
+              - matches: assert-call
+              - has: {field: function, regex: '(?:^|\.)(?:assert|ok|isOk|notOk|isNotOk|isTrue|isFalse|isNull|isNotNull|true|false|truthy|falsy|equal|strictEqual|deepEqual|deepStrictEqual|notEqual|notStrictEqual|is)$'}
+              - any:
+                  - {has: {field: function, not: {regex: '(?i)(?:equal|^is|\.is)$'}}, all: [{has: {field: arguments, has: {nthChild: 1, matches: found}}}]}
+                  - all: [{has: {field: arguments, has: {nthChild: 1, matches: found}}}, {has: {field: arguments, has: {nthChild: 2, matches: verdict}}}]
+                  - all: [{has: {field: arguments, has: {nthChild: 2, matches: found}}}, {has: {field: arguments, has: {nthChild: 1, matches: verdict}}}]
+          - all:
+              - matches: expect-call
+              - has: {field: function, has: {stopBy: end, matches: subject, has: {field: arguments, has: {nthChild: 1, matches: found}}}}
+              - has: {field: arguments, regex: '^\(\s*(?:true|false|null|undefined|-?\s*\d+)?\s*\)$'}
+      subject:
+        kind: call_expression
+        has: {field: function, regex: '^expect(?:\.soft)?$'}
+      judged-text:
+        any:
+          - {matches: assert-call, has: {field: function, regex: '\.(?:match|doesNotMatch|notMatch|include|notInclude|regex|notRegex)$|^(?:match|doesNotMatch)$'}}
+          - {matches: expect-call, has: {field: function, regex: '\.\s*(?:toContain|toMatch|includes?|contains?|string|match)$'}}
+      failure:
+        any:
+          - kind: throw_statement
+          - {kind: call_expression, has: {field: function, regex: '^(?:(?:assert|t)\.)?fail$'}}
+      judged-failure:
+        all:
+          - matches: failure
+          - inside:
+              stopBy: {any: [{kind: arrow_function}, {kind: function_expression}, {kind: if_statement}]}
+              kind: if_statement
+              has: {field: condition, matches: found}
+      claim:
+        any: [{matches: assert-call}, {matches: expect-call}, {matches: failure}]
+      negative:
+        any:
+          - {kind: unary_expression, regex: '^!\s*[^!\s]', not: {has: {matches: any-missing}}}
+          - {kind: binary_expression, all: [{has: {field: operator, regex: '^===?$'}}, {has: {field: right, regex: '^(?:-\s*1|false|null|undefined)$'}}]}
+          - {kind: binary_expression, all: [{has: {field: operator, regex: '^<$'}}, {has: {field: right, regex: '^0$'}}]}
+          - {kind: binary_expression, all: [{has: {field: operator, regex: '^<=$'}}, {has: {field: right, regex: '^-\s*1$'}}]}
+      any-missing:
+        kind: call_expression
+        all: [{has: {field: function, regex: '\.(?:some|every)$'}}, {has: {field: arguments, has: {kind: arrow_function, has: {field: body, regex: '^!\s*[^!\s]|(?:===?\s*(?:-\s*1|false|null|undefined)|<\s*0|<=\s*-\s*1)$'}}}}]
+      both:
+        kind: binary_expression
+        has: {field: operator, regex: '^&&$'}
+      each:
+        kind: call_expression
+        has: {field: function, regex: '\.(?:some|every)$'}
+      missing:
+        any:
+          - matches: negative
+          - any: [{matches: both}, {matches: each}]
+            has: {stopBy: {not: {any: [{matches: both}, {matches: each}, {kind: arguments}, {kind: arrow_function}]}}, matches: negative}
+      either:
+        any: [{kind: parenthesized_expression}, {kind: binary_expression, has: {field: operator, regex: '^\|\|$'}}]
+      wants-absent:
+        all: [{matches: failure}, {inside: {stopBy: {kind: if_statement}, kind: if_statement}}]
+        any:
+          - not: {inside: {stopBy: {kind: if_statement}, kind: else_clause}}
+            inside: {stopBy: {kind: if_statement}, kind: if_statement, has: {field: condition, has: {stopBy: {not: {matches: either}}, not: {any: [{matches: either}, {matches: missing}, {kind: comment}, {regex: '^(?:\|\||[()])$'}]}}}}
+          - all: [{inside: {stopBy: {kind: if_statement}, kind: else_clause}}]
+            inside: {stopBy: {kind: if_statement}, kind: if_statement, has: {field: condition, has: {stopBy: {not: {matches: either}}, matches: missing}}}
+      asks-missing:
+        any:
+          - {matches: assert-call, has: {field: arguments, has: {matches: missing}}}
+          - {matches: expect-call, has: {field: function, has: {stopBy: end, matches: subject, has: {field: arguments, has: {nthChild: 1, matches: missing}}}}}
+      wants-false:
+        any:
+          - {matches: assert-call, has: {field: function, regex: '(?:^|\.)(?:notOk|isNotOk|isFalse|false|falsy|isNull)$'}}
+          - {matches: assert-call, all: [{has: {field: function, regex: '(?:^|\.)(?:equal|strictEqual|deepEqual|deepStrictEqual|is)$'}}, {has: {field: arguments, has: {regex: '^(?:false|null|undefined|-\s*1)$'}}}]}
+          - {matches: expect-call, has: {field: function, regex: '\.(?:toBeFalsy|toBeNull|toBeUndefined)$', not: {regex: '\.not\.'}}}
+          - {matches: expect-call, has: {field: function, not: {regex: '\.not\.'}}, all: [{has: {field: arguments, regex: '^\(\s*(?:false|null|undefined|-\s*1)\s*\)$'}}]}
+          - {matches: expect-call, has: {field: function, regex: '\.not\.\s*toBe(?:Truthy)?$'}, all: [{has: {field: arguments, regex: '^\(\s*(?:true)?\s*\)$'}}]}
+      wants-true:
+        any:
+          - {matches: assert-call, has: {field: function, regex: '^assert$|(?:^|\.)(?:ok|isOk|isTrue|true|truthy)$'}}
+          - {matches: assert-call, all: [{has: {field: function, regex: '(?:^|\.)(?:equal|strictEqual|deepEqual|deepStrictEqual|is)$'}}, {has: {field: arguments, has: {regex: '^true$'}}}]}
+          - {matches: expect-call, has: {field: function, regex: '\.(?:toBeTruthy|toBe|toEqual|toStrictEqual|equal|eql?)$', not: {regex: '\.not\.'}}, all: [{has: {field: arguments, regex: '^\(\s*(?:true)?\s*\)$'}}]}
+      lack:
+        any:
+          - {matches: failure, not: {inside: {stopBy: {kind: if_statement}, kind: if_statement}}}
+          - matches: wants-absent
+          - {matches: judged-text, has: {field: function, regex: '\.not\.\s*(?:\w+\.\s*)*(?:toContain|toMatch|includes?|contains?|string|match)$|(?:^|\.)(?:notInclude|doesNotMatch|notMatch|notRegex)$'}}
+          - {matches: wants-false, not: {matches: asks-missing}}
+          - all: [{matches: wants-true}, {matches: asks-missing}]
+      hook:
+        kind: call_expression
+        has: {field: function, regex: '^(?:(?:test|t)\.)?(?:before|beforeAll|beforeEach|setup)$'}
+      outer-call:
+        matches: strange
+        kind: call_expression
+        not:
+          has:
+            field: function
+            any:
+              - regex: '^(?:vi|jest|Object|JSON|Math|mock|t\.mock|(?:(?:test|t)\.)?(?:describe|suite|context|before|beforeAll|beforeEach|after|afterAll|afterEach|setup))\b'
+              - regex: '(?:^|\.)(?:require|import|createRequire|Symbol|Number|Boolean|parseInt|promisify|tmpdir|homedir|platform|(?:exists|readdir|l?stat|realpath|glob|mkdtemp)Sync|load\w*)$'
+      building-call:
+        kind: call_expression
+        any:
+          - has: {field: function, regex: '(?i)(?:^|\.)(?:build|bundle|compile|generate|transpile|to_?match\w*snapshot|match_?snapshot)\w*$'}
+          - {has: {field: function, regex: '(?i)^\$$|(?:^|\.)(?:exec|spawn|fork)\w*(?:\.sync)?$'}, all: [{has: {field: arguments, regex: '(?i)build|bundle|compil|generat|transpil|render|\bmake\b'}}]}
+      own-body:
+        any:
+          - matches: test-call
+          - kind: function_declaration
+          - kind: method_definition
+          - {any: [{kind: arrow_function}, {kind: function_expression}], inside: {any: [{kind: variable_declarator}, {kind: pair}, {kind: arguments, inside: {kind: call_expression, has: {field: function, regex: '^(?:(?:test|t)\.)?(?:before|after)(?:All|Each)?$|^(?:vi|jest)\.'}}}]}}
+          - matches: suite-body
+      opening:
+        any: [{kind: program}, {matches: suite-body}]
+      suite-body:
+        kind: statement_block
+        inside:
+          any: [{kind: arrow_function}, {kind: function_expression}]
+          inside: {kind: arguments, inside: {kind: call_expression, has: {field: function, regex: '^(?:describe|suite|context)\b'}}}
+      strange:
+        any:
+          - kind: call_expression
+            not: {any: [{matches: claim}, {matches: read-call}, {matches: module-call}, {matches: text-call}, {matches: squeezing-call}, {matches: test-call}]}
+          - {kind: new_expression, not: {has: {field: constructor, regex: '^(?:URL|RegExp|Set|Map|Array|Error)$'}}}
+          - {kind: expression_statement, regex: '^(?:await\s+)?expect\b', has: {kind: member_expression}}
+          - {kind: augmented_assignment_expression}
+          - {kind: this}
+          - {kind: member_expression, regex: '^process\.(?:env|argv)$'}
+          - {kind: assignment_expression, has: {field: left, any: [{kind: member_expression}, {kind: subscript_expression}]}}
+          - {kind: variable_declarator, has: {field: value, regex: '^\(?\s*<\w'}}
+      planting:
+        any:
+          - {any: [{kind: string}, {kind: template_string}], regex: '[a-zA-Z0-9]', not: {not: {inside: {kind: binary_expression, has: {field: operator, regex: '^\+$'}}}}}
+          - {kind: template_string, all: [{has: {kind: template_substitution}}, {has: {kind: string_fragment, regex: '[a-zA-Z0-9]'}}]}
+          - {kind: array, all: [{has: {kind: spread_element}}, {has: {kind: string}}]}
+          - {kind: array, has: {kind: string}, inside: {field: object, kind: member_expression, regex: '\]\s*\.\s*join$'}}
+          - {kind: string, regex: '^.(?:\\.|[^\\a-zA-Z0-9])*[a-zA-Z0-9]', inside: {kind: arguments, inside: {kind: call_expression, has: {field: function, regex: '[)\]]\s*\.\s*join$'}}}}
+    rule:
+      all:
+        - matches: test-call
+        - not: {has: {stopBy: end, any: [{matches: strange}, {all: [{matches: claim}, {not: {any: [{matches: judged-text}, {matches: judged-found}, {matches: judged-failure}]}}]}]}}
+        - has: {stopBy: end, matches: lack}
+  - &fact
+    <<: *judged
+    id: test.text-presence/fact/test
+    rule: {matches: test-call}
+  - <<: *fact
+    id: test.text-presence/fact/strange
+    rule:
+      any:
+        - {any: [{kind: identifier}, {kind: import}], not: {not: {inside: {field: function, matches: strange}}}}
+        - {kind: identifier, not: {not: {inside: {field: constructor, matches: strange}}}}
+        - {kind: property_identifier, not: {not: {inside: {field: property, kind: member_expression, inside: {field: function, matches: strange}}}}}
+        - any: [{kind: arguments}, {kind: template_string}]
+          not: {not: {inside: {field: arguments, matches: strange, kind: call_expression, not: {has: {field: function, any: [{kind: identifier}, {kind: import}, {kind: member_expression}]}}}}}
+        - matches: strange
+          not: {any: [{kind: call_expression}, {kind: new_expression, has: {field: constructor, kind: identifier}}]}
+  - <<: *fact
+    id: test.text-presence/fact/read
+    rule: {matches: read-call}
+  - <<: *fact
+    id: test.text-presence/fact/file
+    rule: {matches: read-call, has: {field: arguments, has: {nthChild: 1, pattern: $PART}}}
+  - <<: *fact
+    id: test.text-presence/fact/word
+    rule: {kind: string_fragment, not: {inside: {kind: string, inside: {any: [{kind: import_statement}, {kind: arguments, inside: {matches: module-call}}]}}}}
+  - <<: *fact
+    id: test.text-presence/fact/list
+    rule: {any: [{kind: array}, {kind: object}]}
+  - <<: *fact
+    id: test.text-presence/fact/planted
+    rule: {matches: planting}
+  - <<: *fact
+    id: test.text-presence/fact/acts
+    rule:
+      any:
+        - {kind: call_expression, has: {field: function, regex: '^(?:vi|jest|mock|t\.mock)\.\w+$'}, all: [{has: {field: arguments, regex: '^\(\s*(?:import\(\s*)?(?:[''"](?:node:)?)?fs\b'}}]}
+        - {matches: hook, has: {field: arguments, has: {kind: identifier}}}
+        - {matches: hook, has: {stopBy: {matches: hook}, matches: strange}}
+        - matches: building-call
+        - {any: [{kind: expression_statement}, {kind: lexical_declaration}, {kind: variable_declaration}, {kind: if_statement}, {kind: for_statement}, {kind: for_in_statement}, {kind: try_statement}], inside: {matches: opening}, has: {stopBy: {matches: own-body}, matches: outer-call}}
+        - {kind: import_statement, not: {has: {kind: import_clause}}, has: {field: source, regex: '^.\.'}}
+        - {kind: expression_statement, regex: '^require\(\s*[''"]\.'}
+  - <<: *fact
+    id: test.text-presence/fact/bound
+    rule:
+      any:
+        - {kind: variable_declarator, all: [{has: {field: name, pattern: $NAME}}, {has: {field: value, pattern: $VALUE}}]}
+        - {kind: import_statement, all: [{has: {kind: import_clause, pattern: $NAME}}, {has: {field: source, pattern: $VALUE, regex: '^.(?:node:)?(?:assert|fs|path|url)(?:/\w+)?.$'}}]}
+        - {kind: assignment_expression, all: [{has: {field: left, pattern: $NAME, not: {any: [{kind: member_expression}, {kind: subscript_expression}]}}}, {has: {field: right, pattern: $VALUE}}]}
+        - {kind: assignment_expression, pattern: $VALUE, has: {field: left, pattern: $NAME, any: [{kind: member_expression}, {kind: subscript_expression}]}}
+        - {kind: augmented_assignment_expression, pattern: $VALUE, has: {field: left, pattern: $NAME}}
+        - {kind: for_in_statement, all: [{has: {field: left, pattern: $NAME}}, {has: {field: right, pattern: $VALUE}}]}
+        - kind: call_expression
+          all:
+            - has: {field: function, kind: member_expression, all: [{has: {field: object, pattern: $NAME}}, {has: {field: property, regex: '^(?:push|unshift|splice|set|add|fill|copyWithin)$'}}]}
+            - has: {field: arguments, pattern: $VALUE}
+        - kind: call_expression
+          all:
+            - has: {field: function, kind: member_expression, has: {field: object, pattern: $VALUE}}
+            - has: {field: arguments, has: {any: [{kind: arrow_function}, {kind: function_expression}], has: {any: [{kind: formal_parameters}, {kind: identifier}], nthChild: 1, pattern: $NAME}}}
+  - <<: *fact
+    id: test.text-presence/fact/name
+    rule:
+      any: [{kind: identifier}, {kind: shorthand_property_identifier}, {kind: shorthand_property_identifier_pattern}]
+      not:
+        any:
+          - regex: '^(?:__dirname|__filename|undefined|NaN|Infinity)$'
+          - {not: {regex: '^(?:join|resolve|dirname|basename|relative|normalize|fileURLToPath|pathToFileURL|cwd|read(?:Text)?File(?:Sync)?)$'}, inside: {field: function, kind: call_expression}}
+          - inside: {field: constructor, kind: new_expression}
+          - {regex: '^(?:process|console|Object|Array|String)$', inside: {field: object, kind: member_expression, regex: '^(?:process\.cwd|[^p].*)$'}}
+  - <<: *fact
+    id: test.text-presence/fact/text
+    rule:
+      kind: call_expression
+      any:
+        - {matches: search-of-text, has: {field: function, has: {field: object, pattern: $PART}}}
+        - {matches: search-by-pattern, has: {field: arguments, has: {nthChild: 1, pattern: $PART}}}
+        - {matches: judged-text, not: {matches: expect-call}, has: {field: arguments, has: {nthChild: 1, pattern: $PART}}}
+        - {matches: judged-text, has: {field: function, has: {stopBy: end, matches: subject, has: {field: arguments, has: {nthChild: 1, pattern: $PART}}}}}
+  - <<: *fact
+    id: test.text-presence/fact/needle
+    rule:
+      kind: call_expression
+      any:
+        - {matches: search-of-text, has: {field: arguments, pattern: $PART}}
+        - {matches: search-by-pattern, has: {field: function, has: {field: object, pattern: $PART}}}
+        - {matches: judged-text, not: {matches: expect-call}, has: {field: arguments, has: {nthChild: 2, pattern: $PART}}}
+        - {matches: judged-text, all: [{matches: expect-call}], has: {field: arguments, pattern: $PART}}

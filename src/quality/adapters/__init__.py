@@ -419,8 +419,8 @@ class Collector:
             The findings. An adapter with `unparsed` names files the tool could
             not parse, which get a finding each while the rest run once more.
             An adapter with `unread` also names the files the tool skipped. An
-            adapter with `rescan` names files its first run could not read,
-            which run once more with `rescan` set.
+            adapter with `rescan` names files its first run could not read
+            or decide on, which run once more with `rescan` set.
         """
         settings = self.data.tool(tool)
         threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
@@ -446,7 +446,7 @@ class Collector:
         first = hasattr(adapter, "rescan") and not command.rescan
         again = adapter.rescan(command, snapshot) if first else []
         if again:
-            follow = replace(command, files=again, log=b"", rescan=True)
+            follow = replace(command, prefix=command.second or command.prefix, files=again, log=b"", rescan=True)
             hits += self.run_chunk(tool, invocation.argv[0], follow, snapshot)
         return hits
 

@@ -462,15 +462,15 @@ BASH = (
 )
 CASES = {
     "test_role.py": (PYTHON, [14, 19, 23, 29, 37, 42, 46, 50, 55, 59, 67, 72, 75, 110]),
-    "role.test.js": (WEB, [3, 37, 41, 46]),
-    "role.test.ts": (WEB, [3, 37, 41, 46]),
-    "role.test.tsx": (WEB, [3, 37, 41, 46]),
+    "role.test.js": (WEB, [3, 19, 37, 41, 46]),
+    "role.test.ts": (WEB, [3, 19, 37, 41, 46]),
+    "role.test.tsx": (WEB, [3, 19, 37, 41, 46]),
     "role_test.go": (GO, [12]),
     "role.rs": (RUST, [5]),
     "RoleTest.java": (JAVA, [6]),
     "RoleTest.php": (PHP, [5]),
     "role_test.rb": (RUBY, [2]),
-    "role_test.sh": (BASH, [3]),
+    "role_test.sh": (BASH, [3, 15]),
 }
 
 

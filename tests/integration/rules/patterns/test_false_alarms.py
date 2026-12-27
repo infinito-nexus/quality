@@ -122,6 +122,43 @@ def test_an_unused_name_beside_a_source_outside_the_repository_is_reported(targe
     assert {("run.sh", 3), ("run.sh", 4)} <= set(found)
 
 
+SETTING = {
+    "plain": "plain=1",
+    "added": "added+=x",
+    "item": "item[1]=x",
+    "exported": "export exported",
+    "listed": "readonly other=1 listed=2",
+    "asked": "IFS= read -r first \\\n  asked",
+    "rows": "mapfile -t rows <list",
+    "looped": "for looped in a b; do :; done",
+    "printed": "printf -v printed x",
+    "option": 'while getopts "ab:" option; do :; done',
+    "missing": ': "${missing:=1}"',
+    "counted": "((counted += 1))",
+    "opened": "exec {opened}>log",
+}
+READING = "#!/bin/bash\n. \"$HERE/../lib/near.sh\"\n" + "".join(f'echo "${name}"\n' for name in [*SETTING, "nobody"])
+
+
+def test_a_name_a_sourced_script_sets_is_known_whatever_lies_between_the_two(target):
+    files = {
+        "check/run.sh": READING,
+        "lib/near.sh": "#!/bin/bash\nif true; then . ./far.sh; fi\n",
+        "lib/far.sh": "#!/bin/bash\n" + "\n".join(SETTING.values()) + "\n",
+    }
+    alone = hits(target, SHELL_LINT, files)
+    unset = ("check/run.sh", len(READING.splitlines()))
+    assert [found for found in alone if found[0] == "check/run.sh"] == [unset]
+    between = {f"{folder}/{row}.sh": "#!/bin/bash\necho ready\n" for folder in ("d", "lib/g") for row in range(25)}
+    assert hits(target, SHELL_LINT, between) == alone
+
+
+@pytest.mark.parametrize("line", ["printf 'cannot read mode'", "build --mode=fast", "echo mode", "# mode=fast", "for word in mode; do :; done"])
+def test_a_name_the_sourced_script_only_mentions_is_reported_unassigned(target, line):
+    script = "#!/bin/bash\n. ../lib/tool.sh\necho \"$mode\"\n"
+    assert ("check/run.sh", 3) in hits(target, SHELL_LINT, {"lib/tool.sh": f"#!/bin/bash\n{line}\n", "check/run.sh": script})
+
+
 WRITTEN_OUT = {
     "test-and-call": """printf '%s\\n' '[ -r "$HOME/.toolrc" ] && . "$HOME/.toolrc"' >> "$1"\n""",
     "exported": """echo 'export TOOL_HOME="$HOME/.tool"' >> "$1"\n""",

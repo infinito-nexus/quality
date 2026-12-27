@@ -170,7 +170,9 @@ def followed(child: Child, reader: int, as_json: bool) -> Answer:
     data = collected(reader)
     if data is None:
         return stopped(BOARD.seconds(), stop(child), as_json)
-    child.wait_for(0, math.inf)
+    child.wait_for(0, max(CLEAN_UP_SECONDS, min(BOARD.left(), BOARD.seconds())))
+    if child.code is None:
+        return stopped(BOARD.seconds(), stop(child), as_json)
     if child.code == 0:
         return decoded(data)
     stop(child)

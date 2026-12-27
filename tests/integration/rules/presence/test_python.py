@@ -1,9 +1,9 @@
 import pytest
 
+from tests.integration.rules.presence.pairs import PAIRS
 from tests.integration.support import findings_of_rule
 
 RULE = "test.text-presence"
-POSITIVE = "tests/test_positive.py"
 HEAD = "import copy\nimport json\nimport tarfile\nfrom pathlib import Path\n\nimport yaml\n\nMAX_LINES = 500\nDEBUG = 'debug: true'\n\n\n"
 CASES = {
     "a parsed leaf is text, as a needle in another file a cross-reference": (
@@ -280,17 +280,21 @@ CASES = {
 }
 
 
+EVERY_PAIR = {**{case: ("py", HEAD + positive, HEAD + negative) for case, (positive, negative) in CASES.items()}, **PAIRS}
+
+
 def first_lines(source: str) -> list:
-    return [index for index, line in enumerate(source.splitlines(), start=1) if line.startswith("def test_")]
+    return [index for index, line in enumerate(source.splitlines(), start=1) if line.startswith(("def test_", "test(", "test_"))]
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
+@pytest.mark.parametrize("case", sorted(EVERY_PAIR))
 def test_only_the_positive_case_of_a_rule_is_flagged(target, case):
-    positive, negative = (HEAD + source for source in CASES[case])
-    target.write(POSITIVE, positive)
-    target.write("tests/test_negative.py", negative)
+    suffix, positive, negative = EVERY_PAIR[case]
+    target.write(f"tests/test_positive.{suffix}", positive)
+    target.write(f"tests/test_negative.{suffix}", negative)
+    target.write("role.yml", "become: true\n")
     target.commit()
-    assert findings_of_rule(target.check("--all", "--json"), RULE) == [(POSITIVE, line) for line in first_lines(positive)]
+    assert findings_of_rule(target.check("--all", "--json"), RULE) == [(f"tests/test_positive.{suffix}", line) for line in first_lines(positive)]
 
 
 def test_a_helper_imported_from_another_module_is_followed(target):

@@ -1,8 +1,9 @@
 import posixpath
 import re
 from bisect import bisect_right
+from collections import Counter
 
-from quality.adapters.jstokens import DECLARES, READS, Tokens
+from quality.adapters.jstokens import CLOSES, DECLARES, OPENS, READS, Tokens
 
 HOOKS = frozenset({"before", "beforeAll", "beforeEach"})
 RUNNERS = frozenset({"it", "test"})
@@ -12,7 +13,10 @@ PLACES = ("path", "dir", "file", "folder", "name", "url", "root")
 JOINS = frozenset({"join", "resolve", "normalize", "require", "fileURLToPath", "URL"})
 MODULE_URL = ["import", "meta", "url"]
 OUTPUT = re.compile(r"(?:out|output|dist|build)(?:Path|Dir|Folder)")
-NO_NAME = re.compile(r"\s|://")
+NO_NAME = re.compile(r"\s|://|\\")
+COMBINES = frozenset("+&|?")
+COMPARES = ("!", "<", ">")
+PARTS = frozenset(",+")
 EXTENSION = re.compile(r"[^./]\.[A-Za-z]\w{0,5}\Z")
 FILLED = "${"
 FOLDER = "folder"
@@ -34,9 +38,12 @@ def reads_built(text: str, path: str, snapshot) -> bool:
     """
     tokens = Tokens(text)
     folder = posixpath.dirname(path)
-    values = {}
-    for name, value in assigned(tokens):
-        values[name] = UNKNOWN if name in values else made(tokens, value, folder, {}, snapshot)
+    variables = assigned(tokens)
+    times = Counter(name for name, _value in variables)
+    values = dict.fromkeys(times, UNKNOWN)
+    for name, value in variables:
+        if times[name] == 1:
+            values[name] = made(tokens, value, folder, values, snapshot)
     paths = [tokens.expression(index + 2) for index in range(len(tokens)) if tokens.word(index) in READS and tokens.sign(index + 1) == "("]
     return bool(paths) and all(made(tokens, found, folder, values, snapshot) for found in paths)
 
@@ -62,8 +69,11 @@ def assigned(tokens: Tokens) -> list:
 
 
 def assigns(tokens: Tokens, index: int) -> bool:
-    first, second = tokens.sign(index), tokens.sign(index + 1)
-    return (first == "=" and second != "=") or (first == "+" and second == "=")
+    while tokens.sign(index) in COMBINES:
+        index += 1
+    if tokens.sign(index) != "=" or tokens.sign(index + 1) == "=":
+        return False
+    return not tokens.text.endswith(COMPARES, 0, tokens.found[index].start())
 
 
 def made(tokens: Tokens, value: range, folder: str, values: dict, snapshot) -> str:
@@ -82,7 +92,7 @@ def made(tokens: Tokens, value: range, folder: str, values: dict, snapshot) -> s
     """
     if any(chooses(tokens, index) for index in value):
         return UNKNOWN
-    if any(built_folder(tokens, index, values) for index in value):
+    if below_built(tokens, value, values):
         return FOLDER
     return UNKNOWN if any(calls_unknown(tokens, index) for index in value) else ending(tokens, value, folder, values, snapshot)
 
@@ -109,6 +119,92 @@ def ending(tokens: Tokens, value: range, folder: str, values: dict, snapshot) ->
         return FILE if untracked(tokens, last, folder, snapshot) else UNKNOWN
     known = tokens.word(last) in values and tokens.sign(last - 1) != "."
     return values[tokens.word(last)] if known else UNKNOWN
+
+
+def below_built(tokens: Tokens, value: range, values: dict) -> bool:
+    """
+    Args:
+        tokens: A test.
+        value: See made().
+        values: See made().
+
+    Returns:
+        True where the path names a folder a build writes to and nothing
+        behind it leaves or changes it. A folder that is only handed to a
+        function does not count.
+    """
+    depth = 0
+    handed = None
+    for index in value:
+        if handed is None and calls_unknown(tokens, index):
+            handed = depth
+        elif handed is None and built_folder(tokens, index, values):
+            return kept(tokens, range(index + 1, value.stop))
+        depth += (tokens.sign(index) in OPENS) - (tokens.sign(index) in CLOSES)
+        if depth == handed:
+            handed = None
+    return False
+
+
+def kept(tokens: Tokens, rest: range) -> bool:
+    """
+    Args:
+        tokens: A test.
+        rest: The indexes of a path behind the folder it names.
+
+    Returns:
+        False where the path goes up from there, or where a method or an
+        index is asked of what holds the folder: of the name itself, or of
+        the call or brackets around it. What another function is handed
+        does not count.
+    """
+    depth = level = 0
+    handed = None
+    for index in rest:
+        if departs(tokens, index, handed is None, depth == level):
+            return False
+        if depth == level and tokens.sign(index) in PARTS:
+            level -= 1
+        if handed is None and calls_unknown(tokens, index):
+            handed = depth
+        depth += (tokens.sign(index) in OPENS) - (tokens.sign(index) in CLOSES)
+        level = min(level, depth)
+        handed = None if depth == handed else handed
+    return True
+
+
+def departs(tokens: Tokens, index: int, own: bool, held: bool) -> bool:
+    """
+    Args:
+        tokens: A test.
+        index: Index of a token behind a folder a path names.
+        own: True where the token is a part of the path, not what another
+            function is handed.
+        held: True where what stands before the token holds the folder.
+
+    Returns:
+        True where the path is no longer below the folder from there on.
+    """
+    return (own and leaves(tokens, index)) or (held and changes(tokens, index))
+
+
+def leaves(tokens: Tokens, index: int) -> bool:
+    """
+    Returns:
+        True where the token is a string that goes up a folder or holds an
+        escape, which may.
+    """
+    name = tokens.name(index)
+    return name is not None and ("\\" in name or ".." in name.split("/"))
+
+
+def changes(tokens: Tokens, index: int) -> bool:
+    """
+    Returns:
+        True where the token begins the call of a method of what stands
+        before it, or opens an index of it.
+    """
+    return tokens.sign(index) == "[" or (tokens.sign(index) == "." and tokens.sign(index + 2) == "(")
 
 
 def chooses(tokens: Tokens, index: int) -> bool:
@@ -146,7 +242,7 @@ def untracked(tokens: Tokens, index: int, folder: str, snapshot) -> bool:
     Returns:
         Whether the string names a file no commit holds: a name right behind
         `__dirname` in the folder of the test, any other by its last part.
-        False where a template or a `+` completes that part.
+        False where a template or a `+` completes that part, or where it holds an escape.
     """
     name = tokens.name(index).removeprefix("./")
     last = posixpath.basename(name)

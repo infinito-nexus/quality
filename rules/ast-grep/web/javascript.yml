@@ -140,7 +140,18 @@ utils:
           has:
             nthChild: 1
             matches: on-constant
+  search:
+    kind: call_expression
+    has: {field: function, kind: member_expression, regex: '\.(?:includes|match|startsWith|endsWith|indexOf|lastIndexOf|search|test)$'}
+  lacking:
+    any:
+      - {kind: unary_expression, regex: '^!', has: {field: argument, matches: search}}
+      - {kind: binary_expression, all: [{has: {field: left, matches: search}}, {has: {field: operator, regex: '^===?$'}}, {has: {field: right, regex: '^(?:false|null|-\s*1)$'}}]}
   constant-positive:
+    not:
+      any:
+        - {not: {matches: text-equality}, has: {field: arguments, has: {nthChild: 1, matches: lacking}}}
+        - {matches: text-equality, has: {field: arguments, all: [{has: {nthChild: 1, matches: search}}, {has: {nthChild: 2, regex: '^(?:false|null|-\s*1)$'}}]}}
     any:
       - matches: text-equality
       - kind: call_expression
@@ -159,23 +170,24 @@ utils:
       - has:
           stopBy: end
           matches: read-call
+  text-search:
+    kind: call_expression
+    has:
+      field: function
+      kind: member_expression
+      has:
+        field: property
+        regex: '^(?:includes|match|test)$'
+  wrapping:
+    any:
+      - {kind: unary_expression, regex: '^!'}
+      - {kind: parenthesized_expression}
   includes:
     any:
-      - kind: call_expression
-        has:
-          field: function
-          kind: member_expression
-          has:
-            field: property
-            regex: '^(?:includes|match|test)$'
-      - kind: unary_expression
-        regex: '^!'
-        has:
-          field: argument
-          matches: includes
-      - kind: parenthesized_expression
-        has:
-          matches: includes
+      - matches: text-search
+      - all:
+          - matches: wrapping
+          - has: {stopBy: {not: {matches: wrapping}}, matches: text-search}
   check-call:
     kind: call_expression
     has:

@@ -1,6 +1,7 @@
 import os
 import signal
 import subprocess
+import sys
 import time
 
 import pytest
@@ -59,6 +60,21 @@ def test_a_caller_that_ignores_ended_children_gets_the_answer():
         assert guarded(lambda: DONE, None, False) == DONE
     finally:
         signal.signal(signal.SIGCHLD, before)
+
+
+def test_a_check_that_cannot_end_after_its_answer_is_ended_at_the_limit(monkeypatch):
+    def work() -> Answer:
+        BOARD.begin()
+        _reader, writer = os.pipe()
+        monkeypatch.setattr(sys, "stdout", os.fdopen(writer, "w", 1 << 22))
+        sys.stdout.write("x" * (1 << 21))
+        return DONE
+
+    began = time.monotonic()
+    answer = guarded(work, 1, False)
+    assert answer.code == 2
+    assert "stopped at the limit of 1 seconds" in answer.error
+    assert time.monotonic() - began < 30
 
 
 def test_a_check_somebody_kills_is_no_clean_one(tmp_path):

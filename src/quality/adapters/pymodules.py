@@ -1,6 +1,7 @@
 import ast
 import posixpath
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -98,6 +99,16 @@ def nested_statements(node) -> list:
     return [*node.body, *handlers, *node.orelse, *getattr(node, "finalbody", [])]
 
 
+def parsed_alone(text: bytes) -> ast.Module | None:
+    """
+    Returns:
+        What parsed() gives with a stack of its own, so a file read far below
+        other calls is not taken for one that nests too deep.
+    """
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(parsed, text).result()
+
+
 class Index:
     """
     Args:
@@ -124,8 +135,8 @@ class Index:
     def parse(self, path: str) -> Module | None:
         if path not in self.snapshot.files:
             return None
-        data = self.snapshot.text(path)
-        tree = parsed(data or b"")
+        data = self.snapshot.text(path) or b""
+        tree = parsed(data) or parsed_alone(data)
         if tree is None:
             return None
         module = Module(path, package_of(path), {}, {}, {}, [], tree)

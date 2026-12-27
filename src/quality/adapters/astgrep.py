@@ -8,7 +8,8 @@ import yaml
 from quality import QualityError
 from quality.adapters import phpmode
 from quality.adapters.base import Command, all_files, thread_args
-from quality.adapters.builtfiles import built_groups, reads_built, within
+from quality.adapters.textfacts import CANDIDATE, FACT, fact_of, traceable
+from quality.adapters.textjudge import over_built, prepared, proven_hits, suspected
 from quality.declared import content
 from quality.directives import Directives
 from quality.gate import code_hit
@@ -50,9 +51,6 @@ FLAGS = [
     "ignore",
     *[flag for source in IGNORE_SOURCES for flag in ("--no-ignore", source)],
 ]
-SUPPRESSION = re.compile(rb"ast-grep-ignore")
-NEUTRAL = b"ast_grep_ignore"
-SHEBANG = re.compile(rb"\A#!(?!\[)[^\r\n]*")
 REGEXES = "regexes"
 REFUSED = "invalid regex matcher"
 REGEX_ERROR = re.compile(r"regex parse error:\n {4}(?P<regex>[^\n]*)\n {4}(?P<before> *)\^[^\n]*\nerror: (?P<reason>[^\n]*)")
@@ -97,14 +95,32 @@ def commands(bound: list, settings: dict, empty_file: Path) -> list:
     for language, items in sorted(per_language.items()):
         wanted = {item.binding.rule.id for item in items} | {INCOMPLETE}
         documents = [doc for doc in composed(rule_dir, language, settings) if prefix(doc["id"]) in wanted]
-        target = empty_file.with_name(f"ast-grep-{language}.yml")
-        target.write_text("\n---\n".join(json.dumps(doc) for doc in documents), encoding="utf-8")
-        argv = ["scan", "--config", CONFIG_NAME, "--rule", str(target), *FLAGS, *thread_args(settings, "--threads"), "--"]
+        flags = [*FLAGS, *thread_args(settings, "--threads"), "--"]
+        argv = arguments([doc for doc in documents if fact(doc["id"]) in ("", CANDIDATE)], empty_file.with_name(f"ast-grep-{language}.yml"), flags)
+        facts = arguments([doc for doc in documents if fact(doc["id"])], empty_file.with_name(f"ast-grep-{language}-facts.yml"), flags)
         comments = require(settings, COMMENTS, "tools.yml ast-grep")
         positional = language_patterns(comments, require(settings, NOCHECK_NAMES, "tools.yml ast-grep"), language)[POSITIONAL]
         directives = Directives(positional, comments)
-        found.append(Scan(argv, all_files(items), items, regexes=settings.get(REGEXES, ()), directives=directives))
+        found.append(Scan(argv, all_files(items), items, regexes=settings.get(REGEXES, ()), directives=directives, second=facts))
     return found
+
+
+def fact(rule_id: str) -> str:
+    return rule_id.partition(FACT)[2]
+
+
+def arguments(documents: list, target: Path, flags: list) -> list:
+    """
+    Args:
+        documents: The rule documents of one run.
+        target: The file they are written to.
+        flags: Arguments behind the rule file.
+
+    Returns:
+        The arguments of the run.
+    """
+    target.write_text("\n---\n".join(json.dumps(doc) for doc in documents), encoding="utf-8")
+    return ["scan", "--config", CONFIG_NAME, "--rule", str(target), *flags]
 
 
 def refuse(result, _settings: dict, command: Command) -> None:
@@ -185,8 +201,9 @@ def composed(rule_dir: Path, language: str, settings: dict) -> list:
             comments.yml and the nocheck names.
 
     Returns:
-        The language file's documents, then every shared document that lists
-        the language or lists none, filled with the comment patterns, the
+        The language file's documents, then every document of the shared.yml
+        beside it, where one stands, and of the one for all languages that
+        lists the language or lists none, filled with the comment patterns, the
         directives this language's tools read, and the language's comment
         kinds, root kind and legitimately empty kinds.
     """
@@ -202,20 +219,18 @@ def composed(rule_dir: Path, language: str, settings: dict) -> list:
         "@root": require(facts, "root", f"{SHARED_FILE} {language}"),
         "@empty": [{"kind": kind} for kind in require(facts, "empty", f"{SHARED_FILE} {language}")],
     }
+    path = rule_file(rule_dir, language)
+    beside = path.with_name(SHARED_FILE)
+    common = [*(require(read_yaml(beside), "documents", str(beside)) if beside.is_file() else ()), *require(shared, "documents", SHARED_FILE)]
     try:
-        own = list(yaml.safe_load_all(rule_file(rule_dir, language).read_bytes()))
+        own = list(yaml.safe_load_all(path.read_bytes()))
     except yaml.YAMLError:
         raise QualityError(f"rule data: ast-grep {language}.yml is not valid YAML") from None
-    common = [
+    return own + [
         {**{key: value for key, value in filled(doc, fill).items() if key != "languages"}, "language": language}
-        for doc in require(shared, "documents", SHARED_FILE)
+        for doc in common
         if "languages" not in doc or language in doc["languages"]
     ]
-    return own + common
-
-
-def prepared(data: bytes) -> bytes:
-    return SUPPRESSION.sub(NEUTRAL, SHEBANG.sub(b"", data, count=1)).replace(b"\r\n", b"\n")
 
 
 def operands(command: Command, snapshot, work: Path) -> list:
@@ -328,24 +343,6 @@ def broken(snapshot, path: str, above: dict, row: int) -> bool:
     return snapshot.next_blank(path, above["range"]["end"]["line"] + 1) < row - 1
 
 
-def over_built(match: dict, snapshot, path: str) -> bool:
-    """
-    Args:
-        match: A JavaScript or TypeScript test that only looks for a text.
-        snapshot: Snapshot holding the file.
-        path: The file.
-
-    Returns:
-        True where the test reads what its build made: reads_built(), or a
-        hook of its group builds. The groups of a file are found once.
-    """
-    if path not in snapshot.built_cache:
-        snapshot.built_cache[path] = built_groups(prepared(snapshot.data(path)).decode("latin-1"))
-    if within(snapshot.built_cache[path], match["range"]["byteOffset"]["start"]):
-        return True
-    return reads_built(match["text"], path, snapshot)
-
-
 def stands(match: dict, directives: Directives, snapshot, path: str, row: int) -> bool:
     """
     Args:
@@ -386,22 +383,58 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         for a rule that takes its nocheck above the match. A file the parser
         could not read in full, or that is no UTF-8, is recorded in the
         snapshot's `unparsed` for every language; it is a finding only where
-        coding.parse-incomplete binds the language.
+        coding.parse-incomplete binds the language. A candidate test is no
+        finding yet: the facts of a second run over its file decide.
     """
     rules = owners(command.bound)
     hits = []
+    facts = {}
     for line in stdout.splitlines():
         match = json.loads(line)
-        path = command.files[int(match["file"])]
-        owner = rules.get(prefix(match["ruleId"]))
-        rows = reported_rows(match)
-        if prefix(match["ruleId"]) == INCOMPLETE:
-            snapshot.unparsed.add(path)
-        if owner is not None and rows and path in owner[1] and stands(match, command.directives, snapshot, path, rows[0]):
-            rows = waivable_rows(match, rows, snapshot, path, owner[0].id)
-            hits.extend(code_hit(owner[0], path, row, match["ruleId"], snapshot) for row in rows)
+        rule, path = prefix(match["ruleId"]), command.files[int(match["file"])]
+        if fact(match["ruleId"]):
+            kind = fact(match["ruleId"])
+            facts.setdefault((rule, path), {}).setdefault(kind, []).append(fact_of(kind, match, *reported_rows(match)))
+        else:
+            hits += hits_of(match, command, snapshot, path, rules.get(rule))
     snapshot.unparsed.update(path for path in command.files if not decodes(snapshot.data(path)))
-    return hits
+    bound = [(*rules[name], path, found) for (name, path), found in facts.items()]
+    judge = proven_hits if command.rescan else suspected
+    return hits + [hit for rule, paths, path, found in bound if path in paths for hit in judge(rule, path, found, snapshot, hits)]
+
+
+def hits_of(match: dict, command: Command, snapshot, path: str, owner: tuple | None) -> list:
+    """
+    Args:
+        match: One ast-grep match.
+        command: The chunk that ran.
+        snapshot: Snapshot holding the files.
+        path: The file of the match.
+        owner: The catalogue rule of the match with its files, None where
+            the command runs none.
+
+    Returns:
+        Its findings, as parse() describes them.
+    """
+    rows = reported_rows(match)
+    if prefix(match["ruleId"]) == INCOMPLETE:
+        snapshot.unparsed.add(path)
+    if owner is None or not rows or path not in owner[1] or not stands(match, command.directives, snapshot, path, rows[0]):
+        return []
+    return [code_hit(owner[0], path, row, match["ruleId"], snapshot) for row in waivable_rows(match, rows, snapshot, path, owner[0].id)]
+
+
+def rescan(command: Command, snapshot) -> list:
+    """
+    Args:
+        command: The chunk that ran.
+        snapshot: Snapshot, whose `suspects` hold for each file the lines of
+            the candidate tests without a finding.
+
+    Returns:
+        The files whose facts decide such a test.
+    """
+    return [path for path in command.files if snapshot.suspects.get(path) and traceable(snapshot.data(path))]
 
 
 def waivable_rows(match: dict, rows: list, snapshot, path: str, rule_id: str) -> list:

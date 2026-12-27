@@ -62,5 +62,5 @@ flowchart TD
 ### Tests
 
 - Unit: one hit and one clean fixture per language and call, the keyword match, concatenated literals, the waiver.
-- Integration: `quality check --all --rule clean.inline-sql` on a fixture repository per language; `--staged` reports only an added call.
+- Integration: `quality check --all --rule clean.inline-sql` on a fixture repository per language; `--staged` reports only an added call. A statement joined from thousands of parts is judged.
 - E2E: n/a: no service or user interface changes.

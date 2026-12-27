@@ -1,6 +1,7 @@
 from tests.integration.support import findings_of_rule
 
 RULE = "clean.inline-sql"
+PARTS = 2000
 FIXTURES = {
     "lib.rs": (
         "async fn hits(pool: &PgPool, conn: &mut PgConnection) {\n"
@@ -252,6 +253,19 @@ def test_a_python_query_keyword_argument_is_found_and_an_unrelated_keyword_is_no
 def test_a_javascript_concatenation_of_more_than_two_parts_is_found(target):
     fixtures = {"n.js": 'db.query("SELECT " + "id " + "FROM orders");\ndb.query("id " + "FROM orders" + where);\n'}
     assert found_in(target, fixtures) == {("n.js", 1)}
+
+
+def test_a_statement_joined_from_thousands_of_parts_is_judged(target):
+    plus = '"select 1"' + ' + "x"' * PARTS
+    fixtures = {
+        "app.py": f"cursor.execute({plus})\n",
+        "db.js": f"db.query({plus});\n",
+        "db.go": f"package db\nfunc hits() {{ db.Query({plus}) }}\n",
+        "Db.java": f"class Db {{\nvoid hits() {{ db.prepareStatement({plus}); }} }}\n",
+        "Db.kt": f"fun hits() {{\ndb.prepareStatement({plus}) }}\n",
+        "db.php": f"<?php\n$db->query({plus.replace('+', '.')});\n",
+    }
+    assert found_in(target, fixtures) == {("app.py", 1), ("db.js", 1), ("db.go", 2), ("Db.java", 2), ("Db.kt", 2), ("db.php", 2)}
 
 
 def test_a_go_bound_value_is_not_a_statement_but_the_query_position_is(target):

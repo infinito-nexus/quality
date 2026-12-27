@@ -163,6 +163,31 @@ def test_the_names_a_script_uses_are_read_in_linear_time(build):
     assert min(slowdowns(shellcheck.used_names, 20000, build)) < SLOWDOWN_LIMIT
 
 
+@pytest.mark.parametrize("piece", ["a=", "a[", "a ", "read ", "getopts \"", "printf -v ", "((a", "\\\n", "\"", "{ "])
+def test_the_names_a_script_knows_are_read_in_linear_time(piece):
+    assert min(slowdowns(shellcheck.known_names, 20000, lambda size: piece * size)) < SLOWDOWN_LIMIT
+
+
+def chained(size: int) -> tuple:
+    """
+    Args:
+        size: Number of scripts, each sourcing the next one.
+
+    Returns:
+        The output of shellcheck and the files; the last script sets the
+        first of the names the first script reads.
+    """
+    contents = {f"lib_{row}.sh": f"then . ./lib_{row + 1}.sh\n" for row in range(size)}
+    contents |= {"run.sh": "source ./lib_0.sh\n", f"lib_{size}.sh": ". ./run.sh\nname_0=1\n"}
+    found = [comment(2154, 1, f"name_{row} is referenced but not assigned.") for row in range(size)]
+    return json.dumps({"comments": found}).encode(), Files(contents)
+
+
+def test_names_set_along_a_ring_of_sourced_scripts_are_judged_in_linear_time():
+    assert len(shellcheck.parse(chained(10)[0], COMMAND, chained(10)[1])) == 9
+    assert min(slowdowns(lambda built: shellcheck.parse(built[0], COMMAND, built[1]), 1500, chained)) < SLOWDOWN_LIMIT
+
+
 @pytest.mark.parametrize(
     ("script", "called"),
     [

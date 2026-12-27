@@ -103,12 +103,13 @@ utils:
           - not:
               has:
                 field: argument
-                regex: '^-[A-Za-z]*[vLc]'
+                regex: '^-(?:[A-Za-z]*[vLc]|-(?:files-without-match|invert-match)$)'
           - not:
               inside:
                 stopBy: end
                 any:
                   - kind: negated_command
+                  - {kind: pipeline, has: {nthChild: 1, kind: negated_command, regex: '^!\s*(?:cat|echo|printf)\b'}, not: {has: {kind: command, regex: '^[ef]?grep\s+-(?:[A-Za-z]*v|-invert-match\b)'}}}
                   - kind: if_statement
                   - kind: while_statement
                   - kind: list

@@ -103,6 +103,7 @@ class Snapshot:
     settings_cache: dict = field(default_factory=dict)
     built_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
+    suspects: dict = field(default_factory=dict)
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
     uncovered: dict = field(default_factory=dict)
