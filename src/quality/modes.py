@@ -31,7 +31,7 @@ from quality.fixturecopy import fixture_copies
 from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
 from quality.history import finding_key, history_hits
 from quality.ignorefile import audit_lines, refuse_stale, stale_names
-from quality.legal import index, registry
+from quality.legal import answers, index, registry
 from quality.legal.checks import split_unchecked, unchecked_notes
 from quality.limit.board import BOARD
 from quality.options import Options
@@ -225,10 +225,7 @@ class Session:
         return [hit for hit in found if self.data.runs(hit.rule)]
 
     def pending_notes(self, tiers: tuple) -> list:
-        return [
-            f"not checked: {rule.id} needs {', '.join(rule.pending_tools())}"
-            for rule in self.data.pending_rules(tiers)
-        ]
+        return [f"not checked: {rule.id} needs {', '.join(rule.pending_tools())}" for rule in self.data.pending_rules(tiers)]
 
 
 @dataclass(frozen=True, eq=False)
@@ -250,9 +247,10 @@ def needs_database(data: RuleData, tiers: tuple) -> bool:
     )
 
 
-def open_database(options: Options, data: RuleData, tiers: tuple) -> db.Bundle | None:
+def open_database(options: Options, data: RuleData, tiers: tuple, repository: str) -> db.Bundle | None:
     if not needs_database(data, tiers):
         return None
+    dbhome.refuse_checked(options.db, os.environ, repository)
     heal = (lambda: update_database(options.db, options.rules)) if options.update_missing else None
     bundle = dbhome.open_healed(dbhome.bundle_root(options.db, os.environ), data.limit("db_max_age_days"), dbhome.utc_now, heal)
     db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), dbhome.utc_now())
@@ -266,7 +264,7 @@ def open_session(options: Options, scratch: Path) -> Session:
     path_value = validated_path(os.environ)
     repo = open_repository(options.cwd, data.limit("git_timeout"), path_value, os.environ)
     tiers = MODE_TIERS[options.mode]
-    bundle = open_database(options, data, tiers)
+    bundle = open_database(options, data, tiers, repo.root)
     BOARD.begin()
     home = scratch / "home"
     home.mkdir()
@@ -281,7 +279,8 @@ def open_session(options: Options, scratch: Path) -> Session:
         "empty_json": empty_json,
         "threads": threads,
         "memory_share": data.limit("memory_share"),
-        "licenses": index.source(options.db, os.environ),
+        "licenses": index.source(options.db, os.environ, repo.root),
+        "scan_store": answers.place(options.scan_store, os.environ, repo.root),
     }
     runtime = Runtime(
         path_value,

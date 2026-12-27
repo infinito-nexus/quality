@@ -260,9 +260,21 @@ def counted_items(items: dict, exempt: list) -> int:
 
 
 def prefix_groups(rule, children: dict, folders: list) -> list:
-    exempt = require(rule.metric, "exempt", f"metric of {rule.id}")
+    """
+    Args:
+        rule: The rule, its metric the `limit`, the prefixes `exempt` in every
+            folder and those `placed` by folder, which another rule asks for
+            there.
+        children: Folder to its entries, each with whether it is a file.
+        folders: The folders to judge.
+
+    Returns:
+        One hit per folder and prefix that more files share than the limit.
+    """
+    general, placed = (require(rule.metric, key, f"metric of {rule.id}") for key in ("exempt", "placed"))
     hits = []
     for folder in folders:
+        exempt = [*general, *(placed[folder] if folder in placed else [])]
         groups = Counter(
             prefix
             for name, is_file in children.get(folder, {}).items()

@@ -8,7 +8,8 @@ from tests.skills.gitcase import left_out
 from tests.skills.review.support import EXCEPTIONS, run
 
 COMMENT = "# Exception: the tool reads x"
-IDENTITY = {
+ENV = {
+    **os.environ,
     "GIT_AUTHOR_NAME": "t",
     "GIT_AUTHOR_EMAIL": "t@example.org",
     "GIT_COMMITTER_NAME": "t",
@@ -19,7 +20,7 @@ IDENTITY = {
 
 
 def git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, env={**os.environ, **IDENTITY}, check=True, capture_output=True)
+    subprocess.run(["git", *args], cwd=repo, env=ENV, check=True, capture_output=True)
 
 
 @pytest.fixture
@@ -80,10 +81,10 @@ def test_a_commit_in_the_index_is_never_shown_through_a_program_of_the_repositor
 def test_a_file_a_partial_clone_left_out_is_never_fetched(repo, tmp_path_factory):
     mark = tmp_path_factory.mktemp("mark") / "ran"
     change(repo, COMMENT)
-    blob = left_out(repo, "a.py", mark)
+    blob = left_out(repo, ENV, "a.py", mark)
     assert run(EXCEPTIONS, repo, "--repo", str(repo), "--staged").returncode == 2
     assert not mark.exists()
-    subprocess.run(["git", "cat-file", "blob", blob], cwd=repo, capture_output=True, check=False)
+    subprocess.run(["git", "cat-file", "blob", blob], cwd=repo, env=ENV, capture_output=True, check=False)
     assert mark.exists()
 
 

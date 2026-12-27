@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from tests.integration.support import branchy, report
+from tests.unit.deep.support import binding
 
 CLONES = "clean.clones"
 
@@ -140,6 +141,19 @@ def test_prefix_groups(target, mode):
         ("clean.prefix-groups", ".", 2),
         ("clean.prefix-groups", ".", 3),
     ]
+
+
+def test_the_prefixes_workflow_files_need_form_no_group_there(target):
+    prefixes = binding("convention.workflow-file-prefix", "builtin").settings["prefixes"].values()
+    for folder in (".github/workflows", "jobs"):
+        for prefix in prefixes:
+            target.write(f"{folder}/{prefix}a.yml", "on: push\n")
+            target.write(f"{folder}/{prefix}b.yml", "on: push\n")
+    target.write(".github/workflows/report-a.yml", "on: push\n")
+    target.write(".github/workflows/report-b.yml", "on: push\n")
+    target.commit()
+    found = [finding for finding in findings(target.check("--all", "--json")) if finding[0] == "clean.prefix-groups"]
+    assert sorted(found) == [("clean.prefix-groups", ".github/workflows", 2), *[("clean.prefix-groups", "jobs", 2)] * len(prefixes)]
 
 
 def workflow(*steps: tuple) -> str:

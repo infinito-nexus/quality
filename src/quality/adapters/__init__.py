@@ -35,12 +35,7 @@ from quality.adapters.base import (
 )
 from quality.adapters.builtin import run_builtin
 from quality.adapters.memory import memory_budget, side_by_side, tool_need, tool_threads
-from quality.adapters.unbundled import (
-    applies,
-    executable,
-    reads_repository,
-    runnable,
-)
+from quality.adapters.unbundled import applies, executable, reads_repository, runnable
 from quality.adapters.verdict import check_result
 from quality.architecture import depcruise, importlinter
 from quality.declared import ownruff
@@ -213,8 +208,9 @@ def whole_scope(snapshot, active: list) -> dict:
     return {path: snapshot.kinds_of(path) for path in paths}
 
 
-def runner_of(adapter):
-    return adapter.bounded if hasattr(adapter, "bounded") else run
+def runner_of(adapter, runtime, settings: dict):
+    known = adapter.recalled(runtime.settings(settings)) if hasattr(adapter, "recalled") else None
+    return known or (adapter.bounded if hasattr(adapter, "bounded") else run)
 
 
 class Collector:
@@ -429,7 +425,7 @@ class Collector:
         settings = self.data.tool(tool)
         threads = tool_threads(self.runtime.resources["threads"], len(all_files(command.bound)))
         adapter = REGISTRY[tool]
-        result = runner_of(adapter)(
+        result = runner_of(adapter, self.runtime, settings)(
             invocation.argv,
             str(invocation.cwd),
             {**self.runtime.env, **thread_environment(threads)},

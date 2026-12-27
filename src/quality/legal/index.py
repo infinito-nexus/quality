@@ -17,7 +17,7 @@ from quality.db import (
     read_manifest,
     unreadable,
 )
-from quality.dbhome import location, uncopied
+from quality.dbhome import location, refuse_checked, uncopied
 
 LATEST = "*"
 REBUILD_HINT = "run `quality db update --licenses <repo>`, which rebuilds it"
@@ -131,24 +131,26 @@ def index_bytes(path: Path, root: Path) -> bytes:
     return data
 
 
-def source(option: str | None, environ: dict):
+def source(option: str | None, environ: dict, repository: str):
     """
     Args:
         option: The --db value, or None for the default location.
         environ: The caller's environment.
+        repository: Root of the checked repository.
 
     Returns:
         A function without arguments that runs found_index() on its first
         call and returns the same result on every later one.
     """
-    return functools.cache(lambda: found_index(option, environ))
+    return functools.cache(lambda: found_index(option, environ, repository))
 
 
-def found_index(option: str | None, environ: dict) -> dict | None:
+def found_index(option: str | None, environ: dict, repository: str) -> dict | None:
     """
     Args:
         option: The --db value, or None for the default location.
         environ: The caller's environment.
+        repository: Root of the checked repository.
 
     Returns:
         read_index() of the bundle there or, while the default location does
@@ -157,8 +159,9 @@ def found_index(option: str | None, environ: dict) -> dict | None:
         check that opens them.
 
     Raises:
-        QualityError: As location() and read_index().
+        QualityError: As refuse_checked() and read_index().
     """
+    refuse_checked(option, environ, repository)
     root = location(option, environ)
     old = None if option else uncopied(root, environ)
     return read_index(old or root)

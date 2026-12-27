@@ -44,7 +44,7 @@ def test_the_clock_starts_once_the_databases_are_there(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(modes, "open_database", lambda *_arguments: seen.append(BOARD.left()))
     with Scratch("quality-", tmp_path) as scratch:
-        modes.open_session(Options("staged", None, None, None, False, ".", None, None, False), scratch)
+        modes.open_session(Options("staged", None, None, None, False, ".", None, None, False, False), scratch)
     assert seen == [math.inf]
     assert BOARD.left() <= DEFAULT_SECONDS
 

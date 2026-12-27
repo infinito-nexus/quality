@@ -66,6 +66,7 @@
   metric:
     limit: 1
     exempt: [test]
+    placed: {.github/workflows: [call, cron, entry]}
   enforcer: prefix-groups
 - id: clean.unused-nocheck
   severity: medium
@@ -394,7 +395,7 @@
     sql:
       tool: rg
       pcre2: true
-      pattern: '(?i)^(?:[^\-''\n]|-(?!-)|''(?:''''|[^''\n])*+'')*?(?<!drop\s)(?<!delete\sset\s)(?<!update\sset\s)\bdefault\s+(?!(?:values|charset|character|collate|privileges)\b)(?!(?:null|false|none|nil|undefined|''''|""|``|\[\]|\{\}|\(\))(?:[\s,;)]|$))'
+      pattern: '(?i)^(?:[^\-''\n]|-(?!-)|''(?:''''|[^''\n])*+'')*?(?<!drop\s)(?<!delete\sset\s)(?<!update\sset\s)\bdefault\s++(?!(?:values|charset|character|collate|privileges)\b)(?!(?:null|false|none|nil|undefined|''''|""|``|\[\]|\{\}|\(\))(?:[\s,;)]|$))'
 - id: clean.markdown-broken-link
   severity: medium
   summary: Markdown link or image points at no file of the repository, at no folder with an index page, or at a heading its Markdown file does not hold

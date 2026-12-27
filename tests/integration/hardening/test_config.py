@@ -187,7 +187,7 @@ def test_semgrep_reads_only_its_own_rules(target, tmp_path):
         "SEMGREP_SEND_METRICS": "on",
         "SEMGREP_ENABLE_VERSION_CHECK": "1",
     }
-    assert findings_of(target.check("--all", "--json", extra_env=hostile)) == plain
+    assert findings_of(target.check("--all", "--json", "--no-scan-store", extra_env=hostile)) == plain
     assert list(home.iterdir()) == []
     raw_home = tmp_path / "raw-home"
     raw_home.mkdir()

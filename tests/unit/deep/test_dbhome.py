@@ -6,6 +6,7 @@ import pytest
 
 from quality import QualityError, db, dbhome
 from quality.agent.scratch import writable
+from quality.legal import index
 from tests.unit.deep.support import NOW, bundle_at
 
 
@@ -102,6 +103,31 @@ def test_option_never_migrates(tmp_path):
     environ = {"XDG_CACHE_HOME": str(cache), "XDG_STATE_HOME": str(tmp_path / "state")}
     assert dbhome.bundle_root(str(tmp_path / "other"), environ) == tmp_path / "other"
     assert old.exists()
+
+
+def homes(root: Path, state: str, cache: str) -> dict:
+    return {"XDG_STATE_HOME": str(root / state), "XDG_CACHE_HOME": str(root / cache), "HOME": str(root)}
+
+
+@pytest.mark.parametrize(
+    ("state", "cache", "bundle"),
+    [("checked/state", "cache", None), ("link", "cache", None), ("state", "checked/cache", "checked/cache"), ("checked/state", "cache", "cache")],
+    ids=["by-name", "behind-a-link", "legacy", "copied-into-it"],
+)
+def test_a_bundle_in_the_checked_repository_is_refused_unless_the_caller_names_it(tmp_path, state, cache, bundle):
+    checked = tmp_path / "checked"
+    checked.mkdir()
+    (tmp_path / "link").symlink_to(checked)
+    if bundle is not None:
+        bundle_at(tmp_path / bundle / "quality" / "db", NOW)
+    environ = homes(tmp_path, state, cache)
+    with pytest.raises(QualityError, match="lies in the checked repository"):
+        index.source(None, environ, str(checked))()
+    dbhome.refuse_checked(str(checked / "db"), environ, str(checked))
+
+
+def test_a_bundle_outside_is_taken_although_a_legacy_place_inside_could_hold_one(tmp_path):
+    dbhome.refuse_checked(None, homes(tmp_path, "state", "checked/cache"), str(tmp_path / "checked"))
 
 
 def at_now():

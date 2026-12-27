@@ -378,19 +378,19 @@ def test_license_index_source_reads_a_legacy_bundle_before_and_after_its_copy(tm
     environ = legacy_environment(tmp_path)
     with monkeypatch.context() as patched:
         patched.setattr(db, "tree_digest", lambda root: pytest.fail(f"hashed every database at {root}"))
-        assert index.source(None, environ)() == PACKAGES
+        assert index.source(None, environ, str(tmp_path / "checked"))() == PACKAGES
     assert not (tmp_path / "state").exists()
     copied = dbhome.bundle_root(None, environ)
     assert index.read_index(copied) == PACKAGES
     index.write_index(tmp_path / "cache" / "quality" / "db", {})
-    assert index.source(None, environ)() == PACKAGES
+    assert index.source(None, environ, str(tmp_path / "checked"))() == PACKAGES
 
 
 @pytest.mark.parametrize("home", ["cache", "state"])
 def test_a_changed_license_index_is_refused_at_the_legacy_and_the_default_place(tmp_path, home):
     index.write_index(licensed_bundle(tmp_path / home / "quality" / "db", PACKAGES), {})
     with pytest.raises(QualityError, match="licence index .* does not match its digest"):
-        index.source(None, legacy_environment(tmp_path))()
+        index.source(None, legacy_environment(tmp_path), str(tmp_path / "checked"))()
 
 
 def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):
@@ -406,7 +406,7 @@ def test_license_index_refuses_a_link_and_a_linked_index(tmp_path):
 
 
 def database_options(root: Path, update_missing: bool) -> modes.Options:
-    return modes.Options("all", None, None, str(root), False, str(root.parent), None, None, update_missing)
+    return modes.Options("all", None, None, str(root), False, str(root.parent), None, None, update_missing, False)
 
 
 def test_check_updates_a_missing_bundle_exactly_once(tmp_path, monkeypatch):
@@ -418,7 +418,7 @@ def test_check_updates_a_missing_bundle_exactly_once(tmp_path, monkeypatch):
         bundle_at(root, datetime.now(timezone.utc).replace(microsecond=0))
 
     monkeypatch.setattr(modes, "update_database", fake_update)
-    bundle = modes.open_database(database_options(root, True), DATA, modes.ALL_TIERS)
+    bundle = modes.open_database(database_options(root, True), DATA, modes.ALL_TIERS, str(tmp_path / "checked"))
     assert bundle.root == root.resolve()
     assert calls == [(str(root), None)]
 
@@ -426,4 +426,4 @@ def test_check_updates_a_missing_bundle_exactly_once(tmp_path, monkeypatch):
 def test_check_without_update_refuses_a_missing_bundle(tmp_path, monkeypatch):
     monkeypatch.setattr(modes, "update_database", lambda *_args: pytest.fail("updated although refused"))
     with pytest.raises(QualityError, match="no vulnerability database .*quality db update"):
-        modes.open_database(database_options(tmp_path / "db", False), DATA, modes.ALL_TIERS)
+        modes.open_database(database_options(tmp_path / "db", False), DATA, modes.ALL_TIERS, str(tmp_path / "checked"))

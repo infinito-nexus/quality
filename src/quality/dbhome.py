@@ -34,6 +34,25 @@ def location(option: str | None, environ: dict) -> Path:
     return Path(home) / ".local" / "state" / "quality" / "db"
 
 
+def cache_home(environ: dict) -> Path | None:
+    """
+    Args:
+        environ: The caller's environment.
+
+    Returns:
+        quality's folder below the user's cache, $XDG_CACHE_HOME/quality, or
+        None when neither an absolute XDG_CACHE_HOME nor an absolute HOME is
+        given.
+    """
+    cache = environ.get("XDG_CACHE_HOME", "")
+    if os.path.isabs(cache):
+        return Path(cache) / "quality"
+    home = environ.get("HOME", "")
+    if os.path.isabs(home):
+        return Path(home) / ".cache" / "quality"
+    return None
+
+
 def legacy_location(environ: dict) -> Path | None:
     """
     Args:
@@ -41,16 +60,45 @@ def legacy_location(environ: dict) -> Path | None:
 
     Returns:
         Where releases before the move to the state directory kept the bundle,
-        $XDG_CACHE_HOME/quality/db, or None when neither an absolute
-        XDG_CACHE_HOME nor an absolute HOME is given.
+        db in cache_home(), or None without one.
     """
-    cache = environ.get("XDG_CACHE_HOME", "")
-    if os.path.isabs(cache):
-        return Path(cache) / "quality" / "db"
-    home = environ.get("HOME", "")
-    if os.path.isabs(home):
-        return Path(home) / ".cache" / "quality" / "db"
-    return None
+    home = cache_home(environ)
+    return None if home is None else home / "db"
+
+
+def within(folder: Path, repository: str) -> bool:
+    """
+    Args:
+        folder: An absolute path.
+        repository: Root of the checked repository.
+
+    Returns:
+        Whether the way to the folder leads through the repository, by name
+        or by a link.
+    """
+    root = os.path.realpath(repository)
+    return any(Path(os.path.realpath(part)).is_relative_to(root) for part in (folder, *folder.parents))
+
+
+def refuse_checked(option: str | None, environ: dict, repository: str) -> None:
+    """
+    Args:
+        option: The --db value, or None. A folder the caller names itself is
+            taken as it is.
+        environ: The caller's environment.
+        repository: Root of the checked repository.
+
+    Raises:
+        QualityError: As location(), and when the bundle a check would read
+            lies in the repository it judges.
+    """
+    if option:
+        return
+    root = location(None, environ)
+    old = uncopied(root, environ)
+    folder = root if old is None or not old.exists() else old
+    if within(root, repository) or within(folder, repository):
+        raise QualityError(f"the vulnerability database at {folder} lies in the checked repository; point XDG_STATE_HOME outside of it or name the folder with --db")
 
 
 def intact(root: Path) -> bool:

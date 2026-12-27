@@ -18,10 +18,12 @@ class Scan:
     Args:
         licences: Licence detections of one file as (SPDX expression, first line).
         holders: Its copyright holders as (holder, line).
+        whole: False when scancode may have stopped before its end.
     """
 
     licences: list
     holders: list
+    whole: bool
 
 
 def where_of(binding) -> str:
@@ -91,7 +93,8 @@ def origin_hits(command, snapshot, scanned: dict) -> list:
         parse. For a holder binding, a finding per copyright holder the
         nearest licence file does not name, in a file whose every detection
         is allowed. A file scancode timed out on gets one unchecked finding
-        per binding instead.
+        per binding instead, one it may have read in part gets it beside its
+        findings.
     """
     chunk = set(command.files)
     hits = []
@@ -114,8 +117,14 @@ def unscanned(binding, path: str) -> list:
 
 def file_hits(binding, snapshot, path: str, context: tuple) -> list:
     scanned, repository = context
-    if scanned[path] is None:
+    scan = scanned[path]
+    if scan is None:
         return unscanned(binding, path)
+    return scan_hits(binding, snapshot, path, context) + ([] if scan.whole else unscanned(binding, path))
+
+
+def scan_hits(binding, snapshot, path: str, context: tuple) -> list:
+    scanned, repository = context
     settings = binding.settings
     allow = allowlist(snapshot, path, settings, repository)
     neutral = set(require(settings, "neutral", where_of(binding)))
@@ -137,8 +146,8 @@ def holder_hits(binding, snapshot, path: str, scanned: dict) -> list:
 
     Returns:
         A finding per copyright holder of the file the nearest licence file
-        does not name, or one unchecked finding when scancode timed out on
-        that licence file.
+        does not name, or one unchecked finding when scancode did not read
+        that licence file to its end.
     """
     own = own_holders(snapshot, path, binding.settings, scanned)
     if own is None:
@@ -186,9 +195,9 @@ def own_holders(snapshot, path: str, settings: dict, scanned: dict) -> set:
     Returns:
         The holder_key() of the copyright holders of the file's nearest
         licence file and nearest notice file, none without a scanned one, and
-        None when scancode timed out on one of them.
+        None when scancode did not read one of them to its end.
     """
     scans = [scanned[found] for found in holder_files(snapshot, path, settings["project"]) if found in scanned]
-    if None in scans:
+    if not all(scan is not None and scan.whole for scan in scans):
         return None
     return {holder_key(holder) for scan in scans for holder, _line in scan.holders}

@@ -70,7 +70,7 @@ def options_of(request: Request, change: Change, data: RuleData, deep: bool) -> 
         rules out, so it needs no database.
     """
     fast = None if deep or request.mode == STAGED else [rule.id for rule in data.rules if tier_of(rule) in (FAST, ONLINE)]
-    return Options(CHECK_MODES[request.mode], change.base, None, request.db, False, change.repo.root, None, fast, False)
+    return Options(CHECK_MODES[request.mode], change.base, None, request.db, False, change.repo.root, None, fast, False, True)
 
 
 def outcome_of(options: Options, pin: str | None):

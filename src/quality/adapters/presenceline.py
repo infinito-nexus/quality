@@ -245,13 +245,14 @@ class Presence(Tests):
             on its def line, nothing for one whose patch replaces a read, and
             nothing for an assertion on a path the test writes.
         """
-        if reads_patched(function) or self.hit(module, cls, function):
+        forms = form_lines(function)
+        if forms:
+            forms -= guards(function) | generated_lines(function) | patched_lines(function) | negative_lines(function)
+        if not forms or reads_patched(function) or self.hit(module, cls, function):
             return []
         analyzer = Lines(self, *self.setting(module, cls, function))
         analyzer.block(function.body)
-        skipped = guards(function) | generated_lines(function) | patched_lines(function) | negative_lines(function)
-        forms = form_lines(function)
-        return sorted({line for line, verdict in analyzer.lines if verdict == POSITIVE and line in forms and line not in skipped})
+        return sorted({line for line, verdict in analyzer.lines if verdict == POSITIVE and line in forms})
 
     def flagged(self, path: str) -> list:
         """

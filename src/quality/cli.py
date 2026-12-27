@@ -68,6 +68,7 @@ def add_check(commands) -> None:
     check.add_argument("--verbose", action="store_true")
     check.add_argument("--rules", metavar="DIR")
     add_database_options(check)
+    check.add_argument("--no-scan-store", action="store_true")
     check.add_argument("--threads", metavar="N", type=thread_count)
     check.add_argument("--check-seconds", metavar="N", type=whole_seconds)
     check.add_argument("--rule", metavar="ID", action="append")
@@ -206,7 +207,7 @@ def checked(args: argparse.Namespace, mode: str) -> Outcome:
         on_github = checked_hosted(cwd, args.rules, os.environ)
         connection = connect(os.environ, args.repo, args.rules) if on_github else None
     visibility = None if connection is None else connection.remote.visibility
-    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, not args.no_db_update, visibility, args.waivers_from)
+    options = Options(mode, args.base, args.rules, args.db, args.verbose, cwd, args.threads, args.rule, not args.no_db_update, not args.no_scan_store, visibility, args.waivers_from)
     requests = prepared(args.online, options, os.environ)
     outcome = check(options)
     if args.github:
@@ -260,7 +261,7 @@ def execute_coverage(args: argparse.Namespace) -> int:
     from quality.options import Options
 
     with Scratch("quality-", None) as scratch:
-        session = open_session(Options(COVERAGE, None, args.rules, None, False, os.getcwd(), None, None, False), scratch)
+        session = open_session(Options(COVERAGE, None, args.rules, None, False, os.getcwd(), None, None, False, False), scratch)
         snapshot = session.snapshot(session.repo.index_entries(), "head")
         counted = snapshot.census()
         files = {path: snapshot.kinds_of(path) for path in snapshot.paths()}

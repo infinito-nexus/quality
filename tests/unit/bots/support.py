@@ -240,6 +240,26 @@ def settings_off() -> dict:
     )
 
 
+def after(responses: dict, calls: list) -> dict:
+    """
+    Args:
+        responses: What GitHub answers before the calls.
+        calls: The method, path and body of each request that was sent.
+
+    Returns:
+        What GitHub answers after them: a PUT switches the setting it names
+        on, a PATCH sets the fields of its body.
+    """
+    found = copy.deepcopy(responses)
+    for method, path, body in calls:
+        if method == "PATCH":
+            document = found[f"GET {path}"]["body"]
+            document.update({key: {**document[key], **value} if isinstance(value, dict) else value for key, value in body.items()})
+        elif method == "PUT" and f"GET {path}" in found:
+            found[f"GET {path}"] = recorded()[f"GET {path}"]
+    return found
+
+
 def add_scorecard_run(responses: dict) -> dict:
     responses[BRANCH_RUNS]["body"]["check_runs"].append(dict(SCORECARD_RUN))
     return responses

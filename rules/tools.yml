@@ -162,4 +162,6 @@ scancode:
   memory_mib: [1300, 1500]
   exit_codes: [0, 1]
   license_score: 80
+  file_timeout: 120
+  store_mib: 256
   loads: []

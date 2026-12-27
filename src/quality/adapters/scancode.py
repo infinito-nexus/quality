@@ -5,18 +5,22 @@ from pathlib import PurePosixPath
 
 from quality import QualityError
 from quality.adapters.base import Command, all_files
+from quality.adapters.memory import MIB
+from quality.legal import answers
 from quality.legal.origin import Scan, licence_files, origin_hits
+from quality.legal.recall import INPUT, PROCESSES, Recall, in_time, told
 from quality.ruledata import require
 
-INPUT = "in"
+TOOL = "tools.yml scancode"
 STEM = "file"
 SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,16}")
 NOTICE_SIGN = re.compile(r"(?i:copyright)|©|\((?i:c)\)\s*(?:\d{4}|[A-Z][A-Za-z])")
 SPDX_ID = "1-spdx-id"
 ORIGIN_KINDS = ("is_license_text", "is_license_notice")
 TIMEOUT = "ERROR: Processing interrupted: timeout after "
-ERROR_PATH = "Path: "
-IN_PROCESS = ["--processes", "0"]
+SOFT_SHARE = 2.5
+LIMIT = "--timeout"
+IN_PROCESS = [PROCESSES, "0"]
 FILES_PER_PROCESS = 8
 
 
@@ -43,12 +47,40 @@ def processes(threads: int, files: int) -> list:
         listens on one.
     """
     workers = min(threads, files // FILES_PER_PROCESS)
-    return ["--processes", str(workers)] if workers > 1 and unix_sockets() else IN_PROCESS
+    return [PROCESSES, str(workers)] if workers > 1 and unix_sockets() else IN_PROCESS
 
 
 def last_line(log: bytes) -> str:
     lines = log.decode("utf-8", "replace").strip().splitlines()
     return lines[-1] if lines else "no error output"
+
+
+def soft_limit(file_timeout: int) -> int:
+    """
+    Args:
+        file_timeout: Seconds each scanner of scancode may take on one file.
+
+    Returns:
+        The seconds after which its licence scanner ends early and reports
+        what it found until then, without an error.
+    """
+    return int(file_timeout / SOFT_SHARE)
+
+
+def recalled(settings: dict):
+    """
+    Args:
+        settings: The tool's entry in tools.yml with the values of this run.
+
+    Returns:
+        What runs scancode in place of process.run(): it starts it only for
+        the files whose answer the user's store does not hold. None for a run
+        without a store.
+    """
+    store = answers.opened(require(settings, "scan_store", "runtime"), require(settings, "store_mib", TOOL) * MIB)
+    if store is None:
+        return None
+    return Recall(store, require(settings, "exit_codes", TOOL), soft_limit(require(settings, "file_timeout", TOOL)), processes).run
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
@@ -61,8 +93,8 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
     Returns:
         One command reporting licence detections at or above the
         `license_score` of tools.yml, the kind of each licence rule that
-        matched, and copyright holders as JSON on stdout, with the
-        --processes of processes().
+        matched, copyright holders and the seconds each scanner took per file
+        as JSON on stdout, with the --processes of processes().
     """
     files = all_files(bound)
     prefix = [
@@ -70,10 +102,13 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         "--copyright",
         "--license-references",
         "--strip-root",
+        "--timing",
         "--quiet",
         *processes(require(settings, "threads", "runtime"), len(files)),
         "--license-score",
-        str(require(settings, "license_score", "tools.yml scancode")),
+        str(require(settings, "license_score", TOOL)),
+        LIMIT,
+        str(require(settings, "file_timeout", TOOL)),
         "--json",
         "-",
         "--",
@@ -153,16 +188,17 @@ def timed_out(entry: dict) -> bool:
     return bool(errors) and all(TIMEOUT in error for error in errors)
 
 
-def scan_of(entry: dict, rules: dict) -> Scan | None:
+def scan_of(entry: dict, rules: dict, limit: int) -> Scan | None:
     """
     Args:
         entry: One file of scancode's JSON report.
         rules: Identifier to rule of the report's license_rule_references.
+        limit: The soft_limit() of the run.
 
     Returns:
         Its licence detections holding a licence text or notice as (SPDX
-        expression, first line of such a match) and its holders_of(); None
-        when scancode timed out on it.
+        expression, first line of such a match), its holders_of() and whether
+        every scanner was in_time(); None when scancode timed out on it.
 
     Raises:
         QualityError: scancode could not scan the file for another reason.
@@ -176,7 +212,7 @@ def scan_of(entry: dict, rules: dict) -> Scan | None:
         for item in entry["license_detections"]
     ]
     licences = [(expression, min(lines)) for expression, lines in found if lines]
-    return Scan(licences, holders_of(entry))
+    return Scan(licences, holders_of(entry), in_time(entry["scan_timings"], limit))
 
 
 def holders_of(entry: dict) -> list:
@@ -202,7 +238,8 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
     Returns:
         The findings of legal.origin.origin_hits() over the files of this
         chunk, a file scancode timed out on mapped to None; a file of the
-        chunk the report leaves out raises KeyError there.
+        chunk the report leaves out raises KeyError there, and so does a file
+        without its times.
 
     Raises:
         QualityError: scancode wrote no report, named with the last line of
@@ -213,13 +250,13 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         document = json.loads(stdout)
     except ValueError as error:
         raise QualityError(f"scancode wrote no report, so its files stay unchecked: {last_line(command.log)}") from error
-    owned = {f"{ERROR_PATH}{INPUT}/{entry['path']}" for entry in document["files"] if entry["scan_errors"]}
-    if any(set(header["errors"]) - owned for header in document["headers"]):
+    if not told(document):
         raise QualityError("scancode reported an error, so a file stays unchecked")
     paths = staged(command, snapshot)
+    limit = soft_limit(int(command.prefix[command.prefix.index(LIMIT) + 1]))
     rules = {rule["identifier"]: rule for rule in document["license_rule_references"]}
     scanned = {
-        paths[int(PurePosixPath(entry["path"]).parts[0])]: scan_of(entry, rules)
+        paths[int(PurePosixPath(entry["path"]).parts[0])]: scan_of(entry, rules, limit)
         for entry in document["files"]
         if entry["type"] == "file"
     }

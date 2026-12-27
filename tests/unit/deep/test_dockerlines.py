@@ -31,8 +31,10 @@ def openings(text: str) -> list:
         "RUN echo it's <<EOF",
         "RUN cat <<- EOF",
         "RUN echo $((8 <<- 1))",
+        "RUN true <<''",
+        'RUN true <<-""',
     ],
-    ids=["quoted", "double-quoted", "escaped-blank", "here-string", "here-string-apart", "inside-a-word", "json", "open-quote", "dash-apart", "a-shift"],
+    ids=["quoted", "double-quoted", "escaped-blank", "here-string", "here-string-apart", "inside-a-word", "json", "open-quote", "dash-apart", "a-shift", "empty-delimiter", "empty-delimiter-with-tabs"],
 )
 def test_a_text_that_opens_no_heredoc_hides_no_later_from(opened):
     assert openings(f"FROM a:1\n{opened}\nFROM b:1\n") == [1, 3]

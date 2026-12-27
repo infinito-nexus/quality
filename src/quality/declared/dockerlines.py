@@ -137,7 +137,8 @@ def heredocs(text: str) -> list:
         tab-stripping true for `<<-`. Only RUN, COPY and ADD take heredocs,
         also under ONBUILD, and only as a shell word of its own: `<<EOF` in
         a quoted text or in any other instruction is text, and an
-        instruction with an open quote opens none.
+        instruction with an open quote opens none, nor does an empty
+        delimiter such as `<<''`.
     """
     if HEREDOC_INSTRUCTION.match(text) is None:
         return []
@@ -145,7 +146,8 @@ def heredocs(text: str) -> list:
     if any(quote in words for quote in QUOTES):
         return []
     opened = filter(None, map(HEREDOC.fullmatch, words))
-    return [(QUOTED.sub(unquoted, match["delimiter"]), match["dash"] == "-") for match in opened]
+    named = [(QUOTED.sub(unquoted, match["delimiter"]), match["dash"] == "-") for match in opened]
+    return [(delimiter, tabs) for delimiter, tabs in named if delimiter]
 
 
 def unquoted(found: re.Match) -> str:

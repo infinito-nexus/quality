@@ -33,7 +33,7 @@ REASONS = {
     NO_EXPRESSION: "legal.dependency-license cannot parse the licence of this dependency",
     NO_READER: "legal.dependency-license reads no dependencies from this file",
     NO_ORIGIN: "legal.foreign-origin knows no allowlist for the project licence or cannot parse the licence it found",
-    NO_SCAN: "scancode timed out on this file or its nearest licence file, so legal.foreign-origin or legal.foreign-copyright did not judge it",
+    NO_SCAN: "scancode ran out of time on this file or its nearest licence file, so legal.foreign-origin or legal.foreign-copyright did not judge all of it",
     NO_DECLARED: "legal.license-declared knows no project licence, or no allowlist for it, to compare this licence with, or cannot parse it",
 }
 FIELD = re.compile(r'^\s*"?license"?\s*[:=]')

@@ -255,7 +255,10 @@ def snapshot(root: Path, target: Path) -> None:
     offset = 0
     for _, path in entries:
         newline = data.index(b"\n", offset)
-        size = int(data[offset:newline].split()[2])
+        header = data[offset:newline].split()
+        if len(header) != 3:
+            raise ScanError(f"{path}: git holds no content for this staged file")
+        size = int(header[2])
         file = target / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data[newline + 1 : newline + 1 + size])

@@ -134,6 +134,7 @@ def test_hosted_scan_command_reads_the_bundle_it_names(target, tmp_path):
     document = report(result)
     assert note in document["notes"]
     assert "coding.unused-import" in {item["rule"] for item in document["findings"]}
+    assert not (tmp_path / ".cache").exists()
 
 
 @pytest.mark.needs("a user bound by file modes")

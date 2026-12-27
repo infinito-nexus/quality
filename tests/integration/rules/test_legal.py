@@ -1,12 +1,16 @@
 import json
+import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from quality import db
-from quality.legal import index
+from quality.legal import answers, index
+from quality.legal.recall import RULE_INDEX
 from tests.integration.support import edit_yaml, keep_rules, report, rules_copy
+from tests.unit.stubs import install_stub
 
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software\n"
 GPL = "                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n"
@@ -269,6 +273,7 @@ def test_hits_on_unchanged_lines_never_count(target, mode, tmp_path):
 
 
 ORIGIN = "legal.foreign-origin"
+COPYRIGHT = "legal.foreign-copyright"
 GPL_HEADER = (
     "# Copyright (C) 2024 Foreign Author <foreign@example.org>\n"
     "#\n"
@@ -351,3 +356,111 @@ def test_foreign_origin_judges_each_chunk_of_a_split_command(target, tmp_path):
     after = {"a.py": "y = 1\n", "b.py": GPL_HEADER + "y = 1\n", "c.py": "z = 1\n"}
     document = origin_report(target, tmp_path, (SEED, after), rules)
     assert legal(document) == (50, 1, 0, [(ORIGIN, "b.py", 3)])
+
+
+@pytest.fixture
+def licence_scan(target, tmp_path):
+    rules = str(origin_rules(tmp_path))
+
+    def scan(home: Path, *args: str, path_value: str | None) -> dict:
+        """
+        Args:
+            home: The cache folder of the user.
+            args: Further options.
+            path_value: PATH, or None for the caller's.
+
+        Returns:
+            The JSON report of both scancode rules over the whole index.
+        """
+        flags = ("--all", "--json", "--rules", rules, "--rule", ORIGIN, "--rule", COPYRIGHT)
+        return report(target.check(*flags, *args, path_value=path_value, extra_env={"XDG_CACHE_HOME": str(home)}))
+
+    return scan
+
+
+def kept(home: Path) -> list:
+    return sorted(path.name for path in home.glob("quality/scancode/*"))
+
+
+def test_the_licence_scan_finds_the_same_with_and_without_its_store(target, tmp_path, licence_scan):
+    target.write("LICENSE", OWNED_MIT)
+    target.write("a.py", GPL_HEADER + "y = 1\n")
+    target.write("b.py", MIT_HEADER.format(holder="Foreign Author") + "y = 1\n")
+    target.write("own.py", MIT_HEADER.format(holder="Example Project") + "y = 1\n")
+    target.commit()
+    bare = licence_scan(tmp_path / "bare", "--no-scan-store", path_value=None)
+    assert {(hit["rule"], hit["path"]) for hit in bare["findings"]} == {(ORIGIN, "a.py"), (COPYRIGHT, "b.py")}
+    assert kept(tmp_path / "bare") == []
+    first = licence_scan(tmp_path / "cache", path_value=None)
+    entries = kept(tmp_path / "cache")
+    assert len(entries) == 4
+    assert [first, licence_scan(tmp_path / "cache", path_value=None)] == [bare, bare]
+    target.write("own.py", GPL_HEADER + "y = 2\n")
+    target.stage()
+    changed = licence_scan(tmp_path / "cache", path_value=None)
+    assert changed == licence_scan(tmp_path / "bare", "--no-scan-store", path_value=None) != bare
+    assert len(set(kept(tmp_path / "cache")) - set(entries)) == 1
+
+
+def stubbed(target, root: Path) -> None:
+    """
+    Args:
+        target: Fixture repository, which gets a file with a foreign licence
+            under its own MIT licence.
+        root: Folder the stub of scancode goes into, installed like the real
+            one and logging to <root>/log.
+    """
+    target.write("LICENSE", MIT)
+    target.write("a.py", "GPL\n")
+    target.commit()
+    install_stub(root / "bin", "scancode", "python/scancode.py", {"log": root / "log", "errors": "", "exit": 0})
+    rules = root / "lib" / "python3.14" / "site-packages" / RULE_INDEX
+    rules.parent.mkdir(parents=True)
+    rules.write_bytes(b"rules")
+
+
+@pytest.fixture
+def stub_scan(target, tmp_path, licence_scan):
+    stubbed(target, tmp_path / "scanner")
+    path_value = os.pathsep.join([str(tmp_path / "scanner" / "bin"), os.environ["PATH"]])
+
+    def scan(home: Path, *args: str) -> tuple:
+        """
+        Args:
+            home: The cache folder of the user.
+            args: Further options.
+
+        Returns:
+            The rules of the findings and how often the scanner has run so far.
+        """
+        found = [hit["rule"] for hit in licence_scan(home, *args, path_value=path_value)["findings"]]
+        return found, len((tmp_path / "scanner" / "log").read_text(encoding="utf-8").splitlines())
+
+    return scan
+
+
+def test_a_repository_cannot_bring_a_store_of_its_own(target, tmp_path, stub_scan):
+    assert stub_scan(tmp_path / "cache") == ([ORIGIN], 1)
+    for entry in (tmp_path / "cache" / "quality" / "scancode").iterdir():
+        body = entry.read_text(encoding="utf-8").partition("\n")[2].replace("GPL-3.0-or-later", "MIT")
+        entry.write_text(f"{answers.sealed(entry.name, body)}\n{body}", encoding="utf-8")
+    assert stub_scan(tmp_path / "cache") == ([], 1)
+    for name in ("brought", ".cache", ".quality"):
+        shutil.copytree(tmp_path / "cache", target.path / name)
+    target.write(".quality/scancode.yml", "scan_store: brought\n")
+    target.commit()
+    assert stub_scan(target.path / "brought") == ([ORIGIN], 2)
+    assert stub_scan(tmp_path / "fresh") == ([ORIGIN], 3)
+
+
+def test_the_switch_goes_without_the_store(tmp_path, stub_scan):
+    assert stub_scan(tmp_path / "cache", "--no-scan-store") == ([ORIGIN], 1)
+    assert kept(tmp_path / "cache") == []
+    assert stub_scan(tmp_path / "cache") == ([ORIGIN], 2)
+    assert stub_scan(tmp_path / "cache", "--no-scan-store") == ([ORIGIN], 3)
+
+
+def test_a_cache_folder_that_cannot_be_made_leaves_the_check_as_it_was(tmp_path, stub_scan):
+    (tmp_path / "cache").write_text("a file, so nothing can be made below it", encoding="utf-8")
+    assert stub_scan(tmp_path / "cache") == ([ORIGIN], 1)
+    assert stub_scan(tmp_path / "cache") == ([ORIGIN], 2)

@@ -80,7 +80,7 @@ flowchart TD
 ### Apply
 
 - [x] `quality bots apply --repo <owner/name>` without `--apply` prints the planned API calls and the config pull request and writes nothing.
-- [ ] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves.
+- [x] With `--apply` it calls only the endpoints of decision 5 (b) and opens one pull request; missing app installations come out as operator steps with install URLs that `GET /apps/<slug>` resolves: `test_apply_switches_on_every_setting_that_is_off_and_changes_no_other`, `test_apply_calls_only_the_catalogue_endpoints_and_opens_one_pull_request`, `test_unplanned_write_is_refused_before_it_leaves`, `test_missing_app_installation_is_an_operator_step_with_a_resolved_install_url`, `test_unresolvable_install_slug_stops_the_plan` (`tests/unit/bots/test_apply.py`).
 
 ### Auto-merge standard
 
