@@ -485,7 +485,8 @@ def test_merge_that_can_never_run_is_no_finding():
 def test_real_label_job_is_clean_and_its_dependabot_job_is_not():
     text = fixture("horizon.yml")
     line = text.splitlines().index("      - name: Approve exactly the Dependabot commit and merge it once the required checks pass") + 5
-    assert findings({WORKFLOW: text, ".github/CODEOWNERS": OWNERS, **SCRIPTS}) == [
+    found = findings({WORKFLOW: text, ".github/CODEOWNERS": OWNERS, **SCRIPTS})
+    assert [each for each in found if each[0] in (GATE, PIN)] == [
         (GATE, WORKFLOW, line, "; ".join(UNPROVEN)),
         (PIN, WORKFLOW, line, OUTSIDE),
     ]

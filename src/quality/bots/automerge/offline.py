@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from quality.bots.agents.switch import Agents
 from quality.bots.automerge.files import Files, composed
@@ -7,11 +7,18 @@ from quality.bots.automerge.owners import owned, owner_rules, sole_owner
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.triggers import assumptions
 from quality.bots.automerge.workflows import merging_steps
-from quality.bots.catalogue import AUTOMERGE_GATE, MERGE_PIN, WORKFLOW_OWNER, rule_of
+from quality.bots.catalogue import (
+    AUTOMERGE_GATE,
+    MERGE_PIN,
+    MERGE_SIGNATURE,
+    WORKFLOW_OWNER,
+    rule_of,
+)
 from quality.bots.environments import environment_uses
 from quality.gate import Hit
 
-OFFLINE_CHECKS = (AUTOMERGE_GATE, MERGE_PIN, WORKFLOW_OWNER)
+MERGE_CHECKS = (AUTOMERGE_GATE, MERGE_PIN, MERGE_SIGNATURE)
+OFFLINE_CHECKS = (*MERGE_CHECKS, WORKFLOW_OWNER)
 WORKFLOW_DIR = ".github/workflows/"
 WORKFLOW_SUFFIXES = (".yml", ".yaml")
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
@@ -94,12 +101,24 @@ def workflows_of(config: dict, snapshot) -> Workflows:
 
 
 def merge_hits(rules: dict, workflows: Workflows, snapshot) -> list:
+    """
+    Args:
+        rules: The result of offline_rules().
+        workflows: What the workflows of the side merge.
+        snapshot: Snapshot of the side.
+
+    Returns:
+        One finding per rule and step that breaks it. The one about the
+        signature names the step, so it has no message by which a step that
+        gets another name would count as a new finding.
+    """
     found = []
     for path, steps in workflows.merging.items():
         for step in steps:
-            for check, why in ((AUTOMERGE_GATE, step.gate), (MERGE_PIN, step.pin)):
+            for check, why in ((AUTOMERGE_GATE, step.gate), (MERGE_PIN, step.pin), (MERGE_SIGNATURE, step.signature)):
                 if why and check in rules:
-                    found.append(line_hit(rules[check], path, step.line, "; ".join(why), snapshot))
+                    hit = line_hit(rules[check], path, step.line, "; ".join(why), snapshot)
+                    found.append(replace(hit, message="") if check == MERGE_SIGNATURE else hit)
     return found
 
 
@@ -139,9 +158,9 @@ def automerge_hits(rules: dict, config: dict, snapshot) -> list:
         snapshot: Snapshot of one side.
 
     Returns:
-        The repo.bots.automerge-gate, merge-pin and workflow-owner findings
-        of the side.
+        The repo.bots.automerge-gate, merge-pin, merge-signature and
+        workflow-owner findings of the side.
     """
-    merging = AUTOMERGE_GATE in rules or MERGE_PIN in rules
+    merging = not rules.keys().isdisjoint(MERGE_CHECKS)
     hits = merge_hits(rules, workflows_of(config, snapshot), snapshot) if merging else []
     return hits + (owner_hits(rules[WORKFLOW_OWNER], config, snapshot) if WORKFLOW_OWNER in rules else [])

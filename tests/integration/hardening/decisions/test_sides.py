@@ -35,7 +35,8 @@ SIZE_RULE = "security.oversized-code"
 FOLDER_RULE = "clean.folder-items"
 BODY = "".join(f"value_{index} = {index}\n" for index in range(30))
 BOTS = tuple(
-    f"not_covered: repo.bots.{name}: " for name in ("missing-config", "config-drift", "automerge-gate", "merge-pin", "workflow-owner")
+    f"not_covered: repo.bots.{name}: "
+    for name in ("missing-config", "config-drift", "automerge-gate", "merge-pin", "merge-signature", "workflow-owner")
 )
 OVER_LIMIT = "import os\n" + BODY
 STATIC = "server {\n  listen 80;\n  root /srv;\n}\n"

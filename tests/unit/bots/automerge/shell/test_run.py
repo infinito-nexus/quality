@@ -9,17 +9,12 @@ from functools import cache
 import pytest
 
 from quality.bots.automerge.files import Files
-from quality.bots.automerge.shell.grammar import Simple, parsed
 from quality.bots.automerge.shell.run import COMMAND_LIMIT, ran
-from quality.bots.automerge.shell.scope import (
-    ACTOR,
-    ANYTHING,
-    HEAD,
-    OUTPUT_FILE,
-    UNWRITTEN,
-    Scope,
-)
-from quality.bots.automerge.shell.words import plain
+from quality.bots.automerge.shell.scope import OUTPUT_FILE, Scope
+from quality.bots.automerge.shell.signature.commits import HEAD
+from quality.bots.automerge.shell.syntax.grammar import Simple, parsed
+from quality.bots.automerge.shell.syntax.parts import plain
+from quality.bots.automerge.shell.texts import ACTOR, ANYTHING, UNWRITTEN
 from tests.unit.bots.automerge.support import FIXTURES, Side, fixture
 
 OPERATOR, STRANGER, SHA = "kevin", "mallory", "headsha"

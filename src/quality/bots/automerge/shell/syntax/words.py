@@ -1,15 +1,32 @@
 import re
 from dataclasses import dataclass, field
+from itertools import dropwhile
 
 from quality.bots.automerge.conditions import Unreadable
+from quality.bots.automerge.shell.syntax.parts import (
+    COMMANDS,
+    ENCLOSED,
+    MARK,
+    TEXT,
+    VARIABLE,
+    WORDS,
+    Part,
+    marked,
+    plain,
+)
 from quality.embedded.statements import HEREDOC, closing, line_end, unquoted
 
-TEXT, VARIABLE, COMMANDS, WORDS = "text", "variable", "commands", "words"
 DEPTH_LIMIT = 8
-CONTINUED = re.compile(r"\\\r?\n")
-MARK = re.compile(r"\0\d+\0")
-PLAIN = re.compile(r"""[^ \t\r\n\\'"`$()<>;&|#\0]+""")
-QUOTED = re.compile(r"""[^\\"`$\0]+""")
+GAP = r"(?:\\\r?\n)+"
+GAPS = re.compile(GAP)
+CONTINUED = re.compile(r"\\\r?\n|(\\.)")
+SPLIT = re.compile(
+    rf"""\$(?:{GAP}[\w({{'@*#?$!-]|[A-Za-z_]\w*{GAP}\w)|\$?\({GAP}\(|<<-?[ \t]*{GAP}"""
+    rf"""|&{GAP}[&>]|\|{GAP}[|&]|;{GAP}[;&]|[<>]{{1,2}}{GAP}[<>&|(]"""
+)
+TORN = re.compile(rf"{GAP}[^\s;&|<>()]")
+PLAIN = re.compile(rf"""(?:[^ \t\r\n\\'"`$()<>;&|#\0]+|{GAP})+""")
+QUOTED = re.compile(rf"""(?:[^\\"`$\0]+|{GAP})+""")
 ANSI = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.DOTALL)
 TICKS = re.compile(r"`((?:[^`\\]|\\.)*)`", re.DOTALL)
 ESCAPED = re.compile(r"\\([\\`$])")
@@ -19,27 +36,29 @@ REDIRECT = re.compile(r"<<<|<>|>>|>\||[<>]&?")
 KEEPS_BACKSLASH = '"\\$`'
 OPENING = frozenset({"if", "then", "elif", "else", "do", "while", "until", "for", "!", "{", "time"})
 PATTERN = "@("
-EMPTYING, APPENDING, READING = ">", ">>", "<"
+EMPTYING, APPENDING, READING, HERE = ">", ">>", "<", "<<"
 USUAL = {READING: "0", EMPTYING: "1"}
 
 
-@dataclass(frozen=True)
-class Part:
+def assigned(word: tuple) -> re.Match | None:
     """
-    Args:
-        kind: TEXT, VARIABLE, COMMANDS for a substitution or WORDS for the
-            `( )` of an array.
-        text: The text without its quotes, what stands inside `${ }`, or the
-            raw text of a substitution.
-        quoted: True where the shell does not split its value into words.
-        inner: The tokens of a substitution, the words of an array, or one
-            word with the substitutions that stand in a `${ }` or `(( ))`.
+    Returns:
+        The match of ASSIGNED when the word assigns a variable.
     """
+    first = word[0]
+    return ASSIGNED.match(first.text) if first.kind == TEXT and not first.quoted else None
 
-    kind: str
-    text: str
-    quoted: bool
-    inner: tuple
+
+def joined(text: str) -> str:
+    """
+    Returns:
+        The text of a substitution without its line continuations.
+    """
+    return CONTINUED.sub(r"\1", text)
+
+
+def behind_assigned(words: tuple) -> tuple:
+    return tuple(dropwhile(lambda word: assigned(word) is not None, words))
 
 
 @dataclass
@@ -66,37 +85,11 @@ class Level:
     heredocs: list = field(default_factory=list)
 
 
-def plain(word) -> str | None:
-    """
-    Returns:
-        The word when nothing in it is quoted or filled in, else None.
-    """
-    if any(part.kind != TEXT or part.quoted for part in word):
-        return None
-    return "".join(part.text for part in word)
-
-
-def marked(text: str) -> list:
-    """
-    Args:
-        text: Text the shell takes as it is, though GitHub fills it in.
-
-    Returns:
-        The Parts it consists of.
-    """
-    found = []
-    pos = 0
-    for hit in MARK.finditer(text):
-        found += [Part(TEXT, text[pos : hit.start()], True, ()), Part(VARIABLE, hit.group(), True, ())]
-        pos = hit.end()
-    return [*found, Part(TEXT, text[pos:], True, ())]
-
-
 class Lexer:
     def __init__(self, text: str, depth: int):
         """
         Args:
-            text: Shell text without line continuations.
+            text: Shell text.
             depth: How many substitutions it stands in.
         """
         self.text = text
@@ -119,12 +112,22 @@ class Lexer:
         while not self.closed():
             char = self.text[self.pos]
             if char in HANDLERS:
+                self.whole()
                 HANDLERS[char](self)
             else:
                 self.plain()
         found, self.level = self.level.tokens, outer
         self.depth -= 1
         return tuple(found)
+
+    def whole(self) -> None:
+        """
+        Raises:
+            Unreadable: Where a line continuation splits the sign or the name
+                of the variable that starts here.
+        """
+        if SPLIT.match(self.text, self.pos):
+            raise Unreadable
 
     def closed(self) -> bool:
         level = self.level
@@ -182,24 +185,26 @@ class Lexer:
 
     def plain(self) -> None:
         run = PLAIN.match(self.text, self.pos)
-        self.add(TEXT, run.group(), False, ())
+        self.add(TEXT, GAPS.sub("", run.group()), False, ())
         self.pos = run.end()
 
     def blank(self) -> None:
         self.end_word()
         self.pos += 1
 
-    def mark(self) -> None:
+    def mark(self, kind: str) -> None:
         found = MARK.match(self.text, self.pos)
         if found is None:
             self.pos += 1
         else:
-            self.add(VARIABLE, found.group(), False, ())
+            self.add(kind, found.group(), False, ())
             self.pos = found.end()
 
     def escape(self) -> None:
-        self.add(TEXT, self.text[self.pos + 1 : self.pos + 2], True, ())
-        self.pos += 2
+        gap = GAPS.match(self.text, self.pos)
+        if gap is None:
+            self.add(TEXT, self.text[self.pos + 1 : self.pos + 2], True, ())
+        self.pos = self.pos + 2 if gap is None else gap.end()
 
     def single(self) -> None:
         end = self.text.find("'", self.pos + 1)
@@ -220,7 +225,7 @@ class Lexer:
     def inside(self) -> None:
         run = QUOTED.match(self.text, self.pos)
         if run is not None:
-            self.add(TEXT, run.group(), True, ())
+            self.add(TEXT, GAPS.sub("", run.group()), True, ())
             self.pos = run.end()
         elif self.pos >= len(self.text):
             raise Unreadable
@@ -229,11 +234,12 @@ class Lexer:
             self.add(TEXT, pair[1:] if pair[1:] in KEEPS_BACKSLASH else pair, True, ())
             self.pos += 2
         elif self.text[self.pos] == "$":
+            self.whole()
             self.dollar(True)
         elif self.text[self.pos] == "`":
             self.tick(True)
         else:
-            self.mark()
+            self.mark(ENCLOSED)
 
     def shown(self) -> tuple:
         """
@@ -270,14 +276,14 @@ class Lexer:
         if found is None:
             raise Unreadable
         text = ESCAPED.sub(r"\1", found.group(1))
-        self.add(COMMANDS, text, quoted, Lexer(text, self.depth).read(""))
+        self.add(COMMANDS, joined(text), quoted, Lexer(text, self.depth).read(""))
         self.pos = found.end()
 
     def substitution(self, quoted: bool) -> None:
         start = self.pos + 2
         self.pos = start
         inner = self.read(")")
-        self.add(COMMANDS, self.text[start : self.pos - 1], quoted, inner)
+        self.add(COMMANDS, joined(self.text[start : self.pos - 1]), quoted, inner)
 
     def ansi(self) -> bool:
         """
@@ -311,7 +317,7 @@ class Lexer:
             start: Where the text behind the `((` starts.
         """
         end = closing(self.text, start - 1, "(")
-        self.add(TEXT, "\0".join(self.text[self.pos : end].split()), True, self.commands_in(self.text[start : end - 2]))
+        self.add(TEXT, "\0".join(joined(self.text[self.pos : end]).split()), True, self.commands_in(self.text[start : end - 2]))
         self.pos = end
 
     def parameter(self, quoted: bool) -> None:
@@ -319,7 +325,7 @@ class Lexer:
         if self.text[end - 1] != "}":
             raise Unreadable
         text = self.text[self.pos + 2 : end - 1]
-        self.add(VARIABLE, text, quoted, self.commands_in(text))
+        self.add(VARIABLE, joined(text), quoted, self.commands_in(text))
         self.pos = end
 
     def left(self) -> None:
@@ -363,7 +369,7 @@ class Lexer:
         elif self.text.startswith("(", self.pos + 1):
             self.substitution(True)
         else:
-            sign = APPENDING if self.text.startswith(APPENDING, self.pos) else self.text[self.pos]
+            sign = next((sign for sign in (APPENDING, HERE) if self.text.startswith(sign, self.pos)), self.text[self.pos])
             number = plain(level.word or ()) or ""
             if number.isdigit():
                 level.word = None
@@ -377,6 +383,8 @@ class Lexer:
         if heredoc is None:
             self.pos = REDIRECT.match(self.text, self.pos).end()
             return
+        if TORN.match(self.text, heredoc.end()):
+            raise Unreadable
         delimiter = unquoted(heredoc.group(2))
         level = self.level
         level.heredocs.append((len(level.tokens), delimiter, heredoc.group(1) == "-", delimiter == heredoc.group(2)))
@@ -406,22 +414,35 @@ class Lexer:
             return
         self.sign("\n", 1)
         for place, delimiter, strip, open_text in level.heredocs:
-            text = self.lines(delimiter, strip)
+            text = self.lines(delimiter, strip, open_text)
             level.tokens[place] = Lexer(text, self.depth + 1).shown() if open_text else tuple(marked(text))
         level.heredocs.clear()
 
-    def lines(self, delimiter: str, strip: bool) -> str:
+    def lines(self, delimiter: str, strip: bool, open_text: bool) -> str:
         """
+        Args:
+            delimiter: The line that ends them.
+            strip: True when tabs in front of it do not count.
+            open_text: True when a line that ends in a backslash goes on in
+                the next one.
+
         Returns:
             The lines up to the one that is the delimiter.
         """
-        start = self.pos
+        start = before = self.pos
+        held = []
         while self.pos < len(self.text):
             end = line_end(self.text, self.pos)
             line = self.text[self.pos : end].removesuffix("\r")
-            before, self.pos = self.pos, min(end + 1, len(self.text))
+            self.pos = min(end + 1, len(self.text))
+            if open_text and (len(line) - len(line.rstrip("\\"))) % 2:
+                held.append(line[:-1])
+                continue
+            line = "".join([*held, line])
             if (line.lstrip("\t") if strip else line) == delimiter:
                 return self.text[start:before]
+            before = self.pos
+            held.clear()
         return self.text[start:]
 
     def comment(self) -> None:
@@ -436,7 +457,7 @@ HANDLERS = {
     "\t": Lexer.blank,
     "\r": Lexer.blank,
     "\n": Lexer.newline,
-    "\0": Lexer.mark,
+    "\0": lambda lexer: lexer.mark(VARIABLE),
     "\\": Lexer.escape,
     "'": Lexer.single,
     '"': Lexer.double,
@@ -462,27 +483,7 @@ def tokens_of(script: str) -> tuple:
     Returns:
         Its words, each a tuple of Parts, and its signs as text, in order. A
         redirection comes as `<` or `>` with its target as the next word, a
-        here-document with its lines as that word. Raises Unreadable for text
+        here-document or here-string as `<<` with its text as that word. Raises Unreadable for text
         that ends inside a quote or substitution or nests too deep.
     """
-    return Lexer(CONTINUED.sub("", script), 0).read("")
-
-
-def substitutions(words, certain: bool) -> list:
-    """
-    Args:
-        words: Words of a command.
-        certain: False where the shell can leave them out, as it does with a
-            default nobody needs.
-
-    Returns:
-        (Part, certain) per Part in them that runs commands of its own, in
-        order.
-    """
-    found = []
-    for part in (part for word in words for part in word):
-        if part.kind == COMMANDS:
-            found.append((part, certain))
-        else:
-            found += substitutions(part.inner, certain and part.kind != VARIABLE)
-    return found
+    return Lexer(script, 0).read("")
