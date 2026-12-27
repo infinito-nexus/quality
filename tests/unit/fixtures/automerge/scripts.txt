@@ -178,6 +178,28 @@ f() {
   merge 1 "$HEAD"
 }
 f && merge 2 "$HEAD"
+### return with nothing to return from
+x="$HEAD"
+[ "$ACTOR" = kevin ] || return 1
+merge 1 "$x"
+### comment that ends in a backslash
+x="$HEAD"
+# as before \
+x=other
+merge 1 "$x"
+### here-documents with a backslash in front of the last line
+x="$HEAD"
+cat <<'E'
+a \
+E
+x=other
+merge 1 "$x"
+cat <<E
+a \
+E
+x=other
+E
+merge 2 "$HEAD"
 ### return that leaves quietly
 f() {
   [ "$ACTOR" = kevin ] || return 0

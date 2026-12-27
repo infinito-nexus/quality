@@ -1,29 +1,43 @@
 import re
 from contextlib import contextmanager
-from itertools import takewhile
 
 from quality.bots.automerge.calls import program
-from quality.bots.automerge.conditions import Unreadable
-from quality.bots.automerge.shell.scope import (
+from quality.bots.automerge.shell.scope import Scope
+from quality.bots.automerge.shell.signature.commits import HARMLESS_VALUE
+from quality.bots.automerge.shell.signature.verdict import (
+    VERDICT,
+    opened,
+    unheeded,
+    unmarked,
+)
+from quality.bots.automerge.shell.syntax.names import TEE
+from quality.bots.automerge.shell.syntax.words import (
+    APPENDING,
+    EMPTYING,
+    USUAL,
+)
+from quality.bots.automerge.shell.texts import (
     ANYTHING,
     ENV_FILE,
+    FAILURE,
+    FOREIGN,
     OUTPUT_FILE,
-    TEXT_LIMIT,
+    REST,
+    UNSURE,
     UNWRITTEN,
-    Scope,
 )
-from quality.bots.automerge.shell.words import APPENDING, EMPTYING, USUAL
 
 FILES = re.compile(rf"\b(?:{ENV_FILE}|{OUTPUT_FILE})\b")
 UNREAD_WRITES = {
     ENV_FILE: re.compile(rf"\b(?:{ENV_FILE}|exportVariable)\b"),
     OUTPUT_FILE: re.compile(rf"\b(?:{OUTPUT_FILE}|setOutput)\b"),
 }
+ONE_LINE = re.compile(
+    rf"{HARMLESS_VALUE.pattern}|{re.escape(VERDICT)}|{re.escape(FAILURE)}|\$\{{\{{[^{{}}|]*(?:ref|name|actor|id|draft|state)\0?\}}\}}"
+    r"|\$\((?:date|mktemp|git\0rev-parse|wc|basename|dirname|nproc|hostname)\b[^()]*\)|\$\([^()|;&]*(?:number|sha|[oO]id|url|login|id|count|length)\W*\)"
+)
+OPEN_TEXT = re.compile(r"[$\0\\]")
 SET_LINE = re.compile(r"([A-Za-z_][\w-]*)(=|<<)(.*)")
-ECHO_OPTION = re.compile(r"-[neE]+")
-SLOT = re.compile(r"%(%|[-+ #0-9.]*[A-Za-z])")
-LINE_BREAK = ("\\n", "\n")
-TEE = "tee"
 TEE_APPENDS = re.compile(r"-\w*a\w*|--append")
 
 
@@ -39,6 +53,18 @@ def unread_writes(text: str) -> dict:
     return {name: {ANYTHING: [""]} for name, pattern in UNREAD_WRITES.items() if pattern.search(text)}
 
 
+def one_line(text: str) -> bool:
+    """
+    Args:
+        text: A line a script writes to a file of GitHub.
+
+    Returns:
+        Whether nothing in it can hold a line break, which would begin
+        another line there. The answer of GitHub has none.
+    """
+    return opened(text) is not None or OPEN_TEXT.search(ONE_LINE.sub("", unmarked(text))) is None
+
+
 def perhaps_written(written: dict) -> dict:
     """
     Args:
@@ -50,49 +76,31 @@ def perhaps_written(written: dict) -> dict:
     return {sink: {name: list(dict.fromkeys([UNWRITTEN, *texts])) for name, texts in names.items()} for sink, names in written.items()}
 
 
-def formatted(form: str, values: list) -> str:
+def without_rest(written: dict) -> dict:
     """
     Args:
-        form: The format of a `printf`.
-        values: What it fills in, with the format again for those left over.
+        written: The Outputs.closed() of a step.
 
     Returns:
-        The text it prints.
+        Only what it names, as Outputs.result().
     """
-    slots = sum(kind != "%" for kind in SLOT.findall(form))
-    rounds = max(1, -(-len(values) // slots)) if slots else 1
-    if rounds * len(form) > TEXT_LIMIT:
-        raise Unreadable
-    given = iter(values)
-    return SLOT.sub(lambda hit: "%" if hit.group(1) == "%" else next(given, ""), form.replace(*LINE_BREAK) * rounds)
-
-
-def printed(name: str, words: list, read: list) -> str | None:
-    """
-    Args:
-        name: The program a command runs.
-        words: The words behind it.
-        read: The texts it reads from here-documents.
-
-    Returns:
-        The text it prints, None when nobody can tell.
-    """
-    if name == "echo":
-        flags = list(takewhile(ECHO_OPTION.fullmatch, words))
-        text = " ".join(words[len(flags) :])
-        return text.replace(*LINE_BREAK) if "e" in "".join(flags) else text
-    if name == "printf":
-        given = words[1:] if words[:1] == ["--"] else words
-        return formatted(given[0], given[1:]) if given and given[0][:1] != "-" else None
-    return "\n".join(read) if name == "cat" and read and not words else None
+    named = {sink: {name: texts for name, texts in names.items() if name != REST} for sink, names in written.items()}
+    return {sink: names for sink, names in named.items() if names}
 
 
 class Outputs:
-    def __init__(self):
+    def __init__(self, following: bool):
+        """
+        Args:
+            following: True while the job is followed for a commit, when a
+                value over several lines must not count as an empty one.
+        """
+        self.following = following
         self.written = {}
         self.ends = {}
         self.sure = True
         self.sinks = frozenset()
+        self.complete = True
 
     @contextmanager
     def only(self, sure: bool):
@@ -184,21 +192,51 @@ class Outputs:
         known = self.written.setdefault(sink, {})
         found = SET_LINE.fullmatch(line or "")
         if sink in self.ends:
-            if line == self.ends[sink]:
-                del self.ends[sink]
+            self.between(known, line, sink)
         elif found is None:
             known[ANYTHING] = [""]
         elif found.group(2) == "=":
             self.put(known, found.group(1), found.group(3))
+            known.update({ANYTHING: [""]} if self.breaking(found.group(3)) else {})
         else:
             self.ends[sink] = found.group(3)
-            self.put(known, found.group(1), "")
+            self.put(known, found.group(1), UNSURE if self.following else "")
+
+    def between(self, known: dict, line: str | None, sink: str) -> None:
+        """
+        Args:
+            known: As in put().
+            line: A line of a value that ends with a delimiter, as in add().
+            sink: The name of the file.
+        """
+        end = self.ends[sink]
+        if line == end:
+            del self.ends[sink]
+        elif not self.breaking(end) and self.breaking(line or UNSURE):
+            known[ANYTHING] = [""]
+
+    def breaking(self, text: str) -> bool:
+        """
+        Returns:
+            Whether the text may hold a line break, which counts while the
+            job is followed for a commit.
+        """
+        return self.following and not one_line(text)
 
     def put(self, known: dict, name: str, text: str) -> None:
+        """
+        Args:
+            known: What the script has written to a file of GitHub. Behind
+                ANYTHING stand the names it surely sets after that.
+            name: The name it sets.
+            text: The value.
+        """
         texts = known.setdefault(name, [UNWRITTEN])
-        if self.sure and texts[0] == UNWRITTEN:
-            del texts[0]
-        texts.append(text)
+        if self.sure and (texts[0] == UNWRITTEN or self.following):
+            del texts[: None if self.following else 1]
+        texts.extend(unheeded((text,)))
+        if self.sure and self.following and ANYTHING in known:
+            known[ANYTHING] = [*known[ANYTHING], name]
 
     def doubt(self, written: dict) -> None:
         """
@@ -208,12 +246,28 @@ class Outputs:
         for sink, names in written.items():
             self.written.setdefault(sink, {}).update(names)
 
+    def foreign(self) -> None:
+        self.doubt({FOREIGN: {ANYTHING: [""]}})
+
     def result(self) -> dict:
         """
         Returns:
             Per file of GitHub the texts of each name set in it, UNWRITTEN
             first among them when it may not be set, and ANYTHING among the
-            names when a write is unknown or a value never ends.
+            names when a write is unknown or a value never ends, as put()
+            tells.
         """
         self.doubt({sink: {ANYTHING: [""]} for sink in self.ends})
         return self.written
+
+    def closed(self) -> dict:
+        """
+        Returns:
+            As result(), with the empty text of REST for every output it does
+            not name when no program ran that may write one unseen.
+        """
+        written = self.result()
+        outputs = written.setdefault(OUTPUT_FILE, {})
+        if self.complete and ANYTHING not in outputs:
+            outputs[REST] = [""]
+        return written

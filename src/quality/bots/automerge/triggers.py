@@ -72,17 +72,28 @@ def texts(node) -> list:
     return [value for value in values if value is not None]
 
 
-def triggers(root) -> list:
+def events_of(root) -> list:
     """
     Args:
         root: Root node of a workflow.
 
     Returns:
+        (name, node of its options, None without any) per event that starts
+        it.
+    """
+    node = mapping_value(root, "on")
+    return mapping_items(node) or [(name, None) for name in texts(node)]
+
+
+def triggers(events: list) -> list:
+    """
+    Args:
+        events: The events_of() a workflow.
+
+    Returns:
         One Trigger per event and activity type that starts it; ANY_START
         when `on:` names none or more than TRIGGER_LIMIT.
     """
-    node = mapping_value(root, "on")
-    events = mapping_items(node) or [(name, None) for name in texts(node)]
     found = [trigger for event, options in events for trigger in event_triggers(event, options)]
     return found if 0 < len(found) <= TRIGGER_LIMIT else list(ANY_START)
 
@@ -146,7 +157,9 @@ class Starts:
             root: Root node of a workflow.
             checks: The result of assumptions().
         """
-        started = triggers(root)
+        events = events_of(root)
+        self.events = [name for name, _options in events]
+        started = triggers(events)
         self.ways = [(trigger, RUNS) for trigger in started]
         self.ways += [(trigger, check) for trigger in started if trigger.labeled() for check in checks]
         self.cases = Cases([facts_of(trigger, checks[check] if check in checks else frozenset()) for trigger, check in self.ways])
@@ -168,3 +181,12 @@ class Starts:
             (Trigger, RUNS or the check that fails) per bit of the mask.
         """
         return [way for place, way in enumerate(self.ways) if mask >> place & 1]
+
+    def of(self, mask: int) -> list:
+        """
+        Returns:
+            The names of the events in `on:` that lead there by a bit of the
+            mask. One that calls the workflow always does.
+        """
+        reached = {CALLED, *(trigger.event for trigger, _check in self.named(mask))}
+        return [name for name in self.events if name in reached]

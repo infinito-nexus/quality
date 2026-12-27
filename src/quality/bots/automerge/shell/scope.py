@@ -1,23 +1,57 @@
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
-from itertools import islice, pairwise, product
+from itertools import islice, product
 from math import prod
 
-from quality.bots.automerge.conditions import Unreadable, reference
-from quality.bots.automerge.shell.words import (
-    ASSIGNED,
+from quality.bots.automerge.conditions import reference
+from quality.bots.automerge.shell.signature.arguments import (
+    ALL_OF_THEM,
+    at_place,
+    listed,
+)
+from quality.bots.automerge.shell.signature.commits import HEAD, event_field
+from quality.bots.automerge.shell.signature.results import certain, settable
+from quality.bots.automerge.shell.signature.speech import CARRIED, spoken
+from quality.bots.automerge.shell.signature.trail import Trail
+from quality.bots.automerge.shell.signature.verdict import (
+    BARE,
+    bared,
+    handed_on,
+    pasted,
+    unheeded,
+)
+from quality.bots.automerge.shell.syntax.arithmetic import MOVING
+from quality.bots.automerge.shell.syntax.parts import (
     COMMANDS,
+    ENCLOSED,
     TEXT,
     VARIABLE,
     WORDS,
     Part,
     marked,
 )
+from quality.bots.automerge.shell.syntax.words import (
+    assigned,
+    behind_assigned,
+)
+from quality.bots.automerge.shell.texts import (
+    ACTOR,
+    ACTOR_TEXT,
+    ANY_OF,
+    ENV_FILE,
+    FOREIGN,
+    OUTPUT_FILE,
+    REST,
+    UNSURE,
+    UNWRITTEN,
+    cased,
+    checked,
+    compact,
+    expressions,
+    number,
+)
 
-HEAD, ACTOR, UNSURE = "\0head\0", "\0actor\0", "\0unsure\0"
-ANY_OF, UNWRITTEN = "\0anyof\0", "\0unwritten\0"
-ENV_FILE, OUTPUT_FILE = "GITHUB_ENV", "GITHUB_OUTPUT"
-ANYTHING = "*"
 UNDEFINED = ()
 CONTEXTS = {
     "github.event.pull_request.head.sha": (HEAD,),
@@ -27,92 +61,17 @@ CONTEXTS = {
     "github.output": (OUTPUT_FILE,),
 }
 ENV_NAME = re.compile(r"\$\{\{\s*env\.(\w+)\s*\}\}")
-EVENT_FIELDS = {".pull_request.head.sha": HEAD, ".sender.login": ACTOR}
-EVENT_READ = re.compile(r"jq\s+(?:-[\w-]+\s+)*(\.pull_request\.head\.sha|\.sender\.login)\s+(?:<\s*)?\$\{?GITHUB_EVENT_PATH\}?")
-ACTOR_TEXT = re.compile(r"\0actor\0|(?<!\w)\.sender\.login\b")
 PARAMETER = re.compile(r"(\0\d+\0|\w+|[@*#?$!-])(\[[@*]\])?(.*)", re.DOTALL)
 DEFAULT_SIGN = re.compile(r":?([-=+?])")
 SPREAD = re.compile(r"@|\w+\[@\]")
-NUMBER = re.compile(r"[0-9]{1,9}")
 BLANKS = re.compile(r"\s+")
 SAME = frozenset({"", ",", ",,", "^", "^^"})
 INNER = re.compile(r"\$\{?(\w+)\}?")
 QUOTES = str.maketrans("", "", "\"'")
-OPEN, CLOSE = "${{", "}}"
+OWN_VALUES = re.compile(r"\b(?:steps|inputs)\b")
+NEW_FILE = "mktemp"
+BREAKING = "IFS"
 READING_LIMIT = 8
-TEXT_LIMIT = 20000
-
-
-def expressions(text: str) -> list:
-    """
-    Args:
-        text: A value of a workflow.
-
-    Returns:
-        (text before it, expression) per `${{ }}` in it, then the rest of the
-        text with an empty expression.
-    """
-    found = []
-    pos = 0
-    while (start := text.find(OPEN, pos)) >= 0 and (end := text.find(CLOSE, start)) >= 0:
-        found.append((text[pos:start], text[start : end + len(CLOSE)]))
-        pos = end + len(CLOSE)
-    return [*found, (text[pos:], "")]
-
-
-def number(text: str) -> int | None:
-    """
-    Returns:
-        The number the text is, None for any other text and for one past
-        every number a script counts to.
-    """
-    return int(text) if NUMBER.fullmatch(text) else None
-
-
-def compact(text: str) -> str:
-    """
-    Args:
-        text: Values a variable may hold, one behind the other.
-
-    Returns:
-        The text with every pair of neighbouring words in it once, so that a
-        variable a script adds to again and again does not double each time.
-    """
-    words = text.split(" ")
-    seen = set()
-    found = words[:1]
-    for pair in pairwise(words):
-        if pair not in seen:
-            seen.add(pair)
-            found += pair[1:] if found[-1] == pair[0] else pair
-    return " ".join(found)
-
-
-def checked(texts):
-    """
-    Returns:
-        The texts. Raises Unreadable when they are too long to follow.
-    """
-    if sum(map(len, texts)) > TEXT_LIMIT:
-        raise Unreadable
-    return texts
-
-
-def assigned(word: tuple) -> re.Match | None:
-    """
-    Returns:
-        The match of ASSIGNED when the word assigns a variable.
-    """
-    first = word[0]
-    return ASSIGNED.match(first.text) if first.kind == TEXT and not first.quoted else None
-
-
-def alternatives(words: list) -> list:
-    """
-    Returns:
-        The words, and in place of one with ANY_OF every word inside it.
-    """
-    return [piece for word in words for piece in (word.split() if ANY_OF in word else [word])]
 
 
 @dataclass
@@ -130,6 +89,22 @@ class Scope:
             them when it may have none.
         args: The arguments of the script or function, None when unknown.
         strict: True while the shell stops at a failing command.
+        unsigned: The commit, as commits.fixed() names it, that GitHub is
+            taken not to have verified; empty when nothing asks for that.
+        asked: Gets each commit a script asks GitHub about, in this scope and
+            in every one made of it.
+        hiding: Gets what each `trap` runs that can end a failed check well,
+            as `asked` does. With None no `trap` ends one well.
+        followed: How often the text a function prints was looked for, as
+            `asked` is kept.
+        writes: How often a script wrote each file, in this scope and in
+            every one made of it. What is in the file stands in the texts.
+        trail: Gets what the commands of the script start on the way to a
+            merge, in every scope made of this one.
+        loose: The files that another command may write at any time or under
+            another name, as `writes` is kept.
+        action: Tells the use of a local action whose steps run apart from
+            every other one, empty for the steps of the job.
     """
 
     operator: re.Pattern
@@ -139,6 +114,14 @@ class Scope:
     functions: dict = field(default_factory=dict)
     args: tuple | None = ()
     strict: bool = False
+    unsigned: str = ""
+    asked: set = field(default_factory=set, compare=False)
+    hiding: set | None = field(default_factory=set, compare=False)
+    followed: Counter = field(default_factory=Counter, compare=False)
+    writes: Counter = field(default_factory=Counter, compare=False)
+    loose: set = field(default_factory=set, compare=False)
+    trail: Trail = field(default_factory=Trail, compare=False)
+    action: str = ""
 
     def copy(self) -> "Scope":
         return replace(self, texts=dict(self.texts), functions=dict(self.functions))
@@ -152,7 +135,9 @@ class Scope:
             The scope the steps below it run in.
         """
         given = {name: self.filled(value) for name, value in values.items()}
-        return replace(self, texts={**self.texts, **given}, exported=self.exported | given.keys())
+        found = replace(self, texts={**self.texts, **given}, exported=self.exported | given.keys())
+        found.doubt(MOVING & given.keys() if self.unsigned else ())
+        return found
 
     def after(self, step: str, written: dict) -> "Scope":
         """
@@ -168,23 +153,24 @@ class Scope:
         for name, texts in variables.items():
             before = self.held(name) if name in self.texts or UNWRITTEN in texts else ()
             scope.texts[name] = self.limited([*before, *(text for text in texts if text != UNWRITTEN)])
-        if ANYTHING in variables:
-            scope.doubt(scope.texts)
-        contexts = {f"steps.{step}.outputs.{name}".lower(): self.output(texts, ANYTHING not in outputs) for name, texts in outputs.items()}
+        scope.doubt(settable(scope, variables, bool(self.unsigned) and FOREIGN in written))
+        contexts = {f"steps.{step}.outputs.{name}".lower(): self.output(texts, certain(name, outputs)) for name, texts in outputs.items()}
         return replace(scope, contexts={**self.contexts, **contexts}, exported=self.exported | variables.keys())
 
-    def output(self, texts: list, certain: bool) -> tuple:
+    def output(self, texts: list, sure: bool) -> tuple:
         """
         Args:
             texts: The texts a step writes for one of its outputs.
-            certain: False when it writes something nobody knows too.
+            sure: False when something nobody knows may set it too.
 
         Returns:
             Every text the output may be, the empty one when it is not
             written.
         """
         found = self.limited("" if text == UNWRITTEN else text for text in texts)
-        return found if certain else (self.unsure(found),)
+        if sure:
+            return found
+        return (f"{self.unsure(found)} {UNSURE}" if self.unsigned else self.unsure(found),)
 
     def child(self, given: dict, args: tuple | None, strict: bool) -> "Scope":
         """
@@ -196,7 +182,7 @@ class Scope:
         Returns:
             The scope of a script that a command of this one starts.
         """
-        seen = {name: texts for name, texts in self.texts.items() if name in self.exported}
+        seen = {name: texts for name, texts in self.texts.items() if name in self.exported or (self.unsigned and name.startswith(CARRIED))}
         return replace(self, texts={**seen, **given}, exported=self.exported | given.keys(), functions={}, args=args, strict=strict)
 
     def resolved(self, expression: str) -> tuple:
@@ -204,7 +190,20 @@ class Scope:
         if variable is not None:
             return self.held(variable.group(1))
         path = reference(expression)
-        return self.contexts[path] if path in self.contexts else ("\0".join(expression.split()),)
+        found = self.context(path) if path else ()
+        return found if found else ("\0".join(expression.split()) + (self.action if OWN_VALUES.search(expression) else ""),)
+
+    def context(self, path: str) -> tuple:
+        """
+        Args:
+            path: The context path of an expression.
+
+        Returns:
+            Every text it may stand for, none when nobody knows. An output
+            that a step followed to its end does not write is empty.
+        """
+        rest = f"{path.rpartition('.')[0]}.{REST}"
+        return next((self.contexts[key] for key in (path, rest) if key in self.contexts), ())
 
     def numbered(self, text: str) -> tuple:
         """
@@ -268,12 +267,13 @@ class Scope:
             Every text that `$name` may stand for: an argument, all of them,
             or what a variable holds.
         """
-        place = number(name)
-        if place is not None and self.args is not None:
-            return (self.args[place - 1] if 0 < place <= len(self.args) else "",)
-        if name in ("@", "*") and self.args is not None:
-            return (" ".join(self.args),)
-        return self.held(name)
+        if self.args is None:
+            return self.held(name)
+        if name in (ALL_OF_THEM, "*"):
+            torn = name == "*" and bool(self.unsigned) and BREAKING in self.texts
+            return (" ".join([*self.args, *[UNSURE] * torn]),)
+        found = at_place(self.args, number(name), bool(self.unsigned))
+        return found if found else self.held(name)
 
     def reading(self, name: str) -> str:
         texts = self.readings(name)
@@ -295,21 +295,49 @@ class Scope:
         sign = DEFAULT_SIGN.match(rest)
         kind = sign.group(1) if sign else ""
         if rest in SAME or kind == "?":
-            return self.readings(name)
+            return tuple(cased(rest, text) if self.unsigned else text for text in self.readings(name))
         other = INNER.sub(lambda hit: self.reading(hit.group(1)), (rest[sign.end() :] if sign else rest).translate(QUOTES))
         if not kind:
-            return (self.unsure((f"{self.reading(name)} {other}",)),)
-        return (*(("",) if kind == "+" else self.readings(name)), other)
+            return (self.unsure((f"{self.reading(name)} {other}{UNSURE * bool(self.unsigned)}",)),)
+        return self.preset(name, kind, other)
+
+    def preset(self, name: str, sign: str, other: str) -> tuple:
+        """
+        Args:
+            name: A variable or an argument.
+            sign: What stands in front of its default.
+            other: The default, which it gets by `=`.
+        """
+        texts = (*(("",) if sign == "+" else self.readings(name)), other)
+        if sign == "=" and self.unsigned:
+            self.hold(name, texts)
+        return texts
 
     def texts_of(self, part: Part) -> tuple:
-        if part.kind == VARIABLE:
+        if part.kind in (VARIABLE, ENCLOSED):
             return self.parameter(part.text)
         if part.kind == WORDS:
-            return self.limited(" ".join(text for word in way for text in self.split(word)) for way in self.ways(part.inner))
+            listed = [[text for word in way for text in self.split(word)] for way in self.ways(part.inner)]
+            return self.limited(" ".join([*words, *[UNSURE] * (bool(self.unsigned) and len(words) > 1)]) for words in listed)
         if part.kind == COMMANDS:
-            read = EVENT_READ.fullmatch(part.text.translate(QUOTES).strip())
-            return (EVENT_FIELDS[read.group(1)] if read else "$(" + "\0".join(part.text.split()) + ")",)
+            return self.substituted(part)
         return (part.text,)
+
+    def substituted(self, part: Part) -> tuple:
+        """
+        Args:
+            part: A substitution.
+
+        Returns:
+            Every text it may stand for. Each `mktemp` of a script is another
+            file while the job is followed for a commit.
+        """
+        said = spoken(part, self) if self.unsigned else ()
+        if said:
+            return self.limited(said)
+        place = f"\0{id(part)}" if self.unsigned and NEW_FILE in part.text else ""
+        found = event_field(part.text.translate(QUOTES).strip())
+        return (found if found else "$(" + "\0".join(part.text.split()) + place + ")",)
 
     def ways(self, words: tuple) -> list:
         """
@@ -342,6 +370,15 @@ class Scope:
         """
         return checked(self.whole(word))
 
+    def one_word(self, part: Part) -> bool:
+        """
+        Returns:
+            Whether its value stays in the word it stands in. What closes the
+            quotes around it is for pasted() to tell.
+        """
+        whole = part.quoted or (part.kind == ENCLOSED and bool(self.unsigned))
+        return part.kind == TEXT or (whole and SPREAD.fullmatch(part.text) is None)
+
     def pieces(self, part: Part, text: str) -> list:
         """
         Returns:
@@ -349,11 +386,20 @@ class Scope:
             stands before it, each further one starts a new word, and an
             empty one adds nothing.
         """
-        if part.kind == TEXT or (part.quoted and SPREAD.fullmatch(part.text) is None):
-            return [[text]]
+        if self.one_word(part):
+            return [[pasted(text) if part.kind == ENCLOSED else text]]
         if part.quoted and part.text == "@" and self.args:
             return [[arg] for arg in self.args]
-        return [[piece] if piece else [] for piece in BLANKS.split(text)]
+        return [[UNSURE]] if self.torn(text) else [[piece] if piece else [] for piece in BLANKS.split(bared(text))]
+
+    def torn(self, text: str) -> bool:
+        """
+        Returns:
+            Whether a sign the script put into BREAKING, and no blank, splits
+            the text.
+        """
+        signs = "".join(self.texts[BREAKING]) if self.unsigned and BREAKING in self.texts else ""
+        return not {*text}.isdisjoint(BLANKS.sub("", signs))
 
     def split(self, word: list) -> list:
         """
@@ -380,8 +426,19 @@ class Scope:
             Per way to read them the program it runs and its arguments,
             without the assignments before them.
         """
-        start = next((place for place, word in enumerate(words) if assigned(word) is None), len(words))
-        return [[text for word in way for text in self.split(word)] for way in self.ways(words[start:])]
+        ways = [[text for word in way for text in self.split(word)] for way in self.ways(behind_assigned(words))]
+        return [[*unheeded(given)] for way in ways for given in handed_on(way)] if self.unsigned else ways
+
+    def listed(self, words: tuple, given: list) -> list:
+        """
+        Args:
+            words: As in called().
+            given: One of the ways it found.
+
+        Returns:
+            As arguments.listed(), while the job is followed for a commit.
+        """
+        return listed(behind_assigned(words), given, self) if self.unsigned else given
 
     def assignment(self, word: tuple) -> tuple | None:
         """
@@ -398,10 +455,11 @@ class Scope:
         if sign is None:
             return name, texts
         blank = " " if sign != "+=" or any(part.kind == WORDS for part in rest) else ""
-        return name, self.limited(f"{before}{blank}{text}" for before in self.readings(name) for text in texts)
+        blank, last = (blank, blank + UNSURE) if self.unsigned and blank else (blank, "")
+        return name, self.limited(f"{before}{blank}{text}{last}" for before in self.readings(name) for text in texts)
 
     def hold(self, name: str, texts) -> None:
-        self.texts[name] = checked(self.limited(texts))
+        self.texts[name] = checked(self.limited(unheeded(texts)))
 
     def gather(self, name: str, words: tuple) -> None:
         """
@@ -410,7 +468,7 @@ class Scope:
             words: The values it goes through, none for the arguments.
         """
         if name:
-            texts = [text for way in self.ways(words) for word in way for text in self.split(word)]
+            texts = [text.replace(BARE, "") for way in self.ways(words) for word in way for text in self.split(word)]
             texts = texts if texts else self.args
             self.hold(name, texts if texts else (UNSURE,))
 
@@ -422,8 +480,11 @@ class Scope:
         Args:
             names: Variables that may hold something nobody can follow.
         """
-        doubtful = {name: self.unsure((" ".join((UNSURE, *self.texts[name])),)) for name in names if name in self.texts}
-        self.texts.update({name: (text,) for name, text in doubtful.items()})
+        held = {name: self.texts[name] for name in names if name in self.texts}
+        if self.unsigned:
+            self.texts.update({name: self.limited((UNSURE, *texts)) for name, texts in held.items()})
+        else:
+            self.texts.update({name: (self.unsure((" ".join((UNSURE, *texts)),)),) for name, texts in held.items()})
 
     def either(self, name: str, others: tuple) -> None:
         """
@@ -432,39 +493,3 @@ class Scope:
             others: Texts it may hold besides its own.
         """
         self.hold(name, self.held(name) + others)
-
-    def widen(self, other: "Scope") -> None:
-        """
-        Args:
-            other: A scope that may be there instead: what a variable holds
-                and a function runs in it, they may here too.
-        """
-        for name in other.texts.keys() | self.texts.keys():
-            if name not in self.texts or self.texts[name] != other.held(name):
-                self.either(name, other.held(name))
-        for name in other.functions.keys() | self.functions.keys():
-            known = self.bodies(name)
-            self.functions[name] = known + tuple(body for body in other.bodies(name) if not any(body is each for each in known))
-
-
-def joined(scopes: list) -> Scope:
-    """
-    Args:
-        scopes: The scopes in which alternative ways through a script end.
-
-    Returns:
-        One scope for what follows them: a variable may hold what it holds in
-        any of them, and only what is true in all of them is true.
-    """
-    first, *others = scopes
-    if not others:
-        return first
-    found = first.copy()
-    for scope in others:
-        found.widen(scope)
-    return replace(
-        found,
-        exported=frozenset.intersection(*(frozenset(scope.exported) for scope in scopes)),
-        args=first.args if all(scope.args == first.args for scope in scopes) else None,
-        strict=all(scope.strict for scope in scopes),
-    )

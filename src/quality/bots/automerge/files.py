@@ -13,9 +13,10 @@ from quality.bots.automerge.calls import (
     UNREAD,
     script_merges,
 )
-from quality.bots.automerge.shell.grammar import parsed
 from quality.bots.automerge.shell.outputs import unread_writes
-from quality.bots.automerge.shell.scope import Scope, expressions
+from quality.bots.automerge.shell.scope import Scope
+from quality.bots.automerge.shell.syntax.grammar import parsed
+from quality.bots.automerge.shell.texts import expressions
 from quality.uniqueyaml import YAML_LOADER, roots_of
 
 SHELL_SUFFIXES = frozenset({".sh", ".bash", ".zsh", ".ksh"})

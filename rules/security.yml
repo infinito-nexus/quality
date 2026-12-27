@@ -415,6 +415,10 @@
   severity: high
   summary: Automatic merge can take another commit or base branch than the operator approved, or can pass without the required checks
   enforcer: bots-merge-pin
+- id: repo.bots.merge-signature
+  severity: high
+  summary: Workflow step merges a commit without asking GitHub whether its signature is verified, or goes on when it is not
+  enforcer: bots-merge-signature
 - id: repo.bots.workflow-owner
   severity: high
   summary: The last CODEOWNERS rule for a file under `.github/workflows/` does not name the operator

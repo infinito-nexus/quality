@@ -36,7 +36,7 @@ def known(**values: str) -> Facts:
         ("github.b == 'y' && github.b == 'y' || github.a == 'x'", True),
         ("github.b == 'y' && (github.b == 'y' || github.a == 'x')", False),
         ("${{ github.b == 'y' }}", False),
-        ("  ${{ github.b == 'y' }}\n", False),
+        ("  github.b == 'y'\n", False),
         ("github.empty", False),
         ("github.empty == null", True),
         ("null || github.b == 'y'", False),
@@ -65,6 +65,8 @@ def test_condition_holds_only_when_the_facts_leave_it_open(condition: str, holds
     [
         "${{ github.b == 'y' }} && ${{ github.b == 'y' }}",
         "${{ github.b == 'y' }} text",
+        "${{ github.b == 'y' }}\n",
+        " ${{ github.b == 'y' }}",
         "github.b == 'y",
         "github.b == \"y\"",
         "github.b == 'y' &&",

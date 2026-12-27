@@ -22,6 +22,7 @@ OWNERS = "* @infinito-nexus/maintainers\n"
 GITHUB_REMOTE = "git@github.com:example/app.git"
 NOT_ON_GITHUB = "no github.com remote, so the GitHub bots do not apply"
 GATE, PIN, OWNER = "repo.bots.automerge-gate", "repo.bots.merge-pin", "repo.bots.workflow-owner"
+SIGNATURE = "repo.bots.merge-signature"
 WORKFLOW = ".github/workflows/merge.yml"
 MERGE = """on:
   pull_request_target:
@@ -31,8 +32,11 @@ jobs:
     if: {condition}
     runs-on: ubuntu-latest
     steps:
-      - run: gh pr merge {pin} "$URL"
+      - run: |
+          {check}
+          gh pr merge {pin} "$URL"
         env:
+          SHA: ${{{{ github.event.pull_request.head.sha }}}}
           URL: ${{{{ github.event.pull_request.html_url }}}}
 """
 APPROVED = (
@@ -40,6 +44,7 @@ APPROVED = (
     " && github.event.pull_request.base.ref == github.event.repository.default_branch"
 )
 HEAD = "--match-head-commit ${{ github.event.pull_request.head.sha }}"
+CHECK = '[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq .commit.verification.verified)" = true ]'
 
 
 def on_github(target) -> None:
@@ -168,14 +173,33 @@ def test_a_malformed_agents_file_stops_the_check_and_names_the_entry(target):
 def test_merge_the_operator_never_approved_is_reported_once_it_is_new(target):
     on_github(target)
     target.write(".github/CODEOWNERS", "* @kevinveenbirkenbach\n")
-    target.write(WORKFLOW, MERGE.format(condition=APPROVED, pin=HEAD))
+    target.write(WORKFLOW, MERGE.format(condition=APPROVED, check=CHECK, pin=HEAD))
     target.commit()
     assert [rule for rule, path in bot_findings(target.check("--all", "--json")) if path == WORKFLOW] == []
     target.git("checkout", "-q", "-b", "feature")
     target.write(".github/CODEOWNERS", f"* @kevinveenbirkenbach\n/{WORKFLOW} @someone-else\n")
-    target.write(WORKFLOW, MERGE.format(condition="github.actor != 'x'", pin="--auto"))
+    target.write(WORKFLOW, MERGE.format(condition="github.actor != 'x'", check="true", pin="--auto"))
     target.commit()
-    assert bot_findings(target.check("--base", "main", "--json")) == [(GATE, WORKFLOW), (PIN, WORKFLOW), (OWNER, ".github/CODEOWNERS")]
+    assert bot_findings(target.check("--base", "main", "--json")) == [
+        *((rule, WORKFLOW) for rule in (GATE, PIN, SIGNATURE)),
+        (OWNER, ".github/CODEOWNERS"),
+    ]
+
+
+def test_check_of_the_signature_that_goes_on_is_reported_once_it_is_new(target):
+    on_github(target)
+    target.write(".github/CODEOWNERS", "* @kevinveenbirkenbach\n")
+    target.write(WORKFLOW, MERGE.format(condition=APPROVED, check=CHECK, pin=HEAD))
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    broken = MERGE.format(condition=APPROVED, check=f"{CHECK} || true", pin=HEAD)
+    target.write(WORKFLOW, broken)
+    target.commit()
+    assert bot_findings(target.check("--base", "main", "--json")) == [(SIGNATURE, WORKFLOW)]
+    target.git("checkout", "-q", "-b", "later")
+    target.write(WORKFLOW, broken.replace("- run: |", "- name: Merge\n        run: |  # merges"))
+    target.commit()
+    assert bot_findings(target.check("--base", "feature", "--json")) == []
 
 
 def test_an_update_taken_out_leaves_its_manifest_uncovered(target):

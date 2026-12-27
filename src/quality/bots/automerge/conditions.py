@@ -23,6 +23,9 @@ ALIASES = {
     "github.base_ref": "github.event.pull_request.base.ref",
     "github.event.pull_request.base.repo.default_branch": "github.event.repository.default_branch",
 }
+STATUS = re.compile(r"\b(?:success|always|failure|cancelled)\s*\(", re.IGNORECASE)
+SUCCESS = re.compile(r"\bsuccess\s*\(\s*\)", re.IGNORECASE)
+BROKEN = re.compile(r"\b(?:failure|cancelled)\s*\(\s*\)", re.IGNORECASE)
 
 
 class Unreadable(Exception):
@@ -253,34 +256,51 @@ def tokens_of(text: str) -> list:
 def inner(text: str) -> str | None:
     """
     Returns:
-        What stands inside a text that is one `${{ }}`, else None.
+        What stands inside a text that is one `${{ }}`, else None. A blank or
+        a line break around it, as `|` leaves one, is text of its own.
     """
-    stripped = text.strip()
-    return stripped[3:-2] if stripped.startswith("${{") and stripped.endswith("}}") else None
+    return text[3:-2] if text.startswith("${{") and text.endswith("}}") else None
 
 
-def open_cases(condition: str, cases: Cases) -> int:
+def judged(condition: str, cases: Cases) -> Value:
     """
     Args:
         condition: The text of an `if:`, empty without one.
         cases: What is known when it is evaluated.
 
     Returns:
-        The cases in which it can be true, one bit each. A text that is no
-        readable expression can in all of them: GitHub takes one with text
-        around its `${{ }}` as true.
+        In which cases it can be true and in which false: in all of them for
+        a text that is no readable expression.
     """
     body = inner(condition)
     text = condition if body is None else body
     try:
         tokens = tokens_of(text) if len(text) <= LENGTH_LIMIT else []
-        return Reader(tokens, cases).whole().yes if tokens else cases.every
+        return Reader(tokens, cases).whole() if tokens else cases.open(None)
     except Unreadable:
-        return cases.every
+        return cases.open(None)
+
+
+def open_cases(condition: str, cases: Cases) -> int:
+    """
+    Args:
+        condition: As in judged().
+        cases: As in judged().
+
+    Returns:
+        The cases in which it can be true, one bit each. A text that is no
+        readable expression can in all of them: GitHub takes one with text
+        around its `${{ }}` as true.
+    """
+    return judged(condition, cases).yes
 
 
 def may_hold(condition: str, facts: Facts) -> bool:
     return bool(open_cases(condition, Cases([facts])))
+
+
+def must_hold(condition: str, facts: Facts) -> bool:
+    return not judged(condition, Cases([facts])).no
 
 
 def reference(text: str) -> str | None:
@@ -292,7 +312,7 @@ def reference(text: str) -> str | None:
         The context path in lower case when the text is one `${{ }}` that
         names nothing else, else None.
     """
-    body = inner(text)
+    body = inner(text.strip())
     if body is None or len(body) > LENGTH_LIMIT:
         return None
     try:
@@ -300,3 +320,34 @@ def reference(text: str) -> str | None:
     except Unreadable:
         return None
     return key if key is not None and key[0] != "'" else None
+
+
+def normal(condition: str) -> str:
+    body = inner(condition)
+    return " ".join((condition if body is None else body).split())
+
+
+def survives(condition: str) -> bool:
+    """
+    Args:
+        condition: The text of a step's `if:`, empty without one.
+
+    Returns:
+        Whether the step can run after an earlier one failed, which only a
+        status function in its condition allows.
+    """
+    return STATUS.search(condition) is not None and may_hold(SUCCESS.sub("false", condition), NOTHING)
+
+
+def due(condition: str, facts: Facts) -> bool:
+    """
+    Args:
+        condition: The text of a step's `if:`.
+        facts: The known() of it.
+
+    Returns:
+        Whether it surely runs while every step before it ended well and
+        nobody cancelled the job, by what GitHub answered. One that compares
+        a text needs facts for that.
+    """
+    return (facts != NOTHING or "'" not in condition) and must_hold(BROKEN.sub("false", SUCCESS.sub("true", condition)), facts)

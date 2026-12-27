@@ -1,0 +1,120 @@
+from posixpath import basename, normpath
+
+from quality.bots.automerge.shell.texts import UNSURE
+
+FILE = "\0file\0"
+FIRM = ("/", "$", "~")
+
+
+def place_of(path: str) -> str:
+    return FILE + normpath(path)
+
+
+def may_be(one: str, other: str) -> bool:
+    """
+    Args:
+        one: The place_of() a file.
+        other: That of another name.
+
+    Returns:
+        Whether a variable in one of them may make both the same file.
+    """
+    names = [basename(place.removeprefix(FILE)) for place in (one, other)]
+    return names[0] == names[1] and "$" in one + other
+
+
+def named_in(scope, words: list) -> list:
+    """
+    Args:
+        scope: As in filed().
+        words: Words of a command, each of which may be the name of a file
+            or an option that ends with one.
+
+    Returns:
+        The files among them that the script has written.
+    """
+    paths = [place.removeprefix(FILE) for place in scope.writes]
+    return [path for path in paths if any(word.endswith(path) or place_of(word) == FILE + path for word in words if word)]
+
+
+def filed(scope, path: str) -> tuple:
+    """
+    Args:
+        scope: What the variables and files hold.
+        path: The name of a file.
+
+    Returns:
+        Every text the script may have written to it, none when nobody can
+        tell what is in it.
+    """
+    place = place_of(path)
+    return scope.texts[place] if place in scope.texts and UNSURE not in place else ()
+
+
+def keep(scope, path: str, texts: tuple) -> None:
+    """
+    Args:
+        scope: As in filed(); its `writes` count each write to a file, which
+            every shell of a script sees, and its `loose` are those that
+            another command may write at any time or under another name.
+        path: The file a command writes.
+        texts: Every text it may write.
+    """
+    place = place_of(path)
+    scope.writes[place] += 1
+    if scope.writes[place] == 1:
+        alike = [each for each in scope.writes if each != place and may_be(each, place)]
+        scope.loose.update([place, *alike] if alike else [])
+        scope.texts.update(dict.fromkeys(alike, (UNSURE,)))
+    scope.texts[place] = (UNSURE,) if place in scope.loose else texts
+
+
+def scattered(scope) -> None:
+    """
+    Args:
+        scope: As in keep(), behind a program that may write any file.
+    """
+    for place in scope.writes:
+        keep(scope, place.removeprefix(FILE), (UNSURE,))
+
+
+def renamed(scope, names: list) -> None:
+    """
+    Args:
+        scope: As in filed().
+        names: What stands in a file name for a variable nobody knows. It
+            gets another value now, and the name is one of another file.
+    """
+    places = [place for place in scope.writes if any(name in place for name in names)]
+    scope.texts.update(dict.fromkeys(places, (UNSURE,)))
+
+
+def lose(scope, writes: dict) -> None:
+    """
+    Args:
+        scope: As in filed().
+        writes: Its `writes` before another shell ran, whose files nobody
+            can tell when they are written.
+    """
+    scope.texts.update({place: (UNSURE,) for place, count in scope.writes.items() if writes.get(place) != count})
+
+
+def loosen(scope, writes: dict) -> None:
+    """
+    Args:
+        scope: As in filed().
+        writes: Its `writes` before a command started that runs in the
+            background. What that writes may be there at any time.
+    """
+    scope.loose.update(place for place, count in scope.writes.items() if writes.get(place) != count)
+    scope.texts.update(dict.fromkeys(scope.loose, (UNSURE,)))
+
+
+def moved(scope) -> None:
+    """
+    Args:
+        scope: As in filed(), in a script that goes to another folder: a name
+            without one is now another file.
+    """
+    near = [place for place in scope.writes if not place.removeprefix(FILE).startswith(FIRM)]
+    scope.texts.update(dict.fromkeys(near, (UNSURE,)))

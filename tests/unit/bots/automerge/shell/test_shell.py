@@ -8,11 +8,12 @@ import pytest
 from quality.bots.automerge.calls import MERGE_TEXT, script_merges
 from quality.bots.automerge.conditions import NOTHING, may_hold
 from quality.bots.automerge.files import Files
-from quality.bots.automerge.shell.grammar import NESTING_LIMIT, parsed
-from quality.bots.automerge.shell.outputs import formatted
 from quality.bots.automerge.shell.run import ran
-from quality.bots.automerge.shell.scope import HEAD, Scope, compact, expressions
-from quality.bots.automerge.shell.words import DEPTH_LIMIT
+from quality.bots.automerge.shell.scope import Scope
+from quality.bots.automerge.shell.signature.commits import HEAD
+from quality.bots.automerge.shell.syntax.grammar import NESTING_LIMIT, parsed
+from quality.bots.automerge.shell.syntax.words import DEPTH_LIMIT
+from quality.bots.automerge.shell.texts import compact, expressions, formatted
 from tests.unit.bots.automerge.support import FIXTURES, Side
 from tests.unit.test_shell_linear import lines_run
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
@@ -42,6 +43,9 @@ LINES = (
     "show 2>/dev/null a 4>&1 b",
     'w=two show "$w" $w',
     "show a; true",
+    "show a\\\nb \"c\\\nd\" 'e\\\nf' $w\\\n.x \"\\\n\"",
+    "show a\\\\\\\nb \"c\\\\\\\nd\"",
+    "# b \\\nshow a",
 )
 UNREADABLE = (
     "a 'b\nc",
@@ -62,6 +66,12 @@ UNREADABLE = (
     "a <<E\n$(b\nE",
     "a <<E\n${b\nE",
     "a <<E\n`b\nE",
+    "a &\\\n& b",
+    "a $\\\nb",
+    "a $b\\\nc",
+    'a "$b\\\nc"',
+    "a <<\\\nE\nE",
+    "a <<E\\\nF\nEF",
     "{ " * (NESTING_LIMIT + 1) + "a" + "; }" * (NESTING_LIMIT + 1),
 )
 
@@ -136,6 +146,8 @@ SHAPES = {
     "quotes": lambda size: "\"'\" '\"' " * size,
     "here-documents": lambda size: "<<A " * size + "\n" + "x\n" * size,
     "text of a here-document": lambda size: "a <<A\n" + '"$b" ${c} $(d) \\$\n' * size + "A\n",
+    "text on continued lines": lambda size: "a <<A\n" + "b \\\n" * size + "\nA\n",
+    "continued lines": lambda size: "a\\\n" * size + "b \\\n" * size,
     "defaults": lambda size: "${a:-$(b) $(c)} " * size,
     "open defaults": lambda size: "${a:-" * size,
     "nested defaults": lambda size: "${a:-" * size + "$b" + "}" * size,

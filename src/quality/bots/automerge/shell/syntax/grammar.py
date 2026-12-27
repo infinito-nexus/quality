@@ -1,13 +1,16 @@
 from dataclasses import dataclass, replace
 
 from quality.bots.automerge.conditions import Unreadable
-from quality.bots.automerge.shell.words import (
+from quality.bots.automerge.shell.syntax.arithmetic import OPENED
+from quality.bots.automerge.shell.syntax.parts import (
     COMMANDS,
-    EMPTYING,
-    READING,
     TEXT,
     Part,
     plain,
+)
+from quality.bots.automerge.shell.syntax.words import (
+    EMPTYING,
+    READING,
     tokens_of,
 )
 
@@ -23,8 +26,8 @@ class Simple:
     """
     Args:
         words: The words of the command, assignments before it included.
-        files: (`<`, `>` or `>>`, word) per redirection, the sign behind the
-            number it stands for unless that is the usual one.
+        files: (`<`, `<<`, `>` or `>>`, word) per redirection, the sign
+            behind the number it stands for unless that is the usual one.
     """
 
     words: tuple
@@ -87,7 +90,7 @@ class Loop:
     Args:
         test: The commands of the test, empty for `for` and `select`.
         body: The commands it repeats.
-        name: The variable of a `for`, else empty.
+        name: The variable of a `for`, or its `(( ))`, else empty.
         values: The words that variable goes through.
     """
 
@@ -301,7 +304,9 @@ class Parser:
 
     def each(self) -> Loop:
         self.pos += 1
-        name = plain(self.word()) or ""
+        head = self.word()
+        counting = head[0].text if head[0].text.startswith(OPENED) else ""
+        name = plain(head) or counting
         self.skip(SEPARATORS)
         values = ()
         if self.key() == "in":
