@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.10.0] - 2026-12-28
+
+Added:
+
+- Rules: *repo.bots.merge-signature* flags a robot merge of an unverified commit
+- Rules: *test.text-presence* flags web and shell tests of a missing text too
+- Check: every check ends after ten minutes with exit 2 and names what was open
+- Check: *check_seconds* and *--check-seconds* set that limit
+- Check: the licence scan keeps its answers and reads a file only once
+- Check: *--no-scan-store* goes without the kept answers
+- Waivers: *planned: true* announces an entry before its file is there
+- Audit: *--carry* takes over judgements on files that did not change
+
+Changed:
+
+- Audit: one verifier judges all findings of MEDUSA on one line
+- Rules: *security.workflow-fork-checkout* names every line, not only the first
+- Rules: an image a compose service builds itself needs no pin under its tag
+- Rules: *coding.import-order* judges the order, not the width of a line
+- Rules: *clean.prefix-groups* allows *call*, *cron* and *entry* in workflows
+- Rules: the rules on automatic merges read scripts and conditions as GitHub
+- Bots: patterns for branches are read as GitHub reads them
+- Service: the docker image of the local stack stands in one file
+
+Fixed:
+
+- Rules: *test.text-presence* finds the same in every order of the files
+- Rules: tests that read a file they or a build wrote are not reported
+- Rules: a name that a sourced shell script sets is not called unassigned
+- Rules: *clean.default-value* no longer reports *default null* in SQL
+- Rules: *clean.inline-sql* passes a comment between the parts of a text
+- Checks: texts and lists of thousands of parts no longer end a check
+- Scan: a file scancode may have left early is named as unchecked
+- Audit: an interrupted write leaves the earlier file whole
+
+Version jumps:
+
+- PyYAML 6.0.4 to 6.0.5, a security fix
+- docker 29.10.1 to 29.10.2 and nixos/nix 2.36.0 to 2.36.1
+
+Upgrade notes:
+
+- A check over ten minutes needs *check_seconds* in *.quality/limits.yml*
+- *check_seconds* takes 600 to 3000
+- A workflow that merges without the check of the signature turns red
+- Its finding shows the lines that repair it
+- Read an audit with carried judgements with this version or a later one
+- *quality check* refuses its default database folder inside the repository
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, checks, audit
+
 ## [1.9.0] - 2026-12-26
 
 Added:
