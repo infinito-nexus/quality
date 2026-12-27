@@ -36,6 +36,26 @@ def test_check_step_that_may_stay_out_keeps_nothing_away(condition: str):
 
 
 @pytest.mark.parametrize(
+    ("condition", "holds"),
+    [
+        ("inputs.x   ==\n 'a b'", True),
+        ("${{ inputs.x == 'a b' }}", True),
+        ("inputs.x == 'a  b'", False),
+        ("inputs.x == 'a\tb'", False),
+        ("inputs.x == 'a b '", False),
+    ],
+)
+def test_check_step_counts_only_under_the_condition_of_the_merge_itself(condition: str, holds: bool):
+    assert clean({"if": "inputs.x == 'a b'", "run": VERIFIED}, {"if": condition, "run": MERGE}, files={}) is holds
+
+
+def test_blanks_of_a_literal_behind_an_escaped_quote_count():
+    check = {"if": "inputs.x == 'it''s  b'", "run": VERIFIED}
+    assert clean(check, {"if": "inputs.x  == 'it''s  b'", "run": MERGE}, files={})
+    assert not clean(check, {"if": "inputs.x == 'it''s b'", "run": MERGE}, files={})
+
+
+@pytest.mark.parametrize(
     ("guard", "merge"),
     [
         ({**STOP, "if": f"{UNLIKE} && github.actor != 'x'"}, {}),

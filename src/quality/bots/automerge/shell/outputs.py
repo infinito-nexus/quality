@@ -49,7 +49,7 @@ PRINTING = "|".join(
         rf"dirname\0{NAME}",
         r"nproc(?:\0--(?:all|ignore=\d+))?",
         r"hostname(?:\0-[fsdi])?",
-        rf"gh\0(?:pr|issue|run|release|repo)\0(?:view|list)\0[^()|;&\n]*{ASKED}",
+        rf"gh\0(?:pr|issue|run|release|repo)\0(?:view|list)(?:(?!\0#)[^()|;&\n])*{ASKED}",
         rf"gh\0api\0{ENDPOINT}{ASKED}",
     )
 )

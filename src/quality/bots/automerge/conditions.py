@@ -26,6 +26,7 @@ ALIASES = {
 STATUS = re.compile(r"\b(?:success|always|failure|cancelled)\s*\(", re.IGNORECASE)
 SUCCESS = re.compile(r"\bsuccess\s*\(\s*\)", re.IGNORECASE)
 BROKEN = re.compile(r"\b(?:failure|cancelled)\s*\(\s*\)", re.IGNORECASE)
+LITERAL_OR_BLANK = re.compile(r"('[^']*')|\s+")
 
 
 class Unreadable(Exception):
@@ -323,8 +324,17 @@ def reference(text: str) -> str | None:
 
 
 def normal(condition: str) -> str:
+    """
+    Args:
+        condition: The text of an `if:`.
+
+    Returns:
+        It without `${{ }}` and with one blank for each run of blanks, but
+        for those inside a literal, which GitHub compares as they stand.
+    """
     body = inner(condition)
-    return " ".join((condition if body is None else body).split())
+    text = condition if body is None else body
+    return LITERAL_OR_BLANK.sub(lambda found: " " if found[1] is None else found[1], text).strip()
 
 
 def survives(condition: str) -> bool:
