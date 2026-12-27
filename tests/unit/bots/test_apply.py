@@ -14,10 +14,12 @@ from tests.unit.bots.support import (
     SLUG,
     STAND_IN,
     add_scorecard_run,
+    after,
     catalogue,
     drop_app_runs,
     fake_github,
     recorded,
+    repository_with,
     settings_off,
     synthetic_rules,
     variant,
@@ -108,6 +110,13 @@ def test_apply_calls_only_the_catalogue_endpoints_and_opens_one_pull_request(tmp
     assert f"opened: {PULL_URL}" in lines
 
 
+def test_apply_switches_on_every_setting_that_is_off_and_changes_no_other(monkeypatch, capsys):
+    _code, lines, transport = run(monkeypatch, capsys, settings_off(), True, RULES)
+    assert not [line for line in lines if line.startswith("unchecked:")]
+    scanning = repository_with(security_and_analysis=dict.fromkeys(["secret_scanning", "secret_scanning_push_protection"], {"status": "enabled"}))
+    assert after(settings_off(), transport.calls) == variant({f"GET {REPO}": scanning})
+
+
 def test_apply_writes_the_exported_files_on_the_pull_request_branch(tmp_path, monkeypatch, capsys):
     rules = synthetic_rules(tmp_path)
     transport = run(monkeypatch, capsys, recorded(), True, rules)[2]
@@ -125,10 +134,11 @@ def test_apply_writes_the_exported_files_on_the_pull_request_branch(tmp_path, mo
     assert written[".github/dependabot.yml"]["sha"] == "3f0c5e6a1b2d4c7e8f9a0b1c2d3e4f5a6b7c8d9e"
 
 
-def test_missing_app_installation_is_an_operator_step_with_a_resolved_install_url(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("write", [False, True])
+def test_missing_app_installation_is_an_operator_step_with_a_resolved_install_url(tmp_path, monkeypatch, capsys, write: bool):
     rules = synthetic_rules(tmp_path)
     responses = drop_app_runs(set_up(load_catalogue(rules)), "coderabbitai")
-    code, lines, transport = run(monkeypatch, capsys, responses, False, rules)
+    code, lines, transport = run(monkeypatch, capsys, responses, write, rules)
     assert code == 1
     assert "operator: install Review Helper: https://github.com/apps/coderabbitai/installations/new" in lines
     assert ("GET", "/apps/coderabbitai", None) in transport.calls

@@ -175,18 +175,18 @@ def bits(places: list) -> int:
 class GlobSpec:
     """
     Args:
-        patterns: Gitignore patterns, the last one that matches deciding.
+        globs: Each a Glob, the last one that matches deciding.
             All of them are one automaton: a bit per token and a closing bit
             per pattern, laid out in order, so a character of a path steps
             every pattern at once.
     """
 
-    def __init__(self, patterns: list):
+    def __init__(self, globs: list):
         self.places = {}
         self.classes = []
         self.selects = {}
         starts, ends, files, place = [], [], [], 0
-        for glob in filter(None, map(compile_glob, patterns)):
+        for glob in globs:
             starts.append(place)
             for token in glob.tokens:
                 self.place(token, place)
@@ -287,4 +287,4 @@ class GlobSpec:
 
 
 def glob_spec(patterns: list) -> GlobSpec:
-    return GlobSpec(patterns)
+    return GlobSpec([glob for glob in map(compile_glob, patterns) if glob])

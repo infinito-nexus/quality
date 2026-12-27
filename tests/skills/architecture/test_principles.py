@@ -231,11 +231,21 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.write({"app.py": ADDED})
         self.git("add", "app.py")
         mark = self.tmp / "ran"
-        blob = left_out(self.repo, "app.py", mark)
+        blob = left_out(self.repo, self.env, "app.py", mark)
         self.assertEqual(self._run("--repo", str(self.repo), *LIMITS, "--staged").returncode, 2)
         self.assertFalse(mark.exists())
-        subprocess.run([GIT, "cat-file", "blob", blob], cwd=self.repo, capture_output=True, check=False)
+        subprocess.run([GIT, "cat-file", "blob", blob], cwd=self.repo, env=self.env, capture_output=True, check=False)
         self.assertTrue(mark.exists())
+
+    def test_a_staged_file_git_no_longer_holds_is_named(self):
+        self.commit({"app.py": SWALLOW})
+        self.write({"app.py": ADDED})
+        self.git("add", "app.py")
+        blob = self.git("rev-parse", ":app.py").strip()
+        (self.repo / ".git/objects" / blob[:2] / blob[2:]).unlink()
+        result = self._run("--repo", str(self.repo), *LIMITS, "--staged")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("app.py: git holds no content for this staged file", result.stderr)
 
     def test_a_path_git_never_checks_out_is_written_nowhere(self):
         plain, leaving = b"up0up0app.py", b"../../app.py"

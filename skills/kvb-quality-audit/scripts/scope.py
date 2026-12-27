@@ -4,7 +4,7 @@ import shlex
 import stat
 import subprocess
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
@@ -223,17 +223,23 @@ def put_at(directory: int, folder: Path, name: str, text: str) -> None:
         text: The content.
 
     Raises:
-        Usage when the file is no regular file or has a second hard link: the
+        Usage when the file is no regular file or has a second hard link. The
         write goes through the descriptor of the checked directory, never
-        through its path again, and the file is emptied only once its
-        descriptor proved it is the one name of a regular file.
+        through its path again, into a new file beside it, which takes its
+        place in one step: an interrupted write leaves the earlier one whole.
     """
+    beside = f".{name}.new"
     try:
-        handle = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, WRITTEN, dir_fd=directory)
+        with suppress(FileNotFoundError):
+            single(folder / name, os.stat(name, dir_fd=directory, follow_symlinks=False))
+        with suppress(FileNotFoundError):
+            os.unlink(beside, dir_fd=directory)
+        handle = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, WRITTEN, dir_fd=directory)
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            single(folder / name, os.fstat(handle))
-            os.ftruncate(handle, 0)
             stream.write(text)
+            stream.flush()
+            os.fsync(handle)
+        os.replace(beside, name, src_dir_fd=directory, dst_dir_fd=directory)
     except OSError as error:
         raise Usage(f"{folder / name} cannot be written without following a link ({error.strerror})") from None
 

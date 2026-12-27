@@ -313,17 +313,31 @@ class Program:
                 found.append((target[1], target[2]))
         return found
 
+    def lineage(self, module: Module, cls) -> list:
+        """
+        Args:
+            module: Module of the class.
+            cls: Class definition.
+
+        Returns:
+            (module, class) of the class and of each class above it, a base
+            before the next one beside it, each once, also in a circle.
+        """
+        found, waiting = {}, [(module, cls)]
+        while waiting:
+            holder, owner = waiting.pop()
+            if id(owner) not in found:
+                found[id(owner)] = (holder, owner)
+                waiting += reversed(self.bases(holder, owner))
+        return list(found.values())
+
     def method(self, module: Module, cls, name: str, depth: int) -> tuple | None:
-        if id(cls) not in self.methods:
-            defined = [node for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            self.methods[id(cls)] = {node.name: node for node in reversed(defined)}
-        node = self.methods[id(cls)].get(name)
-        if node is not None:
-            return (Scope(module, cls, depth + 1), node, True)
-        for base_module, base in self.bases(module, cls):
-            found = self.method(base_module, base, name, depth)
-            if found is not None:
-                return found
+        for holder, owner in self.lineage(module, cls):
+            if id(owner) not in self.methods:
+                defined = [node for node in owner.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                self.methods[id(owner)] = {node.name: node for node in reversed(defined)}
+            if name in self.methods[id(owner)]:
+                return (Scope(holder, owner, depth + 1), self.methods[id(owner)][name], True)
         return None
 
     def resolve(self, analyzer, call) -> tuple | None:

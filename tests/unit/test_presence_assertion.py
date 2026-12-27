@@ -282,6 +282,13 @@ def test_a_haystack_swapped_for_run_output_is_no_longer_reported(tmp_path):
     assert reported(tmp_path, swapped, presence_assertion) == []
 
 
+def test_a_test_case_whose_bases_close_a_circle_is_still_judged(tmp_path):
+    circle = "class Loop(TestCase):\n    pass\n\n\nclass TestCase(Loop):\n    pass\n\n\n"
+    unknown = MIXED.replace("self.assertIn", "self.nowhere()\n        self.assertIn")
+    source = circle + unknown.replace("unittest.TestCase", "TestCase")
+    assert reported(tmp_path, source, presence_assertion) == ["self.assertIn('if (entry.held)', (HUB / 'page-tree.js').read_text())"]
+
+
 def refusal(root, files: dict, refused_path: str, refused_row) -> None:
     """
     Args:

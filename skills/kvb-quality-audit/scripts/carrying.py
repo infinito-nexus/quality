@@ -10,6 +10,7 @@ from rundir import (
     FINDINGS,
     LEDGER,
     MARKER,
+    SEVERITIES,
     binding,
     contents,
     run_dir,
@@ -87,7 +88,8 @@ def attested(folder: Path, plan: dict, tree: str) -> dict:
         the same of every audit it carried from as `sources` and the tree it
         named itself, or None there, once its attestation is one of a full audit with the
         plan's upstream and profile, names the sha256 of every EVIDENCE file
-        and answers the request its run is bound to.
+        and answers the request its run is bound to, and every confirmed
+        record names its severity.
     """
     if not TREE.fullmatch(tree):
         raise Usage(f"--carry wants the full id of an audited tree, got {tree!r}")
@@ -98,10 +100,21 @@ def attested(folder: Path, plan: dict, tree: str) -> dict:
     files = contents(run_dir(folder, document), (MARKER, *EVIDENCE))
     request = document if "carry" in document else document | {"carry": None, "sources": {}}
     digests = named(files, document["sha256"], f"of {tree} is no longer the one {name} names")
-    if json.loads(files[MARKER]) != binding(request):
-        raise ValueError(name)
     judgements = {"units": json.loads(files[LEDGER]), "records": json.loads(files[FINDINGS])}
+    if json.loads(files[MARKER]) != binding(request) or not grades(judgements["records"]).issubset(SEVERITIES):
+        raise ValueError(name)
     return {"tree": tree, "carry": request["carry"], "sha256": digests, "sources": request["sources"]} | judgements
+
+
+def grades(records: list[dict]) -> set[str]:
+    """
+    Args:
+        records: Findings records of an earlier audit.
+
+    Returns:
+        The severities of its confirmed ones.
+    """
+    return {item["severity"]["overall_severity"] for item in records if item["verdict"] == "confirmed"}
 
 
 def named(files: dict[str, bytes], digests: dict, refusal: str) -> dict[str, str]:
@@ -189,10 +202,7 @@ def unsettled(sources: list[dict]) -> bool:
         Whether an earlier run leaves a judgement due or hands over a
         confirmed finding that blocks the release.
     """
-    holes = [item for run in sources for item in run["records"] if item["verdict"] == "confirmed"]
-    return any(run["due"]["units"] or run["due"]["records"] for run in sources) or any(
-        item["severity"]["overall_severity"] in BLOCKING for item in holes
-    )
+    return any(run["due"]["units"] or run["due"]["records"] or not grades(run["records"]).isdisjoint(BLOCKING) for run in sources)
 
 
 def rests(unit: dict) -> set[str]:

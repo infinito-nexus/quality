@@ -136,6 +136,10 @@ def test_a_leaf_swapped_for_a_link_right_after_resolve_never_receives_a_write(sc
     assert list(elsewhere.iterdir()) == []
 
 
+def stopped(_handle: int) -> None:
+    raise KeyboardInterrupt
+
+
 def test_a_write_refuses_a_file_with_a_second_hard_link(scope, tmp_path):
     folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
     elsewhere = tmp_path / "elsewhere.json"
@@ -144,6 +148,18 @@ def test_a_write_refuses_a_file_with_a_second_hard_link(scope, tmp_path):
     with pytest.raises(scope.Usage, match="one link"):
         scope.put(folder, "plan.json", "{}")
     assert elsewhere.read_text(encoding="utf-8") == "kept"
+
+
+def test_an_interrupted_write_leaves_the_earlier_file_whole(scope, tmp_path, monkeypatch):
+    folder = scope.output_dir(tmp_path / "repo", str(tmp_path / "out"))
+    scope.put(folder, "plan.json", "earlier")
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fsync", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            scope.put(folder, "plan.json", "newer")
+    assert (folder / "plan.json").read_text(encoding="utf-8") == "earlier"
+    scope.put(folder, "plan.json", "newer")
+    assert {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()} == {"plan.json": "newer"}
 
 
 def test_an_out_path_through_a_symbolic_link_is_refused(scope, tmp_path):

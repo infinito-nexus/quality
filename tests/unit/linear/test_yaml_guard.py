@@ -127,6 +127,11 @@ def test_tags_are_read_up_to_the_most_characters_and_more_are_refused(loader, en
         roots_of((start + "- !a!b c\n" * (tagged + 1)).encode(encoding), loader)
 
 
+@pytest.mark.parametrize("text", ["- !!str a\n" * 250_000, "- !" + "x" * TAG_CHARACTERS + " a\n"], ids=["many", "one-long"])
+def test_the_limit_for_tags_also_holds_where_the_text_declares_none(text):
+    assert "tags" in oversize(text)
+
+
 @pytest.mark.parametrize("tag", ["int", "bool", "timestamp"])
 def test_a_mapping_under_the_tag_of_a_number_is_no_valid_yaml(tag):
     with pytest.raises(yaml.YAMLError):

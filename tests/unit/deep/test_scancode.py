@@ -11,13 +11,14 @@ from tests.unit.deep.support import DATA, bound_of, snapshot_of
 
 ORIGIN = "legal.foreign-origin"
 COPYRIGHT = "legal.foreign-copyright"
+PREFIX = [scancode.LIMIT, "120"]
 TIMEOUT = "ERROR: for scanner: licenses:\nERROR: Processing interrupted: timeout after 120 seconds."
 CRASH = "ERROR: for scanner: licenses:\nTraceback (most recent call last):\nValueError: boom"
 MIT = "MIT License\n\nCopyright (c) 2026 Example Project\n"
 
 
 def entry(index: int, name: str, errors: list) -> dict:
-    return {"path": f"{index}/{name}", "type": "file", "scan_errors": errors, "license_detections": [], "copyrights": [], "holders": []}
+    return {"path": f"{index}/{name}", "type": "file", "scan_errors": errors, "license_detections": [], "copyrights": [], "holders": [], "scan_timings": {"licenses": 0.1}}
 
 
 def report(files: list, header_errors: list) -> bytes:
@@ -26,7 +27,7 @@ def report(files: list, header_errors: list) -> bytes:
 
 def judged(snapshot, files: dict, document: bytes) -> list:
     bound = [bound_of(ORIGIN, "scancode", files), bound_of(COPYRIGHT, "scancode", files)]
-    return scancode.parse(document, Command([], list(files), bound), snapshot)
+    return scancode.parse(document, Command(PREFIX, list(files), bound), snapshot)
 
 
 def test_scancode_never_receives_a_gettext_catalogue():
@@ -46,6 +47,23 @@ def test_a_scancode_timeout_leaves_the_file_unchecked(tmp_path):
         (ORIGIN, "a.py", None, frozenset({NO_SCAN})),
     ]
     assert unchecked_notes(undecided) == [f"unchecked: a.py: {REASONS[NO_SCAN]}"]
+
+
+def slowed(scan: dict) -> dict:
+    return {**scan, "scan_timings": {"licenses": 0.1, "copyrights": scancode.soft_limit(120)}}
+
+
+def test_a_file_past_the_soft_limit_keeps_its_findings_and_is_named_unchecked(tmp_path):
+    snapshot = snapshot_of(tmp_path, {"LICENSE": MIT, "a.py": "y = 1\n"})
+    scans = [slowed(holding(0, "file.py", "Copyright 2024 Foo GmbH", "Foo GmbH")), entry(1, "file", [])]
+    findings, undecided = split_unchecked(judged(snapshot, {"a.py": "python"}, report(scans, [])))
+    assert [(hit.rule.id, hit.path) for hit in findings] == [(COPYRIGHT, "a.py")]
+    assert unchecked_notes(undecided) == [f"unchecked: a.py: {REASONS[NO_SCAN]}"]
+
+
+def test_a_licence_file_past_the_soft_limit_leaves_the_holders_of_its_files_unchecked(tmp_path):
+    scans = [holding(0, "file.py", "Copyright 2024 Foo GmbH", "Foo GmbH"), slowed(entry(1, "file", []))]
+    assert holder_findings(tmp_path, {"LICENSE": MIT, "a.py": "y = 1\n"}, scans) == [(COPYRIGHT, "a.py", frozenset({NO_SCAN}))]
 
 
 def test_a_timed_out_licence_file_leaves_the_holders_of_its_files_unchecked(tmp_path):
@@ -88,7 +106,7 @@ def test_a_scancode_run_without_a_report_aborts_the_run_naming_its_last_error(tm
     files = {"a.py": "python"}
     bound = [bound_of(ORIGIN, "scancode", files), bound_of(COPYRIGHT, "scancode", files)]
     with pytest.raises(QualityError) as raised:
-        scancode.parse(b"", Command([], list(files), bound, log=log), snapshot)
+        scancode.parse(b"", Command(PREFIX, list(files), bound, log=log), snapshot)
     assert str(raised.value) == f"scancode wrote no report, so its files stay unchecked: {cause}"
 
 

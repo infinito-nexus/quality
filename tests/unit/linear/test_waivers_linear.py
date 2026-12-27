@@ -2,7 +2,7 @@ import pytest
 
 from quality.gate import Hit
 from quality.ignorefile import folder_entries, parse, split_ignored
-from quality.linearglob import GlobSpec
+from quality.linearglob import glob_spec
 from tests.unit.deep.support import DATA
 from tests.unit.test_shell_linear import lines_run
 
@@ -28,22 +28,22 @@ def folder_waivers(size: int):
 
 
 def deep_glob(size: int):
-    spec = GlobSpec(["**/" + "x/**/" * size + "y"])
+    spec = glob_spec(["**/" + "x/**/" * size + "y"])
     path = "/".join(["x"] * size) + "/z"
     return lambda: spec.match_file(path)
 
 
 def starred_name(size: int):
-    spec = GlobSpec(["*" + "a" * size + "b"])
+    spec = glob_spec(["*" + "a" * size + "b"])
     return lambda: spec.match_file("a" * 2 * size)
 
 
 def open_brackets(size: int):
-    return lambda: GlobSpec(["[" * size])
+    return lambda: glob_spec(["[" * size])
 
 
 def trailing_blanks(size: int):
-    return lambda: GlobSpec(["a" + " " * size])
+    return lambda: glob_spec(["a" + " " * size])
 
 
 @pytest.mark.parametrize("build", [folder_waivers, deep_glob, starred_name, open_brackets, trailing_blanks])
@@ -99,4 +99,4 @@ def test_a_foreign_folder_cannot_waive_its_own_missing_licence():
     ],
 )
 def test_a_pattern_keeps_its_gitignore_meaning(pattern, path, expected):
-    assert GlobSpec([pattern]).match_file(path) is expected
+    assert glob_spec([pattern]).match_file(path) is expected

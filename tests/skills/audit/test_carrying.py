@@ -406,15 +406,23 @@ def test_only_a_full_audit_of_another_tree_with_the_same_profile_is_carried(targ
     assert "is no attestation to carry from" in target.prepare("--carry", old).stderr
 
 
+def ungraded() -> str:
+    return json.dumps([{key: value for key, value in record("confirmed", "e" * 64, "low").items() if key != "severity"}])
+
+
 @needs_node
-@pytest.mark.parametrize("text", ["[{}]", "3", "null", "[" * 100_000])
-def test_a_damaged_ledger_an_attestation_names_is_a_usage_error(target, text):
+@pytest.mark.parametrize(
+    ("part", "text"),
+    [*(("coverage-ledger.json", text) for text in ("[{}]", "3", "null", "[" * 100_000)), ("findings.json", ungraded())],
+    ids=["empty-entry", "number", "null", "too-deep", "no-severity"],
+)
+def test_a_damaged_file_an_attestation_names_is_a_usage_error(target, part, text):
     old = first(target, [], [unit("app.py"), unit("lib.py"), unit("far.py")], [])
     target.commit({"lib.py": "print(4)\n"})
     stored = target.out / f"attestation-{old}.json"
     document = json.loads(stored.read_text(encoding="utf-8"))
-    (target.out / f"run-{old}" / "coverage-ledger.json").write_text(text, encoding="utf-8")
-    digests = document["sha256"] | {"coverage-ledger.json": hashlib.sha256(text.encode()).hexdigest()}
+    (target.out / f"run-{old}" / part).write_text(text, encoding="utf-8")
+    digests = document["sha256"] | {part: hashlib.sha256(text.encode()).hexdigest()}
     stored.write_text(json.dumps(document | {"sha256": digests}), encoding="utf-8")
     refused = target.prepare("--carry", old)
     assert refused.returncode == 2

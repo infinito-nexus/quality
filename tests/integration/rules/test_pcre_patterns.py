@@ -1,10 +1,14 @@
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
+from quality import QualityError
+from quality.adapters import rg
+from tests.unit.deep.support import DATA, bound_of
 from tests.unit.needs import demand
 
 RULES = Path(__file__).resolve().parents[3] / "rules"
@@ -67,10 +71,21 @@ def test_a_run_of_quotes_in_sql_does_not_backtrack_exponentially(tmp_path):
 
 def test_sql_default_values_keep_their_hits(tmp_path):
     pattern = enforcer("clean.yml", "clean.default-value", "sql")
-    text = "alter table t add c int default 5;\nselect 'default 5';\nselect 'it''s', c int default 7;\n-- default 1\nc int default null,\n"
+    text = "alter table t add c int default 5;\nselect 'default 5';\nselect 'it''s', c int default 7;\n-- default 1\nc int default null,\nc int default  null,\nc text default  charset x\nc int default  9\n"
     code, rows, _ = lines_hit(tmp_path, pattern, text)
     assert code == 0
-    assert rows == [1, 3]
+    assert rows == [1, 3, 8]
+
+
+def test_a_line_too_long_for_a_pattern_stops_the_check_and_names_its_file_and_rule(tmp_path):
+    bound = bound_of("clean.default-value", "rg", {"a.yml": "yaml", "x.yml": "yaml"})
+    [command] = rg.commands([bound], {**DATA.tool("rg"), "threads": 1}, None)
+    (tmp_path / "a.yml").write_text("a: b\n")
+    (tmp_path / "x.yml").write_text(" " * 1_400_000 + "\n")
+    demand("rg")
+    done = subprocess.run(["rg", *command.prefix, *command.files], cwd=tmp_path, capture_output=True, timeout=120, check=False)
+    with pytest.raises(QualityError, match="^rg could not search x.yml for clean.default-value, so it stays unchecked"):
+        rg.refuse(SimpleNamespace(code=done.returncode, stderr=done.stderr), DATA.tool("rg"), command)
 
 
 def test_many_todos_before_a_link_scan_a_line_once(tmp_path):

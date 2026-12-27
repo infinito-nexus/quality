@@ -8,7 +8,7 @@ import pytest
 from quality import QualityError
 from quality.declared.ports import PATH, port_sources
 from quality.ignorefile import parse
-from quality.linearglob import GlobSpec
+from quality.linearglob import glob_spec
 from quality.ruledata import BUILTIN, load, locate
 from tests.unit.deep.support import binding, snapshot_of
 
@@ -73,19 +73,19 @@ PATHS = [
 @pytest.mark.parametrize("combo", list(itertools.combinations(PATTERNS, 2)))
 def test_the_linear_matcher_agrees_with_pathspec(combo):
     reference = pathspec.GitIgnoreSpec.from_lines(list(combo))
-    spec = GlobSpec(list(combo))
+    spec = glob_spec(list(combo))
     assert [spec.match_file(path) for path in PATHS] == [reference.match_file(path) for path in PATHS]
 
 
 @pytest.mark.parametrize("blank", ["", " ", "/", "!", "!/", "# a.py"])
 def test_a_pattern_without_a_name_matches_nothing_and_leaves_the_others(blank):
-    spec = GlobSpec([blank, "a.py", blank])
+    spec = glob_spec([blank, "a.py", blank])
     assert spec.match_file("a.py")
     assert not spec.match_file("b.py")
 
 
 def test_many_recursive_segments_match_a_long_path_without_backtracking():
-    spec = GlobSpec(["**/" + "a/**/" * 7 + "b"])
+    spec = glob_spec(["**/" + "a/**/" * 7 + "b"])
     path = "/".join(["a"] * 40) + "/c"
     start = time.perf_counter()
     assert not spec.match_file(path)
@@ -93,7 +93,7 @@ def test_many_recursive_segments_match_a_long_path_without_backtracking():
 
 
 def test_long_wildcard_segments_match_without_backtracking():
-    spec = GlobSpec(["**/*a*a*/**/*a*b"])
+    spec = glob_spec(["**/*a*a*/**/*a*b"])
     path = "a" * 400 + "/" + "a" * 400 + "/c"
     start = time.perf_counter()
     assert not spec.match_file(path)

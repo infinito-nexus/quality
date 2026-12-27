@@ -39,6 +39,8 @@ Upgrade notes:
 - A caller of *quality.yml* gives *actions: read* and *contents: read*
 - The same caller gives *security-events: write* as well
 - *waiver* in *pins.yml* takes no look-around and no backreference
+- That *waiver* may expand to at most 1,000 steps
+- Matching it may cost at most 2,000,000 steps over all lines read
 - A regex of *pins.yml* or *comments.yml* holds at most 10,000 characters
 - In *pins.yml*, *folder/\*\*/* names no file directly in the folder
 - Run *quality export dependabot --write* where *config-drift* reports it

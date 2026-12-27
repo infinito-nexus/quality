@@ -12,5 +12,6 @@ class Options:
     threads: int | None
     selected: list | None
     update_missing: bool
+    scan_store: bool
     visibility: str | None = None
     waivers: str | None = None

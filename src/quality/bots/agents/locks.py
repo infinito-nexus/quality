@@ -3,10 +3,10 @@ from dataclasses import dataclass, replace
 from functools import cache
 from urllib.parse import quote
 
+from quality.bots.agents.rubyglob import ruby_spec
 from quality.bots.agents.switch import MERGE, REMOVAL
 from quality.bots.github import read, read_all, readable
 from quality.bots.protection import KEY_ACTOR
-from quality.linearglob import glob_spec
 from quality.ruledata import require
 
 PULL = "pull_request"
@@ -34,6 +34,7 @@ HEAD = "refs/heads/"
 RELEASE = f"{HEAD}release/"
 FREE_REFS = (f"{HEAD}dependabot/**/*", f"{HEAD}update/**/*")
 EVERY_REF = "~ALL"
+FULL = "refs/"
 ACTIVE = "active"
 BRANCH = "branch"
 TAG = "tag"
@@ -207,9 +208,10 @@ def selected(patterns, ref: str) -> bool:
 
     Returns:
         Whether one of them selects it, read like GitHub does, by Ruby's
-        fnmatch with FNM_PATHNAME: a `**` at the end stays in one level.
+        fnmatch with FNM_PATHNAME: a `**` at the end stays in one level. One
+        that is no full ref selects none.
     """
-    return EVERY_REF in patterns or glob_spec([pattern[:-1] if pattern.endswith("/**") else pattern for pattern in patterns]).naming(ref) != 0
+    return EVERY_REF in patterns or ruby_spec([pattern for pattern in patterns if pattern.startswith(FULL)]).naming(ref) != 0
 
 
 def passing(ruleset: dict, harmless: tuple) -> set:

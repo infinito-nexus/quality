@@ -89,6 +89,25 @@ def operands(command: Command, snapshot, work) -> list:
     return list(command.files)
 
 
+def refuse(result, settings: dict, command: Command) -> None:
+    """
+    Args:
+        result: The finished run.
+        settings: The tool's entry in tools.yml.
+        command: The command that ran, for one rule.
+
+    Raises:
+        QualityError: ripgrep gave up on a file, as on a line too long for
+            the pattern, named with the rule.
+    """
+    if result.code in require(settings, "exit_codes", "tools.yml rg"):
+        return
+    for line in result.stderr.splitlines():
+        path = next((path for path in command.files if line.startswith(os.fsencode(f"rg: {path}: "))), None)
+        if path is not None:
+            raise QualityError(f"rg could not search {path} for {command.bound[0].binding.rule.id}, so it stays unchecked; one very long line is enough")
+
+
 def reported_bytes(field: dict) -> bytes:
     return field["text"].encode() if "text" in field else base64.b64decode(field["bytes"])
 
