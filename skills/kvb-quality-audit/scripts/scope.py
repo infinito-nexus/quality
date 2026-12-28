@@ -34,6 +34,16 @@ class Usage(Exception):
     pass
 
 
+def audit_env() -> dict:
+    """
+    Returns:
+        GIT_ENV and SEEN over the caller's environment, so no replace ref and
+        no commit graph of the clone and no system config steers what the
+        audit reads, and git fetches nothing a partial clone left out.
+    """
+    return with_overrides({**own_env(), **GIT_ENV}, SEEN)
+
+
 def ran(root: Path, *args: str, **options) -> subprocess.CompletedProcess:
     """
     Args:
@@ -42,13 +52,10 @@ def ran(root: Path, *args: str, **options) -> subprocess.CompletedProcess:
         options: As quiet() of quality.agent.diff takes them.
 
     Returns:
-        What quiet() gives with GIT_ENV and SEEN over the caller's
-        environment, so no replace ref and no commit graph of the clone and
-        no system config steers what the audit reads, and git fetches
-        nothing a partial clone left out.
+        What quiet() gives with audit_env().
     """
     try:
-        return quiet(root, args, with_overrides({**own_env(), **GIT_ENV}, SEEN), **options)
+        return quiet(root, args, audit_env(), **options)
     except DiffError as error:
         raise Usage(str(error)) from None
 

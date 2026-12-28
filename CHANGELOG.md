@@ -4,10 +4,11 @@
 
 Fixed:
 
-- Audit: every object of the range has to hold the bytes its id stands for
+- Audit: each object at both ends of the range holds the bytes of its id
 - Audit: the diff of the plan names each changed submodule and reads no cache
 - Audit: a document that a *{md,txt}* choice in a script names is never skipped
 - Skills: a git config never points a check at another folder than the one read
+- Check, review: a *trivy* or *medusa* of the scanned folder is never started
 
 Upgrade notes:
 

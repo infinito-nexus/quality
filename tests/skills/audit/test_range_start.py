@@ -261,6 +261,15 @@ def test_an_object_with_other_bytes_than_its_id_stands_for_ends_the_audit(target
     assert held in result.stderr
 
 
+def test_an_object_with_other_bytes_leaves_no_accept_command_of_an_earlier_run(target):
+    target.commit({"app.py": COMMITTED})
+    commands = target.out / f"accept-{json.loads(target.prepare().stdout)['tree']}.txt"
+    commands.write_text("security.py accept\n", encoding="utf-8")
+    swapped(target, "HEAD:app.py", "HEAD:README.md")
+    assert "holds other bytes" in target.prepare().stderr
+    assert commands.read_text(encoding="utf-8") == ""
+
+
 def test_a_commit_graph_never_gives_a_commit_another_tree(target):
     target.commit({"app.py": COMMITTED})
     before, after = (target.git("rev-parse", f"{name}^{{tree}}").strip() for name in ("HEAD~1", "HEAD"))

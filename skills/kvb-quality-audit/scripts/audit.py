@@ -171,7 +171,6 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
     folder = output_dir(root, args.out)
     start, end = resolved_range(root, args.range)
     first, last = pinned(root, start, end)
-    genuine(root, [first, last])
     plan = {
         "tree": git(root, "rev-parse", f"{last}^{{tree}}").strip(),
         "range": f"{start}..{end}",
@@ -185,6 +184,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "git": agent_git(root),
     }
     with refusing(folder, plan):
+        genuine(root, [first, last])
         plan["files"] = changed(root, first, last)
         if not plan["files"]:
             raise Usage(f"{start}..{end} changes no file")

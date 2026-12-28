@@ -120,8 +120,10 @@ This section departs from requirement 011 in five places. The report is taken wi
 ### Repositories handed over with their git directory (release 1.10.2)
 
 - [x] The audit reads what the ids of the range stand for: an object of either end, or of the tree `--carry` names, that holds other bytes than its id stands for ends it with exit 2, and a commit graph never gives a commit another tree: `test_an_object_with_other_bytes_than_its_id_stands_for_ends_the_audit`, `test_a_commit_graph_never_gives_a_commit_another_tree`, `test_a_range_from_the_empty_tree_is_checked_too`, `test_the_tree_an_audit_carries_from_is_checked_too`.
+- [x] That check holds only a part of an object in memory, never waits on what git complains of, and its refusal empties the accept commands of an earlier run: `test_the_objects_are_read_in_parts_whatever_they_hold_together`, `test_a_streamed_git_that_complains_at_length_never_blocks`, `test_an_object_with_other_bytes_leaves_no_accept_command_of_an_earlier_run`.
 - [x] The diff an audit agent sees shows the commits and every changed submodule, never a file of the work tree: `test_the_diff_of_the_plan_shows_the_commit_and_never_the_work_tree`.
 - [x] A repository whose work tree lies elsewhere is refused by the audit, `exceptions.py` and `principles.py` too, as the scan does: `test_another_work_tree_than_the_folder_asked_for_is_never_audited`, `test_a_work_tree_beside_the_folder_asked_for_is_never_read`.
+- [x] Neither the refresh of the vulnerability database nor the review starts a program of the repository it reads: `test_check_never_updates_with_a_trivy_of_the_checked_repository`, `test_a_medusa_of_the_reviewed_repository_never_starts`, `test_an_interpreter_of_the_reviewed_repository_never_starts_medusa`, `test_the_medusa_asked_for_its_version_gets_no_folder_of_the_reviewed_repository`.
 - [x] A choice such as `{md,txt}` in a glob reaches each document it names, and braces that choose no file name leave a document a document: `test_a_document_a_folder_or_glob_reference_reaches_is_never_docs`, `test_braces_that_choose_no_file_name_leave_a_document_a_document`.
 
 ### Audit run

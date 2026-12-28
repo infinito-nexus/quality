@@ -30,6 +30,7 @@ QUOTED_GLOB = "\"[^\"]*[*?[][^\"]*\"|'[^']*[*?[][^']*'"
 BRACED = "[]A-Za-z0-9_./*?[!{},-]*[{][]A-Za-z0-9_./*?[!{},-]*,[]A-Za-z0-9_./*?[!{},-]*[}][]A-Za-z0-9_./*?[!{},-]*"
 CHOICE = re.compile(r"\{([^{}]*)\}")
 MOST_CHOICES = 64
+LONGEST = 4096
 QUOTES = "\"'"
 GLOB_ONLY = "*?[]!"
 GLOBSTAR = "**/"
@@ -242,27 +243,41 @@ class Reach(NamedTuple):
     documents: dict
 
 
+def choice(pattern: str) -> re.Match | None:
+    return next((group for group in CHOICE.finditer(pattern) if "," in group[1]), None)
+
+
+def width(group: re.Match | None) -> int:
+    return group[1].count(",") + 1 if group else 1
+
+
+def written_out(pattern: str, group: re.Match | None) -> list[str]:
+    if group is None:
+        return [pattern]
+    return [pattern[: group.start()] + part + pattern[group.end() :] for part in group[1].split(",")]
+
+
 def chosen(pattern: str) -> set[str]:
     """
     Args:
         pattern: A glob as a file holds it.
 
     Returns:
-        Every glob a shell makes of its choices such as `{md,txt}`. Where
-        they give more than MOST_CHOICES, one `*` from the first brace to the
-        last, which matches at least as much.
+        The pattern itself, whose braces may stand for themselves, and every
+        glob a shell makes of its choices such as `{md,txt}`. Where they give
+        more than MOST_CHOICES, lie deeper than that or the pattern is longer
+        than LONGEST, one `*` from the first brace to the last instead, which
+        matches at least as much.
     """
-    done, todo = set(), [pattern]
-    while todo:
-        current = todo.pop()
-        found = next((group for group in CHOICE.finditer(current) if "," in group[1]), None)
-        if found is None:
-            done.add(current)
-        elif len(done) + len(todo) + found[1].count(",") >= MOST_CHOICES:
-            return {f"{pattern[: pattern.index('{')]}*{pattern[pattern.rindex('}') + 1 :]}"}
-        else:
-            todo += [current[: found.start()] + part + current[found.end() :] for part in found[1].split(",")]
-    return done
+    globs = {pattern}
+    for _ in range(MOST_CHOICES):
+        groups = {current: choice(current) for current in globs}
+        if not any(groups.values()):
+            return globs | {pattern}
+        if len(pattern) > LONGEST or sum(map(width, groups.values())) > MOST_CHOICES:
+            break
+        globs = {glob for current, group in groups.items() for glob in written_out(current, group)}
+    return {pattern, f"{pattern[: pattern.index('{')]}*{pattern[pattern.rindex('}') + 1 :]}"}
 
 
 def spelled(token: str) -> set[str]:

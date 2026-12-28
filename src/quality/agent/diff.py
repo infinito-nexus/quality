@@ -5,7 +5,11 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 from quality import QualityError
 from quality.adapters import refuse_inside
@@ -17,6 +21,7 @@ from quality.environment import (
     validated_path,
     with_overrides,
 )
+from quality.process import started
 from quality.repo import hardened_env
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -50,6 +55,7 @@ ANY_REPOSITORY = [("safe.bareRepository", "all")]
 MOVING = ("GIT_CONFIG", "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
 NO_COUNT = ("GIT_CONFIG_COUNT", "")
 QUOTED = ("-c", "core.quotepath=true")
+TOLD = 4096
 
 
 class DiffError(RuntimeError):
@@ -130,6 +136,35 @@ def quiet(repo: Path, args: tuple, env: dict, **options) -> subprocess.Completed
     """
     path, program = resolved(repo)
     return subprocess.run([program, *args], cwd=repo, env={**env, "PATH": path}, capture_output=True, check=False, **options)
+
+
+@contextmanager
+def streamed(repo: Path, args: tuple, env: dict, asked: IO[bytes]) -> Iterator[IO[bytes]]:
+    """
+    Args:
+        repo: Directory git runs in.
+        args: The git command and its arguments, as quiet() takes them.
+        env: own_env(), or a dict over it.
+        asked: The file git reads as its standard input.
+
+    Yields:
+        What the git resolved() names prints, while it prints it.
+
+    Raises:
+        DiffError: As resolved(), or git does not start, or exits non-zero
+            once all is read, told with the first TOLD bytes of its reason.
+    """
+    path, program = resolved(repo)
+    with tempfile.TemporaryFile() as reason:
+        try:
+            running = started([program, *args], str(repo), {**env, "PATH": path}, (asked, subprocess.PIPE, reason))
+        except QualityError as error:
+            raise DiffError(str(error)) from None
+        with running:
+            yield running.stdout
+        if running.returncode != 0:
+            reason.seek(0)
+            raise DiffError(f"git {command(args)}: {reason.read(TOLD).decode('utf-8', 'replace').strip()}")
 
 
 def git(repo: Path, *args: str) -> str:
