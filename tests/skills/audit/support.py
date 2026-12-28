@@ -42,7 +42,8 @@ class Target(GitCase):
             base: Directory for the fixture repository, the council, the
                 output and, as HOME, the installed skills; the installed
                 security.py is the fixture that prints the findings a test
-                names and the files in missed as not covered.
+                names and the files in missed as not covered, and points
+                HEAD of each repository in moves at the commit beside it.
         """
         self.home = base
         self.skills = base / INSTALL
@@ -51,6 +52,7 @@ class Target(GitCase):
         self.scripts.mkdir(parents=True)
         shutil.copyfile(FAKE_SCANNER, self.scripts / "security.py")
         self.missed: list[str] = []
+        self.moves: list[list[str]] = []
         self.budget = BUDGET
         self.repo = base / "repo"
         self.repo.mkdir()
@@ -80,13 +82,13 @@ class Target(GitCase):
         signers = folder / "allowed_signers"
         signers.write_text(f"test@example.org {key.with_suffix('.pub').read_text(encoding='utf-8')}", encoding="utf-8")
         for name, value in (("gpg.format", "ssh"), ("user.signingkey", str(key)), ("gpg.ssh.allowedSignersFile", str(signers))):
-            self.git("config", name, value)
+            self.git("config", "--global", name, value)
 
     def release(self, name: str) -> None:
         self.git("tag", "-s", "-m", name, name)
 
     def report(self, findings: list) -> None:
-        document = {"security": 100, "findings": findings, "accepted": [], "not_covered": self.missed, "exit": 0}
+        document = {"security": 100, "findings": findings, "accepted": [], "not_covered": self.missed, "moves": self.moves, "exit": 0}
         (self.scripts / "report.json").write_text(json.dumps(document), encoding="utf-8")
 
     def run_from(self, skills: Path, *args: str) -> subprocess.CompletedProcess:

@@ -2,6 +2,8 @@ import json
 import shutil
 import subprocess
 
+import pytest
+
 from tests.skills.audit.support import SEEDED
 from tests.unit.stubs import install_stub
 
@@ -78,9 +80,91 @@ def test_a_program_the_repository_names_never_checks_the_signature_of_a_tag(targ
 
 
 def test_a_program_the_caller_names_checks_the_signature_of_a_tag(target):
-    (target.home / ".gitconfig").write_text(f'[gpg "ssh"]\n\tprogram = {shutil.which("ssh-keygen")}\n', encoding="utf-8")
+    target.git("config", "--global", "gpg.ssh.program", shutil.which("ssh-keygen"))
     target.commit({"app.py": "print(2)\n"})
     assert target.prepare().returncode == 0
+
+
+@pytest.mark.parametrize("included", [False, True], ids=["set", "included"])
+def test_a_signer_only_the_repository_trusts_never_starts_the_range(target, included):
+    stranger = target.home / "stranger"
+    trusted = target.git("config", "--global", "gpg.ssh.allowedSignersFile").strip()
+    target.signing(stranger)
+    target.commit({"app.py": "print(2)\n"})
+    target.release("v1.0.1")
+    target.git("config", "--global", "gpg.ssh.allowedSignersFile", trusted)
+    target.commit({"lib.py": "x = 1\n"})
+    assert json.loads(target.prepare().stdout)["files"] == ["app.py", "lib.py"]
+    place = ("--file", str(target.home / "more")) if included else ("--local",)
+    target.git("config", *place, "gpg.ssh.allowedSignersFile", str(stranger / "allowed_signers"))
+    if included:
+        target.git("config", "include.path", str(target.home / "more"))
+    target.git("verify-tag", "v1.0.1")
+    result = target.prepare()
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "pass --range" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("gpg.ssh.revocationFile", "/dev/null"),
+        ("gpg.ssh.revocationFile", ":(optional)/missing"),
+        ("gpg.minTrustLevel", "undefined"),
+        ("GPG.ssh.ALLOWEDSIGNERSFILE", "/dev/null"),
+    ],
+)
+def test_the_repository_never_says_whose_signature_counts(target, key, value):
+    target.commit({"app.py": "print(2)\n"})
+    target.git("config", key, value)
+    result = target.prepare()
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "global config" in result.stderr
+
+
+@pytest.mark.parametrize(("key", "value"), [("gpg.ssh.allowedSignersFile", ".git/signers"), ("gpg.ssh.program", ".git/checker"), ("gpg.ssh.program", "~/checker")])
+def test_a_relative_path_of_the_caller_never_leads_into_the_repository(target, key, value):
+    target.commit({"app.py": "print(2)\n"})
+    shutil.copyfile(target.home / "signing" / "allowed_signers", target.repo / ".git" / "signers")
+    (target.repo / ".git" / "checker").symlink_to(shutil.which("ssh-keygen"))
+    target.git("config", "--global", key, value)
+    result = target.prepare()
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "global config" in result.stderr
+
+
+def test_the_plain_settings_of_the_caller_are_used(target):
+    (target.home / "allowed").write_bytes((target.home / "signing" / "allowed_signers").read_bytes())
+    for key, value in (("gpg.ssh.allowedSignersFile", "~/allowed"), ("gpg.ssh.program", "ssh-keygen"), ("gpg.minTrustLevel", "undefined")):
+        target.git("config", "--global", key, value)
+    target.commit({"app.py": "print(2)\n"})
+    assert target.prepare().returncode == 0
+
+
+def test_a_ref_that_moves_during_the_scan_never_makes_code_a_document(target):
+    start = target.git("rev-parse", "HEAD").strip()
+    target.commit({"app.py": "print(2)\n"})
+    target.moves = [[str(target.repo), start]]
+    plan = json.loads(target.prepare().stdout)
+    assert target.git("rev-parse", "HEAD").strip() == start
+    assert plan["files"] == ["app.py"]
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", "requirements.txt"])
+def test_a_submodule_named_like_a_build_file_starts_no_program_of_the_repository(target, name):
+    mark = target.home / "ran"
+    target.commit({".gitattributes": "*.py diff=own\n"})
+    (target.repo / name).mkdir()
+    target.git("update-index", "--add", "--cacheinfo", f"160000,{target.git('rev-parse', 'HEAD~1').strip()},{name}")
+    target.git("commit", "-q", "-m", "submodule")
+    target.release("v1.1.0")
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    target.git("config", "diff.own.textconv", f"touch '{mark}'; cat")
+    result = target.prepare()
+    assert (result.returncode, mark.exists()) == (0, False), result.stderr
+    assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
+    target.git("show", f"HEAD:{name}")
+    assert mark.exists()
 
 
 def test_an_out_directory_inside_the_tree_starts_no_program_of_the_repository(target):

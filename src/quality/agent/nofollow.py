@@ -16,6 +16,20 @@ READ_LIMIT = 1 << 26
 LOCK_POLL = 0.05
 
 
+def plain_file(root: Path, name: str) -> bool:
+    """
+    Args:
+        root: The root of a work tree.
+        name: A path relative to it.
+
+    Returns:
+        True for a regular file no link leads to, neither the name itself
+        nor a folder on its way.
+    """
+    path = root.resolve() / name
+    return path.is_file() and path.resolve() == path
+
+
 def parts_below(root: Path, path: Path) -> tuple[str, ...]:
     """
     Args:

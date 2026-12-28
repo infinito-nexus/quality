@@ -40,6 +40,20 @@ def root(tmp_path):
     return folder
 
 
+def test_only_a_file_no_link_leads_to_is_plain(tmp_path):
+    tree, other = tmp_path / "tree", tmp_path / "other"
+    for folder in (tree / "sub", other):
+        folder.mkdir(parents=True)
+        (folder / "a.py").write_text("x", encoding="utf-8")
+    (tree / "file").symlink_to(other / "a.py")
+    (tree / "folder").symlink_to(other)
+    (tree / "device").symlink_to("/dev/zero")
+    names = ("sub/a.py", "sub", "missing", "file", "folder/a.py", "device")
+    assert [name for name in names if nofollow.plain_file(tree, name)] == ["sub/a.py"]
+    (tmp_path / "way").symlink_to(tree)
+    assert nofollow.plain_file(tmp_path / "way", "sub/a.py")
+
+
 @pytest.fixture
 def victim(tmp_path):
     path = tmp_path / "victim"

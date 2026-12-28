@@ -104,6 +104,15 @@ def test_the_working_tree_against_a_base_is_read(repo):
     assert (result.returncode, result.stdout.splitlines()[0]) == (1, "a.py:3: // Exception: y")
 
 
+def test_a_link_of_the_working_tree_is_never_followed(repo, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside") / "b.py"
+    outside.write_text(f"{COMMENT}\n", encoding="utf-8")
+    (repo / "a.py").unlink()
+    (repo / "a.py").symlink_to(outside)
+    result = run(EXCEPTIONS, repo, "--repo", str(repo), "--base", "HEAD")
+    assert (result.returncode, result.stdout) == (0, "")
+
+
 @pytest.mark.parametrize("argv", [["--staged", "--base", "HEAD"], []], ids=["two-modes", "no-mode"])
 def test_a_usage_error_exits_2(repo, argv):
     assert run(EXCEPTIONS, repo, "--repo", str(repo), *argv).returncode == 2

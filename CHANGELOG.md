@@ -4,7 +4,7 @@
 
 Fixed:
 
-- Security: checks and audits run no command from the git config of a folder
+- Security: checks, audits, scores run no command from a folder's git config
 - Security: git files that lie in a scanned tree do not make it a repository
 - Skills: the added lines are read without a write to the index
 - Skills: review, architecture and audit start no git of the scanned folder
@@ -12,8 +12,9 @@ Fixed:
 Upgrade notes:
 
 - Update soon if you scan folders that others gave you with their *.git*
-- Audit: a clone whose own config sets a *gpg* program needs *--range*
-- Audit: nothing is fetched, so a partial clone has to hold the files it reads
+- Performance: *measure.py* still runs git as you set it up, for own trees only
+- Audit: a clone whose own config sets a *gpg* program or trust needs *--range*
+- Audit, score: nothing is fetched, a partial clone has to hold what they read
 
 Contributors:
 

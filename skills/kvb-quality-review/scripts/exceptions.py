@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from quality.agent.diff import DiffError, added_lines, git, own_env, quiet
+from quality.agent.nofollow import plain_file
 from quality.repo import OFFLINE
 
 MARKER = re.compile(r"(?:#|//|/\*+|\{#|<!--|--|\"\"\"|''')\s*Exception:")
@@ -50,7 +51,8 @@ def lines(root: Path, path: str, staged: bool) -> list[str]:
         staged: True reads the index, False the working tree.
 
     Returns:
-        The file's lines, none for a file git or the disk cannot give.
+        The file's lines, none for a file git or the disk cannot give and
+        none for one a link of the working tree leads to.
 
     Raises:
         DiffError: As quiet().
@@ -60,7 +62,7 @@ def lines(root: Path, path: str, staged: bool) -> list[str]:
         data = shown.stdout if shown.returncode == 0 else b""
     else:
         try:
-            data = (root / path).read_bytes()
+            data = (root / path).read_bytes() if plain_file(root, path) else b""
         except OSError:
             data = b""
     return data.decode("utf-8", "replace").splitlines()

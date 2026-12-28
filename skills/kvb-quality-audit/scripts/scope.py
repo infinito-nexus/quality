@@ -14,6 +14,7 @@ TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 MOVE_FIELDS = 3
 CHANGE_FIELDS = 2
+SETTING_FIELDS = 2
 NOT_IGNORED = 1
 POINTERS = frozenset({"120000", "160000"})
 UNSCANNED = "NOT-COVERED"
@@ -23,7 +24,7 @@ WRITTEN = 0o600
 
 
 GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", **OFFLINE}
-SIGNATURE_PROGRAMS = r"^gpg\.([a-z0-9]+\.)?program$"
+SIGNATURE_TRUST = r"^gpg\.([a-z0-9]+\.)?(program|allowedsignersfile|revocationfile|mintrustlevel)$"
 OWN_CONFIG = frozenset({"local", "worktree"})
 
 
@@ -61,9 +62,9 @@ def blob(root: Path, commit: str, path: str) -> bytes:
     Returns:
         The bytes of path at commit, undecoded.
     """
-    result = ran(root, "show", f"{commit}:{path}")
+    result = ran(root, "cat-file", "blob", f"{commit}:{path}")
     if result.returncode != 0:
-        raise Usage(f"git show {commit}:{path} exited {result.returncode}")
+        raise Usage(f"git cat-file blob {commit}:{path} exited {result.returncode}")
     return result.stdout
 
 
@@ -263,6 +264,38 @@ def put_at(directory: int, folder: Path, name: str, text: str) -> None:
         raise Usage(f"{folder / name} cannot be written without following a link ({error.strerror})") from None
 
 
+def beside(setting: str) -> bool:
+    """
+    Args:
+        setting: A SIGNATURE_TRUST key and its value as written, as git
+            config --null prints them.
+
+    Returns:
+        True when git may look the value up inside the repository it runs in:
+        a file neither absolute nor below a home, or a program by a relative
+        path, where not every git reads `~` as a home.
+    """
+    key, _, value = setting.partition("\n")
+    if key.endswith("file"):
+        return not value.startswith(("/", "~"))
+    return "/" in value and not value.startswith("/")
+
+
+def own_trust(root: Path) -> None:
+    """
+    Raises:
+        Usage: The repository itself says how a signature is checked or whose
+            counts: by its own config, or since the caller's names a relative
+            path, which git looks up in the repository.
+    """
+    trust = ran(root, "config", "--null", "--show-scope", "--get-regexp", SIGNATURE_TRUST, text=True)
+    if trust.returncode not in {0, 1}:
+        raise Usage(f"git config exited {trust.returncode}: {trust.stderr.strip()}")
+    for scope, setting in zip(*[iter(trust.stdout.split("\0"))] * SETTING_FIELDS):
+        if scope in OWN_CONFIG or beside(setting):
+            raise Usage("the repository would say how signatures are checked or whose count: keep gpg settings in your global config, with absolute paths, or pass --range <a>..<b>")
+
+
 def signed(root: Path, tag: str, oid: str) -> bool:
     """
     Args:
@@ -272,14 +305,9 @@ def signed(root: Path, tag: str, oid: str) -> bool:
             the peeled commit all read the same object.
 
     Raises:
-        Usage: The repository's own config names the program that would
-            check the signature.
+        Usage: As own_trust().
     """
-    programs = ran(root, "config", "--null", "--show-scope", "--name-only", "--get-regexp", SIGNATURE_PROGRAMS, text=True)
-    if programs.returncode not in {0, 1}:
-        raise Usage(f"git config exited {programs.returncode}: {programs.stderr.strip()}")
-    if OWN_CONFIG & set(programs.stdout.split("\0")):
-        raise Usage("the config of the repository names the program that checks signatures: remove its gpg program settings or pass --range <a>..<b>")
+    own_trust(root)
     if ran(root, "verify-tag", oid).returncode != 0:
         return False
     header = ran(root, "cat-file", "tag", oid)

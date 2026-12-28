@@ -172,6 +172,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
     plan = {
         "tree": git(root, "rev-parse", f"{last}^{{tree}}").strip(),
         "range": f"{start}..{end}",
+        "pinned": [first, last],
         "upstream": lock["commit"],
         "profile": args.profile,
         "budget": args.budget,
