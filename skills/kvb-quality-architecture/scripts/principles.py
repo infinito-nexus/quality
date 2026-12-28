@@ -46,6 +46,7 @@ from pathlib import Path
 
 from quality import QualityError
 from quality.agent.diff import DiffError, added_lines, own_env, quiet
+from quality.agent.nofollow import plain_file
 from quality.repo import OFFLINE
 from quality.snapshot import safe_path
 
@@ -295,7 +296,7 @@ def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespa
             base.mkdir()
             snapshot(root, base)
         targets = {
-            path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()
+            path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if plain_file(base, path)
         }
         targets.update(named_targets(repo, root, base, names, staged))
         shown = {str(target.path.resolve()): name for name, target in targets.items()}

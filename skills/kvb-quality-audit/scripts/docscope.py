@@ -70,7 +70,7 @@ def included(root: Path, refs: tuple[str, ...]) -> frozenset:
         tree = entries(root, ref)
         found |= walked(root, ref, tree)
         for name in sorted(name for name in tree if container_file(name) and tree[name] != LINK_MODE):
-            found |= copied(name, git(root, "show", f"{ref}:{name}"))
+            found |= copied(name, git(root, "cat-file", "blob", f"{ref}:{name}"))
     return frozenset(found)
 
 
@@ -83,7 +83,7 @@ def walked(root: Path, ref: str, tree: dict) -> set:
         if name in seen or name not in tree:
             continue
         seen.add(name)
-        text = git(root, "show", f"{ref}:{name}")
+        text = git(root, "cat-file", "blob", f"{ref}:{name}")
         targets = {joined(name, text.strip())} if tree[name] == LINK_MODE else pulled(name, text)
         found |= targets
         todo += sorted(targets)
@@ -122,11 +122,18 @@ def sources(line: str) -> list[str]:
 
 
 def entries(root: Path, ref: str) -> dict:
+    """
+    Returns:
+        The mode of every file and link of ref by its path; a submodule is
+        none, since its bytes lie elsewhere.
+    """
     listing = {}
     for row in git(root, "ls-tree", "-r", "-z", ref).split("\0"):
         if row:
             meta, _, name = row.partition("\t")
-            listing[name] = meta.split()[0]
+            mode, kind, _ = meta.split()
+            if kind == "blob":
+                listing[name] = mode
     return listing
 
 
@@ -295,7 +302,8 @@ def docs_only(root: Path, plan: dict) -> bool:
     """
     Args:
         root: The target's work tree.
-        plan: The derived plan.
+        plan: The derived plan, whose pinned ids are read, so a ref that
+            moved since the scan changes no answer.
 
     Returns:
         True when MEDUSA found nothing in the range, the range adds, changes
@@ -308,7 +316,7 @@ def docs_only(root: Path, plan: dict) -> bool:
     """
     if any(seed["rule"] != UNSCANNED for seed in plan["seeds"]):
         return False
-    start, end = plan["range"].split("..")
+    start, end = plan["pinned"]
     if pointers(root, start, end):
         return False
     try:

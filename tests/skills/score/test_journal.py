@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from unittest import TestCase, main, mock
 
+from tests.skills.gitcase import left_out
 from tests.skills.score.support import (
     JOURNAL_NAME,
     ROOT,
@@ -185,6 +186,16 @@ class TestScoreJournal(JournalCase):
         for args in (["show", "-s", sha], ["diff", "--cached", "--shortstat"]):
             subprocess.run(["git", *args], **plain, check=False)
         self.assertTrue(checked.exists() and watched.exists())
+
+    def test_the_commit_table_never_fetches_a_file_a_partial_clone_left_out(self):
+        repo, env, mark = self.repo(), git_env(self.tmp), self.tmp / "ran"
+        (repo / "new.txt").write_text("new\n", encoding="utf-8")
+        subprocess.run(["git", "add", "new.txt"], cwd=repo, env=env, capture_output=True, check=True)
+        blob = left_out(repo, env, "new.txt", mark)
+        self.assertEqual(self.score(*values({}), "--commit-table", str(repo), cwd=self.tmp).returncode, 2)
+        self.assertFalse(mark.exists())
+        subprocess.run(["git", "cat-file", "blob", blob], cwd=repo, env=env, capture_output=True, check=False)
+        self.assertTrue(mark.exists())
 
     def test_a_new_journal_and_council_root_are_private(self):
         self.score(*values({}), "--message-block", cwd=self.tmp)

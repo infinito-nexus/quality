@@ -160,7 +160,7 @@ def test_a_report_handed_in_is_refused(target, place):
     assert not target.out.exists()
 
 
-@pytest.mark.parametrize("printed", ['{"security": null, "problem": "medusa missing", "exit": 4}', '{"exit": 0}', '{"exit": 2}'], ids=["unscored", "no-lists", "usage"])
+@pytest.mark.parametrize("printed", ['{"security": null, "problem": "medusa missing", "moves": [], "exit": 4}', '{"moves": [], "exit": 0}', '{"moves": [], "exit": 2}'], ids=["unscored", "no-lists", "usage"])
 def test_a_scan_without_a_complete_report_refuses_and_empties_the_accept_commands(target, printed):
     target.commit({"app.py": HOLE})
     commands = target.out / f"accept-{json.loads(target.prepare().stdout)['tree']}.txt"

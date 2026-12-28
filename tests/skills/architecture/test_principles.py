@@ -207,6 +207,17 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual(self._hits(), (0, []))
 
     @pytest.mark.needs("ruff")
+    def test_a_changed_link_is_never_followed(self):
+        (self.bin / "ruff").symlink_to(RUFF)
+        self.commit({"app.py": SWALLOW, "lib.py": SWALLOW})
+        outside = self.tmp / "outside.py"
+        outside.write_text("def new(unused):\n    return 2\n", encoding="utf-8")
+        self.write({"lib.py": ADDED})
+        (self.repo / "app.py").unlink()
+        (self.repo / "app.py").symlink_to(outside)
+        self.assertEqual(self._hits(), (1, sorted((place.replace("app", "lib"), *hit) for place, *hit in RUFF_HITS)))
+
+    @pytest.mark.needs("ruff")
     def test_file_counts_every_line_of_an_untracked_file(self):
         (self.bin / "ruff").symlink_to(RUFF)
         self.commit({"app.py": SWALLOW})
