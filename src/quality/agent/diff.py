@@ -23,6 +23,7 @@ HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 OWN_TREE = "--ignore-submodules=dirty"
 SEEN = [
     ("core.fsmonitor", "false"),
+    ("core.commitGraph", "false"),
     ("core.checkStat", "default"),
     ("core.ignoreCase", "false"),
     ("core.trustctime", "true"),
@@ -135,6 +136,25 @@ def git(repo: Path, *args: str) -> str:
     return text(succeeded(quiet(repo, args, own_env()), args))
 
 
+def toplevel(folder: Path, printed: str) -> Path:
+    """
+    Args:
+        folder: A directory.
+        printed: What `git rev-parse --show-toplevel` printed in it.
+
+    Returns:
+        The top level of the work tree that holds folder.
+
+    Raises:
+        DiffError: The repository's own config names another work tree than
+            the one its .git lies in, whose files would be read in its place.
+    """
+    root, here = Path(printed.removesuffix("\n")), folder.resolve()
+    if root.resolve() != next((place for place in (here, *here.parents) if (place / ".git").exists()), None):
+        raise DiffError(f"git takes {root} for the work tree of {folder}: unset core.worktree in its config")
+    return root
+
+
 def unfiltered(program: str, repo: Path, args: tuple, env: dict) -> bytes:
     """
     Args:
@@ -145,7 +165,8 @@ def unfiltered(program: str, repo: Path, args: tuple, env: dict) -> bytes:
 
     Returns:
         git's output, a name it quotes as unquote() reads it. git tells a
-        changed file by its whole stat data whatever the config says, and
+        changed file by its whole stat data whatever the config says, takes
+        the tree of a commit from the commit and never from a commit graph, and
         gets silenced(), so reading the work tree runs no clean, process,
         hook or fsmonitor command the config names. git hands these
         overrides to no submodule, so a diff gets OWN_TREE and never

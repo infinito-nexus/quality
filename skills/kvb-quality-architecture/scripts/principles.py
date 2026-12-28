@@ -45,7 +45,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from quality import QualityError
-from quality.agent.diff import DiffError, added_lines, own_env, quiet
+from quality.agent.diff import DiffError, added_lines, own_env, quiet, toplevel
 from quality.agent.nofollow import plain_file
 from quality.environment import validated_path
 from quality.repo import OFFLINE
@@ -291,7 +291,7 @@ def named_targets(repo: Path, root: Path, base: Path, names: list[str], staged: 
 def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespace) -> list[Hit]:
     if not repo.is_dir():
         raise ScanError(f"{repo} is not a directory")
-    root = Path(git_bytes(repo, "rev-parse", "--show-toplevel", stdin=b"").decode("utf-8", "replace").strip()).resolve()
+    root = toplevel(repo, os.fsdecode(git_bytes(repo, "rev-parse", "--show-toplevel", stdin=b""))).resolve()
     changed = added_lines(root, staged=staged, base=None)
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp).resolve()

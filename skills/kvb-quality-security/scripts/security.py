@@ -251,7 +251,7 @@ from ledger import accept, judgements, listed, separated
 from memory import DAY, annotated, ranked
 from rulebook import package
 from shelf import shelf
-from staging import fail, git
+from staging import fail, toplevel
 from sweep import Tool, scan
 from verdict import (
     UNKNOWN,
@@ -328,13 +328,11 @@ def repository(repo: str, base: str) -> Path:
     folder = Path(repo)
     if not folder.is_dir():
         fail(f"{folder} is not a directory")
-    root = Path(git(folder, "rev-parse", "--show-toplevel").removesuffix("\n"))
+    root = toplevel(folder)
     try:
         diff.isolated_git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
     except diff.DiffError:
         fail(f"unknown ref {base!r}")
-    if not folder.resolve().is_relative_to(root.resolve()):
-        fail(f"git takes {root} for the work tree of {folder}: unset core.worktree in its config")
     return root
 
 

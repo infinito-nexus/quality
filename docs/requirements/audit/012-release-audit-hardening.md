@@ -117,6 +117,13 @@ This section departs from requirement 011 in five places. The report is taken wi
 - [x] MEDUSA finds the allowed linters outside the repository and no other program: `test_medusa_finds_the_linters_of_the_allow_list_only`, `test_a_linter_inside_the_repository_never_runs_and_hides_no_other`, `test_a_linter_keeps_its_interpreter_its_own_path_and_the_folders_outside_the_repository`, `test_a_linter_gets_no_device_as_the_path_of_its_report`, `test_a_linter_whose_interpreter_does_not_start_hides_no_other`, `test_a_linter_on_a_file_system_that_starts_no_program_is_not_named`, `test_a_linter_of_the_main_checkout_never_runs_for_a_linked_work_tree`.
 - [x] A file that configures a linter is scanned under a neutral name or named, and the scan runs in a private folder it removes: `test_a_file_that_configures_a_linter_is_scanned_under_a_neutral_name_or_named`, `test_a_scan_runs_in_a_private_folder_below_tmpdir_and_leaves_none`.
 
+### Repositories handed over with their git directory (release 1.10.2)
+
+- [x] The audit reads what the ids of the range stand for: an object of either end, or of the tree `--carry` names, that holds other bytes than its id stands for ends it with exit 2, and a commit graph never gives a commit another tree: `test_an_object_with_other_bytes_than_its_id_stands_for_ends_the_audit`, `test_a_commit_graph_never_gives_a_commit_another_tree`, `test_a_range_from_the_empty_tree_is_checked_too`, `test_the_tree_an_audit_carries_from_is_checked_too`.
+- [x] The diff an audit agent sees shows the commits and every changed submodule, never a file of the work tree: `test_the_diff_of_the_plan_shows_the_commit_and_never_the_work_tree`.
+- [x] A repository whose work tree lies elsewhere is refused by the audit, `exceptions.py` and `principles.py` too, as the scan does: `test_another_work_tree_than_the_folder_asked_for_is_never_audited`, `test_a_work_tree_beside_the_folder_asked_for_is_never_read`.
+- [x] A choice such as `{md,txt}` in a glob reaches each document it names, and braces that choose no file name leave a document a document: `test_a_document_a_folder_or_glob_reference_reaches_is_never_docs`, `test_braces_that_choose_no_file_name_leave_a_document_a_document`.
+
 ### Audit run
 
 - [ ] `coverage-ledger.json` of the E2E run holds no unit with status `deferred`, and each of the six units of decision 7 has a verdict.

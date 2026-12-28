@@ -60,6 +60,7 @@ from pathlib import Path
 
 from carrying import carried, outline, unsettled
 from docscope import docs_only
+from objects import genuine
 from rundir import SEVERITIES, VERDICTS, carrying, judged, started
 from scope import (
     UNSCANNED,
@@ -170,6 +171,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
     folder = output_dir(root, args.out)
     start, end = resolved_range(root, args.range)
     first, last = pinned(root, start, end)
+    genuine(root, [first, last])
     plan = {
         "tree": git(root, "rev-parse", f"{last}^{{tree}}").strip(),
         "range": f"{start}..{end}",

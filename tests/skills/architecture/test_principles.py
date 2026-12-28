@@ -328,6 +328,13 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (2, ""))
         self.assertTrue(result.stderr.startswith("principles: git diff: "), result.stderr)
 
+    def test_a_work_tree_beside_the_folder_asked_for_is_never_read(self):
+        self.commit({"app.py": SWALLOW, "clean/app.py": SWALLOW})
+        self.git("config", "core.worktree", "../clean")
+        result = self._run("--repo", str(self.repo), *LIMITS)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("unset core.worktree", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

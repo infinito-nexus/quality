@@ -52,6 +52,17 @@ def git(repo: Path, *args: str) -> str:
         fail(str(failure))
 
 
+def toplevel(folder: Path) -> Path:
+    """Returns:
+        the top level of the git work tree that holds folder; exit 2 when
+        it lies in none or the repository names another one.
+    """
+    try:
+        return diff.toplevel(folder, diff.isolated_git(folder, "rev-parse", "--show-toplevel"))
+    except diff.DiffError as failure:
+        fail(str(failure))
+
+
 def read(repo: Path, args: tuple, index: Path | None) -> list[bytes]:
     """Returns:
         the names git prints for args, separated by NUL, with index in place

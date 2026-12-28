@@ -7,7 +7,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from quality.agent.diff import QUIET, DiffError, own_env, quiet, resolved
+from quality.agent import diff
+from quality.agent.diff import QUIET, SEEN, DiffError, own_env, quiet, resolved
 from quality.environment import with_overrides
 from quality.repo import OFFLINE
 
@@ -41,12 +42,13 @@ def ran(root: Path, *args: str, **options) -> subprocess.CompletedProcess:
         options: As quiet() of quality.agent.diff takes them.
 
     Returns:
-        What quiet() gives with GIT_ENV over the caller's environment, so no
-        replace ref of the clone and no system config steers what the audit
-        reads, and git fetches nothing a partial clone left out.
+        What quiet() gives with GIT_ENV and SEEN over the caller's
+        environment, so no replace ref and no commit graph of the clone and
+        no system config steers what the audit reads, and git fetches
+        nothing a partial clone left out.
     """
     try:
-        return quiet(root, args, {**own_env(), **GIT_ENV}, **options)
+        return quiet(root, args, with_overrides({**own_env(), **GIT_ENV}, SEEN), **options)
     except DiffError as error:
         raise Usage(str(error)) from None
 
@@ -69,8 +71,8 @@ def agent_git(root: Path) -> dict:
     """
     path, program = resolved(root)
     return {
-        "env": with_overrides({"PATH": path, "GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, QUIET),
-        "diff": [program, "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short"],
+        "env": with_overrides({"PATH": path, "GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, [*QUIET, *SEEN]),
+        "diff": [program, "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none"],
         "blob": [program, "--no-pager", "cat-file", "blob"],
     }
 
@@ -87,7 +89,10 @@ def blob(root: Path, commit: str, path: str) -> bytes:
 
 
 def toplevel(repo: str) -> Path:
-    return Path(git(Path(repo), "rev-parse", "--show-toplevel").strip())
+    try:
+        return diff.toplevel(Path(repo), git(Path(repo), "rev-parse", "--show-toplevel"))
+    except diff.DiffError as error:
+        raise Usage(str(error)) from None
 
 
 def shell_word(text: str) -> str:

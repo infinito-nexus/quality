@@ -164,6 +164,12 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target, attributes)
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/*[ ]*.txt', recursive=True))\n", "docs/user guide.txt"),
         ("scripts/collect.py", "import glob\nprint(glob.glob(\"**/['a].txt\", recursive=True))\n", "docs/a.txt"),
         ("scripts/collect.sh", "sh -c 'cat */*.txt'\n", "docs/other.txt"),
+        ("scripts/collect.js", "glob('**/*.{md,txt}')\n", "docs/other.txt"),
+        ("scripts/collect.sh", "cat {README,NEWS}.md\n", "README.md"),
+        ("scripts/collect.sh", "cat {src,*/*.{md,txt}}\n", "docs/other.txt"),
+        ("scripts/collect.sh", "cat part{1,2}.md\n", "part2.md"),
+        ("scripts/collect.sh", "cat {" + "x," * 64 + "README}.md\n", "README.md"),
+        ("scripts/collect.sh", "cat {" + "x.md," * 64 + "README.md}\n", "README.md"),
     ],
     ids=[
         "agent-instruction-binds-folder",
@@ -176,12 +182,25 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target, attributes)
         "space-class",
         "other-quote-class",
         "glob-inside-quoted-command",
+        "choice-of-suffixes",
+        "choice-of-names",
+        "nested-choice",
+        "choice-of-numbers",
+        "many-choices",
+        "many-choices-of-whole-names",
     ],
 )
 def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
     target.commit({referrer: text})
     target.commit({doc: "new\n"})
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize("text", ["re.compile(r'[A-Za-z]{1,3}-[a-z]{2,}')\n", "print('{name} [a-z]')\n", "from x import {a,b}\n", "x = 'x" + "{a,b}" * 40 + "'\n"], ids=["count", "placeholder", "import", "too-many"])
+def test_braces_that_choose_no_file_name_leave_a_document_a_document(target, text):
+    target.commit({"scripts/check.py": text})
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    assert json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)["verdict"] == "skipped: docs-only"
 
 
 @pytest.mark.parametrize("setting", ["grep.lineNumber", "grep.column"])
