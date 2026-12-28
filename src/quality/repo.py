@@ -17,6 +17,7 @@ CONFIG_OVERRIDES = (
     ("core.sshCommand", "false"),
     ("core.pager", "cat"),
     ("diff.external", ""),
+    ("safe.bareRepository", "explicit"),
 )
 OFFLINE = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"}
 PASSED_VARIABLES = (

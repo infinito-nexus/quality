@@ -18,11 +18,10 @@ Exit codes:
 import argparse
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-from quality.agent.diff import DiffError, added_lines, git
+from quality.agent.diff import DiffError, added_lines, git, own_env, quiet
 from quality.repo import OFFLINE
 
 MARKER = re.compile(r"(?:#|//|/\*+|\{#|<!--|--|\"\"\"|''')\s*Exception:")
@@ -52,9 +51,12 @@ def lines(root: Path, path: str, staged: bool) -> list[str]:
 
     Returns:
         The file's lines, none for a file git or the disk cannot give.
+
+    Raises:
+        DiffError: As quiet().
     """
     if staged:
-        shown = subprocess.run(["git", "-c", "core.fsmonitor=false", "cat-file", "blob", f":{path}"], cwd=root, capture_output=True, check=False)
+        shown = quiet(root, ("cat-file", "blob", f":{path}"), own_env())
         data = shown.stdout if shown.returncode == 0 else b""
     else:
         try:

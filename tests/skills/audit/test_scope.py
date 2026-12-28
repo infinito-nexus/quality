@@ -124,6 +124,17 @@ def test_an_out_under_overflow_directories_only_their_owner_writes_is_accepted(s
     assert scope.output_dir(tmp_path / "repo", str(private / "out")) == private / "out"
 
 
+def test_an_out_git_cannot_judge_is_refused_with_the_reason_git_gives(scope, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    scope.git(repo, "init", "-q", "-b", "main")
+    with pytest.raises(scope.Usage, match="lies in the tracked tree"):
+        scope.output_dir(repo, str(repo / "out"))
+    (repo / ".git" / "index").write_bytes(b"broken")
+    with pytest.raises(scope.Usage, match=r"^git check-ignore exited \d+: .*index"):
+        scope.output_dir(repo, str(repo / "out"))
+
+
 def test_a_leaf_swapped_for_a_link_right_after_resolve_never_receives_a_write(scope, monkeypatch, tmp_path):
     out = tmp_path / "out"
     out.mkdir(mode=0o700)

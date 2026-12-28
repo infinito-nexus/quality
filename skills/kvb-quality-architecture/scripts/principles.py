@@ -45,7 +45,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from quality import QualityError
-from quality.agent.diff import DiffError, added_lines
+from quality.agent.diff import DiffError, added_lines, own_env, quiet
 from quality.repo import OFFLINE
 from quality.snapshot import safe_path
 
@@ -238,7 +238,7 @@ def jscpd(scan: Scan) -> list[Hit]:
 
 
 def git_bytes(root: Path, *args: str, stdin: bytes) -> bytes:
-    result = subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=root, input=stdin, capture_output=True, check=False)
+    result = quiet(root, args, own_env(), input=stdin)
     if result.returncode != 0:
         raise ScanError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout

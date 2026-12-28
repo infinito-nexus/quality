@@ -7,8 +7,11 @@ from quality.adapters import refuse_inside
 from quality.process import run
 from quality.repo import PASSED_VARIABLES, Repo, hardened_env
 
-FILTER_KEYS = r"^filter\..+\.(clean|smudge|process|required)$"
-NEUTRAL_FILTER = {"clean": "", "smudge": "", "process": "", "required": "false"}
+COMMAND_KEYS = r"^(filter|hook)\."
+SILENT = {
+    "filter": {"clean": "", "smudge": "", "process": "", "required": "false"},
+    "hook": {"enabled": "false"},
+}
 
 
 def git_hardening(repository_env: dict) -> dict:
@@ -111,7 +114,8 @@ def open_repository(cwd: str, timeout: float, path_value: str, inherited: dict) 
 
     Returns:
         The repository, read by a git that lives outside it, its
-        environment also emptying every filter driver its config sets.
+        environment also silencing() every filter driver and every hook
+        its config sets.
 
     Raises:
         QualityError: git is missing or resolves inside the target, or cwd is
@@ -124,28 +128,44 @@ def open_repository(cwd: str, timeout: float, path_value: str, inherited: dict) 
     env = hardened_env(path_value, inherited, trusted_worktree(cwd))
     repo = Repo.open(cwd, env, timeout, git)
     refuse_inside(git, "git", [Path(repo.root).resolve()])
-    return Repo(repo.root, with_overrides(env, filter_overrides(repo)), timeout, git)
+    return Repo(repo.root, with_overrides(env, command_overrides(repo)), timeout, git)
 
 
-def filter_overrides(repo: Repo) -> list:
+def silencing(printed: bytes) -> list:
+    """
+    Args:
+        printed: The keys `git config --null --name-only --get-regexp` finds
+            for COMMAND_KEYS.
+
+    Returns:
+        The overrides that empty the commands of each filter driver those
+        keys name, lift its requirement, so git reads the file as it is
+        instead of failing on the emptied command, and switch each hook off
+        that the config itself names, which core.hooksPath does not reach.
+        The names are decoded so that the environment hands git the same
+        bytes back.
+    """
+    named = sorted({os.fsdecode(key).rpartition(".")[0] for key in printed.split(b"\0") if key})
+    return [(f"{name}.{key}", value) for name in named for key, value in SILENT[name.partition(".")[0]].items()]
+
+
+def command_overrides(repo: Repo) -> list:
     """
     Args:
         repo: The target, opened with the hardened environment.
 
     Returns:
-        Per command and per requirement a filter driver of the target's git
-        config sets, the override that empties or lifts it, so neither a
-        clean, smudge or process command of the target ever runs; the keys
-        are read by `git config`, which runs no driver.
+        The overrides silencing() gives for the target's git config, so no
+        filter driver and no hook it names ever runs; the keys are read by
+        `git config`, which runs neither.
 
     Raises:
         QualityError: git could not read the config.
     """
-    result = run([repo.git, "config", "-z", "--name-only", "--get-regexp", FILTER_KEYS], repo.root, repo.env, repo.timeout)
+    result = run([repo.git, "config", "-z", "--name-only", "--get-regexp", COMMAND_KEYS], repo.root, repo.env, repo.timeout)
     if result.code not in (0, 1):
         raise QualityError(f"git config failed with exit {result.code}")
-    keys = [os.fsdecode(key) for key in result.stdout.split(b"\0") if key]
-    return [(key, NEUTRAL_FILTER[key.rsplit(".", 1)[1]]) for key in keys]
+    return silencing(result.stdout)
 
 
 def with_overrides(env: dict, overrides: list) -> dict:

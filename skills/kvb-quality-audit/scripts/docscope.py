@@ -3,11 +3,10 @@ import itertools
 import json
 import posixpath
 import re
-import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from scope import UNSCANNED, Usage, changed, git, git_env, pointers
+from scope import UNSCANNED, Usage, changed, git, pointers, ran
 
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
@@ -190,7 +189,7 @@ def listed(path: Path, folders: set) -> bool:
 
 
 def grepped(root: Path, ref: str, *options: str) -> str:
-    result = subprocess.run(["git", "grep", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--"], cwd=root, capture_output=True, text=True, check=False, env=git_env())
+    result = ran(root, "grep", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--", text=True)
     if result.returncode not in {0, NO_MATCH}:
         raise Usage(f"git grep in {ref} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout

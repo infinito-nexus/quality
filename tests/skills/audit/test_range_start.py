@@ -1,6 +1,9 @@
 import json
+import shutil
+import subprocess
 
 from tests.skills.audit.support import SEEDED
+from tests.unit.stubs import install_stub
 
 
 def test_the_range_starts_at_the_newest_release_tag(target):
@@ -59,6 +62,41 @@ def test_without_a_release_tag_the_range_must_be_named(target):
     result = target.prepare()
     assert result.returncode == 2
     assert "--range" in result.stderr
+
+
+def test_a_program_the_repository_names_never_checks_the_signature_of_a_tag(target):
+    mark = target.home / "ran"
+    checker = install_stub(target.home / "checker", "ssh-keygen", "shell/tool.sh", {"touch": mark})
+    target.commit({"app.py": "print(2)\n"})
+    target.git("config", "gpg.ssh.program", str(checker))
+    result = target.prepare()
+    assert (result.returncode, mark.exists()) == (2, False), result.stderr
+    assert "pass --range" in result.stderr
+    assert target.prepare("--range", "HEAD~1..HEAD").returncode == 0
+    subprocess.run(["git", "verify-tag", "v1.0.0"], cwd=target.repo, env=target.env, capture_output=True, check=False)
+    assert mark.exists()
+
+
+def test_a_program_the_caller_names_checks_the_signature_of_a_tag(target):
+    (target.home / ".gitconfig").write_text(f'[gpg "ssh"]\n\tprogram = {shutil.which("ssh-keygen")}\n', encoding="utf-8")
+    target.commit({"app.py": "print(2)\n"})
+    assert target.prepare().returncode == 0
+
+
+def test_an_out_directory_inside_the_tree_starts_no_program_of_the_repository(target):
+    mark, planted = target.home / "ran", target.home / "planted"
+    target.out = target.repo / "audit"
+    (target.repo / ".git" / "info" / "exclude").write_text("/audit\n/git\n/git.stub/\n", encoding="utf-8")
+    target.commit({"app.py": "print(2)\n"})
+    target.git("config", "core.fsmonitor", f"touch '{mark}'; false")
+    install_stub(target.repo, "git", "shell/tool.sh", {"touch": planted})
+    before = target.env["PATH"]
+    target.env["PATH"] = f":.:{before}"
+    result = target.prepare()
+    assert (result.returncode, mark.exists(), planted.exists()) == (0, False, False), result.stderr
+    target.env["PATH"] = before
+    target.git("ls-files", "--stage")
+    assert mark.exists()
 
 
 def test_a_prerelease_tag_never_starts_the_range(target):

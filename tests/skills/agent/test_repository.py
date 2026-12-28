@@ -97,6 +97,16 @@ def test_a_clone_of_a_clone_on_this_machine_belongs_to_the_first_repository(home
     assert held([row("a.py", recorded(home))], second) == ["a.py"]
 
 
+def test_a_clone_of_a_bare_mirror_on_this_machine_belongs_to_the_mirrored_repository(home, tmp_path):
+    mirror = tmp_path / "mirror.git"
+    git(home, "clone", "-q", "--mirror", home, str(mirror))
+    clone = cloned(str(mirror), tmp_path / "clone", None)
+    rows = [row("a.py", recorded(home))]
+    assert held(rows, clone) == ["a.py"]
+    git(str(mirror), "remote", "remove", "origin")
+    assert identity(clone, "HEAD").origin == str(mirror)
+
+
 def test_a_repository_without_a_remote_is_its_folder_in_every_work_tree_and_clone(tmp_path):
     alone = committed(tmp_path / "alone", "one")
     tree = tmp_path / "tree"
