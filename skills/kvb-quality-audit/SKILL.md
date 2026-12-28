@@ -112,15 +112,13 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    - scope: a diff between the two ids of `pinned`, the plan's `files` plus
      the trust-boundary neighbours reconnaissance names, nothing else;
      `files` holds deleted paths and both sides of a rename, and each path
-     in `deleted` is read at the first id of `pinned`
-     (`git cat-file blob <id>:<path>`) and still has to appear in
-     `reviewed_paths`; a deleted submodule has no text to read;
-   - git in the audited repository: only
-     `git --no-pager diff --no-ext-diff --no-textconv --submodule=short` and
-     `git cat-file blob`, both with `GIT_NO_LAZY_FETCH=1`,
-     `GIT_ALLOW_PROTOCOL=none` and `GIT_NO_REPLACE_OBJECTS=1` in the
-     environment; any other call may start a program its config names or
-     read other bytes than the commit holds;
+     in `deleted` is read at the first id of `pinned` (`blob` with
+     `<id>:<path>`) and still has to appear in `reviewed_paths`; a deleted
+     submodule has no text to read;
+   - git in the audited repository: only the calls `diff` and `blob` of the
+     plan's `git`, each with every variable of its `env` set; any other call
+     may start a program its config names or read other bytes than the commit
+     holds;
    - profile and `budget`: the plan's; the budget caps every agent
      invocation of every phase;
    - `quick` adds one coverage wave (wave 2) after its final critic: hunters

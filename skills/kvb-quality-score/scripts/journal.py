@@ -14,6 +14,7 @@ import importlib
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -58,11 +59,15 @@ def git(repo: Path | str, *args: str) -> str:
 
     Returns:
         The stripped stdout, bytes outside UTF-8 replaced; LookupError naming
-        the command and git's stderr on one line when git is missing, the
-        directory is gone or git fails.
+        the command and git's stderr on one line when no absolute entry of
+        PATH holds git, the directory is gone or git fails.
     """
+    path = os.pathsep.join(filter(os.path.isabs, os.get_exec_path()))
+    program = shutil.which("git", path=path)
+    if program is None:
+        raise LookupError(f"git {args[0]} in {repo}: missing tool: git")
     try:
-        done = subprocess.run(["git", *QUIET, *args], cwd=repo, env={**os.environ, **OFFLINE}, capture_output=True, encoding="utf-8", errors="replace", check=False)
+        done = subprocess.run([program, *QUIET, *args], cwd=repo, env={**os.environ, **OFFLINE, "PATH": path}, capture_output=True, encoding="utf-8", errors="replace", check=False)
     except OSError as error:
         raise LookupError(f"git {args[0]} in {repo}: {error}") from None
     if done.returncode != 0:

@@ -7,7 +7,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from quality.agent.diff import DiffError, own_env, quiet
+from quality.agent.diff import QUIET, DiffError, own_env, quiet
+from quality.environment import with_overrides
 from quality.repo import OFFLINE
 
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
@@ -24,6 +25,11 @@ WRITTEN = 0o600
 
 
 GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", **OFFLINE}
+AGENT_GIT = {
+    "env": with_overrides({"GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, QUIET),
+    "diff": ["git", "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short"],
+    "blob": ["git", "--no-pager", "cat-file", "blob"],
+}
 SIGNATURE_TRUST = r"^gpg\.([a-z0-9]+\.)?(program|allowedsignersfile|revocationfile|mintrustlevel)$"
 OWN_CONFIG = frozenset({"local", "worktree"})
 

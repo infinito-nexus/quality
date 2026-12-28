@@ -47,6 +47,7 @@ from pathlib import Path
 from quality import QualityError
 from quality.agent.diff import DiffError, added_lines, own_env, quiet
 from quality.agent.nofollow import plain_file
+from quality.environment import validated_path
 from quality.repo import OFFLINE
 from quality.snapshot import safe_path
 
@@ -187,10 +188,12 @@ def lizard(scan: Scan) -> list[Hit]:
     if not paths or not available("lizard"):
         return []
     limits = scan.limits
+    allowed = scan.scratch / "whitelizard.txt"
+    allowed.touch()
     result = run(
         [
             "lizard", "--warnings_only", "--CCN", str(limits.ccn), "--arguments", str(limits.params),
-            "--Threshold", f"nloc={limits.nloc}", *paths,
+            "--Threshold", f"nloc={limits.nloc}", "-W", str(allowed), *paths,
         ],
         scan.base,
     )
@@ -217,10 +220,12 @@ def jscpd(scan: Scan) -> list[Hit]:
     extra = [str(target.path) for target in scan.targets.values() if not target.path.is_relative_to(scan.base)]
     output = scan.scratch / "jscpd"
     output.mkdir()
+    config = scan.scratch / "jscpd.json"
+    config.write_text("{}\n", encoding="utf-8")
     result = run(
         [
             "jscpd", "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
-            "--absolute", "--silent", str(scan.base), *extra,
+            "--config", str(config), "--absolute", "--silent", str(scan.base), *extra,
         ],
         scan.base,
     )
@@ -315,8 +320,8 @@ def main() -> int:
     parser.add_argument("--min-tokens", type=int, required=True)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    os.environ.update(OFFLINE)
     try:
+        os.environ.update(OFFLINE, PATH=validated_path(os.environ))
         hits = collect(Path(args.repo), args.staged, args.file, args)
     except (ScanError, DiffError, QualityError) as error:
         print(f"principles: {error}", file=sys.stderr)
