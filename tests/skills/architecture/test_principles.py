@@ -226,6 +226,14 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.git("ls-files", "--stage")
         self.assertTrue(mark.exists())
 
+    def test_a_git_in_the_repository_never_reads_its_index(self):
+        self.commit({"app.py": SWALLOW})
+        mark = self.tmp / "ran"
+        install_stub(self.repo, "git", "shell/tool.sh", {"touch": mark})
+        self.env["PATH"] = f":.:{self.env['PATH']}"
+        result = self._run("--repo", str(self.repo), *LIMITS, "--staged")
+        self.assertEqual((result.returncode, mark.exists()), (0, False), result.stderr)
+
     def test_a_file_a_partial_clone_left_out_is_never_fetched(self):
         self.commit({"app.py": SWALLOW})
         self.write({"app.py": ADDED})

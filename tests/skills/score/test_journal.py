@@ -25,6 +25,7 @@ from tests.skills.score.support import (
     module,
     run,
 )
+from tests.unit.stubs import install_stub
 
 REMOTES = (
     "git@github.com:org/repo.git",
@@ -165,6 +166,25 @@ class TestScoreJournal(JournalCase):
         done = self.score(*values({"critical": "1"}), "--message-block", cwd=repo)
         self.assertEqual((done.returncode, done.stderr), (4, ""))
         self.assertEqual(self.rows()[0]["remote"], "example.org/caf�")
+
+    def test_the_commit_table_starts_no_program_the_repository_names(self):
+        repo, env = self.repo(), git_env(self.tmp)
+        plain = {"cwd": repo, "env": env, "capture_output": True, "text": True}
+        checked, watched = self.tmp / "checked", self.tmp / "watched"
+        checker = install_stub(self.tmp / "checker", "gpg", "shell/tool.sh", {"touch": checked})
+        head, message = subprocess.run(["git", "cat-file", "commit", "HEAD"], **plain, check=True).stdout.split("\n\n", 1)
+        signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n -----END PGP SIGNATURE-----"
+        made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], **plain, check=True, input=f"{head}\n{signature}\n\n{message}")
+        sha = made.stdout.strip()
+        for key, value in {"log.showSignature": "true", "gpg.program": str(checker), "core.fsmonitor": f"touch '{watched}'; false"}.items():
+            subprocess.run(["git", "config", key, value], **plain, check=True)
+        for commit in ([], ["--commit", sha]):
+            done = self.score(*values({}), "--commit-table", str(repo), *commit, cwd=self.tmp)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertFalse(checked.exists() or watched.exists())
+        for args in (["show", "-s", sha], ["diff", "--cached", "--shortstat"]):
+            subprocess.run(["git", *args], **plain, check=False)
+        self.assertTrue(checked.exists() and watched.exists())
 
     def test_a_new_journal_and_council_root_are_private(self):
         self.score(*values({}), "--message-block", cwd=self.tmp)

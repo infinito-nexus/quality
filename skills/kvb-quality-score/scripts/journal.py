@@ -25,6 +25,7 @@ LABELS = Path(__file__).resolve().parents[1] / "labels.json"
 STATE = "quality.agent.state"
 NOFOLLOW = "quality.agent.nofollow"
 SCP = re.compile(r"(?:[^@/:]+@)?([^/:]+):(?!//)(.+)")
+QUIET = ("-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit")
 FILE_MODE = 0o600
 LABEL_ERRORS = (OSError, ValueError, LookupError, TypeError, AttributeError)
 
@@ -59,7 +60,7 @@ def git(repo: Path | str, *args: str) -> str:
         directory is gone or git fails.
     """
     try:
-        done = subprocess.run(["git", *args], cwd=repo, capture_output=True, encoding="utf-8", errors="replace", check=False)
+        done = subprocess.run(["git", *QUIET, *args], cwd=repo, capture_output=True, encoding="utf-8", errors="replace", check=False)
     except OSError as error:
         raise LookupError(f"git {args[0]} in {repo}: {error}") from None
     if done.returncode != 0:

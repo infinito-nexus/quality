@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from quality.agent import diff
+from quality.environment import open_repository
 from tests.skills.gitcase import submodule
 from tests.unit.stubs import install_stub
 
@@ -222,6 +223,69 @@ def test_a_filter_driver_whose_name_is_no_utf8_runs_no_command_either(repo, tmp_
     with (repo / ".git" / "config").open("ab") as config:
         config.write(b'[filter "\xff"]\n\tclean = "touch ' + os.fsencode(mark) + b'; cat"\n\trequired = true\n')
     changed_past_the_driver(repo, b"\xff", mark)
+
+
+def test_no_variable_of_the_caller_hides_a_filter_driver_of_the_repository(repo, tmp_path, monkeypatch):
+    mark = tmp_path / "ran"
+    git(repo, "config", "filter.x.clean", f"touch {mark}; cat")
+    monkeypatch.setenv("GIT_CONFIG", os.devnull)
+    changed_past_the_driver(repo, b"x", mark)
+
+
+def quiet_past_the_hook(repo: Path, mark: Path) -> None:
+    """
+    Args:
+        repo: The fixture repository, which bears a hook for post-index-change.
+        mark: The file the hook creates once it runs, as it does under a
+            plain git that meets a stale index, but under no reader of
+            quality.
+    """
+    commit(repo, {"a.txt": "one\n"})
+    mark.unlink(missing_ok=True)
+    opened = open_repository(str(repo), 60, os.environ["PATH"], {})
+    changed = ("diff", "--name-only", "HEAD", "--")
+    readers = (
+        lambda: diff.isolated_git(repo, *changed) == "",
+        lambda: diff.added_lines(repo, staged=False, base=None) == {},
+        lambda: subprocess.run([opened.git, *changed], cwd=repo, env=opened.env, capture_output=True, check=True).stdout == b"",
+    )
+    for second, reader in enumerate(readers, 1):
+        os.utime(repo / "a.txt", (second, second))
+        assert reader()
+        assert not mark.exists()
+    os.utime(repo / "a.txt", (0, 0))
+    git(repo, *changed)
+    assert mark.exists()
+
+
+@pytest.mark.parametrize("name", [b"x", b"a.B=c", b"", b"\xff"])
+def test_no_hook_the_config_names_runs_when_a_diff_meets_a_stale_index(repo, tmp_path, name):
+    mark = tmp_path / "ran"
+    with (repo / ".git" / "config").open("ab") as config:
+        config.write(b'[hook "' + name + b'"]\n\tcommand = "touch ' + os.fsencode(mark) + b' #"\n\tevent = post-index-change\n')
+    quiet_past_the_hook(repo, mark)
+
+
+def test_no_hook_file_runs_when_a_diff_meets_a_stale_index(repo, tmp_path):
+    mark = tmp_path / "ran"
+    install_stub(repo / ".git" / "hooks", "post-index-change", "shell/tool.sh", {"touch": mark})
+    quiet_past_the_hook(repo, mark)
+
+
+@pytest.mark.parametrize("read", [
+    lambda folder: diff.isolated_git(folder, "rev-parse", "--git-dir"),
+    lambda folder: diff.git(folder, "rev-parse", "--git-dir"),
+    lambda folder: diff.added_lines(folder, staged=False, base=None),
+], ids=["isolated", "plain", "added-lines"])
+def test_the_files_of_a_tree_are_never_taken_for_a_git_directory(repo, read):
+    commit(repo, {"a.txt": "one\n"})
+    git(repo, "clone", "--quiet", "--bare", ".", "carried")
+    carried = repo / "carried"
+    git(carried, "config", "core.bare", "false")
+    git(carried, "config", "core.worktree", str(carried))
+    assert git(carried, "diff", "--name-only", "HEAD") == "a.txt"
+    with pytest.raises(diff.DiffError):
+        read(carried)
 
 
 def test_the_added_lines_never_enter_the_work_tree_of_a_submodule(repo, tmp_path):

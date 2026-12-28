@@ -252,6 +252,17 @@ class TestCoverage(support.SecurityCase):
         (self.repo / "other.py").replace(self.repo / "app.py")
         self.assertEqual(json.loads(self.scan("--json", env=self.env).stdout)["files"], 1)
 
+    def test_no_hook_the_config_names_runs_while_the_changed_files_are_listed(self):
+        mark = self.base / "ran"
+        self.git("config", "hook.x.command", f"touch {mark} #")
+        self.git("config", "hook.x.event", "post-index-change")
+        os.utime(self.repo / "app.py", (1, 1))
+        result = self.scan(env=self.env)
+        self.assertEqual((result.returncode, mark.exists()), (0, False), result.stderr)
+        os.utime(self.repo / "app.py", (2, 2))
+        self.git("diff", "--name-only")
+        self.assertTrue(mark.exists())
+
     def test_a_change_that_only_deletes_files_scores_and_names_nothing(self):
         (self.repo / "gone.py").unlink()
         result = self.scan(env=self.env)

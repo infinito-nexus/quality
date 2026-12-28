@@ -77,7 +77,7 @@ def remote(folder: Path) -> str | None:
         without one or for a folder git cannot read.
     """
     try:
-        return diff.isolated_git(folder, "remote", "get-url", "origin").removesuffix("\n")
+        return diff.origin_git(folder, "remote", "get-url", "origin").removesuffix("\n")
     except (OSError, diff.DiffError):
         return None
 
@@ -90,7 +90,7 @@ def shared_folder(folder: Path) -> Path:
         git cannot read.
     """
     try:
-        named = diff.isolated_git(folder, "rev-parse", "--git-common-dir").removesuffix("\n")
+        named = diff.origin_git(folder, "rev-parse", "--git-common-dir").removesuffix("\n")
     except (OSError, diff.DiffError):
         named = "."
     common = (folder / named).resolve()

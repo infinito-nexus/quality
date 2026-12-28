@@ -239,7 +239,7 @@ def test_export_ignore_checked(target):
 
 def plant_git_canaries(target, canaries) -> dict:
     scripts = {}
-    for name in ("fsmonitor", "smudge", "clean", "process", "external", "textconv"):
+    for name in ("fsmonitor", "smudge", "clean", "process", "external", "textconv", "configured"):
         scripts[name] = str(plant_canary(canaries, f"{name}.sh", canaries / f"fired-{name}"))
     target.git("config", "core.fsmonitor", scripts["fsmonitor"])
     target.git("config", "filter.x.smudge", scripts["smudge"])
@@ -247,6 +247,8 @@ def plant_git_canaries(target, canaries) -> dict:
     target.git("config", "filter.y.process", scripts["process"])
     target.git("config", "diff.external", scripts["external"])
     target.git("config", "diff.z.textconv", scripts["textconv"])
+    target.git("config", "hook.c.command", scripts["configured"])
+    target.git("config", "hook.c.event", "post-index-change")
     hooks = canaries / "hooks"
     scripts["hook"] = str(plant_canary(hooks, "post-index-change", canaries / "fired-hook"))
     target.git("config", "core.hooksPath", str(hooks))
@@ -286,6 +288,7 @@ def test_git_config_not_executed(target, tmp_path):
     git(control_repo, "add", "b.txt", tolerate_failure=True)
     assert fired(canaries) == [
         "fired-clean",
+        "fired-configured",
         "fired-external",
         "fired-fsmonitor",
         "fired-hook",

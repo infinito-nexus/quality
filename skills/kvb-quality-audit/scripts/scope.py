@@ -7,10 +7,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+from quality.agent.diff import DiffError, own_env, quiet
+from quality.repo import OFFLINE
+
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 MOVE_FIELDS = 3
 CHANGE_FIELDS = 2
+NOT_IGNORED = 1
 POINTERS = frozenset({"120000", "160000"})
 UNSCANNED = "NOT-COVERED"
 SHARED_WRITE = 0o022
@@ -18,24 +22,35 @@ PRIVATE = 0o700
 WRITTEN = 0o600
 
 
-GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", **OFFLINE}
+SIGNATURE_PROGRAMS = r"^gpg\.([a-z0-9]+\.)?program$"
+OWN_CONFIG = frozenset({"local", "worktree"})
 
 
 class Usage(Exception):
     pass
 
 
-def git_env() -> dict:
+def ran(root: Path, *args: str, **options) -> subprocess.CompletedProcess:
     """
+    Args:
+        root: The repository.
+        args: The git command and its arguments.
+        options: As quiet() of quality.agent.diff takes them.
+
     Returns:
-        The caller's environment with GIT_ENV over it, so no replace ref of
-        the clone and no system config steers what the audit reads.
+        What quiet() gives with GIT_ENV over the caller's environment, so no
+        replace ref of the clone and no system config steers what the audit
+        reads, and git fetches nothing a partial clone left out.
     """
-    return {**os.environ, **GIT_ENV}
+    try:
+        return quiet(root, args, {**own_env(), **GIT_ENV}, **options)
+    except DiffError as error:
+        raise Usage(str(error)) from None
 
 
 def git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False, env=git_env())
+    result = ran(root, *args, text=True)
     if result.returncode != 0:
         raise Usage(f"git {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout
@@ -46,7 +61,7 @@ def blob(root: Path, commit: str, path: str) -> bytes:
     Returns:
         The bytes of path at commit, undecoded.
     """
-    result = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, check=False, env=git_env())
+    result = ran(root, "show", f"{commit}:{path}")
     if result.returncode != 0:
         raise Usage(f"git show {commit}:{path} exited {result.returncode}")
     return result.stdout
@@ -161,8 +176,10 @@ def output_dir(root: Path, out: str) -> Path:
     unlinked(Path(out).absolute())
     folder = Path(out).resolve()
     if folder.is_relative_to(root):
-        ignored = subprocess.run(["git", "check-ignore", "-q", "--", str(folder)], cwd=root, check=False, env=git_env())
-        if ignored.returncode != 0:
+        ignored = ran(root, "check-ignore", "-q", "--", str(folder), text=True)
+        if ignored.returncode not in {0, NOT_IGNORED}:
+            raise Usage(f"git check-ignore exited {ignored.returncode}: {ignored.stderr.strip()}")
+        if ignored.returncode == NOT_IGNORED:
             raise Usage(f"--out {folder} lies in the tracked tree: use a git-ignored directory or one under your home")
     folder.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
     unmapped = overflow()
@@ -253,11 +270,19 @@ def signed(root: Path, tag: str, oid: str) -> bool:
         tag: The tag name its header must carry.
         oid: The tag object id, resolved once, so verification, header and
             the peeled commit all read the same object.
+
+    Raises:
+        Usage: The repository's own config names the program that would
+            check the signature.
     """
-    verified = subprocess.run(["git", "verify-tag", oid], cwd=root, capture_output=True, check=False, env=git_env())
-    if verified.returncode != 0:
+    programs = ran(root, "config", "--null", "--show-scope", "--name-only", "--get-regexp", SIGNATURE_PROGRAMS, text=True)
+    if programs.returncode not in {0, 1}:
+        raise Usage(f"git config exited {programs.returncode}: {programs.stderr.strip()}")
+    if OWN_CONFIG & set(programs.stdout.split("\0")):
+        raise Usage("the config of the repository names the program that checks signatures: remove its gpg program settings or pass --range <a>..<b>")
+    if ran(root, "verify-tag", oid).returncode != 0:
         return False
-    header = subprocess.run(["git", "cat-file", "tag", oid], cwd=root, capture_output=True, check=False, env=git_env())
+    header = ran(root, "cat-file", "tag", oid)
     return header.returncode == 0 and b"\ntag " + tag.encode() + b"\n" in b"\n" + header.stdout.partition(b"\n\n")[0] + b"\n"
 
 

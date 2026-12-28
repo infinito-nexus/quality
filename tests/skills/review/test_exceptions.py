@@ -6,6 +6,7 @@ import pytest
 
 from tests.skills.gitcase import left_out
 from tests.skills.review.support import EXCEPTIONS, run
+from tests.unit.stubs import install_stub
 
 COMMENT = "# Exception: the tool reads x"
 ENV = {
@@ -64,6 +65,15 @@ def test_no_program_the_repository_names_runs_while_its_index_is_read(repo, tmp_
     assert not mark.exists()
     git(repo, "ls-files", "--stage")
     assert mark.exists()
+
+
+def test_a_git_in_the_repository_never_reads_its_index(repo, tmp_path_factory, monkeypatch):
+    mark = tmp_path_factory.mktemp("mark") / "ran"
+    change(repo, f"y = 2  {COMMENT}")
+    install_stub(repo, "git", "shell/tool.sh", {"touch": mark})
+    monkeypatch.setenv("PATH", f":.:{os.environ['PATH']}")
+    result = run(EXCEPTIONS, repo, "--repo", str(repo), "--staged")
+    assert (result.returncode, mark.exists()) == (1, False), result.stderr
 
 
 def test_a_commit_in_the_index_is_never_shown_through_a_program_of_the_repository(repo, tmp_path_factory):
