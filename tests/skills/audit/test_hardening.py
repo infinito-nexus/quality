@@ -16,6 +16,7 @@ from tests.skills.audit.support import (
     rejected_seed_audit,
     seed_print,
 )
+from tests.unit.stubs import install_stub
 
 
 @needs_node
@@ -63,6 +64,18 @@ def test_a_refused_reuse_leaves_no_earlier_accept_command(target):
     refused = target.prepare(findings=[HIGH])
     assert refused.returncode == 2
     assert commands.read_text(encoding="utf-8") == ""
+
+
+@needs_node
+def test_a_node_in_the_repository_never_checks_an_audit(target, monkeypatch):
+    mark = target.home / "ran"
+    target.commit({"app.py": f"print(1)\n{SEEDED}\n"})
+    (target.repo / ".git" / "info" / "exclude").write_text("/node\n/node.stub/\n", encoding="utf-8")
+    install_stub(target.repo, "node", "shell/tool.sh", {"touch": mark})
+    monkeypatch.chdir(target.repo)
+    target.env["PATH"] = f".:{target.env['PATH']}"
+    result = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
+    assert (result.returncode, mark.exists()) == (0, False), result.stderr
 
 
 def malformed_attestation(target):
@@ -196,6 +209,28 @@ def test_a_document_an_instruction_reaches_through_a_documentation_chain_is_neve
 
 
 @pytest.mark.parametrize(
+    ("links", "doc"),
+    [
+        ({"CLAUDE.md": "README.md"}, "README.md"),
+        ({"skills/style": "../documentation/style"}, "documentation/style/x.md"),
+        ({"CLAUDE.md": "docs/start.md", "docs/start.md": "../README.md"}, "README.md"),
+        ({"skills/style": "../documentation", "documentation/more.md": "../README.md"}, "README.md"),
+        ({"CLAUDE.md": "now/../start.md", "now": "docs/v2"}, "docs/start.md"),
+        ({"CLAUDE.md": "../repo/README.md"}, "README.md"),
+    ],
+    ids=["instruction", "folder", "chain", "link-in-a-linked-folder", "above-a-linked-folder", "out-and-in-again"],
+)
+def test_a_document_a_link_leads_to_is_never_docs(target, links, doc):
+    target.commit({doc: "old\n"})
+    for name, to in links.items():
+        (target.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (target.repo / name).symlink_to(to)
+    target.commit({"app.py": "print(2)\n"})
+    target.commit({doc: "new\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
     ("files", "doc"),
     [
         ({"scripts/collect.py": "print(2 * 3)\n"}, "documentation/style/x.md"),
@@ -205,6 +240,8 @@ def test_a_document_an_instruction_reaches_through_a_documentation_chain_is_neve
     ids=["unrelated-code", "documentation-chain-nothing-binds", "documentation-glob-nothing-binds"],
 )
 def test_a_document_nothing_reaches_stays_docs_only(target, files, doc):
+    (target.repo / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff")
+    (target.repo / "icon.png").symlink_to("logo.png")
     target.commit(files)
     target.commit({doc: "new\n"})
     result = target.prepare("--range", "HEAD~1..HEAD")

@@ -8,6 +8,10 @@ Fixed:
 - Security: git files that lie in a scanned tree do not make it a repository
 - Skills: the added lines are read without a write to the index
 - Skills: review, architecture and audit start no git of the scanned folder
+- Skills: a relative entry of *PATH* never leads to a program of that folder
+- Architecture: *principles.py* takes no *jscpd*, *lizard* settings from it
+- Audit: the plan names the git calls agents may use, with their environment
+- Audit: a document a symbolic link leads to is never skipped as docs-only
 
 Upgrade notes:
 

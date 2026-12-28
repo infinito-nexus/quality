@@ -61,7 +61,8 @@ def included(root: Path, refs: tuple[str, ...]) -> frozenset:
         Every path a dependency manifest of those commits pulls in with -r,
         -c, --requirement or --constraint, attached or continued with a
         backslash, resolved against the including file's folder and followed
-        through every included file and symbolic link, plus every source a
+        through every included file and symbolic link, plus what led_to()
+        gives for every symbolic link of those commits, plus every source a
         Dockerfile or Containerfile copies in with COPY or ADD, as a path,
         folder or glob against both its own folder and the root.
     """
@@ -75,7 +76,8 @@ def included(root: Path, refs: tuple[str, ...]) -> frozenset:
 
 
 def walked(root: Path, ref: str, tree: dict) -> set:
-    found = set()
+    links = {name: led_to(name, git(root, "cat-file", "blob", f"{ref}:{name}")) for name in tree if tree[name] == LINK_MODE}
+    found = set(links.values())
     todo = sorted(name for name in tree if manifest(name))
     seen = set()
     while todo:
@@ -83,11 +85,26 @@ def walked(root: Path, ref: str, tree: dict) -> set:
         if name in seen or name not in tree:
             continue
         seen.add(name)
-        text = git(root, "cat-file", "blob", f"{ref}:{name}")
-        targets = {joined(name, text.strip())} if tree[name] == LINK_MODE else pulled(name, text)
+        targets = {links[name]} if name in links else pulled(name, git(root, "cat-file", "blob", f"{ref}:{name}"))
         found |= targets
         todo += sorted(targets)
     return found
+
+
+def led_to(name: str, target: str) -> str:
+    """
+    Args:
+        name: The path of a symbolic link.
+        target: What it holds.
+
+    Returns:
+        The path it leads to, or the root when the names alone do not tell:
+        an absolute target, one that leaves the tree, or a `..` after a
+        folder that may be a link itself.
+    """
+    path = joined(name, target)
+    below = itertools.dropwhile(lambda part: part in {"", ".", ".."}, target.split("/"))
+    return "." if path.split("/")[0] in {"", ".."} or ".." in below else path
 
 
 def copied(name: str, text: str) -> set:

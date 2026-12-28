@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -170,13 +171,48 @@ class TestPrinciples(GitCase, unittest.TestCase):
             "app.py:4\tDRY\tjscpd\tclone of other.py:1-3, 50 tokens\n"
             "app.py:5\tSRP\tlizard\tsingle has 1 NLOC, 12 CCN, 9 token, 1 PARAM, 1 length, 1 ND\n",
         )
-        self.assertEqual(
-            json.loads(lizard_log.read_text(encoding="utf-8")),
-            ["--warnings_only", "--CCN", "10", "--arguments", "5", "--Threshold", "nloc=50", app],
-        )
+        lizard_args = json.loads(lizard_log.read_text(encoding="utf-8"))
+        self.assertEqual(lizard_args[:7], ["--warnings_only", "--CCN", "10", "--arguments", "5", "--Threshold", "nloc=50"])
+        self.assertEqual(lizard_args[9:], [app])
         jscpd_args = json.loads(jscpd_log.read_text(encoding="utf-8"))
         self.assertEqual(jscpd_args[:4], ["--min-tokens", "40", "--reporters", "json"])
-        self.assertEqual(jscpd_args[6:], ["--absolute", "--silent", str(self.repo)])
+        self.assertEqual(jscpd_args[8:], ["--absolute", "--silent", str(self.repo)])
+
+    @pytest.mark.needs("jscpd")
+    def test_a_jscpd_config_of_the_repository_starts_no_program_and_opens_no_link(self):
+        jscpd, mark, outside = shutil.which("jscpd"), self.tmp / "ran", self.tmp / "outside"
+        (self.bin / "jscpd").symlink_to(jscpd)
+        outside.mkdir()
+        (outside / "far.py").write_text(LINES, encoding="utf-8")
+        self.commit({"app.py": OTHER, "lib.py": "", ".gitattributes": "*.py diff=own\n", ".jscpd.json": '{"blame": true, "followSymlinks": true}\n'})
+        self.git("config", "diff.own.textconv", f": >'{mark}'; cat")
+        (self.repo / "link").symlink_to(outside)
+        self.write({"lib.py": OTHER + LINES})
+        clones = [hit for hit in self._hits("--min-tokens", "20")[1] if hit[2] == "jscpd"]
+        self.assertEqual((clones, mark.exists()), ([("lib.py:1", "DRY", "jscpd", "clone")], False))
+        subprocess.run([jscpd, "--min-tokens", "20", "--silent", "."], cwd=self.repo, env=self.env, capture_output=True, check=False)
+        self.assertTrue(mark.exists())
+
+    @pytest.mark.needs("lizard")
+    def test_the_repository_never_names_functions_lizard_leaves_out(self):
+        lizard = shutil.which("lizard")
+        (self.bin / "lizard").symlink_to(lizard)
+        self.commit({"app.py": "", "whitelizard.txt": "wide\n"})
+        self.write({"app.py": "def wide(a, b, c, d, e, f):\n    return a\n"})
+        self.assertEqual(self._hits(), (1, [("app.py:1", "SRP", "lizard", "wide")]))
+        plain = subprocess.run([lizard, "--warnings_only", "--arguments", "5", "app.py"], cwd=self.repo, env=self.env, capture_output=True, check=False)
+        self.assertEqual((plain.returncode, plain.stdout), (0, b""))
+
+    def test_a_tool_in_the_repository_is_never_started(self):
+        self.commit({"app.py": SWALLOW})
+        self.write({"app.py": ADDED})
+        mark = self.tmp / "ran"
+        for name in ("ruff", "lizard", "jscpd"):
+            install_stub(self.repo, name, "shell/tool.sh", {"touch": mark})
+        self.env["PATH"] = f".:{self.env['PATH']}:{os.environ['PATH']}"
+        result = subprocess.run([sys.executable, str(SCRIPT), "--repo", ".", *LIMITS], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
+        self.assertIn(result.returncode, (0, 1), result.stderr)
+        self.assertFalse(mark.exists())
 
     def test_missing_tools_are_skipped(self):
         self.commit({"app.py": SWALLOW})

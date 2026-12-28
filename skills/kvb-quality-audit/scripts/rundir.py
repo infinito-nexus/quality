@@ -11,6 +11,8 @@ from typing import NamedTuple
 
 from scope import PRIVATE, Usage, held, owned, put_at
 
+from quality.environment import validated_path
+
 UPSTREAM = Path(__file__).resolve().parents[1] / "upstream"
 VERDICTS = ("confirmed", "needs_validation", "rejected")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
@@ -172,7 +174,7 @@ def validated(run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, lis
         its own and keeps the profile's waves: the validators accept an
         empty ledger, which would attest an audit that read nothing.
     """
-    node = shutil.which("node")
+    node = shutil.which("node", path=validated_path(os.environ))
     if node is None:
         raise Usage("missing tool: node, which runs the upstream validators")
     with tempfile.TemporaryDirectory() as scratch:

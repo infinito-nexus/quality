@@ -1,4 +1,6 @@
 import json
+import os
+import pty
 import shutil
 import subprocess
 
@@ -165,6 +167,52 @@ def test_a_submodule_named_like_a_build_file_starts_no_program_of_the_repository
     assert json.loads(result.stdout)["verdict"] == "skipped: docs-only"
     target.git("show", f"HEAD:{name}")
     assert mark.exists()
+
+
+def test_the_git_calls_of_the_plan_start_no_program_of_the_repository(target):
+    marks = {name: target.home / name for name in ("fsmonitor", "external", "textconv", "pager")}
+    first = target.git("rev-parse", "HEAD").strip()
+    target.commit({"app.py": "print(2)\n", ".gitattributes": "*.py diff=own\n"})
+    (target.repo / "lib").mkdir()
+    target.git("update-index", "--add", "--cacheinfo", f"160000,{first},lib")
+    target.git("commit", "-q", "-m", "submodule")
+    target.git("config", "core.fsmonitor", f"touch '{marks['fsmonitor']}'; false")
+    target.git("config", "diff.external", f"touch '{marks['external']}'; true")
+    target.git("config", "diff.own.textconv", f"touch '{marks['textconv']}'; cat")
+    for name in ("diff", "cat-file"):
+        target.git("config", f"pager.{name}", f"touch '{marks['pager']}'; cat")
+    plan = json.loads(target.prepare().stdout)
+    calls, held = plan["git"], f"{plan['pinned'][0]}:app.py"
+
+    def called(call: list, *args: str, **env: str) -> str:
+        main, terminal = pty.openpty()
+        with os.fdopen(main, "rb") as shown, os.fdopen(terminal, "wb") as out:
+            subprocess.run([*call, *args], cwd=target.repo, env={**target.env, **env}, stdout=out, stderr=subprocess.PIPE, check=True)
+            return shown.read1().decode()
+
+    assert "+print(2)" in called(calls["diff"], *plan["pinned"], **calls["env"])
+    assert called(calls["blob"], held, **calls["env"]).splitlines() == ["print(1)"]
+    assert [name for name, mark in marks.items() if mark.exists()] == []
+    called(calls["diff"], *plan["pinned"])
+    assert [name for name, mark in marks.items() if mark.exists()] == ["fsmonitor"]
+    called(["git", "cat-file", "blob"], held)
+    target.git("diff", *plan["pinned"])
+    target.git("diff", "--no-ext-diff", *plan["pinned"])
+    assert all(mark.exists() for mark in marks.values())
+
+
+def test_the_git_calls_of_the_plan_never_lead_to_a_git_in_the_repository(target):
+    planted = target.home / "planted"
+    target.commit({"app.py": "print(2)\n"})
+    (target.repo / ".git" / "info" / "exclude").write_text("/git\n/git.stub/\n", encoding="utf-8")
+    install_stub(target.repo, "git", "shell/tool.sh", {"touch": planted})
+    plan = json.loads(target.prepare().stdout)
+    calls, agent = plan["git"], {**target.env, "PATH": f".:{target.env['PATH']}"}
+    for call in ([*calls["diff"], *plan["pinned"]], [*calls["blob"], f"{plan['pinned'][0]}:app.py"]):
+        subprocess.run(call, cwd=target.repo, env={**agent, **calls["env"]}, capture_output=True, check=True)
+    assert not planted.exists()
+    subprocess.run(["git", "version"], cwd=target.repo, env=agent, capture_output=True, check=True)
+    assert planted.exists()
 
 
 def test_an_out_directory_inside_the_tree_starts_no_program_of_the_repository(target):

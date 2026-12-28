@@ -7,7 +7,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from quality.agent.diff import DiffError, own_env, quiet
+from quality.agent.diff import QUIET, DiffError, own_env, quiet, resolved
+from quality.environment import with_overrides
 from quality.repo import OFFLINE
 
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
@@ -55,6 +56,23 @@ def git(root: Path, *args: str) -> str:
     if result.returncode != 0:
         raise Usage(f"git {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout
+
+
+def agent_git(root: Path) -> dict:
+    """
+    Args:
+        root: The repository.
+
+    Returns:
+        The two git calls an audit agent may use in it, by the path of the
+        git that resolved() names, and the variables both run with.
+    """
+    path, program = resolved(root)
+    return {
+        "env": with_overrides({"PATH": path, "GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, QUIET),
+        "diff": [program, "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short"],
+        "blob": [program, "--no-pager", "cat-file", "blob"],
+    }
 
 
 def blob(root: Path, commit: str, path: str) -> bytes:

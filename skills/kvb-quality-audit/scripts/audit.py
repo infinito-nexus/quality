@@ -64,6 +64,7 @@ from rundir import SEVERITIES, VERDICTS, carrying, judged, started
 from scope import (
     UNSCANNED,
     Usage,
+    agent_git,
     changed,
     deleted,
     git,
@@ -179,6 +180,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "carry": args.carry,
         "out": str(folder),
         "skill": str(installed(UPSTREAM) / "SKILL.md"),
+        "git": agent_git(root),
     }
     with refusing(folder, plan):
         plan["files"] = changed(root, first, last)
