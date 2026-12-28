@@ -201,6 +201,20 @@ def test_the_git_calls_of_the_plan_start_no_program_of_the_repository(target):
     assert all(mark.exists() for mark in marks.values())
 
 
+def test_the_git_calls_of_the_plan_never_lead_to_a_git_in_the_repository(target):
+    planted = target.home / "planted"
+    target.commit({"app.py": "print(2)\n"})
+    (target.repo / ".git" / "info" / "exclude").write_text("/git\n/git.stub/\n", encoding="utf-8")
+    install_stub(target.repo, "git", "shell/tool.sh", {"touch": planted})
+    plan = json.loads(target.prepare().stdout)
+    calls, agent = plan["git"], {**target.env, "PATH": f".:{target.env['PATH']}"}
+    for call in ([*calls["diff"], *plan["pinned"]], [*calls["blob"], f"{plan['pinned'][0]}:app.py"]):
+        subprocess.run(call, cwd=target.repo, env={**agent, **calls["env"]}, capture_output=True, check=True)
+    assert not planted.exists()
+    subprocess.run(["git", "version"], cwd=target.repo, env=agent, capture_output=True, check=True)
+    assert planted.exists()
+
+
 def test_an_out_directory_inside_the_tree_starts_no_program_of_the_repository(target):
     mark, planted = target.home / "ran", target.home / "planted"
     target.out = target.repo / "audit"

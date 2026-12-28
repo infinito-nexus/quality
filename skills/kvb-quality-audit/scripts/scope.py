@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from quality.agent.diff import QUIET, DiffError, own_env, quiet
+from quality.agent.diff import QUIET, DiffError, own_env, quiet, resolved
 from quality.environment import with_overrides
 from quality.repo import OFFLINE
 
@@ -25,11 +25,6 @@ WRITTEN = 0o600
 
 
 GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", **OFFLINE}
-AGENT_GIT = {
-    "env": with_overrides({"GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, QUIET),
-    "diff": ["git", "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short"],
-    "blob": ["git", "--no-pager", "cat-file", "blob"],
-}
 SIGNATURE_TRUST = r"^gpg\.([a-z0-9]+\.)?(program|allowedsignersfile|revocationfile|mintrustlevel)$"
 OWN_CONFIG = frozenset({"local", "worktree"})
 
@@ -61,6 +56,23 @@ def git(root: Path, *args: str) -> str:
     if result.returncode != 0:
         raise Usage(f"git {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout
+
+
+def agent_git(root: Path) -> dict:
+    """
+    Args:
+        root: The repository.
+
+    Returns:
+        The two git calls an audit agent may use in it, by the path of the
+        git that resolved() names, and the variables both run with.
+    """
+    path, program = resolved(root)
+    return {
+        "env": with_overrides({"PATH": path, "GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, QUIET),
+        "diff": [program, "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short"],
+        "blob": [program, "--no-pager", "cat-file", "blob"],
+    }
 
 
 def blob(root: Path, commit: str, path: str) -> bytes:

@@ -62,9 +62,9 @@ from carrying import carried, outline, unsettled
 from docscope import docs_only
 from rundir import SEVERITIES, VERDICTS, carrying, judged, started
 from scope import (
-    AGENT_GIT,
     UNSCANNED,
     Usage,
+    agent_git,
     changed,
     deleted,
     git,
@@ -180,7 +180,7 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "carry": args.carry,
         "out": str(folder),
         "skill": str(installed(UPSTREAM) / "SKILL.md"),
-        "git": AGENT_GIT,
+        "git": agent_git(root),
     }
     with refusing(folder, plan):
         plan["files"] = changed(root, first, last)
