@@ -1,4 +1,4 @@
-from quality.bots.automerge.workflows import NO_PIN
+from quality.bots.automerge.jobs.workflows import NO_PIN
 from tests.unit.bots.automerge.support import (
     APPROVED,
     HEAD,

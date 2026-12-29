@@ -1,7 +1,6 @@
 import pytest
 
-from quality.bots.automerge.triggers import TRIGGER_LIMIT
-from quality.bots.automerge.workflows import (
+from quality.bots.automerge.jobs.workflows import (
     ADMIN,
     NO_BASE,
     NO_LABEL,
@@ -9,6 +8,7 @@ from quality.bots.automerge.workflows import (
     NO_PIN,
     OUTSIDE,
 )
+from quality.bots.automerge.triggers import TRIGGER_LIMIT
 from tests.unit.bots.automerge.support import (
     APPROVED,
     BASE,

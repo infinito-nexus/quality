@@ -66,6 +66,18 @@ def start_line(hit) -> int:
     return FILE_LINE if hit.line is None else hit.line
 
 
+def worded(text: str) -> dict:
+    """
+    Args:
+        text: What a reader sees.
+
+    Returns:
+        The SARIF message for it. A brace stands there twice, since a single
+        one starts a placeholder (SARIF 2.1.0, 3.11.5).
+    """
+    return {"text": text.replace("{", "{{").replace("}", "}}")}
+
+
 def message_of(hit) -> str:
     return hit.rule.summary if hit.value is None else f"{hit.rule.summary} (value {hit.value})"
 
@@ -82,7 +94,7 @@ def result_of(hit) -> dict:
     result = {
         "ruleId": hit.rule.id,
         "level": level_of(hit.rule.severity),
-        "message": {"text": message_of(hit)},
+        "message": worded(message_of(hit)),
         "locations": [location(hit.path, start_line(hit))],
     }
     if hit.group:
@@ -105,7 +117,7 @@ def related_location(index: int, side: dict) -> dict:
 
 
 def descriptor(rule_id: str, text: str) -> dict:
-    return {"id": rule_id, "shortDescription": {"text": text}}
+    return {"id": rule_id, "shortDescription": worded(text)}
 
 
 def run_of(tool: str, results: list, rules: list) -> dict:
@@ -159,7 +171,7 @@ def audit_result(item: dict) -> dict:
     return {
         "ruleId": f"audit.{item['verdict']}",
         "level": audit_level(item),
-        "message": {"text": item["title"]},
+        "message": worded(item["title"]),
         "locations": [location(place["file"], place["line"])],
         "partialFingerprints": {"auditFingerprint": item["fingerprint"]},
     }

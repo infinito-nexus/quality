@@ -200,6 +200,16 @@ def test_a_link_in_a_circle_on_path_never_stops_a_check(tmp_path):
     assert environment.outside(os.pathsep.join([str(root / "bin"), str(own)]), [root]) == [str(own)]
 
 
+def test_a_link_out_of_the_repository_on_path_counts_as_inside(tmp_path):
+    root, own = tmp_path / "repo", tmp_path / "own"
+    root.mkdir()
+    own.mkdir()
+    (root / "bin").symlink_to(own)
+    (tmp_path / "back").symlink_to(root)
+    entries = [str(root / "bin"), str(tmp_path / "back"), str(tmp_path / "back" / "bin"), str(own)]
+    assert environment.outside(os.pathsep.join(entries), [root]) == [str(own)]
+
+
 def test_git_inside_target_refused(target, tmp_path):
     target.write("sub/a.py", "import os\n")
     target.commit()

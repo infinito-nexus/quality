@@ -8,6 +8,7 @@ from tests.integration.support import (
 )
 
 EVAL, UNUSED_IMPORT = "security.eval-exec", rule_for("F401")
+PARTIAL, UNREAD = "security.partial-scan", "security.unread-python"
 IGNORE = ".qualityignore.yml"
 EVAL_LINE = "X = eval(input())\n"
 PLANNED = "  planned: true\n"
@@ -68,6 +69,26 @@ def test_a_planned_entry_is_refused_beside_any_file_it_waives(target, scan, name
     result = scan()
     assert result.returncode == 2
     assert "'pkg/new.py'" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("rule", "named", "code"),
+    [
+        (PARTIAL, "#new.py", 2),
+        (UNREAD, "#new.py", 2),
+        (UNREAD, "/#new.py", 2),
+        (UNREAD, "new.py", 0),
+        (EVAL, "#new.py", 0),
+        ("security", "#new.py", 2),
+        ("security", "new.py", 2),
+    ],
+)
+def test_a_planned_entry_waits_as_long_as_it_waives_no_file(target, scan, rule, named, code):
+    for path in ("#new.py", "pkg/new.py", "pkg/__init__.py"):
+        target.write(path, "")
+    target.write(IGNORE, entry(rule, f'["{named}"]') + PLANNED)
+    target.commit()
+    assert scan().returncode == code
 
 
 def test_a_planned_entry_named_from_the_root_waits_beside_a_file_of_the_same_name(target, scan):

@@ -2,28 +2,27 @@ import re
 from dataclasses import replace
 from itertools import dropwhile, filterfalse, takewhile
 
-from quality.bots.automerge.shell.signature.fallback import (
-    ERRORS,
-    harmless,
-    uttered,
+from quality.bots.automerge.shell.signature.filters import filtered
+from quality.bots.automerge.shell.signature.question import (
+    CONFIG,
+    GITHUB,
+    HOST,
+    replied,
 )
-from quality.bots.automerge.shell.signature.files import (
+from quality.bots.automerge.shell.signature.streams.fallback import (
+    OF_ERRORS,
+    harmless,
+    plainly,
+)
+from quality.bots.automerge.shell.signature.streams.files import (
     FILE,
     filed,
-    keep,
-    moved,
-    named_in,
-    place_of,
 )
-from quality.bots.automerge.shell.signature.filters import filtered
-from quality.bots.automerge.shell.signature.question import GITHUB, replied
 from quality.bots.automerge.shell.signature.verdict import (
     FOR_TRUE,
     FRESH,
     OTHER_WORDS,
-    TESTS,
     VERDICT,
-    heeded,
     opened,
     refused,
     unheeded,
@@ -36,16 +35,15 @@ from quality.bots.automerge.shell.syntax.grammar import (
     Pipe,
     Simple,
 )
-from quality.bots.automerge.shell.syntax.names import LOOKING, TEE
+from quality.bots.automerge.shell.syntax.names import TEE
 from quality.bots.automerge.shell.syntax.words import EMPTYING, HERE, READING
-from quality.bots.automerge.shell.texts import UNSURE, changes, printed
+from quality.bots.automerge.shell.texts import changes, printed
 
 STDIN = "\0stdin\0"
 CARRIED = (STDIN, FILE)
-HOST, CONFIG = "GH_HOST", "GH_CONFIG_DIR"
 OR_ELSE = "||"
-NO_FILES = ("1", "2", "/dev/null", "/dev/stderr", "/dev/stdout")
 FOLDERS = frozenset({"cd", "pushd", "popd"})
+FIRST_LINE = re.compile(r"(?:-n ?|--lines[= ]|-)1(?: |$)")
 FOLDER = "\0folder\0"
 SAID = "said"
 SAYING_LIMIT = 1000
@@ -141,7 +139,19 @@ def by_jq(words: list, given: tuple, scope) -> tuple:
     return tuple(filtered(text, program) for program in [*filterfalse(JQ_FLAGS.fullmatch, words[1:])][:1] for text in texts)
 
 
-SPEAKERS = {"gh": by_gh, "echo": by_printer, "printf": by_printer, "cat": by_cat, TEE: by_tee, JQ: by_jq}
+def by_head(words: list, given: tuple, scope) -> tuple:
+    """
+    Returns:
+        What a `head` or a `tail` prints that keeps one line, as by_words()
+        takes its arguments. Whether GitHub verified a commit has one line, a
+        larger part of its answer may have more.
+    """
+    rest = FIRST_LINE.sub("", " ".join(words[1:]), count=1)
+    texts = read_from(rest.split(), given, scope) if FIRST_LINE.match(" ".join(words[1:])) else ()
+    return texts if all(opened(text) is None or not opened(text)[0] for text in texts) else ()
+
+
+SPEAKERS = {"gh": by_gh, "head": by_head, "tail": by_head, "echo": by_printer, "printf": by_printer, "cat": by_cat, TEE: by_tee, JQ: by_jq}
 
 
 def by_words(words: list, given: tuple, scope) -> tuple:
@@ -154,7 +164,7 @@ def by_words(words: list, given: tuple, scope) -> tuple:
     Returns:
         Every text it may print, all of them readable(), else none.
     """
-    words = words if words[:1] and words[0] in scope.functions else unwrapped(words)
+    words = started(words, scope)
     name = words[0] if words else ""
     if name in scope.functions:
         scope.followed[SAID] += 1
@@ -172,6 +182,18 @@ def readable(text: str) -> bool:
         that a script says when GitHub gives no answer.
     """
     return opened(text) is not None or (bool(text) and OTHER_WORDS.fullmatch(text) is not None)
+
+
+def started(words: list, scope) -> list:
+    """
+    Args:
+        words: The words of a command.
+        scope: The scope it runs in.
+
+    Returns:
+        Those of a function of the script as they stand, else unwrapped().
+    """
+    return words if words[:1] and words[0] in scope.functions else unwrapped(words)
 
 
 def unwrapped(words: list) -> list:
@@ -237,7 +259,7 @@ def by_chain(node: Chain, scope) -> tuple:
     if not all(sign == OR_ELSE and harmless(part, scope) for sign, part in node.rest):
         return ()
     texts = unheeded(told(node.first, scope))
-    return (*texts, *filter(None, (uttered(part, scope).strip() for _sign, part in node.rest))) if texts else ()
+    return (*texts, *filter(None, (plainly(part, scope) for _sign, part in node.rest))) if texts else ()
 
 
 def by_pipe(node: Pipe, scope) -> tuple:
@@ -259,7 +281,7 @@ def silent(node) -> bool:
     Returns:
         Whether a command or a block prints into a file.
     """
-    return any(sign.endswith(EMPTYING) and not sign.startswith(ERRORS) for sign, _word in node.files)
+    return any(sign.endswith(EMPTYING) and not sign.startswith(OF_ERRORS) for sign, _word in node.files)
 
 
 def spoken(part, scope) -> tuple:
@@ -326,124 +348,9 @@ def fails(node: Simple, ways: list, scope) -> bool:
         Whether it fails because GitHub did not verify the commit the scope
         takes for not verified.
     """
+    ways = [started(words, scope) for words in ways]
     if not scope.unsigned or not any(words[:1] in ([JQ], [GREP]) for words in ways):
         return False
     given = heard(node, scope)
     found = [noted(examined(words, given, scope), scope) for words in ways]
     return all(texts and all(refused(text, scope.unsigned) for text in texts) for texts in found)
-
-
-def kept(node, ways: list, scope) -> list:
-    """
-    Args:
-        node: A command or a block with redirections.
-        ways: The scope's called() of its words, none for a block.
-        scope: The scope it runs in.
-
-    Returns:
-        (file, every text it may write there, none when nobody can tell) per
-        file it writes, while the job is followed for a commit.
-    """
-    if not scope.unsigned:
-        return []
-    written = [(sign, scope.text(word)) for sign, word in node.files if sign.endswith(EMPTYING)]
-    texts = written and says(replace(node, files=tuple(filter(read_in, node.files))), scope)
-    found = [pair for sign, paths in written for pair in redirected(sign, paths, texts)]
-    return found + [pair for words in ways for pair in touched(words, node, len(ways) == 1, scope)]
-
-
-def read_in(redirection: tuple) -> bool:
-    return redirection[0] in (READING, HERE)
-
-
-def redirected(sign: str, paths: tuple, texts: tuple) -> list:
-    """
-    Args:
-        sign: A redirection of a command into a file.
-        paths: Every file it may name.
-        texts: Every text the command may print, none when nobody can tell.
-
-    Returns:
-        As kept(), for this redirection.
-    """
-    names = [path for path in paths if path not in NO_FILES]
-    if sign != EMPTYING or len(names) != 1:
-        return [(name, ()) for name in names]
-    return [(names[0], texts)]
-
-
-def touched(words: list, node: Simple, sure: bool, scope) -> list:
-    """
-    Args:
-        words: The words of a command.
-        node: The command.
-        sure: True when this is the only way to read its words.
-        scope: The scope it runs in.
-
-    Returns:
-        As kept(), for the files it is given by name.
-    """
-    name, *rest = words if words else [""]
-    if name == TEE:
-        return copied(rest, heard(node, scope) if sure else ())
-    if name in LOOKING | TESTS:
-        return []
-    return [(FOLDER, ()) for _name in FOLDERS.intersection([name])] + [(path, ()) for path in named_in(scope, rest)]
-
-
-def copied(rest: list, texts: tuple) -> list:
-    """
-    Args:
-        rest: The words behind `tee`.
-        texts: Every text it may read, none when nobody can tell.
-
-    Returns:
-        As kept(). It adds to the files with any other option than those of
-        TEE_REPLACES.
-    """
-    flags = [word for word in rest if word[:1] == "-"]
-    known = texts if all(map(TEE_REPLACES.fullmatch, flags)) else ()
-    return [(word, known) for word in rest if word not in flags]
-
-
-def note(wrote: list, scope, ends: bool) -> dict:
-    """
-    Args:
-        wrote: What kept() found.
-        scope: Gets what is in the files from now on.
-        ends: True when a failure of the command ends the script.
-
-    Returns:
-        What the scope holds instead behind a good end of the command.
-    """
-    for path, texts in wrote:
-        if path == FOLDER:
-            moved(scope)
-        else:
-            known = heeded(texts) if ends else unheeded(texts)
-            keep(scope, path, known if texts else (UNSURE,))
-    return {place_of(path): heeded(texts) for path, texts in wrote if texts}
-
-
-def staged(stages: tuple, scope) -> tuple:
-    """
-    Args:
-        stages: The stages of a pipe.
-        scope: What the variables and files hold in front of it.
-
-    Returns:
-        (the scope each stage runs in, what kept() finds of all of them). A
-        file that one stage writes is no source for the ones behind it, which
-        run at the same time.
-    """
-    if not scope.unsigned:
-        return [scope.copy() for _stage in stages], []
-    scopes, wrote, found, inner = [], [], [], scope.copy()
-    for stage in stages:
-        note([(path, ()) for path, _texts in found], inner, False)
-        scopes.append(inner)
-        ways = inner.called(stage.words) if isinstance(stage, Simple) else []
-        found = kept(stage, ways, inner) if isinstance(stage, (Simple, Group)) else []
-        wrote += found
-        inner = fed(inner, told(stage, inner)).copy()
-    return scopes, wrote

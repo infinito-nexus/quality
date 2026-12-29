@@ -61,15 +61,28 @@ class Tokens:
             The indexes of its tokens, none where it holds a block, a
             declaration or a read of its own.
         """
+        stop = self.ended(start)
+        return range(0) if self.breaks_off(stop) else range(start, stop)
+
+    def ended(self, start: int) -> int:
+        """
+        Args:
+            start: Index of the first token of an expression.
+
+        Returns:
+            The index behind its last token, or that of the block, the
+            declaration or the read it holds.
+        """
         depth = 0
         for index in range(start, len(self)):
             sign = self.sign(index)
-            if sign == "{" or self.word(index) in READS | DECLARES:
-                return range(0)
-            if depth == 0 and (sign in ENDS or (index > start and self.starts_anew(index))):
-                return range(start, index)
+            if self.breaks_off(index) or (depth == 0 and (sign in ENDS or (index > start and self.starts_anew(index)))):
+                return index
             depth += (sign in OPENS) - (sign in CLOSES)
-        return range(start, len(self))
+        return len(self)
+
+    def breaks_off(self, index: int) -> bool:
+        return self.sign(index) == "{" or self.word(index) in READS | DECLARES
 
     def starts_anew(self, index: int) -> bool:
         """

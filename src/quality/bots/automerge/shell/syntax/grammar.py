@@ -92,12 +92,14 @@ class Loop:
         body: The commands it repeats.
         name: The variable of a `for`, or its `(( ))`, else empty.
         values: The words that variable goes through.
+        asks: True for `select`, which has no round without an answer.
     """
 
     test: tuple
     body: tuple
     name: str
     values: tuple
+    asks: bool = False
 
 
 @dataclass(frozen=True)
@@ -303,6 +305,7 @@ class Parser:
         return Loop((Pipe((Group(test, False, ()),), True),) if until else test, self.block(), "", ())
 
     def each(self) -> Loop:
+        asks = self.key() == "select"
         self.pos += 1
         head = self.word()
         counting = head[0].text if head[0].text.startswith(OPENED) else ""
@@ -313,7 +316,7 @@ class Parser:
             self.pos += 1
             values = self.words()
             self.skip(SEPARATORS)
-        return Loop((), self.block(), name, values)
+        return Loop((), self.block(), name, values, asks)
 
     def block(self) -> tuple:
         self.expect("do")

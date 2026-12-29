@@ -1,0 +1,18 @@
+ux.raw-value:
+  wants: Sizes and colours come from the common set of the design.
+  ends: Use the value of the set.
+ux.icon-only-control:
+  wants: A button with only a picture has a name a screen reader can say.
+  ends: Add a label that says what the button does.
+ux.symbol-word:
+  wants: A button uses the known symbol where there is one.
+  ends: Use the symbol and show the word when the pointer rests on it.
+ux.button-states:
+  wants: A button shows when the pointer or the keyboard is on it.
+  ends: Add both looks to the style.
+ux.control-height:
+  wants: Buttons and fields beside each other have the same height.
+  ends: Use the common height.
+ux.cli-message:
+  wants: An error message says what to do next.
+  ends: Name the real cause and the next step.

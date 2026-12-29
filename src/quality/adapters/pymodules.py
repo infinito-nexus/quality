@@ -1,4 +1,6 @@
 import ast
+import contextlib
+import gc
 import posixpath
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -107,6 +109,23 @@ def parsed_alone(text: bytes) -> ast.Module | None:
     """
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(parsed, text).result()
+
+
+@contextlib.contextmanager
+def uncollected():
+    """
+    Returns:
+        A block in which Python's cycle collector stands still, for a rule
+        that keeps the trees of an Index: each full pass of the collector
+        walks all of them, though they hold no cycle and need none.
+    """
+    running = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if running:
+            gc.enable()
 
 
 class Index:

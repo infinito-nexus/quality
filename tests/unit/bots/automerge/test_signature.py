@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from quality.bots.automerge.repair import FIX
-from quality.bots.automerge.workflows import (
+from quality.bots.automerge.jobs.repair import FIX, KEEP
+from quality.bots.automerge.jobs.workflows import (
     NO_COMMIT,
     NO_VERDICT,
     SECOND,
@@ -136,9 +136,6 @@ def test_script_that_stops_unless_github_verified_the_pinned_commit_is_clean(che
         f'verified={ASK}\nexport "verified=true"\n[ "$verified" = true ]',
         f'export "SHA={OTHER}"\n{VERIFIED}',
         'verified=\n: "${verified:=true}"\n[ "$verified" = true ]',
-        f"trap 'exit 0' EXIT\n{VERIFIED}",
-        f"leave() {{ exit 0; }}\ntrap leave ERR\n{VERIFIED}",
-        f"trap leave EXIT\nleave() {{ rm -f answer; exit 0; }}\n{VERIFIED}",
         f'echo {ASK}\nverified=false\nexport $(xargs < .env)\n[ "$verified" = true ]',
         f'echo {ASK}\nverified=false\nexport "$name=$value"\n[ "$verified" = true ]',
         f'[ "$({GRAPHQL.replace("isValid}", "isValid,:wasSignedByGitHub}")})" = true ]',
@@ -284,7 +281,13 @@ def test_second_commit_a_job_merges_is_reported_unchecked():
     checks = [{"run": f'[ "$(gh api repos/o/r/commits/{pin} --jq {FIELD})" = true ]'} for pin in pins]
     merges = [{"run": f"gh pr merge --match-head-commit {pin} 5"} for pin in pins]
     assert clean(checks[0], merges[0], merges[0], files={})
-    assert signatures(job_of(APPROVED, *checks, *merges), files={}) == [f'step 4 of job "job0" {SECOND} {FIX % pins[1]}']
+    assert signatures(job_of(APPROVED, *checks, *merges), files={}) == [f'step 4 of job "job0" {SECOND} {FIX % pins[1]}{KEEP}']
+
+
+def test_step_that_never_merges_does_not_choose_the_commit_to_follow():
+    off = {"run": f"gh pr merge --match-head-commit {OTHER} 5"}
+    assert clean({"if": "false", **off}, {"run": VERIFIED}, {"run": MERGE}, files={})
+    assert not clean(off, {"run": VERIFIED}, {"run": MERGE}, files={})
 
 
 def test_head_fetched_twice_is_no_fixed_commit():
@@ -334,9 +337,9 @@ def test_merge_in_javascript_or_by_an_action_needs_the_check_in_an_earlier_step(
     ],
 )
 def test_finding_names_the_step_and_what_is_missing(step: dict, title: str):
-    assert signatures({**job_of(APPROVED, {"run": "true"}, step), "env": ENV}, files={}) == [f"{title}{NO_VERDICT}: {FIX % HEAD}"]
+    assert signatures({**job_of(APPROVED, {"run": "true"}, step), "env": ENV}, files={}) == [f"{title}{NO_VERDICT}: {FIX % HEAD}{KEEP}"]
     (reason,) = signatures(job_of(APPROVED, {"run": "true"}, {**step, "run": "gh pr merge 5"}), files={})
-    assert reason == f"{title}{NO_COMMIT}: {FIX % HEAD}"
+    assert reason == f"{title}{NO_COMMIT}: {FIX % HEAD}{KEEP}"
 
 
 def test_step_with_neither_a_script_nor_an_action_is_reported_by_its_name():

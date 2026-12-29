@@ -390,6 +390,30 @@ def test_a_store_replaced_while_git_fills_it_ends_the_audit(scope, objects, tmp_
         kept.mkdir()
 
 
+def test_a_store_swapped_and_put_back_while_git_fills_it_gets_every_object(scope, objects, tmp_path):
+    repo, kept, aside = tmp_path / "repo", objects.store(tmp_path, "a" * 40), tmp_path / "aside"
+    scope.git(tmp_path, "init", "-q", "-b", "main", str(repo))
+    (repo / "a.txt").write_text("one\n", encoding="utf-8")
+    committed(scope, repo, "base")
+    with objects.anchored(kept) as directory, open(os.devnull, "rb") as nothing:
+        kept.rename(aside)
+        kept.mkdir()
+        with objects.streamed(repo, (*objects.PACKED, "--all"), scope.audit_env(), nothing) as packed:
+            indexed = objects.indexing(repo, directory, packed)
+        assert (indexed.returncode, list(kept.iterdir())) == (0, []), indexed.stderr
+        kept.rmdir()
+        aside.rename(kept)
+    assert [path.suffix for path in kept.rglob("*.pack")] == [".pack"]
+
+
+def test_a_name_that_is_no_utf8_ends_the_audit_as_a_usage_error(scope, tmp_path):
+    scope.git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / os.fsdecode(b"caf\xe9.txt")).write_text("one\n", encoding="utf-8")
+    committed(scope, tmp_path, "base")
+    with pytest.raises(scope.Usage, match="no UTF-8"):
+        scope.git(tmp_path, "ls-tree", "-z", "--name-only", "HEAD")
+
+
 def test_nested_includes_and_linked_manifests_are_followed(scope, docs, tmp_path):
     repo = tmp_path / "repo"
     (repo / "ci").mkdir(parents=True)

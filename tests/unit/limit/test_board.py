@@ -103,7 +103,8 @@ def test_the_rules_on_bots_are_open_as_one_family(monkeypatch):
     monkeypatch.setattr(offline, "unjudged_ids", lambda _data, _repo: set())
     monkeypatch.setattr(offline, "hosted", lambda _repo: seen.append(BOARD.read()[0]))
     monkeypatch.setattr(offline, "off_github", lambda _data: [])
-    monkeypatch.setattr(offline, "guide_hits", lambda *_arguments: [])
+    monkeypatch.setattr(offline, "agent_hits", lambda *_arguments: [])
+    monkeypatch.setattr(offline, "skill_hits", lambda *_arguments: [])
     runtime = SimpleNamespace(resources={"rules_dir": None})
     session = SimpleNamespace(collector=SimpleNamespace(runtime=runtime), data=None, repo=None)
     assert offline.bot_hits(session, SimpleNamespace(unjudged=set()), False, ()) == []

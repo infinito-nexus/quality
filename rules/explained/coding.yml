@@ -1,0 +1,145 @@
+coding.unused-import:
+  wants: A file takes in only the parts it uses.
+  ends: Delete the line that takes in the unused part.
+coding.undefined-name:
+  wants: Everything a program names also exists. Otherwise it stops when it gets there.
+  ends: Correct the name or add what is missing.
+coding.import-order:
+  wants: The list of used parts at the top of a file is sorted.
+  ends: Let the sorting tool of the project run.
+coding.implicit-namespace:
+  wants: A folder of Python files says that it is a package.
+  ends: Add an empty __init__.py to the folder.
+coding.syntax-error:
+  wants: A file can be read by its own language. Otherwise it does not run at all.
+  ends: Repair the place the finding names.
+coding.parse-incomplete:
+  wants: A changed file can be read in full, so that no rule misses a part of it.
+  ends: Repair the place, or note the gap of the reader for this one path with a reason.
+coding.shell-lint:
+  wants: Shell scripts avoid the known traps that shellcheck lists.
+  ends: Follow the advice for the number behind the finding.
+coding.workflow-lint:
+  wants: The files of the automatic runs on GitHub are valid.
+  ends: Follow the message of actionlint behind the finding.
+  private: true
+coding.structural:
+  wants: The code avoids patterns that are known to go wrong in its language.
+  ends: Follow the message behind the finding.
+coding.conflict-marker:
+  wants: Two versions of a file are joined completely before they are saved.
+  ends: Decide between the two versions and delete the marks.
+coding.dockerfile:
+  wants: The building plan of a container follows the known good practice.
+  ends: Follow the advice for the number behind the finding.
+coding.empty-except:
+  wants: An error is handled or shown, never swallowed.
+  ends: Handle the error, or let the program stop with it.
+coding.css-split-var-fallback:
+  wants: A replacement value in a style file is complete. Otherwise browsers ignore the line.
+  ends: Move the last value inside the bracket.
+coding.css-vendor-pseudo-list:
+  wants: A style for one browser does not switch off the same style in the others.
+  ends: Give the browser's own part a rule of its own.
+coding.jinja-leaked-expression:
+  wants: A template shows filled-in values, never pieces of its own code.
+  ends: Put the piece back into its tag.
+coding.env-empty-fallback:
+  wants: A missing setting is noticed instead of becoming an empty text.
+  ends: Demand the setting, or handle the empty text.
+coding.playwright-ignored-timeout:
+  wants: A test that means to wait really waits.
+  ends: Use the call that waits, or drop the time that is ignored.
+coding.sh-pipefail:
+  wants: A script is run by the shell it was written for.
+  ends: Run it with bash.
+coding.dnf-no-assume-yes:
+  wants: An automatic setup never waits for an answer nobody gives.
+  ends: Add -y to the command.
+coding.shell-not-executable:
+  wants: A script that is called by its name may also be started.
+  ends: Mark the file as executable and save that.
+coding.shell-or-true:
+  wants: A failed command is noticed.
+  ends: Handle the failure, or let it stop the script.
+coding.workflow-runner-latest:
+  wants: Automatic runs use a fixed version of their machine, so that they do not change overnight.
+  ends: Name the version of the machine.
+coding.workflow-timeout:
+  wants: An automatic run ends by its own limit before GitHub cuts it off.
+  ends: Set a limit of at most 355 minutes.
+coding.dockerfile-syntax-directive:
+  wants: Building a container loads no further building tool from the internet.
+  ends: Delete the line that names it.
+coding.dockerfile-arg-scope:
+  wants: A building plan declares each value before it uses it. Otherwise the build fails.
+  ends: Declare the value above the first FROM.
+coding.compose-build-host-network:
+  wants: The setup of the containers asks for nothing that newer Docker versions refuse.
+  ends: Drop the setting, or build with docker build.
+coding.compose-bind-missing:
+  wants: A container gets only files that exist. Otherwise it starts with an empty folder in their place.
+  ends: Correct the path, or name the file as one that is made later.
+coding.compose-override-undefined:
+  wants: An addition to a service belongs to a service that exists.
+  ends: Define the service, or drop the addition.
+coding.compose-bare-dollar:
+  wants: A dollar sign that means itself is written twice.
+  ends: Write $$ in its place.
+coding.distro-codename-tag:
+  wants: A system version is named so exactly that it stays the same.
+  ends: Name the full version.
+coding.apt-no-retries:
+  wants: Building a container survives a short failure of a download server.
+  ends: Let the command try again up to three times.
+coding.download-no-retry:
+  wants: A download survives a short failure of the network.
+  ends: Let the command try again a few times.
+coding.make-missing-target:
+  wants: A command calls only steps that exist.
+  ends: Correct the name of the step.
+coding.make-phony:
+  wants: A step that makes no file says so, so that a file of the same name cannot stop it.
+  ends: Add the step to .PHONY, or remove a name that has no step.
+coding.workflow-cancel-always:
+  wants: An automatic run that a person cancels really ends.
+  ends: Use !cancelled() in place of always().
+coding.env-file-syntax:
+  wants: A settings file is read the same way by every program.
+  ends: Write KEY=value without blanks and put the comment above it.
+coding.workflow-missing-file:
+  wants: An automatic run calls only files that exist.
+  ends: Correct the path or add the file.
+coding.workflow-caller-rights:
+  wants: An automatic run gives its parts the rights they ask for. Otherwise GitHub starts none of them.
+  ends: Give the missing right, or let the part ask for less.
+coding.workflow-input-undocumented:
+  wants: Every secret and setting of an automatic run is described, so that a missing one is noticed.
+  ends: Name it on the page that describes the run.
+coding.env-value-whitespace:
+  wants: A setting holds no blank by accident.
+  ends: Delete the blanks around the = and at the end of the line.
+coding.env-unquoted-words:
+  wants: A setting with several words is read as one.
+  ends: Join the words with a comma.
+coding.import-both-forms:
+  wants: A file takes in another part in one way only.
+  ends: Choose one of the two forms.
+coding.python-shebang:
+  wants: A script names the Python it runs with in the one common way.
+  ends: Write the first line the finding names.
+coding.all-imported-name:
+  wants: A package lists only what it defines itself.
+  ends: Delete the entry from the list.
+coding.mixed-tuple-return:
+  wants: A function always answers in the same form. Otherwise its caller fails now and then.
+  ends: Return the same number of values on every path.
+coding.unused-local:
+  wants: A program keeps no value that nobody uses.
+  ends: Delete the value, or use it.
+coding.unused-global:
+  wants: A file keeps no value that nobody uses.
+  ends: Delete the value, or list it as one for others.
+coding.timeout-foreground:
+  wants: A command with a time limit can still be stopped by hand.
+  ends: Add --foreground.

@@ -185,3 +185,53 @@ def test_variable_a_value_with_a_line_break_may_set_is_not_known():
     set_no = {"run": 'echo "OK=no" >> "$GITHUB_ENV"'}
     assert not clean(warn, set_no, write, word, files={})
     assert clean(warn, write, set_no, word, files={})
+
+
+@pytest.mark.parametrize(
+    ("script", "holds"),
+    [
+        (f"{VERIFIED} || {{no}}", True),
+        (f"{{yes}}\n{VERIFIED} || {{no}}", True),
+        (f"{{{{ {VERIFIED} || {{no}}; }}}} &", False),
+        (f"{{{{ sleep 1; {{yes}}; }}}} &\n{VERIFIED} || {{no}}", False),
+        (f"trap '{{yes}}' EXIT\n{VERIFIED} || {{no}}", False),
+        (f"{{{{ sleep 1; {{unknown}}; }}}} &\n{VERIFIED} || {{no}}", False),
+        (f"trap '{{unknown}}' EXIT\n{VERIFIED} || {{no}}", False),
+        (f"trap '{{empty}}' EXIT\n{VERIFIED} || {{no}}", False),
+        (f"echo ok=yes > >(sleep 1; {{unknown}})\n{VERIFIED} || {{no}}", False),
+        (f"{{{{ sleep 1; {{yes}}; }}}} | {{{{ {VERIFIED} || {{no}}; }}}}", False),
+        (f"{{{{ {{yes}}; }}}} | cat\n{VERIFIED} || {{no}}", True),
+    ],
+)
+def test_what_a_script_writes_while_or_after_it_runs_may_come_last_or_never(script: str, holds: bool):
+    for file, condition in (("OUTPUT", "steps.s.outputs.ok != 'no'"), ("ENV", "env.ok != 'no'")):
+        words = {word: f'echo "ok={word}" >> "$GITHUB_{file}"' for word in ("yes", "no")}
+        code = script.format(**words, unknown=f'cat answer >> "$GITHUB_{file}"', empty=f': > "$GITHUB_{file}"')
+        assert clean({"id": "s", "run": code}, {"if": condition, "run": MERGE}, files={}) is holds
+
+
+@pytest.mark.parametrize(
+    ("script", "holds"),
+    [
+        ("{yes}\nls none\n{asked}", True),
+        ("trap 'exit 0' EXIT\n{yes}\nls none\n{asked}", False),
+        ("trap 'exit 0' ERR\n{yes}\nls none\n{asked}", False),
+        ("leave() {{ exit 0; }}\ntrap leave EXIT\n{yes}\nls none\n{asked}", False),
+        ("(trap 'exit 0' EXIT\n{yes}\nls none\n{asked})", False),
+        ("ci/write.sh", False),
+        ("trap 'exit 0' EXIT\ncat answer >> \"$GITHUB_{file}\"\nls none\n{asked}", False),
+    ],
+)
+def test_what_a_later_line_replaces_stays_where_a_trap_ends_the_script_well_between_them(script: str, holds: bool):
+    for file, given in (("OUTPUT", "${{ steps.s.outputs.ok }}"), ("ENV", "${{ env.ok }}")):
+        lines = {"yes": f'echo "ok=true" >> "$GITHUB_{file}"', "asked": f'echo "ok={ASK}" >> "$GITHUB_{file}"', "file": file}
+        files = {"ci/write.sh": "#!/bin/bash\ntrap 'exit 0' EXIT\n{yes}\nls none\n{asked}\n".format(**lines)}
+        merge = {"env": {"OK": given}, "run": f'[ "$OK" = true ] || exit 1\n{MERGE}'}
+        assert clean({"id": "s", "run": script.format(**lines)}, merge, files=files) is holds
+
+
+def test_output_counts_under_a_trap_that_ends_well_when_a_later_line_replaces_nothing_that_lets_the_merge_run():
+    merge = {"env": {"OK": "${{ steps.s.outputs.ok }}"}, "run": f'[ "$OK" = true ] || exit 1\n{MERGE}'}
+    for first in ("", 'echo "ok=no" >> "$GITHUB_OUTPUT"\n'):
+        script = f"trap 'exit 0' EXIT\n{first}ls none\necho \"ok={ASK}\" >> \"$GITHUB_OUTPUT\""
+        assert clean({"id": "s", "run": script}, merge, files={})

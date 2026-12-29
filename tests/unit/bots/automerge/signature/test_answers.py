@@ -108,6 +108,12 @@ def test_answer_kept_as_json_and_read_by_jq_later_is_followed(check: str):
         f"if [ -f x ]; then {FILED}; fi\njq -e {FIELD} answer.json",
         f"({FILED}) &\njq -e {FIELD} answer.json",
         f"{CALL} | tee answer.json | jq -e {FIELD} answer.json",
+        f"echo '{FORGED}' > answer.json | {CALL} > answer.json\njq -r {FIELD} answer.json | grep -qx true",
+        f"echo '{FORGED}' > ./answer.json | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
+        f"{{ echo go; echo '{FORGED}' > answer.json; }} | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
+        f"for each in 1; do echo '{FORGED}' > answer.json; done | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
+        f"write() {{ echo '{FORGED}' > answer.json; }}\nwrite | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
+        f"echo $(echo '{FORGED}' > answer.json) | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
         f'ask() {{ {CALL}; }}\necho() {{ command echo true; }}\n{KEPT}\necho "$answer" | grep -qx true',
         f"{KEPT}\n{{ jq -e {FIELD}; }} < other.json",
         f"{CALL} | {{ jq -e {FIELD}; }} < other.json",
@@ -165,8 +171,15 @@ def test_jq_that_has_to_fail_reads_an_answer_that_is_there_for_sure(ask: str, ho
         "{call} > \"$name\"\nread -r name\njq -e {field} \"$name\"",
         "{call} > answer.json\ncp other/answer.json .\njq -e {field} answer.json",
         "{call} > answer.json\ngit checkout main .\njq -e {field} answer.json",
+        "{call} > answer.json\npython3 ci/change.py\njq -e {field} answer.json",
+        "{call} > answer.json\nnode ci/change.js\njq -e {field} answer.json",
+        "{call} > answer.json\necho '{{}}' | tee {{answer.json,copy}}\njq -e {field} answer.json",
+        "{call} > answer.json\necho '{{}}' | tee answer.js{{on,}}\njq -e {field} answer.json",
+        "set +e\ntrap 'cp other answer.json; echo a > answer.json' ERR\n{call} > answer.json\nfalse\njq -e {field} answer.json || exit 1",
+        "{call} --jq {field} > answer\necho 'true ' 1<> answer\n[ \"$(head -n 1 answer)\" = 'true ' ] || exit 1",
+        "{call} --jq {field} > answer\necho true 1<> answer\n[ \"$(cat answer)\" = true ] || exit 1",
     ],
 )
 def test_file_that_may_be_another_one_holds_no_answer(between: str):
     script = between.replace("{call}", CALL).replace("{field}", FIELD)
-    assert not clean({"run": f"{script}\n{MERGE}"}, files={})
+    assert not clean({"run": f"{script}\n{MERGE}"}, files={"ci/change.py": "print(1)\n", "ci/change.js": "console.log(1)\n"})

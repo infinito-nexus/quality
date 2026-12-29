@@ -38,6 +38,10 @@ class Usage(Exception):
     pass
 
 
+class Unreadable(Usage):
+    pass
+
+
 def audit_env() -> dict:
     """
     Returns:
@@ -66,7 +70,15 @@ def ran(root: Path, *args: str, **options) -> subprocess.CompletedProcess:
 
 
 def git(root: Path, *args: str) -> str:
-    result = ran(root, *args, text=True)
+    """
+    Raises:
+        Usage: git exits non-zero.
+        Unreadable: What it prints, such as the name of a file, is no UTF-8.
+    """
+    try:
+        result = ran(root, *args, text=True)
+    except UnicodeDecodeError:
+        raise Unreadable(f"git {args[0]} names or holds something that is no UTF-8") from None
     if result.returncode != 0:
         raise Usage(f"git {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout

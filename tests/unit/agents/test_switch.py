@@ -4,6 +4,7 @@ import pytest
 
 from quality.bots import online
 from quality.bots.agents.guide import common_part, placed
+from quality.bots.agents.rights import SETTINGS
 from quality.bots.agents.switch import PATH
 from quality.cli import main
 from quality.ruledata import load
@@ -66,9 +67,11 @@ def test_a_change_that_deletes_the_file_is_judged_by_every_agent_rule(judged):
     def deleted(target) -> None:
         target.write(PATH, "")
         target.write("AGENTS.md", placed(None, common_part(RULES)).decode("utf-8"))
+        target.write(SETTINGS, '{"permissions": {"deny": ["*"]}}')
         target.commit()
         (target.path / PATH).unlink()
         target.write("AGENTS.md", "# Rules\n")
+        target.write(SETTINGS, '{"permissions": {"ask": ["Bash"]}}')
 
     assert judged(deleted, "--staged", ON_GITHUB) == sorted(AGENT_RULES)
 

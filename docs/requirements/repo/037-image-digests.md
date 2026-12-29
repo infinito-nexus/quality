@@ -59,7 +59,7 @@ flowchart TD
 - [x] Each `FROM` of `service/*/Dockerfile` that names an image of a registry names its tag and a digest, and a Dockerfile names each such image once.
 - [x] `docker buildx imagetools inspect <name>:<tag>` shows an index or a manifest list for each of the three images, with the digest that stands in the file.
 - [x] The docker image stands in `service/dev/Dockerfile` alone, and `quality check --all` needs no waiver of `version.duplicate-literal`.
-- [ ] `make up` starts the stack with `state` on the launcher image.
+- [ ] `make up` starts the stack with `state` on the launcher image. Open: `test_make_up_builds_each_image_the_dev_stack_never_pulls_before_it_starts` holds that make builds that image before the stack starts and that `state` never pulls it; nobody has run `make up` with docker since the change.
 - [x] A `docker build` of each Dockerfile with one changed character in the digest stops.
 
 ### Packages

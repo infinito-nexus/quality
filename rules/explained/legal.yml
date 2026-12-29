@@ -1,0 +1,24 @@
+legal.license-declared:
+  wants: The project says once and clearly under which licence it may be used.
+  ends: The owner chooses the licence, then every place names the same one.
+legal.vendored-license:
+  wants: Code taken from others keeps its licence beside it.
+  ends: Let a person who knows licences say whether the code may stay, then add its licence text; else remove it.
+legal.dependency-license:
+  wants: Every used library has a licence that fits the one of the project.
+  ends: Replace the library, or let a person who knows licences decide.
+legal.external-request:
+  wants: Visitors of a page are not sent to other companies without notice.
+  ends: Serve the file from the own server, or let a person who knows data protection decide.
+legal.credit-link-mismatch:
+  wants: Everybody who is thanked is linked to the right address.
+  ends: Correct the link.
+legal.reuse:
+  wants: Each file says who wrote it and under which licence, since this project promised that.
+  ends: Add the two lines, or a .license file beside it.
+legal.foreign-origin:
+  wants: No text under a licence that does not fit gets into the project.
+  ends: Remove the foreign part, or let a person who knows licences decide.
+legal.foreign-copyright:
+  wants: Whoever wrote a part that was taken over is named.
+  ends: Keep the notice and name the author in NOTICE.

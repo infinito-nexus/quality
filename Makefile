@@ -20,10 +20,10 @@ FLAKE_RESULT := build/flake/result
 RENDERED := build/rendered
 RENDERED_SHELL := nix --extra-experimental-features "nix-command flakes" develop .\#rendered --command
 
-.PHONY: install test-unit test-integration test-bench test-service test-egress test-distribution test-e2e test-live test-rendered rendered rendered-base flake up down verify-test verify-compose verify-playwright
+.PHONY: install test-unit test-integration test-bench test-service test-egress test-distribution test-e2e test-e2e-signature test-live test-rendered rendered rendered-base explanations flake up down verify-test verify-compose verify-playwright
 
 # Param: TEST_NEEDS - skip or fail: what a test ends as when its need, such as nix, does not work here
-test-bench test-distribution test-e2e test-egress test-live test-rendered: TEST_NEEDS := fail
+test-bench test-distribution test-e2e test-e2e-signature test-egress test-live test-rendered: TEST_NEEDS := fail
 
 install:
 	bash scripts/install.sh skills
@@ -41,6 +41,9 @@ $(WEB_SECRET):
 
 down:
 	$(INSPECT_COMPOSE) --profile image down -v
+
+explanations:
+	PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 python3 -m quality.export.explained .
 
 flake:
 	nix --extra-experimental-features "nix-command flakes" build path:.#default path:.#image --out-link $(FLAKE_RESULT)
@@ -83,6 +86,16 @@ test-e2e:
 	$(MAKE) --no-print-directory flake
 	QUALITY_E2E_BINARY=$(abspath $(FLAKE_RESULT))/bin/quality QUALITY_E2E_IMAGE=$(abspath $(FLAKE_RESULT))-1 \
 		PYTHONDONTWRITEBYTECODE=1 python3 -m pytest --missing-need $(TEST_NEEDS) tests/e2e/test_host_vs_image.py
+
+# Runs the rule about signed merges on two public repositories, without docker.
+# Param: QUALITY_E2E_CORE (required) - path or URL of the core repository the test clones
+# Param: QUALITY_E2E_QUALITY (required) - path or URL of the quality repository the test clones
+test-e2e-signature:
+	@test -n "$(QUALITY_E2E_CORE)" || { echo "QUALITY_E2E_CORE is required: the path or URL of the core repository" >&2; exit 2; }
+	@test -n "$(QUALITY_E2E_QUALITY)" || { echo "QUALITY_E2E_QUALITY is required: the path or URL of the quality repository" >&2; exit 2; }
+	$(MAKE) --no-print-directory flake
+	QUALITY_E2E_BINARY=$(abspath $(FLAKE_RESULT))/bin/quality QUALITY_E2E_CORE='$(QUALITY_E2E_CORE)' QUALITY_E2E_QUALITY='$(QUALITY_E2E_QUALITY)' \
+		PYTHONDONTWRITEBYTECODE=1 python3 -m pytest --missing-need $(TEST_NEEDS) tests/e2e/test_merge_signature.py -rs
 
 # Fails without the running stack of `make up`: the tests join its images and fetch network
 # Param: INFINITO_CORE_DIR (required) - core checkout whose container wrapper test_stage_flags runs the step flags through

@@ -14,11 +14,15 @@ from scope import OBJECTS, STORE, UNSCANNED, Usage, blob, moved, pointers
 from quality import printable
 from quality.agent import ledger as shared
 from quality.agent.diff import DiffError, isolated_git
+from quality.agent.repository import shared_folder
+from quality.environment import enclosing_roots, outside, validated_path
 
 SECURITY = Path(__file__).resolve().parents[2] / "kvb-quality-security" / "scripts" / "security.py"
 SEED = "medusa:{rule}:{place}"
 SEED_KEYS = ("rule", "path", "line", "sha1", "severity")
 LISTS = ("findings", "accepted", "not_covered")
+LINTERS = "linters"
+SCANNER = "medusa"
 SCORED = frozenset({0, 1, 3})
 UNSCANNED_SEVERITY = "info"
 RAW = "* !text !eol !ident !filter !working-tree-encoding\n"
@@ -72,6 +76,16 @@ def range_end(root: Path, start: str, end: str) -> Iterator[tuple[Path, str]]:
         yield copy, base
 
 
+def searched(root: Path) -> str:
+    """
+    Returns:
+        PATH without the folders inside the repository at root: security.py
+        gets the copy range_end() makes and leaves out only those inside it.
+    """
+    roots = [*enclosing_roots(str(root)), shared_folder(root)]
+    return os.pathsep.join(outside(validated_path(os.environ), roots))
+
+
 def scanned(root: Path, start: str, end: str, pin: dict) -> dict:
     """
     Args:
@@ -83,21 +97,31 @@ def scanned(root: Path, start: str, end: str, pin: dict) -> dict:
 
     Returns:
         The LISTS of the `security.py --json` report this process takes of
-        the range itself, each sorted: no report is handed in, and the scan
-        cache, which the audit agents can write, is neither read nor filled.
-        MEDUSA has DEADLINE seconds, since a release reads every file anew.
-        What security.py says about the medusa it ran goes to stderr.
+        the range itself, each sorted, and its LINTERS: no report is handed
+        in, and the scan cache, which the audit agents can write, is neither
+        read nor filled. It takes no program from root, as searched() says.
+        MEDUSA has DEADLINE seconds, since a release reads
+        every file anew. What security.py says about the medusa and the
+        linters it found goes to stderr.
+
+    Raises:
+        Usage when the scan gave no complete report or went without one of
+        the LINTERS: a clean scan proves nothing about what the missing one
+        looks for.
     """
     with range_end(root, start, end) as (copy, base):
         command = [sys.executable, str(SECURITY), "--repo", str(copy), "--base", base, "--json", "--no-cache", "--deadline", DEADLINE, "--package-sha256", pin["sha256"]]
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        result = subprocess.run(command, env=os.environ | {"PATH": searched(root)}, capture_output=True, text=True, check=False)
     try:
         report = json.loads(result.stdout)
         if result.returncode not in SCORED:
             raise Usage(f"MEDUSA gave no complete report of the range: {report['problem']} (lock.json names {pin['package']}=={pin['version']})")
         sys.stderr.write("".join(f"{printable(line)}\n" for line in result.stderr.splitlines()))
-        return {name: sorted(report[name], key=canonical) for name in LISTS}
-    except (ValueError, KeyError, TypeError):
+        missing = [name for name, there in sorted(report[LINTERS].items()) if there is not True]
+        if missing:
+            raise Usage(f"MEDUSA scanned the range without {', '.join(missing)}: put each on PATH, outside the repository, then run this again")
+        return {name: sorted(report[name], key=canonical) for name in LISTS} | {LINTERS: report[LINTERS]}
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise Usage(f"security.py exited {result.returncode} without a report: {result.stderr.strip()[-REASON_CHARS:]}") from None
 
 
@@ -177,17 +201,19 @@ def taken(root: Path, end: str, seed: dict) -> None:
 def bound(report: dict, planned: list[dict]) -> dict:
     """
     Args:
-        report: The LISTS of scanned().
+        report: What scanned() returned.
         planned: The plan's seeds.
 
     Returns:
         What the attestation binds of the report: the sha256 of its
         canonical() text, the seeds it gave, how many of them are files
-        MEDUSA never reads, and the findings the accepted ledger waived.
+        MEDUSA never reads, the findings the accepted ledger waived, and the
+        scanners that took part, none where the range held no file for them.
     """
     return {
         "sha256": hashlib.sha256(canonical(report).encode()).hexdigest(),
         "seeds": len(planned),
         "not_covered": sum(seed["rule"] == UNSCANNED for seed in planned),
         "accepted": len(report["accepted"]),
+        "scanners": sorted([SCANNER, *report[LINTERS]]) if report[LINTERS] else [],
     }

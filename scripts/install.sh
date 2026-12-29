@@ -8,7 +8,7 @@
 #   python: installs the hash-pinned runtime and build dependencies (setuptools, wheel) of
 #   scripts/requirements.txt, then this checkout with pip install --no-deps --no-build-isolation,
 #   into ~/.local/share/kvb-quality/venv and writes ~/.local/bin/kvb-quality-python, which execs
-#   that venv's interpreter
+#   that venv's interpreter without the caller's PYTHONPATH
 # Exit codes:
 #   0  installed
 #   2  usage error, or no skills/kvb-quality-*/ folder to install
@@ -92,6 +92,7 @@ install_python() {
     -r "${repo}/scripts/requirements.txt"
   "${venv}/bin/python" -m pip install --no-deps --no-build-isolation --no-input --disable-pip-version-check "${repo}"
   content="#!/bin/sh
+unset PYTHONPATH
 exec '${venv}/bin/python' \"\$@\""
   mkdir -p -- "${launcher%/*}"
   if [[ -L "${launcher}" || ! -f "${launcher}" || "$(<"${launcher}")" != "${content}" ]]; then

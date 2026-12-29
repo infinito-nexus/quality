@@ -3,7 +3,8 @@ ruff:
   memory_mib: [50, 5]
   exit_codes: [0, 1]
   target_version: py314
-  line_length: 320
+  line_lengths:
+    I001: 320
   loads:
     - pyproject.toml
     - ruff.toml
@@ -113,8 +114,13 @@ trivy:
   exit_codes: [0]
   parse_errors: [Walk error, Analysis error, Failed to parse]
   database: true
-  db_repository: ghcr.io/aquasecurity/trivy-db:2
-  java_db_repository: ghcr.io/aquasecurity/trivy-java-db:1
+  db_repositories:
+    - mirror.gcr.io/aquasec/trivy-db:2
+    - ghcr.io/aquasecurity/trivy-db:2
+  java_db_repositories:
+    - mirror.gcr.io/aquasec/trivy-java-db:1
+    - ghcr.io/aquasecurity/trivy-java-db:1
+  place_timeout: 300
   update_timeout: 1800
   loads:
     - trivy.yaml
@@ -165,4 +171,5 @@ scancode:
   license_score: 80
   file_timeout: 120
   store_mib: 256
+  part_files: 500
   loads: []

@@ -88,6 +88,18 @@ def broken(argv: tuple, env: dict) -> str:
     return ": ".join(part for part in (f"{name} exits {result.returncode}", said) if part)
 
 
+def own_scratch():
+    """
+    Returns:
+        A new folder for one probe. Those of killed runs are removed first,
+        one a running test still holds stays. quality is imported here, since
+        this file also loads where src is not on the path.
+    """
+    from quality.agent.scratch import Scratch
+
+    return Scratch("quality-test-needs-", None)
+
+
 def version_of(name: str) -> str:
     """
     Args:
@@ -96,11 +108,11 @@ def version_of(name: str) -> str:
     Returns:
         Why it does not, with a home of its own and the settings quality
         gives its tools: with the caller's, semgrep asks its server and stores
-        a token it finds there. quality itself is not imported, since the
-        virtual environment of the service holds less than it needs.
+        a token it finds there. Of quality only what needs no package is
+        imported, since the virtual environment of the service holds less.
     """
-    with tempfile.TemporaryDirectory(prefix="quality-test-needs-") as home:
-        return broken((name, "--version"), {**QUIET, "PATH": CALLER["PATH"], "HOME": home, "SCANCODE_TEMP": home})
+    with own_scratch() as home:
+        return broken((name, "--version"), {**QUIET, "PATH": CALLER["PATH"], "HOME": str(home), "SCANCODE_TEMP": str(home)})
 
 
 def nix_store() -> str:
@@ -142,8 +154,8 @@ def bound_by_modes() -> str:
         Why the mode of a folder binds nobody here, empty when this account
         cannot write into a folder of mode 0500.
     """
-    with tempfile.TemporaryDirectory(prefix="quality-test-needs-") as scratch:
-        closed = Path(scratch) / "closed"
+    with own_scratch() as scratch:
+        closed = scratch / "closed"
         closed.mkdir(mode=0o500)
         try:
             (closed / "written").touch()
@@ -153,8 +165,8 @@ def bound_by_modes() -> str:
 
 
 def ssh_key() -> str:
-    with tempfile.TemporaryDirectory(prefix="quality-test-needs-") as scratch:
-        return broken(("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(Path(scratch) / "key")), CALLER)
+    with own_scratch() as scratch:
+        return broken(("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(scratch / "key")), CALLER)
 
 
 def unanswered(host: str) -> str:

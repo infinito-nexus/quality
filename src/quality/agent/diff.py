@@ -16,6 +16,7 @@ from quality.adapters import refuse_inside
 from quality.environment import (
     COMMAND_KEYS,
     enclosing_roots,
+    outside,
     refuse_moved,
     silencing,
     trusted_worktree,
@@ -90,8 +91,8 @@ def resolved(repo: Path) -> tuple[str, str]:
         repo: Directory git runs in.
 
     Returns:
-        PATH with absolute entries only and the git it names, which lies
-        outside that repository, as open_repository resolves it.
+        PATH with the absolute entries outside that repository only, and the
+        git it names, as open_repository resolves it.
 
     Raises:
         DiffError: PATH is not set or names no git, or the git it names lies
@@ -102,10 +103,11 @@ def resolved(repo: Path) -> tuple[str, str]:
         program = shutil.which("git", path=path)
         if program is None:
             raise DiffError("missing tool: git")
-        refuse_inside(program, "git", enclosing_roots(str(repo)))
+        roots = enclosing_roots(str(repo))
+        refuse_inside(program, "git", roots)
     except QualityError as error:
         raise DiffError(str(error)) from None
-    return path, program
+    return os.pathsep.join(outside(path, roots)), program
 
 
 def own_env() -> dict:

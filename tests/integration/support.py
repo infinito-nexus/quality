@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from quality.adapters.base import thread_environment
+from quality.agent.scratch import Scratch
 from tests.unit.needs import bundled_tools, checks, demand, demand_blamed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -303,11 +304,12 @@ def shared_rules(tools: tuple) -> Path:
 
     Returns:
         The one copy of that rule data of this test process; every target
-        without --rules of its own reads it and no test writes it.
+        without --rules of its own reads it and no test writes it. The
+        copies of killed runs are removed first, that of a running one stays.
     """
-    scratch = Path(tempfile.mkdtemp(prefix="quality-test-rules-"))
-    atexit.register(shutil.rmtree, scratch, True)
-    return keep_deep_tools(rules_copy(scratch / "rules", True), tools)
+    scratch = Scratch("quality-test-rules-", None)
+    atexit.register(scratch.__exit__)
+    return keep_deep_tools(rules_copy(scratch.__enter__() / "rules", True), tools)
 
 
 def rules_without_pending(destination: Path, deep: bool = False) -> Path:

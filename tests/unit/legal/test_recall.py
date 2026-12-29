@@ -1,18 +1,19 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from quality import QualityError
+from quality import QualityError, process
 from quality.adapters import Collector, Runtime, scancode
 from quality.adapters.base import checked_rules
 from quality.adapters.memory import MIB
 from quality.legal import answers, recall
 from quality.legal.checks import NO_SCAN
+from quality.process import Completed, ToolTimeout, Unfinished
 from tests.unit.deep.support import DATA, bound_of, snapshot_of
 from tests.unit.stubs import install_stub
 
@@ -227,6 +228,69 @@ def test_the_answer_of_a_file_with_an_spdx_identifier_is_kept(machine):
     files = {**FILES, "e.py": "SPDX\n"}
     first = machine.check("first", files)
     assert machine.check("second", files) == (first[0], [])
+
+
+def test_a_scan_in_parts_finds_the_same_as_one(machine):
+    machine.settings = {"part_files": 2}
+    assert machine.check("first", FILES) == (FOUND, STAGED)
+    assert [len(scan["names"]) for scan in machine.scans()] == [2, 2, 1]
+    assert machine.check("second", FILES) == (FOUND, [])
+    machine.store = None
+    assert machine.check("without", FILES) == (FOUND, STAGED)
+    assert len(machine.scans()) == 4
+
+
+def test_only_files_without_an_answer_fill_a_part(machine):
+    machine.check("first", FILES)
+    machine.settings = {"part_files": 2}
+    changed = {**FILES, "new.py": "GPL\n\n", "newer.py": "y = 2\n"}
+    assert machine.check("second", changed) == ([*FOUND, (ORIGIN, "new.py", 1)], ["file.py", "file.py"])
+    assert len(machine.scans()) == 2
+
+
+@pytest.mark.parametrize(("pool", "given"), [(True, [("2", 16), ("2", 16), ("0", 4)]), (False, [("0", 8)] * 4 + [("0", 4)])], ids=["pool", "in-process"])
+def test_a_part_grows_with_the_workers_that_share_it(machine, monkeypatch, pool, given):
+    monkeypatch.setattr(scancode, "unix_sockets", lambda: pool)
+    machine.settings = {"threads": 2, "part_files": scancode.FILES_PER_PROCESS}
+    machine.check("first", {f"{number}.py": f"y = {number}\n" for number in range(36)})
+    assert [(scan["argv"][scan["argv"].index("--processes") + 1], len(scan["names"])) for scan in machine.scans()] == given
+
+
+def ended(argv: list, cwd: str, env: dict, timeout: float) -> Completed:
+    raise Unfinished("scancode was killed by signal 9")
+
+
+def refused(argv: list, cwd: str, env: dict, timeout: float) -> Completed:
+    return replace(process.run(argv, cwd, env, timeout), code=3)
+
+
+def cut_off(argv: list, cwd: str, env: dict, timeout: float) -> Completed:
+    return replace(process.run(argv, cwd, env, timeout), stdout=b'{"headers": []')
+
+
+@pytest.mark.parametrize("last", [ended, refused, cut_off])
+def test_a_scan_that_fails_halfway_keeps_the_answers_of_its_finished_parts(machine, monkeypatch, last):
+    machine.settings = {"part_files": 2}
+    runs = iter([process.run, last])
+    monkeypatch.setattr(recall, "run", lambda *args: next(runs)(*args))
+    with pytest.raises(QualityError):
+        machine.check("first", FILES)
+    monkeypatch.setattr(recall, "run", process.run)
+    first = machine.scans()[0]["names"]
+    found, again = machine.check("second", FILES)
+    assert found == FOUND
+    assert sorted([*first, *again]) == STAGED
+
+
+def test_a_part_past_the_timeout_scans_no_finished_file_again(machine, monkeypatch):
+    def late(*_args) -> Completed:
+        raise ToolTimeout("scancode exceeded its timeout of 1 s and was killed")
+
+    machine.settings = {"part_files": 2}
+    runs = iter([process.run, late])
+    monkeypatch.setattr(recall, "run", lambda *args: next(runs, process.run)(*args))
+    assert machine.check("first", FILES) == (FOUND, STAGED)
+    assert next(runs, None) is None
 
 
 def test_each_run_cuts_the_store_back_to_its_bound(machine):

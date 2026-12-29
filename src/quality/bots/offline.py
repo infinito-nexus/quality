@@ -2,20 +2,26 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from quality.bots.agents.guide import common_part, faults
+from quality.bots.agents.rights import open_rights, push_rules
+from quality.bots.agents.skills import form_faults, place_faults, skill_limits
 from quality.bots.agents.switch import PATH, switch_of
 from quality.bots.automerge.offline import (
     OFFLINE_CHECKS,
     automerge_hits,
     file_hit,
+    line_hit,
     offline_rules,
     workflows_of,
 )
 from quality.bots.catalogue import (
     AGENT_GUIDE,
+    AGENT_RIGHTS,
     CONFIG_DRIFT,
     MISSING_CONFIG,
     NOT_ON_GITHUB,
     ON,
+    SKILL_FORM,
+    SKILL_PLACE,
     UNCOVERED,
     UNKNOWN_VISIBILITY,
     load_catalogue,
@@ -191,7 +197,11 @@ def open_notes(rules: dict, uncovered: list, unjudged: set) -> list:
     return [not_covered(*entry) for entry in left]
 
 
-def guide_hits(data, rules_dir: Path, snapshot, touched) -> list:
+def guide_faults(files, read, part: bytes) -> list:
+    return [(*fault, "") for fault in faults(files, read, part)]
+
+
+def agent_hits(data, rules_dir: Path, snapshot, touched) -> list:
     """
     Args:
         data: The run's RuleData.
@@ -201,13 +211,56 @@ def guide_hits(data, rules_dir: Path, snapshot, touched) -> list:
             deletes .quality/agents.yml is still judged.
 
     Returns:
-        The repo.agents.guide findings of the side.
+        The findings of the repo.agents rules that ask nobody.
     """
-    rule = rule_of(data, AGENT_GUIDE)
-    if rule is None or (PATH not in snapshot.files and PATH not in touched):
+    if PATH not in snapshot.files and PATH not in touched:
         return []
-    with BOARD.rule(rule.id):
-        return [file_hit(rule, path, reason) for path, reason in faults(snapshot.files, snapshot.data, common_part(rules_dir))]
+    hits = []
+    for check, faults_of, source in ((AGENT_GUIDE, guide_faults, common_part), (AGENT_RIGHTS, open_rights, push_rules)):
+        rule = rule_of(data, check)
+        if rule is not None:
+            with BOARD.rule(rule.id):
+                hits += [file_hit(rule, *fault) for fault in faults_of(snapshot.files, snapshot.data, source(rules_dir))]
+    return hits
+
+
+def skill_hits(data, rules_dir: Path, snapshot, head_side: bool) -> list:
+    """
+    Args:
+        data: The run's RuleData.
+        rules_dir: Directory holding the rule data.
+        snapshot: Snapshot of one side.
+        head_side: As for place_faults().
+
+    Returns:
+        The repo.skills findings of the side.
+
+    Raises:
+        QualityError: See place_faults().
+    """
+    hits = []
+    for check, faults_of in ((SKILL_FORM, lambda side: form_faults(side, skill_limits(rules_dir))), (SKILL_PLACE, lambda side: place_faults(side, head_side))):
+        rule = rule_of(data, check)
+        if rule is not None:
+            with BOARD.rule(rule.id):
+                hits += [fault_hit(rule, snapshot, *fault) for fault in faults_of(snapshot)]
+    return hits
+
+
+def fault_hit(rule, snapshot, path: str, line: int | None, reason: str) -> Hit:
+    """
+    Args:
+        rule: Catalogue rule.
+        snapshot: Snapshot holding the line.
+        path: The file or folder with the fault.
+        line: Its line, None for a fault of the whole file or folder. The
+            gate then tells it from others by the path and by what is wrong,
+            the part of the reason before the advice.
+        reason: What is wrong, then what to do about it.
+    """
+    if line is None:
+        return file_hit(rule, path, reason, f"{path}: {reason.partition(';')[0]}")
+    return line_hit(rule, path, line, reason, snapshot)
 
 
 @BOARD.rule(BOT_RULES)
@@ -221,14 +274,15 @@ def bot_hits(session, snapshot, head_side: bool, touched) -> list:
         head_side: True for the checked side, whose not_covered notes the
             report carries and whose workflows and .quality/agents.yml the
             online rules judge.
-        touched: As for guide_hits().
+        touched: As for agent_hits().
 
     Returns:
-        The findings of the offline repo.bots and repo.agents rules on the
-        side.
+        The findings of the offline repo.bots, repo.agents and repo.skills
+        rules on the side.
 
     Raises:
-        QualityError: The checked side's .quality/agents.yml is malformed.
+        QualityError: The checked side's .quality/agents.yml or
+            .quality/skills.yml is malformed.
     """
     rules_dir = session.collector.runtime.resources["rules_dir"]
     snapshot.unjudged.update(unjudged_ids(session.data, session.repo))
@@ -240,6 +294,6 @@ def bot_hits(session, snapshot, head_side: bool, touched) -> list:
     if head_side:
         session.notes.extend(note for note in notes if note not in session.notes)
     if head_side and session.visibility is not None:
-        workflows = workflows_of(load_catalogue(rules_dir).auto_merge, snapshot)
+        workflows = workflows_of(load_catalogue(rules_dir).auto_merge, snapshot, False)
         session.workflows.append(replace(workflows, agents=agents))
-    return hits + guide_hits(session.data, rules_dir, snapshot, touched)
+    return hits + agent_hits(session.data, rules_dir, snapshot, touched) + skill_hits(session.data, rules_dir, snapshot, head_side)

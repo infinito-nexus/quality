@@ -1,9 +1,18 @@
 import json
+import re
 
 from quality.adapters import Collector
 from quality.modes import ALL_TIERS, tier_of
 from quality.ruledata import BUILTIN, load
 from quality.snapshot import Snapshot
+from tests.integration.repository.test_bots import (
+    APPROVED,
+    HEAD,
+    MERGE,
+    SIGNATURE,
+    WORKFLOW,
+    on_github,
+)
 from tests.integration.support import (
     path_without,
     report,
@@ -110,3 +119,29 @@ def test_sarif_with_a_differential_mode_exits_2_before_scanning(target, tmp_path
         assert result.returncode == 2
         assert "--sarif needs --all" in result.stderr
     assert not (tmp_path / "out.sarif").exists()
+
+
+def shown(message: dict) -> str:
+    """
+    Args:
+        message: A message object of SARIF.
+
+    Returns:
+        What a viewer shows that keeps to the standard: a number between two
+        braces is a placeholder, and any other brace stands there twice.
+    """
+    assert "arguments" not in message
+    assert re.search(r"(?<!\{)(?:\{\{)*\{(?!\{)|(?<!\})(?:\}\})*\}(?!\})", message["text"]) is None
+    return message["text"].replace("{{", "{").replace("}}", "}")
+
+
+def test_braces_of_a_finding_reach_the_reader_of_the_upload(target, tmp_path):
+    on_github(target)
+    target.write(".github/CODEOWNERS", "* @kevinveenbirkenbach\n")
+    target.write(WORKFLOW, MERGE.format(condition=APPROVED, check="true", pin=HEAD))
+    target.commit()
+    findings, document = scanned(target, tmp_path)
+    (finding,) = [item for item in findings["findings"] if item["rule"] == SIGNATURE]
+    (text,) = [shown(item["message"]) for run in document["runs"] for item in run["results"] if item["ruleId"] == SIGNATURE]
+    assert "${{ github.event.pull_request.head.sha }}" in finding["value"]
+    assert text == f"{finding['summary']} (value {finding['value']})"

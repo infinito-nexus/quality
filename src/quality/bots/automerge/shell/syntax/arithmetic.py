@@ -15,8 +15,8 @@ NAMED = re.compile(r"[A-Za-z_]\w*")
 SIDE = r"\0?(?:\$?(\w+))\0?"
 NOT_NULL = re.compile(rf"\(\({SIDE}\)\)")
 COMPARING = re.compile(rf"\(\({SIDE}([<>=!]=|[<>]){SIDE}\)\)")
-DECIMAL = r"\0?(0|[1-9][0-9]{0,8})\0?;"
-COUNTING = re.compile(rf"\(\(\0?(\w+)\0?={DECIMAL}\0?\1\0?<(=?){DECIMAL}")
+NUMBER = r"\0?(0[0-7]{0,8}|[1-9][0-9]{0,8})\0?;"
+COUNTING = re.compile(rf"\(\(\0?(\w+)\0?={NUMBER}\0?\1\0?<(=?){NUMBER}")
 OFFSET = re.compile(r":(?![-=+?])(.*)", re.DOTALL)
 SIGN = r"(?:\+\+|--|(?:<<|>>|[-+*/%&|^])?=(?!=))"
 SET = re.compile(rf"(?<!\w)([A-Za-z_]\w*+)[\s\0]*{SIGN}|(?:\+\+|--)[\s\0]*([A-Za-z_]\w*)")
@@ -161,4 +161,7 @@ def has_round(head: str) -> bool:
         Whether the `(( ))` of a `for` surely lets a first round begin.
     """
     found = COUNTING.match(head)
-    return found is not None and int(found.group(2)) + (not found.group(3)) <= int(found.group(4))
+    if found is None:
+        return False
+    first, last = (int(text, 8 if text[0] == "0" else 10) for text in found.group(2, 4))
+    return first + (not found.group(3)) <= last

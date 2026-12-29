@@ -121,22 +121,63 @@ utils:
     kind: identifier
     all:
       - pattern: $C
-      - inside:
-          stopBy: end
-          kind: program
-          has:
-            any:
-              - kind: lexical_declaration
-              - kind: variable_declaration
-            has:
-              kind: variable_declarator
-              all:
-                - has:
-                    field: name
-                    pattern: $C
-                - has:
-                    field: value
-                    matches: reads
+      - not:
+          not:
+            inside:
+              stopBy: end
+              kind: program
+              has:
+                any:
+                  - kind: lexical_declaration
+                  - kind: variable_declaration
+                has:
+                  kind: variable_declarator
+                  all:
+                    - has:
+                        field: name
+                        pattern: $C
+                    - has:
+                        field: value
+                        matches: reads
+    not:
+      inside:
+        stopBy: end
+        any:
+          - kind: arrow_function
+          - kind: function_expression
+        has:
+          any:
+            - kind: identifier
+              nthChild: 1
+              pattern: $C
+            - kind: formal_parameters
+              has:
+                stopBy:
+                  any:
+                    - kind: arrow_function
+                    - kind: function_expression
+                any:
+                  - kind: identifier
+                  - kind: shorthand_property_identifier_pattern
+                pattern: $C
+                not:
+                  any:
+                    - inside:
+                        stopBy: {kind: formal_parameters}
+                        field: right
+                        any:
+                          - kind: assignment_pattern
+                          - kind: object_assignment_pattern
+                    - inside:
+                        stopBy: {kind: formal_parameters}
+                        field: value
+                        regex: '='
+                        not: {kind: pair_pattern}
+                    - inside:
+                        stopBy: {kind: formal_parameters}
+                        any:
+                          - kind: computed_property_name
+                          - regex: '^:'
   on-constant:
     any:
       - matches: read-constant

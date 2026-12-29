@@ -73,6 +73,18 @@ def uncovered_rules(notes):
     return [note.partition(": ")[::2] for note in found]
 
 
+@pages.app_template_filter("day")
+def day(seconds):
+    """
+    Args:
+        seconds: When a scan finished, in seconds since 1970.
+
+    Returns:
+        Its day in UTC, which every language of the page can read.
+    """
+    return time.strftime("%Y-%m-%d", time.gmtime(seconds))
+
+
 def form_context(tier):
     settings = quality()["settings"]
     captcha = tier == "anonymous" and settings["access"]["captcha"]

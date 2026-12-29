@@ -186,3 +186,31 @@ def test_a_web_test_is_flagged_only_where_a_named_file_lacks_a_text(target, suff
     tests = {f"tests/{name}.test.{suffix}": test_file(name, body) for name, body in {**reported, **clean}.items()}
     line = HEAD.count("\n") + 1
     assert text_presence_in(target, tests, HELD) == sorted((f"tests/{name}.test.{suffix}", line) for name in reported)
+
+
+@pytest.mark.parametrize(
+    ("own", "reported"),
+    [
+        ("const normalize = path.normalize;", ["other", "own"]),
+        ("const { normalize } = path;", ["other", "own"]),
+        ("const { normalize } = require('../src/paths');", ["other"]),
+        ("", ["other"]),
+    ],
+)
+def test_a_name_a_test_binds_itself_is_not_the_helper_the_file_imports(target, own, reported):
+    check = "expect(fs.readFileSync(FILE, 'utf8')).not.toContain('debug');"
+    bodies = {"own": f"{own} {check.replace('FILE', 'normalize(ROLE_FILE)')}", "other": check.replace("FILE", "'role.yml'")}
+    head = "const fs = require('fs');\nconst path = require('path');\nconst { normalize } = require('../src/text');\nconst ROLE_FILE = 'role.yml';\n"
+    lines = {name: head.count("\n") + number for number, name in enumerate(bodies, start=1)}
+    source = head + "".join(f"test('{name}', () => {{ {body} }});\n" for name, body in bodies.items())
+    assert text_presence_in(target, {"tests/a.test.js": source}, HELD) == sorted(("tests/a.test.js", lines[name]) for name in reported)
+
+
+def test_a_helper_one_test_imports_is_not_the_name_of_another(target):
+    check = "expect(fs.readFileSync(normalize('role.yml'), 'utf8')).not.toContain('debug');"
+    source = (
+        "const fs = require('fs');\nconst { normalize } = require('path');\n"
+        f"test('own', () => {{ const {{ normalize }} = require('../src/text'); {check} }});\n"
+        f"test('other', () => {{ {check} }});\n"
+    )
+    assert text_presence_in(target, {"tests/a.test.js": source}, HELD) == [("tests/a.test.js", 4)]

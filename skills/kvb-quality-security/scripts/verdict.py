@@ -56,6 +56,7 @@ class Result(NamedTuple):
         subject: what accept knows the scanned repository by, None for one
             that cannot be identified.
         other_words: the misread() findings, which never count.
+        linters: as sweep.Scanned has them.
     """
 
     scanned: int
@@ -65,6 +66,7 @@ class Result(NamedTuple):
     unfollowed: list
     subject: str | None
     other_words: list
+    linters: dict
 
 
 def plural(n: int, noun: str) -> str:
@@ -297,6 +299,7 @@ def document(result: Result) -> dict:
     return {
         "security": value, "files": result.scanned, **counts, "findings": result.found, "accepted": result.passed,
         "not_covered": result.missed, "not_followed": result.unfollowed, "repository": result.subject, "other_words": result.other_words,
+        "linters": result.linters,
     }
 
 
@@ -304,10 +307,11 @@ def opened(result: Result) -> dict:
     """Returns:
         document() with the number of accepted findings, of files not
         covered, of paths not followed and of other_words in place of their
-        lists and each finding without the hashes around its line, which
+        lists, without the linters, and each finding without the hashes around its line, which
         accept takes from the file itself.
     """
     full = document(result)
+    del full["linters"]
     numbers = {f"{name}_count": len(full.pop(name)) for name in ("accepted", "not_covered", "not_followed", "other_words")}
     hits = [{key: value for key, value in f.items() if key not in AROUND} for f in result.found]
     return {**full, **numbers, "findings": hits}

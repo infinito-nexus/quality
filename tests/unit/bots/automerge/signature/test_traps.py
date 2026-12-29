@@ -2,13 +2,14 @@ import re
 
 import pytest
 
-from quality.bots.automerge.workflows import NO_VERDICT, TRAPPED
+from quality.bots.automerge.jobs.workflows import NO_VERDICT, SENT, TRAPPED
 from tests.unit.bots.automerge.signature.test_answers import judged
 from tests.unit.bots.automerge.support import APPROVED, job_of
 from tests.unit.bots.automerge.test_signature import (
     ENV,
     MERGE,
     VERIFIED,
+    clean,
     signatures,
 )
 
@@ -44,14 +45,13 @@ def test_trap_that_ends_with_the_status_it_started_with_hides_no_failure(script:
         ('leave() { local status; status=$?; exit "$status"; }\ntrap leave EXIT', "leave"),
         ('leave() { status=$?; status=0; exit "$status"; }\ntrap leave EXIT', "leave"),
         ('leave() { status=$?; if [ -f x ]; then exit 0; fi; exit "$status"; }\ntrap leave EXIT', "leave"),
-        ("trap 'exit $?' DEBUG", "exit $?"),
-        ("trap 'exit $?' \"$signal\"", "exit $?"),
         ("trap 'exit 0' ERR", "exit 0"),
+        ("trap 'exec rm -f answer' EXIT", "exec rm -f answer"),
     ],
 )
 def test_trap_that_can_end_a_failed_check_well_is_named_as_the_reason(trap: str, named: str):
     script = f"{trap}\n{VERIFIED}"
-    assert judged(script, {}) == {False}
+    assert clean({"run": f"{script}\n{MERGE}"}, files={}) is True
     (reason,) = signatures({**job_of(APPROVED, {"run": script}, {"run": MERGE}), "env": ENV}, files={})
     assert reason == f'step 2 of job "job0" {NO_VERDICT}, {TRAPPED % named}'
 
@@ -62,6 +62,34 @@ def test_lines_shown_for_a_trap_repair_it():
     first, last = re.findall(r"`([^`]+)`", reason)
     job["steps"][0]["run"] = f"trap '{first}; rm -f answer; {last}' EXIT\n{VERIFIED}"
     assert signatures({**job, "env": ENV}, files={}) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "signals", "rest"),
+    [
+        ("cleanup", "EXIT INT PIPE", ""),
+        ("cleanup", "EXIT USR1", ""),
+        ("cleanup", "EXIT INT TERM", "\n(sleep 9; kill -TERM $$) &"),
+        ("code=$?; exit $code", "TERM PIPE", ""),
+        ("cleanup", "INT", "\npkill -INT -P $$"),
+        ("exit $?", "DEBUG", ""),
+        ("exit $?", '"$signal"', ""),
+    ],
+)
+def test_signals_shown_for_a_trap_that_keeps_the_status_repair_it(body: str, signals: str, rest: str):
+    def job(given: str) -> dict:
+        script = f"{SAVED}\ntrap '{body}' {given}{rest}\nuntil {VERIFIED}; do sleep 5; done"
+        return {**job_of(APPROVED, {"run": script}, {"run": MERGE}), "env": ENV}
+
+    (reason,) = signatures(job(signals), files={})
+    assert reason == f'step 2 of job "job0" {NO_VERDICT}, {SENT % body}'
+    assert signatures(job(" ".join(re.findall(r"`([^`]+)`", reason))), files={}) == []
+
+
+def test_trap_that_ends_well_whatever_its_signals_are_is_told_to_keep_the_status():
+    for signals in ("EXIT PIPE", "USR1", "EXIT TERM"):
+        (reason,) = signatures({**job_of(APPROVED, {"run": f"trap 'exit 0' {signals}\n{VERIFIED}"}, {"run": MERGE}), "env": ENV}, files={})
+        assert reason == f'step 2 of job "job0" {NO_VERDICT}, {TRAPPED % "exit 0"}'
 
 
 def test_trap_that_hides_a_failure_is_no_reason_of_its_own_where_nothing_asks_github():
@@ -107,4 +135,65 @@ def test_trap_may_set_a_variable_at_any_time():
 @pytest.mark.parametrize(("sent", "holds"), [("(sleep 9; kill -TERM $$) &\n", False), ("", True)])
 def test_status_a_trap_keeps_is_a_good_one_when_the_script_sends_the_signal_itself(sent: str, holds: bool):
     script = f"trap 'code=$?; exit $code' TERM\n{sent}until {VERIFIED}; do sleep 5; done"
-    assert judged(script, {}) == {holds}
+    assert clean({"run": script}, {"run": MERGE}, files={}) is holds
+    assert clean({"run": f"{script}\n{MERGE}"}, files={})
+
+
+ENDING_WELL = f"trap 'exit 0' EXIT\n{VERIFIED} || exit 1"
+ON_ERROR = "set -eE\ntrap 'exit 0' ERR"
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        f"({ENDING_WELL})",
+        f"found=$({ENDING_WELL})",
+        f"date | {{ {ENDING_WELL}; }}",
+        f"check() {{ {ENDING_WELL}; }}\n(check)",
+        f"{ON_ERROR}\n({VERIFIED})",
+        "ci/check.sh",
+        "bash ci/check.sh",
+    ],
+)
+def test_shell_inside_the_script_that_a_trap_ends_well_keeps_nothing_away(script: str):
+    assert judged(script, {"ci/check.sh": f"#!/bin/bash\n{ENDING_WELL}\n"}) == {False}
+
+
+@pytest.mark.parametrize("script", [ENDING_WELL, f"trap 'exit 0' TERM\n{VERIFIED}", f"trap 'exit 0' ERR\n{VERIFIED}", f"leave() {{ exit 0; }}\ntrap leave ERR\n{VERIFIED}", f"trap leave EXIT\nleave() {{ rm -f answer; exit 0; }}\n{VERIFIED}", f"check() {{ {ENDING_WELL}; }}\ncheck", ". ci/check.sh"])
+def test_trap_that_ends_a_failed_check_well_keeps_only_the_rest_of_its_script_away(script: str):
+    files = {"ci/check.sh": f"{ENDING_WELL}\n"}
+    assert clean({"run": f"{script}\n{MERGE}"}, files=files)
+    assert not clean({"run": script}, {"run": MERGE}, files=files)
+
+
+def test_merge_or_output_of_a_script_that_a_trap_ends_well_is_no_proof():
+    assert not clean({"run": f"trap '{MERGE}; exit 0' EXIT\n{VERIFIED} || exit 1"}, files={})
+    skip = f"{VERIFIED} || echo skip=true >> \"$GITHUB_OUTPUT\""
+    for trap, holds in (("", True), ("trap 'exit 0' EXIT\n", False)):
+        steps = [{"id": "s", "run": f"{trap}test -f x\n{skip}"}, {"if": "steps.s.outputs.skip != 'true'", "run": MERGE}]
+        assert clean(*steps, files={}) is holds
+
+
+@pytest.mark.parametrize(
+    ("script", "holds"),
+    [
+        ("trap 'set +e' ERR", False),
+        ("trap 'set +e' DEBUG", False),
+        ("trap 'set +e' TERM", False),
+        ("loose() { set +e; }\ntrap loose ERR", False),
+        ("loose() { set +e; }\n$NAME", False),
+        ("trap 'set +e' EXIT", True),
+        ("trap 'echo no' ERR", True),
+    ],
+)
+def test_shell_that_a_trap_or_an_unknown_command_may_let_go_on_after_a_failure_proves_nothing(script: str, holds: bool):
+    assert clean({"run": f"{script}\n{VERIFIED}\n{MERGE}"}, files={}) is holds
+
+
+@pytest.mark.parametrize("trap", [f"{SAVED}\ntrap cleanup EXIT INT TERM", "trap 'exit $?' TERM"])
+@pytest.mark.parametrize("call", ["(\n%s\n) || exit 1", "answer=$(\n%s\n) || exit 1", "date | (\n%s\n) || exit 1", "check() (\n%s\n)\ncheck || exit 1", "ci/check.sh || exit 1"])
+def test_shell_inside_the_script_that_a_signal_ends_well_lets_the_merge_behind_it_run(trap: str, call: str):
+    for end, holds in (("exit 1", True), ("{ kill $BASHPID; sleep 1; exit 1; }", False)):
+        inner = f"{trap}\n{VERIFIED} || {end}"
+        script = f"{call.replace('%s', inner)}\n{MERGE}"
+        assert clean({"run": script}, files={"ci/check.sh": f"#!/bin/bash\n{inner}\n"}) is holds

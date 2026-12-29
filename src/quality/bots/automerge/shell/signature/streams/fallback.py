@@ -1,11 +1,14 @@
+from quality.bots.automerge.shell.signature.streams.terminal import AWAY, ERRORS
 from quality.bots.automerge.shell.signature.verdict import OTHER_WORDS
 from quality.bots.automerge.shell.syntax.grammar import Group, Simple
 from quality.bots.automerge.shell.syntax.names import PRINTERS
+from quality.bots.automerge.shell.syntax.words import APPENDING, EMPTYING
 from quality.bots.automerge.shell.texts import printed
 
-ERRORS = "2>"
+OF_ERRORS = f"{ERRORS}>"
+WRITING = frozenset({EMPTYING, APPENDING})
 WORDLESS = frozenset({"true", ":", "false", "exit", "return"})
-AWAY = frozenset({(">", "2"), (">", "/dev/null"), (">", "/dev/stderr")})
+NO_FIELDS = frozenset({"{}", "[]"})
 
 
 def harmless(part, scope) -> bool:
@@ -16,10 +19,24 @@ def harmless(part, scope) -> bool:
 
     Returns:
         Whether it surely prints nothing or plain words without `true` in
-        them.
+        them, or JSON without a field.
     """
     text = uttered(part, scope)
-    return text is not None and OTHER_WORDS.fullmatch(text) is not None
+    return text is not None and (text.strip() in NO_FIELDS or OTHER_WORDS.fullmatch(text) is not None)
+
+
+def plainly(part, scope) -> str:
+    """
+    Args:
+        part: One that is harmless().
+        scope: As in harmless().
+
+    Returns:
+        The plain words it prints. JSON without a field counts as none, since
+        the answer in front of it may be missing anyway.
+    """
+    text = uttered(part, scope).strip()
+    return "" if text in NO_FIELDS else text
 
 
 def uttered(part, scope) -> str | None:
@@ -41,7 +58,7 @@ def uttered(part, scope) -> str | None:
         return None
     targets = targets_of(part, scope)
     if targets:
-        return "" if AWAY.issuperset(targets) else None
+        return "" if all(sign in WRITING and path in AWAY for sign, path in targets) else None
     return "".join(texts)
 
 
@@ -50,7 +67,7 @@ def targets_of(part, scope) -> list:
     Returns:
         (sign, file) per redirection of a command, but those of its errors.
     """
-    return [(sign, text) for sign, word in part.files if not sign.startswith(ERRORS) for text in scope.text(word)]
+    return [(sign, text) for sign, word in part.files if not sign.startswith(OF_ERRORS) for text in scope.text(word)]
 
 
 def worded(words: list) -> str | None:

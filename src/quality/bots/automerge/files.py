@@ -17,6 +17,7 @@ from quality.bots.automerge.shell.outputs import unread_writes
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.syntax.grammar import parsed
 from quality.bots.automerge.shell.texts import expressions
+from quality.embedded.workflow import mapping_value, scalar, sequence_items
 from quality.uniqueyaml import YAML_LOADER, roots_of
 
 SHELL_SUFFIXES = frozenset({".sh", ".bash", ".zsh", ".ksh"})
@@ -304,6 +305,25 @@ class Files:
             path = self.action_file(folder)
             self.actions[folder] = None if path is None else composed(self.snapshot.data(path))
         return self.actions[folder]
+
+    def steps_of(self, step) -> list:
+        """
+        Args:
+            step: The node of a step.
+
+        Returns:
+            It, and when it uses a local action the steps of that and of
+            every one it uses itself.
+        """
+        pending, found, known = [step], [], set()
+        while pending:
+            found.append(pending.pop())
+            uses = scalar(mapping_value(found[-1], "uses")) or ""
+            folder = posixpath.normpath(uses)
+            if uses.startswith(LOCAL) and folder not in known:
+                known.add(folder)
+                pending += sequence_items(mapping_value(mapping_value(self.action(folder), "runs"), "steps"))
+        return found
 
     def completed(self, words: set, text: str) -> set:
         """

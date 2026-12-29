@@ -12,6 +12,7 @@ import pytest
 from quality.agent.ledger import digest
 from tests.skills.audit.support import (
     HIGH,
+    LINTERS,
     SCANNER,
     SEEDED,
     SKILL,
@@ -25,6 +26,7 @@ from tests.skills.audit.support import (
     seed_print,
 )
 from tests.skills.security.support import SecurityCase
+from tests.unit.stubs import install_stub
 
 EARLIER = "print(0)\n"
 MODULE = "a" * 40
@@ -39,12 +41,14 @@ def scanning(target):
     """
     Returns:
         The target with the real kvb-quality-security scripts installed, a
-        fake medusa on its PATH that its lock.json names, and that fake's
-        SecurityCase.
+        fake medusa on its PATH that its lock.json names, a stand-in for
+        each linter beside it, and that fake's SecurityCase.
     """
     case = SecurityCase()
     case.setUp()
     shutil.copytree(SCANNER / "scripts", target.scripts, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in LINTERS:
+        install_stub(case.bin, name, "shell/tool.sh", {})
     target.env["PATH"] = f"{case.bin}{os.pathsep}{target.env['PATH']}"
     lock = target.skills / SKILL.name / "lock.json"
     document = json.loads(lock.read_text(encoding="utf-8"))
@@ -151,12 +155,76 @@ def test_the_attestation_binds_the_report_and_holds_only_for_it(target):
     document = json.loads(result.stdout)
     report = (target.out / f"medusa-{document['tree']}.json").read_bytes()
     assert json.loads(report)["findings"] == [LOW]
-    assert document["medusa"] == {"sha256": hashlib.sha256(report).hexdigest(), "seeds": 1, "not_covered": 0, "accepted": 0}
+    assert document["medusa"] == {"sha256": hashlib.sha256(report).hexdigest(), "seeds": 1, "not_covered": 0, "accepted": 0, "scanners": sorted(["medusa", *LINTERS])}
     again = target.prepare(findings=[LOW])
     assert (again.returncode, json.loads(again.stdout)) == (0, document)
     filtered = target.prepare(findings=[])
     assert filtered.returncode == 2
     assert "disagrees with what its run supports" in filtered.stderr
+
+
+@needs_node
+@pytest.mark.parametrize("command", ["prepare", "attest"])
+def test_a_scan_that_went_without_one_of_its_scanners_is_refused_and_names_it(target, command):
+    target.commit({"app.py": "print(2)\n"})
+    prepared(target, [], ledger(["app.py"]))
+    target.linters = {**target.linters, "hadolint": False, "semgrep": False}
+    refused = target.prepare() if command == "prepare" else target.attest(SPENT)
+    assert refused.returncode == 2
+    assert "without hadolint, semgrep:" in refused.stderr
+    assert list(target.out.glob("attestation-*.json")) == []
+    target.linters = dict.fromkeys(LINTERS, True)
+    passed = target.attest(SPENT)
+    assert (passed.returncode, json.loads(passed.stdout)["medusa"]["scanners"]) == (0, sorted(["medusa", *LINTERS])), passed.stderr
+
+
+@needs_node
+def test_a_range_no_scanner_has_a_file_of_names_none(target):
+    target.commit({"docs/guide.md": "# Guide\n"})
+    target.linters = {}
+    document = json.loads(target.prepare().stdout)
+    assert (document["verdict"], document["medusa"]["scanners"]) == ("skipped: docs-only", [])
+
+
+def test_an_exempt_attestation_of_an_earlier_version_goes_away_as_its_refusal_says(target):
+    target.commit({"docs/guide.md": "# Guide\n"})
+    document = json.loads(target.prepare().stdout)
+    stored = target.out / f"attestation-{document['tree']}.json"
+    named = document["medusa"].pop("scanners")
+    stored.write_text(json.dumps(document), encoding="utf-8")
+    refused = target.prepare()
+    assert refused.returncode == 2
+    assert "remove it and prepare again" in refused.stderr
+    stored.unlink()
+    assert json.loads(target.prepare().stdout)["medusa"]["scanners"] == named
+
+
+def test_the_scanners_of_a_plan_are_those_the_scan_found_on_this_machine(scanning):
+    target, case = scanning
+    target.commit({"app.py": "print(2)\n"})
+    assert json.loads(target.prepare().stdout)["medusa"]["scanners"] == sorted(["medusa", *LINTERS])
+    (case.bin / "gitleaks").unlink()
+    target.env["PATH"] = os.pathsep.join([str(case.bin), *(os.path.dirname(shutil.which(name)) for name in ("git", "ssh-keygen"))])
+    refused = target.prepare()
+    assert refused.returncode == 2
+    assert "without gitleaks:" in refused.stderr
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_scanner_the_audited_folder_brings_is_none(scanning, linked):
+    target, case = scanning
+    target.commit({"app.py": "print(2)\n"})
+    if linked:
+        target.git("worktree", "add", "--quiet", "--detach", str(target.out.parent / "linked"))
+    install_stub(target.repo / "tools", "gitleaks", "shell/tool.sh", {})
+    target.env["PATH"] = f"{target.repo / 'tools'}{os.pathsep}{target.env['PATH']}"
+    place = ("--repo", str(target.out.parent / "linked")) if linked else ()
+    assert target.prepare(*place).returncode == 0
+    (case.bin / "gitleaks").unlink()
+    target.env["PATH"] = os.pathsep.join([str(target.repo / "tools"), str(case.bin), *(os.path.dirname(shutil.which(name)) for name in ("git", "ssh-keygen"))])
+    refused = target.prepare(*place)
+    assert refused.returncode == 2
+    assert "without gitleaks: put each on PATH, outside the repository" in refused.stderr
 
 
 @pytest.mark.parametrize("place", ["out", "repo"])

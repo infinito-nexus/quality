@@ -1,6 +1,6 @@
 import pytest
 
-from quality.bots.automerge.workflows import NO_OPERATOR, NO_PIN
+from quality.bots.automerge.jobs.workflows import NO_OPERATOR, NO_PIN
 from tests.unit.bots.automerge.support import (
     APPROVED,
     BASE,
@@ -73,6 +73,19 @@ def test_earlier_step_that_fails_for_anyone_else_proves_the_operator(run: str):
         f"{COMPARED} || true",
         f"{COMPARED} && echo yes\necho checked",
         f"set +e\n{COMPARED}\necho checked",
+        *(
+            f"{switch}\n{COMPARED}\necho checked"
+            for switch in (
+                "shopt -uo errexit",
+                "shopt -uo -- errexit",
+                "shopt -puo errexit",
+                "shopt -u -o {pipefail,errexit}",
+                "set +ou errexit",
+                "set +o err{exit,}",
+                "set +e\nset -o {pipefail,errexit}",
+                "set +e\nshopt -suo errexit || true",
+            )
+        ),
         f"{COMPARED} || {{ echo no; exit 0; }}",
         f"{COMPARED} || exit 256",
         f"if {COMPARED}; then echo yes; fi",
@@ -214,6 +227,24 @@ def test_merge_in_a_tracked_script_is_found(call: str, found: bool):
     files = {MERGE: merge, "publish": merge, "ci/first.sh": "#!/bin/sh\n./merge.sh\n", "ci/other.sh": "", "other/x.sh": ""}
     expected = [((), (NO_PIN,))] if found else []
     assert judged(workflow(LABELED, job_of(APPROVED, {"run": call})), files) == expected
+
+
+@pytest.mark.parametrize(
+    "front",
+    [
+        "exec -- > log",
+        "exec -cl -a own",
+        "exec -z date || true",
+        "exec date > none/log || true",
+        "exec {logs[0]}> log",
+        "shopt -s nullglob\nexec ./none*.sh",
+        "shopt -s {execfail,nullglob}\nexec none || true",
+        "exec() { date; }\nexec date",
+        "command() { date; }\ncommand exec date",
+    ],
+)
+def test_merge_is_found_behind_an_exec_after_which_the_shell_goes_on(front: str):
+    assert judged(workflow(LABELED, job_of(CONDITION, {"run": f"{front}\ngh pr merge 5"})), {}) == [((NO_OPERATOR,), (NO_PIN,))]
 
 
 @pytest.mark.parametrize(

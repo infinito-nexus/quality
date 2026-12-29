@@ -11,11 +11,17 @@ REPORTED = [
     f"{UNTRACKED} {COMMITTED}",
     "expect(fs.readFileSync(ROLE, 'utf8')).toContain('main.js');",
     "expect(fs.readFileSync('role.yml', 'utf8')).toContain('outDir');",
+    "const up = '..'; expect(fs.readFileSync(path.join(stats.outputPath, up, 'role.yml'), 'utf8')).toContain('become');",
+    "let at = 'dist/main.js'; [at] = ['role.yml']; expect(fs.readFileSync(at, 'utf8')).toContain('become');",
+    "expect(fs.readFileSync(new URL('../role.yml', stats.outputPath), 'utf8')).toContain('become');",
+    "expect(fs.readFileSync(stats.outputPath.replace?.('dist', 'src') + '/role.yml', 'utf8')).toContain('become');",
 ]
 CLEAN = [
     f"bundle('role'); {COMMITTED}",
     UNTRACKED,
     "expect(fs.readFileSync(path.join(stats.outputPath, 'role.yml'), 'utf8')).toContain('become');",
+    "const sub = 'web'; expect(fs.readFileSync(path.join(stats.outputPath, sub, 'role.yml'), 'utf8')).toContain('become');",
+    "expect(fs.readFileSync(new URL('./role.yml', stats.outputPath), 'utf8')).toContain('become');",
     "expect(fs.readFileSync(path.join(__dirname, 'role.yml'), 'utf8')).toContain('become');",
     "expect(fs.readFileSync(__filename, 'utf8')).toContain('become');",
 ]

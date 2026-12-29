@@ -60,6 +60,8 @@ class Command:
             rules the command runs.
         second: Arguments before the files of the second run, where they
             differ from the prefix.
+        beside: True for a run over files an earlier command of the same tool
+            reads too, which alone names those the tool cannot judge.
     """
 
     prefix: list
@@ -69,6 +71,7 @@ class Command:
     rescan: bool = False
     regexes: tuple = ()
     second: list | None = None
+    beside: bool = False
 
 
 def all_files(bound: list) -> list:

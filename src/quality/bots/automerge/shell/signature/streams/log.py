@@ -2,8 +2,9 @@ import re
 
 from quality.bots.automerge.calls import start_of
 from quality.bots.automerge.shell.signature.commits import HARMLESS_VALUE
-from quality.bots.automerge.shell.signature.files import scattered
-from quality.bots.automerge.shell.signature.speech import says, silent
+from quality.bots.automerge.shell.signature.streams.files import scattered
+from quality.bots.automerge.shell.signature.streams.speech import says, silent
+from quality.bots.automerge.shell.signature.streams.terminal import ERRORS, TERMINAL
 from quality.bots.automerge.shell.signature.verdict import (
     VERDICT,
     unmarked,
@@ -30,8 +31,6 @@ GH_QUIET = {
 }
 GREP_QUIET = re.compile(r"-\w*q\w*|--quiet")
 OLD_OUTPUT = "::set-output"
-SHOWN = frozenset({"/dev/stderr", "/dev/stdout", "/dev/tty", "/dev/fd/1", "/dev/fd/2"})
-ERRORS = "2"
 UNKNOWN_TEXT = re.compile(r"[$\0]")
 
 
@@ -80,7 +79,7 @@ def hidden(shell, node) -> bool:
         which gets its errors too.
     """
     targets = {word_of(word) for _sign, word in node.files}
-    if ERRORS in targets or not SHOWN.isdisjoint(targets.union(map(word_of, node.words[1:]))):
+    if ERRORS in targets or not TERMINAL.isdisjoint(targets.union(map(word_of, node.words[1:]))):
         return False
     return shell.captured or shell.piped or bool(shell.outputs.sinks) or silent(node) or bool(says(node, shell.scope))
 

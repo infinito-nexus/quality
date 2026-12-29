@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from confine import lead, linters, named, room, surroundings
+from confine import LINTERS, lead, linters, named, room, surroundings
 from launch import (
     KNOB,
     MEDUSA,
@@ -61,12 +61,15 @@ class Scanned(NamedTuple):
         missed: the repository paths of the changed files that could not be
             read or that medusa never takes up.
         unfollowed: the changed links, submodules and nested repositories.
+        linters: each of LINTERS to whether medusa could start it; empty when
+            the change holds no file for medusa.
     """
 
     files: int
     found: list
     missed: list
     unfollowed: list
+    linters: dict
 
 
 class Job(NamedTuple):
@@ -192,7 +195,7 @@ def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) 
         if not names and unread:
             raise Uncovered(f"none of its files could be read, not covered: {shown(unread)}")
         if not names:
-            return Scanned(0, [], [], unfollowed)
+            return Scanned(0, [], [], unfollowed, {})
         roots = [*enclosing_roots(str(root)), shared_folder(root)]
         own = led(tool, roots)
         found = linters(active / "bin", roots, own)
@@ -206,4 +209,4 @@ def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) 
             hits = ran(Job(start, work, env, names, sizes), budget.deadline)
             if cache:
                 remember(cache, key, hits)
-        return Scanned(len(sizes), hits, missed, unfollowed)
+        return Scanned(len(sizes), hits, missed, unfollowed, {name: name in found for name in LINTERS})

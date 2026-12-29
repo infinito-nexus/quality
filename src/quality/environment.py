@@ -53,11 +53,20 @@ def outside(path_value: str, roots: list) -> list:
         roots: Resolved directories of the target.
 
     Returns:
-        Its absolute entries that lie in none of roots, a link that leads
-        in a circle by its own place.
+        Its absolute entries that lie in none of roots, where neither they
+        nor a folder above them leads there by a link.
     """
     folders = [folder for folder in path_value.split(os.pathsep) if os.path.isabs(folder)]
-    return [folder for folder in folders if not any(Path(os.path.realpath(folder)).is_relative_to(root) for root in roots)]
+    return [folder for folder in folders if not any(place.is_relative_to(root) for place in places(folder) for root in roots)]
+
+
+def places(folder: str) -> set:
+    """
+    Returns:
+        Where folder and each folder above it lead.
+    """
+    path = Path(os.path.abspath(folder))
+    return {Path(os.path.realpath(place)) for place in (path, *path.parents)}
 
 
 def from_outside(tool: str, repository: str, fetch: Callable) -> Callable:
@@ -179,7 +188,7 @@ def open_repository(cwd: str, timeout: float, path_value: str, inherited: dict) 
         raise QualityError("missing tool: git")
     here, *holding = enclosing_roots(cwd)
     refuse_inside(git, "git", [here, *holding])
-    env = hardened_env(path_value, inherited, trusted_worktree(cwd))
+    env = hardened_env(os.pathsep.join(outside(path_value, [here, *holding])), inherited, trusted_worktree(cwd))
     repo = Repo.open(cwd, env, timeout, git)
     if "GIT_WORK_TREE" not in inherited:
         refuse_moved(repo.root, cwd, [here, *holding] if "GIT_DIR" in inherited else holding)

@@ -1,10 +1,13 @@
+import json
+
 from quality.bots.agents.online import AGENT_CHECKS
 from quality.bots.automerge.online import ONLINE_CHECKS
 from quality.bots.catalogue import MISSING_EVIDENCE, SETTING_OFF
 from quality.ruledata import load
-from tests.integration.support import RULES, quality, report
+from tests.integration.support import ROOT, RULES, findings_of_rule, quality, report
 
 BOT_RULES = {rule.id: rule.enforcer for rule in load(RULES).rules if rule.id.startswith("repo.bots.") and isinstance(rule.enforcer, str)}
+PUSH_RULES = "repo.agents.push-rules"
 ASKING_AGENT_RULES = sorted(rule.id for rule in load(RULES).rules if rule.enforcer in AGENT_CHECKS)
 MALFORMED = {
     "secrets: []\n": " has unknown keys ['secrets']",
@@ -21,6 +24,9 @@ VISIBILITY_NOTE = (
 OWNERS = "* @infinito-nexus/maintainers\n"
 GITHUB_REMOTE = "git@github.com:example/app.git"
 NOT_ON_GITHUB = "no github.com remote, so the GitHub bots do not apply"
+FORM, PLACE = "repo.skills.form", "repo.skills.place"
+SKILL_RULES = ("--rule", FORM, "--rule", PLACE)
+GOOD = "---\nname: {}\ndescription: Reads a report.\n---\n\n# Skill\n"
 GATE, PIN, OWNER = "repo.bots.automerge-gate", "repo.bots.merge-pin", "repo.bots.workflow-owner"
 SIGNATURE = "repo.bots.merge-signature"
 WORKFLOW = ".github/workflows/merge.yml"
@@ -157,6 +163,48 @@ def test_the_agent_rules_ask_github_only_with_the_flag(target):
         assert sorted(note for note in notes if "repo.agents." in note) == told
 
 
+def test_settings_that_let_an_agent_push_or_merge_are_reported_where_agents_work(target):
+    def reported(*mode: str) -> list:
+        return [path for path, _line in findings_of_rule(target.check(*mode, "--json", "--rule", PUSH_RULES), PUSH_RULES)]
+
+    settings = ".claude/settings.json"
+    target.write(settings, '{"permissions": {"deny": ["Bash(git push origin main)"]}}')
+    target.commit()
+    assert reported("--all") == []
+    target.write(".quality/agents.yml", "")
+    target.commit()
+    assert reported("--all") == [settings] * 5
+    target.write(settings, '{"permissions": {"deny": ["Bash", "mcp__*"]}}')
+    target.commit()
+    assert reported("--all") == []
+    target.write(settings, '{"permissions": {"deny": ["Bash"]}}')
+    target.stage()
+    assert reported("--staged") == [settings] * 2
+    shown = target.check("--staged", "--rule", PUSH_RULES).stdout
+    assert "lets a merge of a pull request pass: `mcp__github__merge_pull_request`" in shown
+    assert "`mcp__github__push_files`" in shown
+
+
+def test_a_right_that_opens_counts_though_another_one_is_closed(target):
+    def deny(*entries: str) -> None:
+        held = ["Bash(git *)", "Bash(gh -*)", "Bash(gh api *)", "Bash(gh repo *)", "Bash(pkgmgr *)", "mcp__*", *entries]
+        target.write(".claude/settings.json", json.dumps({"permissions": {"deny": held}}))
+        target.commit()
+
+    def reported() -> str:
+        return target.check("--base", "main", "--rule", PUSH_RULES).stdout
+
+    target.write(".quality/agents.yml", "")
+    deny("Bash(gh pr *)")
+    assert "lets a release pass" in target.check("--all", "--rule", PUSH_RULES).stdout
+    target.git("checkout", "-q", "-b", "feature")
+    deny("Bash(gh pr *)", "Bash(gh workflow *)")
+    assert "lets a release pass" not in reported()
+    deny("Bash(gh release *)")
+    assert "lets a merge of a pull request pass" in reported()
+    assert "lets a release pass" not in reported()
+
+
 def test_a_malformed_agents_file_stops_the_check_and_names_the_entry(target):
     target.write("app.py", "x = 1\n")
     target.write(".quality/agents.yml", "")
@@ -202,6 +250,22 @@ def test_check_of_the_signature_that_goes_on_is_reported_once_it_is_new(target):
     assert bot_findings(target.check("--base", "feature", "--json")) == []
 
 
+def test_merge_that_goes_on_unchecked_is_reported_next_to_one_that_is_repaired(target):
+    def jobs(first: str, second: str) -> str:
+        one = MERGE.format(condition=APPROVED, check=first, pin=HEAD)
+        _events, _jobs, other = MERGE.format(condition=APPROVED, check=second, pin=f"--squash {HEAD}").partition("jobs:\n")
+        return one + other.replace("  merge:", "  second:")
+
+    on_github(target)
+    target.write(".github/CODEOWNERS", "* @kevinveenbirkenbach\n")
+    target.write(WORKFLOW, jobs(f"{CHECK} || true", CHECK))
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    target.write(WORKFLOW, jobs(CHECK, f"{CHECK} || true"))
+    target.commit()
+    assert bot_findings(target.check("--base", "main", "--json")) == [(SIGNATURE, WORKFLOW)]
+
+
 def test_an_update_taken_out_leaves_its_manifest_uncovered(target):
     held = "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /web\n"
     target.write("web/package.json", "{}\n")
@@ -238,3 +302,78 @@ def test_a_language_codeql_leaves_out_is_found_at_its_step(target):
     target.write(".github/workflows/codeql.yml", f"{text}python,actions,go\n")
     target.commit()
     assert bot_findings(target.check("--all", "--json")) == []
+
+
+def test_the_wrong_one_of_two_skills_is_reported_in_every_mode(target):
+    target.write(".quality/skills.yml", "prefix: own-\n")
+    target.write("skills/own-good/SKILL.md", GOOD.format("own-good"))
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    target.write("skills/own-wrong/SKILL.md", GOOD.format("own-other"))
+    target.write(".claude/skills/own-good/SKILL.md", GOOD.format("own-good"))
+    target.stage()
+    staged = target.check("--staged", "--json", *SKILL_RULES)
+    target.commit()
+    for result in (staged, target.check("--base", "main", "--json", *SKILL_RULES), target.check("--all", "--json", *SKILL_RULES)):
+        assert result.returncode == 1, result.stderr
+        assert findings_of_rule(result, FORM) == [("skills/own-wrong/SKILL.md", 2)]
+        assert findings_of_rule(result, PLACE) == [(".claude/skills/own-good/SKILL.md", None)]
+    assert "name is not the one of its folder" in target.check("--all", *SKILL_RULES).stdout
+
+
+def test_a_fault_the_base_side_has_too_is_not_new_and_one_more_is(target):
+    target.write("skills/own-old/SKILL.md", GOOD.format("own-other"))
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    target.write("notes.txt", "x\n")
+    target.commit()
+    assert report(target.check("--base", "main", "--json", *SKILL_RULES))["findings"] == []
+    target.write("skills/own-new/SKILL.md", GOOD.format("own-old"))
+    target.commit()
+    assert findings_of_rule(target.check("--base", "main", "--json", *SKILL_RULES), FORM) == [("skills/own-new/SKILL.md", 2)]
+
+
+def test_a_skill_that_breaks_counts_though_another_one_is_repaired(target):
+    target.write(".quality/skills.yml", "prefix: own-\n")
+    target.write("skills/own-old/SKILL.md", "# Old\n")
+    target.write("skills/own-good/SKILL.md", GOOD.format("own-good"))
+    target.write(".claude/skills/old/SKILL.md", GOOD.format("old"))
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    target.write("skills/own-old/SKILL.md", GOOD.format("own-old"))
+    target.write("skills/own-good/SKILL.md", "# Good\n")
+    target.git("rm", "-q", ".claude/skills/old/SKILL.md")
+    target.write(".agents/skills/new/SKILL.md", "# Another text, so that git takes it for no renamed file\n")
+    target.commit()
+    result = target.check("--base", "main", "--json", *SKILL_RULES)
+    assert findings_of_rule(result, FORM) == [("skills/own-good/SKILL.md", None)]
+    assert findings_of_rule(result, PLACE) == [(".agents/skills/new/SKILL.md", None)]
+
+
+def test_a_skill_more_makes_no_new_finding_of_a_prefix_the_base_side_lacks_too(target):
+    target.write("skills/own-a/SKILL.md", GOOD.format("own-a"))
+    target.commit()
+    target.git("checkout", "-q", "-b", "feature")
+    target.write("skills/other/SKILL.md", GOOD.format("other"))
+    target.commit()
+    assert findings_of_rule(target.check("--all", "--json", *SKILL_RULES), PLACE) == [(".quality/skills.yml", None)]
+    assert findings_of_rule(target.check("--base", "main", "--json", *SKILL_RULES), PLACE) == []
+
+
+def test_a_malformed_prefix_stops_the_check_and_a_branch_repairs_it(target):
+    target.write("skills/own-a/SKILL.md", GOOD.format("own-a"))
+    target.write(".quality/skills.yml", "prefix: own\n")
+    target.commit()
+    refused = target.check("--all", "--json", *SKILL_RULES)
+    assert refused.returncode == 2
+    assert ".quality/skills.yml: prefix must be lower-case words" in refused.stderr
+    target.git("checkout", "-q", "-b", "feature")
+    target.write(".quality/skills.yml", "prefix: own-\n")
+    target.commit()
+    repaired = target.check("--base", "main", "--json", *SKILL_RULES)
+    assert repaired.returncode == 0, repaired.stderr
+
+
+def test_the_skills_of_this_repository_are_clean_under_both_rules():
+    result = quality(ROOT, "check", "--all", "--json", *SKILL_RULES)
+    assert report(result)["findings"] == [], result.stderr

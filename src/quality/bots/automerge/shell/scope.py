@@ -1,19 +1,18 @@
 import re
-from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from itertools import islice, product
 from math import prod
 
 from quality.bots.automerge.conditions import reference
+from quality.bots.automerge.shell.held import READING_LIMIT, Held
 from quality.bots.automerge.shell.signature.arguments import (
     ALL_OF_THEM,
     at_place,
     listed,
 )
-from quality.bots.automerge.shell.signature.commits import HEAD, event_field
+from quality.bots.automerge.shell.signature.commits import event_field
 from quality.bots.automerge.shell.signature.results import certain, settable
-from quality.bots.automerge.shell.signature.speech import CARRIED, spoken
-from quality.bots.automerge.shell.signature.trail import Trail
+from quality.bots.automerge.shell.signature.streams.speech import CARRIED, spoken
 from quality.bots.automerge.shell.signature.verdict import (
     BARE,
     bared,
@@ -29,37 +28,22 @@ from quality.bots.automerge.shell.syntax.parts import (
     VARIABLE,
     WORDS,
     Part,
-    marked,
-)
-from quality.bots.automerge.shell.syntax.words import (
     assigned,
     behind_assigned,
+    marked,
 )
 from quality.bots.automerge.shell.texts import (
-    ACTOR,
-    ACTOR_TEXT,
-    ANY_OF,
     ENV_FILE,
     FOREIGN,
     OUTPUT_FILE,
-    REST,
     UNSURE,
     UNWRITTEN,
     cased,
     checked,
-    compact,
     expressions,
     number,
 )
 
-UNDEFINED = ()
-CONTEXTS = {
-    "github.event.pull_request.head.sha": (HEAD,),
-    "github.event.sender.login": (ACTOR,),
-    "github.actor": (ACTOR,),
-    "github.env": (ENV_FILE,),
-    "github.output": (OUTPUT_FILE,),
-}
 ENV_NAME = re.compile(r"\$\{\{\s*env\.(\w+)\s*\}\}")
 PARAMETER = re.compile(r"(\0\d+\0|\w+|[@*#?$!-])(\[[@*]\])?(.*)", re.DOTALL)
 DEFAULT_SIGN = re.compile(r":?([-=+?])")
@@ -71,60 +55,14 @@ QUOTES = str.maketrans("", "", "\"'")
 OWN_VALUES = re.compile(r"\b(?:steps|inputs)\b")
 NEW_FILE = "mktemp"
 BREAKING = "IFS"
-READING_LIMIT = 8
+FIXED = ("GITHUB_", "RUNNER_")
 
 
-@dataclass
-class Scope:
+class Scope(Held):
     """
     Args:
-        operator: Matches text that names the operator.
-        contexts: Context path of an expression to every text it may stand
-            for.
-        texts: Variable to every text it may hold, HEAD standing for the head
-            commit of the labeled event and ACTOR for who set the label. Past
-            READING_LIMIT they are one text behind ANY_OF.
-        exported: The variables a program it starts sees too.
-        functions: Shell function to every body it may have, UNDEFINED among
-            them when it may have none.
-        args: The arguments of the script or function, None when unknown.
-        strict: True while the shell stops at a failing command.
-        unsigned: The commit, as commits.fixed() names it, that GitHub is
-            taken not to have verified; empty when nothing asks for that.
-        asked: Gets each commit a script asks GitHub about, in this scope and
-            in every one made of it.
-        hiding: Gets what each `trap` runs that can end a failed check well,
-            as `asked` does. With None no `trap` ends one well.
-        followed: How often the text a function prints was looked for, as
-            `asked` is kept.
-        writes: How often a script wrote each file, in this scope and in
-            every one made of it. What is in the file stands in the texts.
-        trail: Gets what the commands of the script start on the way to a
-            merge, in every scope made of this one.
-        loose: The files that another command may write at any time or under
-            another name, as `writes` is kept.
-        action: Tells the use of a local action whose steps run apart from
-            every other one, empty for the steps of the job.
+        As Held takes them.
     """
-
-    operator: re.Pattern
-    contexts: dict = field(default_factory=lambda: dict(CONTEXTS))
-    texts: dict = field(default_factory=lambda: {"GITHUB_ACTOR": (ACTOR,)})
-    exported: frozenset = frozenset({"GITHUB_ACTOR"})
-    functions: dict = field(default_factory=dict)
-    args: tuple | None = ()
-    strict: bool = False
-    unsigned: str = ""
-    asked: set = field(default_factory=set, compare=False)
-    hiding: set | None = field(default_factory=set, compare=False)
-    followed: Counter = field(default_factory=Counter, compare=False)
-    writes: Counter = field(default_factory=Counter, compare=False)
-    loose: set = field(default_factory=set, compare=False)
-    trail: Trail = field(default_factory=Trail, compare=False)
-    action: str = ""
-
-    def copy(self) -> "Scope":
-        return replace(self, texts=dict(self.texts), functions=dict(self.functions))
 
     def inside(self, values: dict) -> "Scope":
         """
@@ -151,11 +89,23 @@ class Scope:
         variables, outputs = (written[file] if file in written else {} for file in (ENV_FILE, OUTPUT_FILE))
         scope = self.copy()
         for name, texts in variables.items():
-            before = self.held(name) if name in self.texts or UNWRITTEN in texts else ()
-            scope.texts[name] = self.limited([*before, *(text for text in texts if text != UNWRITTEN)])
+            scope.texts[name] = self.limited([*self.left(name, texts), *(text for text in texts if text != UNWRITTEN)])
         scope.doubt(settable(scope, variables, bool(self.unsigned) and FOREIGN in written))
         contexts = {f"steps.{step}.outputs.{name}".lower(): self.output(texts, certain(name, outputs)) for name, texts in outputs.items()}
         return replace(scope, contexts={**self.contexts, **contexts}, exported=self.exported | variables.keys())
+
+    def left(self, name: str, texts: list) -> tuple:
+        """
+        Args:
+            name: A variable a step writes.
+            texts: The texts it writes.
+
+        Returns:
+            What the variable may still hold of before. While the job is
+            followed for a commit that is nothing once it is surely written,
+            unless it is pinned or GitHub sets it anew for each step.
+        """
+        return self.held(name) if UNWRITTEN in texts or name in self.pinned or name.startswith(FIXED) or (name in self.texts and not self.unsigned) else ()
 
     def output(self, texts: list, sure: bool) -> tuple:
         """
@@ -193,18 +143,6 @@ class Scope:
         found = self.context(path) if path else ()
         return found if found else ("\0".join(expression.split()) + (self.action if OWN_VALUES.search(expression) else ""),)
 
-    def context(self, path: str) -> tuple:
-        """
-        Args:
-            path: The context path of an expression.
-
-        Returns:
-            Every text it may stand for, none when nobody knows. An output
-            that a step followed to its end does not write is empty.
-        """
-        rest = f"{path.rpartition('.')[0]}.{REST}"
-        return next((self.contexts[key] for key in (path, rest) if key in self.contexts), ())
-
     def numbered(self, text: str) -> tuple:
         """
         Args:
@@ -227,39 +165,6 @@ class Scope:
         """
         code, inside = self.numbered(value)
         return inside.whole(tuple(marked(code)))
-
-    def unsure(self, texts: tuple) -> str:
-        """
-        Args:
-            texts: The texts a value may be.
-
-        Returns:
-            All of them as one text in which nothing proves something, behind
-            ANY_OF when there are several.
-        """
-        text = " ".join(texts if len(texts) == 1 else (ANY_OF, *texts))
-        return compact(self.operator.sub(UNSURE, ACTOR_TEXT.sub(UNSURE, text.replace(HEAD, UNSURE))))
-
-    def limited(self, texts) -> tuple:
-        """
-        Args:
-            texts: The texts a value may be.
-
-        Returns:
-            Each of them once, or all of them as one past READING_LIMIT.
-        """
-        found = tuple(dict.fromkeys(texts))
-        return found if len(found) <= READING_LIMIT else (self.unsure(found),)
-
-    def held(self, name: str) -> tuple:
-        """
-        Returns:
-            Every text the variable may hold, itself when nothing is known.
-        """
-        return self.texts[name] if name in self.texts else (f"${{{name}}}",)
-
-    def bodies(self, name: str) -> tuple:
-        return self.functions[name] if name in self.functions else (UNDEFINED,)
 
     def readings(self, name: str) -> tuple:
         """
@@ -460,9 +365,6 @@ class Scope:
         blank, last = (blank, blank + UNSURE) if self.unsigned and blank else (blank, "")
         return name, self.limited(f"{before}{blank}{text}{last}" for before in self.readings(name) for text in texts)
 
-    def hold(self, name: str, texts) -> None:
-        self.texts[name] = checked(self.limited(unheeded(texts)))
-
     def gather(self, name: str, words: tuple) -> None:
         """
         Args:
@@ -473,25 +375,3 @@ class Scope:
             texts = [text.replace(BARE, "") for way in self.ways(words) for word in way for text in self.split(word)]
             texts = texts if texts else self.args
             self.hold(name, texts if texts else (UNSURE,))
-
-    def forget(self, name: str) -> None:
-        self.texts.pop(name, None)
-
-    def doubt(self, names) -> None:
-        """
-        Args:
-            names: Variables that may hold something nobody can follow.
-        """
-        held = {name: self.texts[name] for name in names if name in self.texts}
-        if self.unsigned:
-            self.texts.update({name: self.limited((UNSURE, *texts)) for name, texts in held.items()})
-        else:
-            self.texts.update({name: (self.unsure((" ".join((UNSURE, *texts)),)),) for name, texts in held.items()})
-
-    def either(self, name: str, others: tuple) -> None:
-        """
-        Args:
-            name: A variable.
-            others: Texts it may hold besides its own.
-        """
-        self.hold(name, self.held(name) + others)

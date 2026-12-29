@@ -1,9 +1,15 @@
 import re
 from dataclasses import dataclass
+from itertools import dropwhile
 
 TEXT, VARIABLE, COMMANDS, WORDS = "text", "variable", "commands", "words"
 ENCLOSED = "enclosed"
+BESIDE = ("<(", ">(")
+PATTERN = re.compile(r"[*?\[]|\{(?!(?:\w+\.\.\w+|[\w./-]+(?:,[\w./-]+)+)\})")
+FILLED_IN = frozenset({VARIABLE, COMMANDS})
 MARK = re.compile(r"\0\d+\0")
+CONTINUED = re.compile(r"\\\r?\n|(\\.)")
+ASSIGNED = re.compile(r"([A-Za-z_]\w*)(?:(\[[^\]]*\]=|\+=)|=)")
 
 
 @dataclass(frozen=True)
@@ -14,7 +20,8 @@ class Part:
             `( )` of an array, or ENCLOSED for an expression of GitHub
             between double quotes.
         text: The text without its quotes, what stands inside `${ }`, or the
-            raw text of a substitution.
+            raw text of a substitution, with BESIDE in front for one that
+            runs beside the command.
         quoted: True where the shell does not split its value into words.
             An ENCLOSED one may close the quotes itself, so it is not.
         inner: The tokens of a substitution, the words of an array, or one
@@ -35,6 +42,36 @@ def plain(word) -> str | None:
     if any(part.kind != TEXT or part.quoted for part in word):
         return None
     return "".join(part.text for part in word)
+
+
+def one_word(word) -> bool:
+    """
+    Returns:
+        Whether the word surely makes at least one: it is plain(), or quoted
+        and names no list, which may be empty. A pattern for the names of
+        files may match none, also one in a variable without quotes, and
+        braces may hold nothing but commas.
+    """
+    if any(not part.quoted and (part.kind in FILLED_IN or PATTERN.search(part.text)) for part in word):
+        return False
+    return bool(plain(word)) or (any(part.quoted for part in word) and not any(map(listed, word)))
+
+
+def beside(part: Part) -> bool:
+    """
+    Returns:
+        Whether its commands run beside the command it stands in, which does
+        not wait for them.
+    """
+    return part.kind == COMMANDS and part.text.startswith(BESIDE)
+
+
+def listed(part: Part) -> bool:
+    """
+    Returns:
+        Whether it may name a list, itself or by the name of a variable.
+    """
+    return part.kind == WORDS or "@" in part.text or (part.kind == VARIABLE and part.text[:1] == "!")
 
 
 def marked(text: str) -> list:
@@ -71,3 +108,24 @@ def substitutions(words, certain: bool) -> list:
         else:
             found += substitutions(part.inner, certain and part.kind != VARIABLE)
     return found
+
+
+def assigned(word: tuple) -> re.Match | None:
+    """
+    Returns:
+        The match of ASSIGNED when the word assigns a variable.
+    """
+    first = word[0]
+    return ASSIGNED.match(first.text) if first.kind == TEXT and not first.quoted else None
+
+
+def joined(text: str) -> str:
+    """
+    Returns:
+        The text of a substitution without its line continuations.
+    """
+    return CONTINUED.sub(r"\1", text)
+
+
+def behind_assigned(words: tuple) -> tuple:
+    return tuple(dropwhile(lambda word: assigned(word) is not None, words))

@@ -8,6 +8,7 @@ from quality.bots.automerge.conditions import (
     quoted,
 )
 from quality.bots.automerge.shell.signature.commits import NAME_IN_BRACKETS
+from quality.bots.automerge.shell.signature.question import CONFIG, HOST
 from quality.bots.automerge.shell.signature.verdict import denied, same
 from quality.bots.automerge.shell.syntax.arithmetic import MOVING
 from quality.bots.automerge.shell.texts import (
@@ -23,7 +24,7 @@ VALUE_NAMED = re.compile(r"(?<![.\w])(?:env\.(\w+)|steps\.[\w-]+\.outputs\.[\w-]
 RESULT_NAMED = re.compile(r"(?<![.\w])steps\.[\w-]+\.(?:outcome|conclusion)\b", re.IGNORECASE)
 WORD_NAMED = re.compile(r"'([^']*)'")
 PAIRS_LIMIT = 10000
-KEPT_WORDS = frozenset({"GH_HOST", "GH_CONFIG_DIR", "GH_REPO", "GITHUB_REPOSITORY", "GITHUB_API_URL", ENV_FILE, OUTPUT_FILE})
+KEPT_WORDS = frozenset({HOST, CONFIG, "GH_REPO", "GITHUB_REPOSITORY", "GITHUB_API_URL", ENV_FILE, OUTPUT_FILE})
 NOTHING_NAMED = re.compile(r"\bnull\b", re.IGNORECASE)
 ZERO = re.compile(r"\s*(?:[-+]?(?:0x)?[0.]+(?:e\d+)?)?\s*", re.IGNORECASE)
 OTHER_TEXT = re.compile(r"[-+]?[0-9.][0-9a-fxo_.+-]*|\.inf|\.nan", re.IGNORECASE)
@@ -54,8 +55,9 @@ def settable(scope, variables: dict, foreign: bool) -> list:
         certain() there, those the shell sets itself, and behind such a
         program those that hold plain words, without KEPT_WORDS.
     """
-    found = {name for name in scope.texts if not certain(name, variables)} | (MOVING & scope.texts.keys() if scope.unsigned else set())
-    plain = [name for name, texts in scope.texts.items() if any(map(PLAIN_WORDS.fullmatch, texts))] if foreign else []
+    unknown = scope.texts.keys() - variables[ANYTHING] if ANYTHING in variables else set()
+    found = unknown | (MOVING & scope.texts.keys() if scope.unsigned else set())
+    plain = [name for name, texts in scope.texts.items() if UNSURE not in texts and any(map(PLAIN_WORDS.fullmatch, texts))] if foreign else []
     return [*found, *(name for name in plain if name not in KEPT_WORDS)]
 
 

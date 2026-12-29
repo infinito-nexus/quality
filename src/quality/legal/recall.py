@@ -2,7 +2,7 @@ import hashlib
 import json
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from quality.legal.answers import Answers
 from quality.process import Completed, run
 
 INPUT = "in"
+WAITING = "waiting"
 ERROR_PATH = "Path: "
 TIMEOUT = "ERROR: Processing interrupted: timeout after "
 SPDX_ID = "1-spdx-id"
@@ -104,6 +105,17 @@ def in_time(spent: dict, limit: int) -> bool:
     return all(seconds < limit for seconds in spent.values())
 
 
+def joined(documents: list) -> dict:
+    """
+    Args:
+        documents: scancode's JSON report of each part of a run.
+
+    Returns:
+        One report of all of them.
+    """
+    return {key: [item for document in documents for item in document[key]] for key in NOTHING}
+
+
 def matches_of(entry: dict) -> list:
     return [match for item in entry["license_detections"] for match in item["matches"]]
 
@@ -118,12 +130,15 @@ class Recall:
             be incomplete.
         processes: Function of a worker cap and a number of files that gives
             the --processes of a run.
+        part_files: Files per worker after which the answers of a run are
+            stored and the next one starts.
     """
 
     answers: Answers
     exit_codes: list
     soft_limit: int
     processes: Callable
+    part_files: int
 
     def run(self, argv: list, cwd: str, env: dict, timeout: float) -> Completed:
         """
@@ -134,8 +149,10 @@ class Recall:
         Returns:
             What process.run() returns for them. scancode starts only for the
             files whose answer the store does not hold, and not at all without
-            one; the stored answers complete its report. The store is cut back
-            to its bound afterwards.
+            one; the stored answers complete its report. It reads them in
+            parts, each stored before the next one starts, so a run that ends
+            early leaves the answers of the parts before. The store is cut
+            back to its bound afterwards.
         """
         try:
             return self.answered(argv, cwd, env, timeout)
@@ -159,32 +176,39 @@ class Recall:
         known = {path: answer for path, key in keys.items() if (answer := self.answers.read(key)) is not None}
         for path in known:
             shutil.rmtree((folder / path).parent)
-        if len(known) == len(keys):
-            return Completed(0, reported(NOTHING, known), b"")
-        rest = self.processes(int(argv[workers]), len(keys) - len(known))
-        done = run([*argv[: workers - 1], *rest, *argv[workers + 1 :]], cwd, env, timeout)
-        return self.completed(done, keys, known)
+        rest = [path for path in keys if path not in known]
+        cap = int(argv[workers])
+        waiting = folder.rename(folder.with_name(WAITING))
+        size = self.part_files * max(int(self.processes(cap, len(rest))[1]), 1)
+        parts = []
+        for start in range(0, len(rest), size):
+            part = rest[start : start + size]
+            place(part, waiting, folder)
+            done = run([*argv[: workers - 1], *self.processes(cap, len(part)), *argv[workers + 1 :]], cwd, env, timeout)
+            if not self.stored(done, keys, set(part)):
+                return done
+            parts.append(done)
+        return completed(parts, known)
 
-    def completed(self, done: Completed, keys: dict, known: dict) -> Completed:
+    def stored(self, done: Completed, keys: dict, given: set) -> bool:
         """
         Args:
-            done: A run over the files the store had no answer for.
+            done: A run over some of the files the store had no answer for.
             keys: Path of each staged file to the name of its answer.
-            known: Path of each other file to its stored answer.
+            given: Paths of the files of the run.
 
         Returns:
-            The run with the stored answers in its report, whose new answers
-            are stored. One without a report the adapter reads stays as it is
-            and keeps nothing, for the adapter to refuse.
+            Whether its new answers are stored. A run without a report the
+            adapter reads leaves none, for the adapter to refuse it.
         """
         try:
             document = json.loads(done.stdout)
-            if done.code not in self.exit_codes or not told(document) or not whole(document, keys.keys() - known.keys()):
-                return done
+            if done.code not in self.exit_codes or not told(document) or not whole(document, given):
+                return False
             self.keep(document, keys)
-            return replace(done, stdout=reported(document, known))
         except (LookupError, TypeError, ValueError):
-            return done
+            return False
+        return True
 
     def keep(self, document: dict, keys: dict) -> None:
         rules = {rule["identifier"]: rule for rule in document["license_rule_references"]}
@@ -213,6 +237,33 @@ class Recall:
         return all(match.get("from_file") == f"{INPUT}/{entry['path']}" for match in matches_of(entry))
 
 
+def place(part: list, waiting: Path, folder: Path) -> None:
+    """
+    Args:
+        part: Path of each file of the next run, as <index>/<name>.
+        waiting: The folder that holds the files of all runs to come.
+        folder: The folder scancode reads, which holds those of the part
+            alone afterwards.
+    """
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    for path in part:
+        (waiting / path).parent.rename((folder / path).parent)
+
+
+def completed(parts: list, known: dict) -> Completed:
+    """
+    Args:
+        parts: The runs over the files the store had no answer for.
+        known: Path of each other file to its stored answer.
+
+    Returns:
+        One run over all files.
+    """
+    document = joined([json.loads(done.stdout) for done in parts])
+    return Completed(max((done.code for done in parts), default=0), reported(document, known), b"".join(done.stderr for done in parts))
+
+
 def reported(document: dict, known: dict) -> bytes:
     """
     Args:
@@ -225,7 +276,7 @@ def reported(document: dict, known: dict) -> bytes:
     rules = [*document["license_rule_references"], *(rule for answer in known.values() for rule in answer["rules"])]
     return json.dumps(
         {
-            **document,
+            "headers": document["headers"],
             "files": [*document["files"], *({**answer["file"], "path": path} for path, answer in known.items())],
             "license_rule_references": list({rule["identifier"]: rule for rule in rules}.values()),
         }

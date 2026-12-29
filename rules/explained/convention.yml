@@ -1,0 +1,48 @@
+convention.claude-settings-order:
+  wants: The lists in the settings of the agent are sorted.
+  ends: Sort the list.
+convention.branch-name:
+  wants: The name of a working copy says what kind of work it holds.
+  ends: Rename it to a prefix the rule lists and a short topic.
+convention.workflow-step-name:
+  wants: Each step of an automatic run is easy to find in its log.
+  ends: Start the name with an emoji and keep it on one line.
+convention.workflow-dispatch-name:
+  wants: The name of a run fits into the menu where a person starts it.
+  ends: Shorten the name and say more in the title of the run.
+convention.workflow-file-prefix:
+  wants: The name of the file says what starts the automatic run.
+  ends: Rename the file, or mark its scheduled runs as the rule says.
+convention.package-changelog:
+  wants: All lists of changes name the same releases.
+  ends: Add the missing release, or delete the one nobody published.
+convention.requirement-state:
+  wants: A requirement shows what is done and what is open.
+  ends: Add the section with a box for each criterion.
+convention.docs-only-documents:
+  wants: The folder for documents holds only documents and their pictures.
+  ends: Move the script to where scripts lie.
+convention.test-file-prefix:
+  wants: The name of a file shows whether it is a test or a helper of one.
+  ends: Start the name with test_ or with an underscore.
+convention.test-file-location:
+  wants: Tests lie where the test run looks for them.
+  ends: Move the file into the folder for tests.
+convention.upper-case-readme:
+  wants: The start page of a folder is spelled as everybody looks for it.
+  ends: Rename it to README.md or TODO.md in capitals.
+convention.own-ruff:
+  wants: The code follows the settings the project chose for itself.
+  ends: Follow the message for the code behind the finding.
+convention.make-target-order:
+  wants: The steps in a Makefile are sorted by name.
+  ends: Move the step to its place.
+convention.make-comment-schema:
+  wants: Each step of a Makefile says in one line what it does.
+  ends: Write that line directly above the step, in the form the rule names.
+convention.env-key-order:
+  wants: The settings in a file are sorted by name.
+  ends: Move the setting to its place.
+convention.env-comment-lines:
+  wants: Each setting is explained in one line above it.
+  ends: Keep one line per setting and move the rest to the top of the file.

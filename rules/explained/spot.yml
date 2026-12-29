@@ -1,0 +1,15 @@
+version.spot-drift:
+  wants: A version that is named in several places is the same everywhere.
+  ends: Take the version over from the place that leads.
+version.spot-literal:
+  wants: A version is written once and calculated everywhere else.
+  ends: Read it from the place that leads.
+version.duplicate-literal:
+  wants: One version is written in one place only.
+  ends: Keep one place and read it from there.
+clean.duplicate-port:
+  wants: A network port is written in one place only.
+  ends: Define it once and read it from there.
+clean.duplicate-id:
+  wants: The number of a user or group is written in one place only.
+  ends: Define it once and read it from there.

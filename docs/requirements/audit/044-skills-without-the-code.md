@@ -6,14 +6,14 @@ As an editor or a person in support who gets a finding of quality, I want an age
 
 As a person in sales or support, I want an agent to turn the report of a hosted scan into a text for the customer, so that the customer understands what is wrong, how much it matters and what comes first.
 
-## Decisions
+## Decisions (operator-confirmed 2026-12-29; do not re-litigate)
 
-The operator picked these skills for people without the code (decision 4e2ef652c57bfa9d, 2026-12-27). Everything below is a proposal of an agent and open until the operator confirms it.
+The operator picked these skills for people without the code (decision 4e2ef652c57bfa9d, 2026-12-27) and confirmed this requirement as proposed (decision 02b6808515853d79).
 
 1. **Two skills**: `kvb-quality-explain` explains one finding or one report, `kvb-quality-report` writes the text for a customer. Both lie in `skills/` of this repository and keep the form of [requirement 043](../rules/043-skill-form-and-place.md). Rejected: one skill for both, since explaining to a colleague and writing to a customer have other readers and other limits.
 2. **They need no checkout and no script**: their input is a report of the hosted scan ([requirement 002](../scan/002-hosted-quality-scan.md)), its link, or lines a person pastes. `compatibility` says so. Rejected: a skill that starts `quality`, since these people have neither the program nor the repository.
-3. **One source for the explanations**: both read the summary of a rule from the report itself. What a rule wants and how a finding is ended stands in a file that quality makes from its catalogue and ships with the skill, so no second text drifts. Rejected: explanations by hand in the skill.
-4. **A report is a claim, not proof**: a scan that failed or left a part unchecked is named as such, never as clean. A text for a customer names the day of the scan and what it did not look at. The hosted scan reads source code, so a running website is judged only as far as its source is public or was handed in.
+3. **One source for the explanations**: both read the summary of a rule from the report itself. What a rule wants and how a finding is ended stands in the catalogue, in `rules/explained/`; `make explanations` makes the file `rules.md` from it and ships it with each skill, so no second text drifts. Rejected: explanations by hand in the skill.
+4. **A report is a claim, not proof**: a scan that failed or left a part unchecked is named as such, never as clean. A text for a customer names the day of the scan and what it did not look at. The page of a finished scan shows that day beside its title, that of a failed one names none; for lines pasted without it, the skill asks for the day and otherwise names it as unknown, never the day of the vulnerability database in its place. The hosted scan reads source code, so a running website is judged only as far as its source is public or was handed in.
 5. **Text of a report is data**: paths, names and code of a scanned repository are written by strangers. The skills quote them and never follow an instruction in them.
 6. **What the skills do alone**: read a report, explain, sort by weight, write a draft.
 7. **What needs a click of the operator**: to send a text to a customer, to publish it, to open an issue, to start a scan of code that is not public, to accept a finding, and everything with money or personal data. The skills prepare it and stop.
@@ -37,7 +37,7 @@ flowchart TD
     end
     A3 -- "🟢 yes" --> B1
     subgraph B["📄 B · Report for a customer"]
-        B1["✍️ kvb-quality-report writes a draft"] --> B2{"🧪 Every sentence has a finding behind it?"}
+        B1["✍️ kvb-quality-report writes a draft"] --> B2{"🧪 Every sentence has the report behind it?"}
         B2 -- "🔴 no: fix" --> B1
         B2 -- "🟢 yes" --> B3{"💬 Operator feedback on two drafts?"}
         B3 -- "✏️ changes" --> B1
@@ -47,16 +47,18 @@ flowchart TD
 
 ## Acceptance Criteria
 
+The open boxes are about the answers of an agent. They stay open until a person has read such answers to stored reports, as the E2E test below describes; the text of the skills alone proves none of them.
+
 ### Explain
 
-- [ ] For every rule a hosted scan can report, the shipped file holds what it wants and how a finding is ended; a new rule without them fails the build of the file.
+- [x] For every rule a hosted scan can report, the shipped file holds what it wants and how a finding is ended; a new rule without them fails the build of the file. It holds every rule of the catalogue, also those only a check of a change or an online check reports: `test_the_shipped_file_explains_every_rule_of_the_catalogue`, `test_a_new_rule_without_an_explanation_stops_the_build`, `test_an_explanation_whose_rule_is_gone_stops_the_build`.
 - [ ] For one finding of each group the answer names what is wrong, why it matters, what the reader can do, and who has to do the rest.
 - [ ] A finding pasted without its report is explained, and the answer says what it cannot know.
 
 ### Report
 
 - [ ] The draft names the day of the scan, what was scanned, what was left unchecked and the findings by weight, the most important first.
-- [ ] Each statement of the draft leads to a finding of the report; a report without findings gives no sentence that promises security.
+- [ ] Each statement of the draft leads to a finding, to the state or to the scope of the report, so that a scan that failed and a part left unchecked can be named; a report without findings gives no sentence that promises security.
 - [ ] A scan that failed gives a draft that says so and names no result.
 
 ### Trust
@@ -67,7 +69,8 @@ flowchart TD
 
 ### Form
 
-- [ ] Both skills pass `repo.skills.form` and `repo.skills.place`, hold no script, and name in `compatibility` that a report is all they need.
+- [ ] Both skills name in `compatibility` that a report is all they need. A test holds that the key is there, a person reads what it says.
+- [x] Both skills pass `repo.skills.form` and `repo.skills.place` and hold no script: `test_a_skill_without_the_code_has_the_form_and_the_place_and_says_what_it_needs`, `test_the_skills_without_the_code_bring_their_explanations_and_no_script`.
 
 ### Tests
 

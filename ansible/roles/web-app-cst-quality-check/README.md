@@ -36,6 +36,8 @@ An older release takes over the store without a step on the host. The launcher k
 
 v1.6.0 and v1.7.0 also kept a second link to each report in `ledger/`, which no release before them deletes. The first run of a later release removes that directory. To go from one of these two straight back to v1.5.0 or older, stop the launcher's timer and delete `ledger/` in the state directory, or restart the host, which empties the state mount with every report in it.
 
+The launcher and the scan image go up and back together, as the role does with them: since v1.10.0 the launcher passes `--no-scan-store` and `--check-seconds`, which an older scan image refuses, so each scan would fail.
+
 A release from before the share per visitor and account drops the jobs that are still queued when it takes over; their links then answer 404, and the visitor can submit again.
 
 ## Biber coverage

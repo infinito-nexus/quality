@@ -56,14 +56,39 @@ def nested_functions(size: int) -> str:
     return numbered(size, "A# = #\n") + "def test_a():\n" + numbered(size, "    b# = #\n    def c#():\n        pass\n")
 
 
+def values_of_a_module_mark(size: int) -> str:
+    return f"pytestmark = pytest.mark.parametrize('page', [{', '.join(['1'] * size)}])\n" + numbered(size, "def test_#(page):\n    pass\n")
+
+
+def values_of_a_class_mark(size: int) -> str:
+    return f"@pytest.mark.parametrize('page', [{', '.join(['1'] * size)}])\nclass TestA:\n" + numbered(size, "    def test_#(self, page):\n        pass\n")
+
+
+def marks_of_a_class(size: int) -> str:
+    listed = ", ".join(f"pytest.mark.parametrize('a{number}', [1])" for number in range(size))
+    return f"class TestA:\n    pytestmark = [{listed}]\n" + numbered(size, "    def test_#(self, page):\n        pass\n")
+
+
+def parameters_under_bases(size: int) -> str:
+    named = numbered(size, "class A#:\n    pass\n")
+    return named + f"class TestA({', '.join(f'A{number}' for number in range(size))}):\n    def test_a(self, {', '.join(f'a{number}' for number in range(size))}):\n        pass\n"
+
+
+def chained_classes(size: int) -> str:
+    return "class Test0:\n    pass\n" + "".join(f"class Test{number}(Test{number - 1}):\n    def test_a(self, page):\n        pass\n" for number in range(1, size))
+
+
 def judge(kind, text: str):
     program = kind(Index(Files({PATH: text})))
     program.index.module(PATH)
     return lambda: program.flagged(PATH)
 
 
+GIVEN = (values_of_a_module_mark, values_of_a_class_mark, marks_of_a_class, parameters_under_bases, chained_classes)
+
+
 @pytest.mark.parametrize("kind", [Tests, Pins])
-@pytest.mark.parametrize("build", [none_comparisons, sentinels_and_refills, helpers_under_test, fixtures, class_attributes, one_large_constant])
+@pytest.mark.parametrize("build", [none_comparisons, sentinels_and_refills, helpers_under_test, fixtures, class_attributes, one_large_constant, *GIVEN])
 def test_four_times_the_test_module_costs_less_than_eight_times_the_work(kind, build):
     assert lines_run(judge(kind, build(4 * SIZE))) < GROWTH_LIMIT * lines_run(judge(kind, build(SIZE)))
 

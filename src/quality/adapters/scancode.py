@@ -80,7 +80,8 @@ def recalled(settings: dict):
     store = answers.opened(require(settings, "scan_store", "runtime"), require(settings, "store_mib", TOOL) * MIB)
     if store is None:
         return None
-    return Recall(store, require(settings, "exit_codes", TOOL), soft_limit(require(settings, "file_timeout", TOOL)), processes).run
+    limit = soft_limit(require(settings, "file_timeout", TOOL))
+    return Recall(store, require(settings, "exit_codes", TOOL), limit, processes, require(settings, "part_files", TOOL)).run
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:

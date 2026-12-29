@@ -2,9 +2,9 @@ import sys
 
 import pytest
 
+from quality.bots.automerge.jobs.workflows import Job
 from quality.bots.automerge.offline import workflows_of
 from quality.bots.automerge.shell import run
-from quality.bots.automerge.workflows import Job
 from tests.unit.bots.automerge.support import (
     APPROVED,
     HEAD,
@@ -62,14 +62,14 @@ def calls(steps: list) -> int:
     rules, side, found = catalogue().auto_merge, side_of(steps), []
     sys.setprofile(lambda _frame, event, _given: found.append(event))
     try:
-        workflows_of(rules, side)
+        workflows_of(rules, side, True)
     finally:
         sys.setprofile(None)
     return found.count("call")
 
 
-def without_rule(_job, outcomes: list, _starts) -> dict:
-    return {place: () for place, outcome in enumerate(outcomes) if outcome.merges}
+def without_rule(_job, _outcomes, _starts, places: list) -> dict:
+    return dict.fromkeys(places, ())
 
 
 SHAPES = {
@@ -103,6 +103,9 @@ def test_twice_the_steps_or_lines_are_at_most_twice_the_work_of_the_rule(build, 
         lambda size: {"if": " || ".join(["steps.check.outputs.a == 'x'"] * size), "run": "echo"},
         lambda size: {"run": "\n".join(f"trap 'v{place}=1' ERR" for place in range(size))},
         lambda size: {"run": f"env {'A=1 ' * size}ci/check.sh"},
+        lambda size: {"run": "\n".join(f"echo a > f{place}.json" for place in range(size))},
+        lambda size: {"run": "\n".join(f"date > f{place}.json; check f{place}.json" for place in range(size))},
+        lambda size: {"run": "\n".join(f'echo a > "$A{place}"' for place in range(size))},
         lambda size: {"env": {f"A{place}": "x" for place in range(size)}, "if": " || ".join(f"env.A{place} == 'x{place}'" for place in range(size)), "run": "echo"},
     ],
 )
@@ -134,7 +137,7 @@ def test_functions_that_all_call_each_other_are_followed_only_so_far(monkeypatch
 
 @pytest.mark.parametrize("line", ["echo $(( %s ))", "let %s", "[[ %s -gt 1 ]]"])
 def test_long_word_is_read_once(line: str):
-    assert slowdowns(lambda text: workflows_of(catalogue().auto_merge, side_of([{"run": text}])), 5000, lambda size: line % ("a" * size))[-1] < SLOWDOWN_LIMIT
+    assert slowdowns(lambda text: workflows_of(catalogue().auto_merge, side_of([{"run": text}]), True), 5000, lambda size: line % ("a" * size))[-1] < SLOWDOWN_LIMIT
 
 
 @pytest.mark.parametrize("part", ["\n", "[ "])
@@ -142,4 +145,4 @@ def test_part_that_stands_again_and_again_is_read_once(part: str):
     def build(size: int) -> list:
         return [{"run": f": {part * (size // len(part))}\n{MERGE['run']}"}]
 
-    assert slowdowns(lambda steps: workflows_of(catalogue().auto_merge, side_of(steps)), 3000, build)[-1] < SLOWDOWN_LIMIT
+    assert slowdowns(lambda steps: workflows_of(catalogue().auto_merge, side_of(steps), True), 3000, build)[-1] < SLOWDOWN_LIMIT

@@ -254,7 +254,7 @@ class TestCoverage(support.SecurityCase):
 
     def test_no_hook_the_config_names_runs_while_the_changed_files_are_listed(self):
         mark = self.base / "ran"
-        self.git("config", "hook.x.command", f"touch {mark} #")
+        self.git("config", "hook.x.command", f": >{mark} #")
         self.git("config", "hook.x.event", "post-index-change")
         os.utime(self.repo / "app.py", (1, 1))
         result = self.scan(env=self.env)
@@ -267,6 +267,7 @@ class TestCoverage(support.SecurityCase):
         (self.repo / "gone.py").unlink()
         result = self.scan(env=self.env)
         self.assertEqual((result.stdout, result.returncode), ("🛡️ security 100 % critical 0 (medusa: 0 findings in 0 files)\n", 0))
+        self.assertEqual(json.loads(self.scan("--json", env=self.env).stdout)["linters"], {})
 
     def test_links_and_submodules_are_named_and_leave_the_score_alone(self):
         (self.repo / "link.py").symlink_to("old.py")

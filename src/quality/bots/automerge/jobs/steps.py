@@ -1,23 +1,39 @@
 import posixpath
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from functools import reduce
 
-from quality.bots.automerge.calls import MERGING_ACTION, UNREAD, script_merges
+from quality.bots.automerge.calls import (
+    MERGE_TEXT,
+    MERGING_ACTION,
+    UNREAD,
+    script_merges,
+)
 from quality.bots.automerge.conditions import (
     NOTHING,
     due,
     may_hold,
-    normal,
     survives,
 )
 from quality.bots.automerge.files import Files
+from quality.bots.automerge.jobs.order import (
+    NOT_RUN,
+    OFF,
+    Behind,
+    Outcome,
+    blocked,
+    lost,
+    may_end_well,
+    text_at,
+    values_at,
+    written_by,
+)
+from quality.bots.automerge.shell.commands.programs import split_by
 from quality.bots.automerge.shell.outputs import (
     perhaps_written,
     unread_writes,
     without_rest,
 )
-from quality.bots.automerge.shell.programs import split_by
 from quality.bots.automerge.shell.run import ran
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.results import handed_over, known
@@ -36,66 +52,25 @@ from quality.embedded.workflow import (
     POSIX_SHELLS,
     mapping_items,
     mapping_value,
-    scalar,
     sequence_items,
     step_shell,
 )
 
 LOCAL = "./"
 SCRIPT_ACTION = "actions/github-script@"
-CHANGING = re.compile(r"(?<![.\w])(?:env|job|hashfiles|steps(?!\.[\w-]))\b")
-STEP_NAMED = re.compile(r"(?<![.\w])steps\.([\w-]+)")
 OWN_CONTEXT = re.compile(r"(?:steps|inputs)\.")
 ENTRIES = ("main", "post", "entrypoint", "post-entrypoint")
 CODE_INPUT = re.compile(r"command|script|args|\brun\b|\bcmd\b", re.IGNORECASE)
 CUSTOM_SHELL, ANY_SHELL = "{0}", "${{"
-STOPPING = re.compile(r"(?:/(?:usr/)?bin/)?(?:ba|da)?sh(?: --noprofile| --norc| -[ux]+)* -[ux]*e(?:[ux]*o pipefail|[ux]*)(?: --noprofile| --norc| -[ux]+| -o pipefail)* \{0\}")
-OFF = ("", "false")
+OPTIONS_BESIDE = r"(?: --noprofile| --norc| --login| -[lux]+| -o pipefail)*"
+STOPPING = re.compile(rf"(?:/(?:usr/)?bin/)?(?:ba|da)?sh{OPTIONS_BESIDE} -[lux]*e(?:[lux]*o pipefail|[lux]*){OPTIONS_BESIDE} \{{0\}}")
 OLD_WAY = "ACTIONS_ALLOW_UNSECURE_COMMANDS"
 STARTING = re.compile(r"\bexec|\bspawn|child_process")
 GITHUBS_OWN = "actions/"
 UNKNOWN = {ANYTHING: [""]}
 OUTPUT_LIMIT = 1000
 
-
-@dataclass(frozen=True)
-class Outcome:
-    """
-    Args:
-        merges: (key, Merge) per merge the step can reach, the key being the
-            same whoever set the label.
-        passes: True when the step can succeed.
-        written: What it writes to the files of GitHub, as run.ran() tells.
-        due: True when it surely runs while the job still goes well.
-        fails: True when it cannot end well, also with `continue-on-error`.
-        traps: What each `trap` in it runs that can end a failed check well.
-        closed: True when each output it does not write is empty for sure.
-        unread: True for a script that nobody can follow.
-        bare: Its Outcome without these traps, None without any.
-        trail: What its commands start on the way to a merge.
-    """
-
-    merges: list
-    passes: bool
-    written: dict
-    due: bool = False
-    fails: bool = False
-    traps: frozenset = frozenset()
-    closed: bool = False
-    unread: bool = False
-    bare: "Outcome | None" = None
-    trail: Trail = field(default_factory=Trail)
-
-
-NOT_RUN = Outcome([], True, {}, closed=True)
-
-
-def text_at(node, key: str) -> str:
-    return scalar(mapping_value(node, key)) or ""
-
-
-def values_at(node, key: str) -> dict:
-    return {name: scalar(value) or "" for name, value in mapping_items(mapping_value(node, key))}
+INNER_LIMIT = 1000
 
 
 def given_at(node, key: str, scope: Scope) -> dict:
@@ -124,85 +99,6 @@ def code_of(step) -> str:
     return "\n".join([text_at(step, "run"), *given])
 
 
-def lasts(condition: str, steps: list) -> bool:
-    """
-    Args:
-        condition: The normal() text of a step's `if:`.
-        steps: That step and those behind it, up to one with the same `if:`.
-
-    Returns:
-        Whether it gives the same result there, because it reads neither
-        what a step can change nor what these steps put out.
-    """
-    text = condition.lower()
-    ids = {text_at(step, "id").lower() for step in steps}
-    return CHANGING.search(text) is None and ids.isdisjoint(STEP_NAMED.findall(text))
-
-
-def surely(steps: list, outcomes: list, before: int, place: int) -> bool:
-    """
-    Args:
-        steps: The nodes of the steps of a job or an action.
-        outcomes: Their Outcomes, at least up to the first place.
-        before: The place of one of them.
-        place: The place of a later one.
-
-    Returns:
-        Whether the first ran to a good end whenever the later one runs.
-    """
-    condition = text_at(steps[place], "if")
-    guard = normal(text_at(steps[before], "if"))
-    if survives(condition) or text_at(steps[before], "continue-on-error") not in OFF:
-        return False
-    return not guard or outcomes[before].due or (guard == normal(condition) and lasts(guard, steps[before:place]))
-
-
-def blocked(steps: list, outcomes: list, place: int) -> bool:
-    """
-    Args:
-        steps: As in surely().
-        outcomes: Their Outcomes.
-        place: The place of one of them.
-
-    Returns:
-        Whether it never runs, because it needs the good end of a step that
-        cannot have one.
-    """
-    return any(not outcomes[before].passes and surely(steps, outcomes, before, place) for before in range(place))
-
-
-def may_end_well(steps: list, outcomes: list) -> bool:
-    """
-    Args:
-        steps: The nodes of the steps of an action.
-        outcomes: Their Outcomes.
-
-    Returns:
-        Whether no step that surely runs fails.
-    """
-    return all(outcome.passes or (text_at(step, "if") and not outcome.due) for step, outcome in zip(steps, outcomes, strict=True))
-
-
-def written_by(steps: list, outcomes: list, place: int) -> list:
-    """
-    Args:
-        steps: As in surely().
-        outcomes: The Outcomes of the ones before the place.
-        place: The place of a later step.
-
-    Returns:
-        (`id`, what it writes) per step before it that writes something, as
-        the later one finds it. Of several in a row that only run a program
-        nobody follows the last one tells the same as all.
-    """
-    writing = [(before, outcome.written) for before, outcome in enumerate(outcomes) if outcome.written]
-    behind = [written for _before, written in [*writing, (0, {})][1:]]
-    writing = [pair for pair, after in zip(writing, behind, strict=True) if not pair[1].keys() == after.keys() == {FOREIGN}]
-    return [
-        (text_at(steps[before], "id"), written if surely(steps, outcomes, before, place) else perhaps_written(written)) for before, written in writing
-    ]
-
-
 def with_inputs(step, root, scope: Scope) -> Scope:
     """
     Args:
@@ -221,7 +117,8 @@ def with_inputs(step, root, scope: Scope) -> Scope:
     inputs = {**defaults, **given_at(step, "with", scope)}
     given = {f"inputs.{name}".lower(): scope.filled(value) for name, value in inputs.items()}
     outer = {path: texts for path, texts in scope.contexts.items() if not scope.unsigned or OWN_CONTEXT.match(path) is None}
-    return replace(scope, contexts={**outer, **given}, action=f"{scope.action}:{step.start_mark.index}")
+    pinned = scope.pinned | values_at(step, "env").keys()
+    return replace(scope, contexts={**outer, **given}, action=f"{scope.action}:{step.start_mark.index}", pinned=pinned)
 
 
 def rests_of(steps: list, outcomes: list) -> dict:
@@ -300,39 +197,6 @@ def stays_out(condition: str, scopes: tuple, results: dict) -> bool:
     return facts != NOTHING and not may_hold(condition, facts)
 
 
-class Behind:
-    def __init__(self, steps: list, scope: Scope):
-        """
-        Args:
-            steps: As in surely().
-            scope: What their variables hold in front of the first.
-        """
-        self.steps = steps
-        self.first = scope
-        self.carried = scope
-        self.count = 0
-
-    def scope(self, outcomes: list, place: int) -> Scope:
-        """
-        Args:
-            outcomes: The Outcomes of the steps before the place.
-            place: The place of a step.
-
-        Returns:
-            What the variables hold in front of it. A step without an `if:`
-            finds what the one before it found, and what the steps between
-            the two wrote.
-        """
-        if text_at(self.steps[place], "if"):
-            return reduce(lambda held, given: held.after(*given), written_by(self.steps, outcomes, place), self.first)
-        fresh = [(before, outcome.written) for before, outcome in enumerate(outcomes[self.count :], start=self.count) if outcome.written]
-        for before, written in fresh:
-            sure = surely(self.steps, outcomes, before, place)
-            self.carried = self.carried.after(text_at(self.steps[before], "id"), written if sure else perhaps_written(written))
-        self.count = place
-        return self.carried
-
-
 class Steps:
     def __init__(self, files: Files, shells: tuple, stranger: bool):
         """
@@ -345,6 +209,8 @@ class Steps:
         self.files = files
         self.shells = shells
         self.stranger = stranger
+        self.inner = 0
+        self.merging = {}
 
     def outcomes(self, steps: list, scope: Scope, actions: tuple) -> list:
         """
@@ -364,30 +230,27 @@ class Steps:
             condition = text_at(step, "if")
             facts = known(condition, (reached, inside), results, True)
             outcome = NOT_RUN if stays_out(condition, (reached, inside), results) else self.outcome(step, inside, actions)
-            found.append(replace(self.judged(step, outcome, inside, actions), due=bool(scope.unsigned) and due(condition, facts)))
+            found.append(replace(self.judged(step, outcome, inside), due=bool(scope.unsigned) and due(condition, facts)))
             if scope.hiding is not None:
                 scope.hiding.update(found[-1].traps)
             results.update(bad_results(step, found[-1]))
             rests.update(rests_of([step], found[-1:]) if text_at(step, "id") else {})
         return found
 
-    def judged(self, step, outcome: Outcome, scope: Scope, actions: tuple) -> Outcome:
+    def judged(self, step, outcome: Outcome, scope: Scope) -> Outcome:
         """
         Args:
             step: The node of a step.
             outcome: What it does by itself.
             scope: The scope it ran in.
-            actions: As in outcomes().
 
         Returns:
-            The Outcome with what the job makes of it, and with what the step
-            does without its traps.
+            The Outcome with what the job makes of it.
         """
         traps = frozenset(scope.hiding if scope.hiding else ())
-        bare = self.outcome(step, replace(scope, hiding=None, trail=Trail()), actions) if traps else None
         written = {**outcome.written, FOREIGN: UNKNOWN} if scope.unsigned and OLD_WAY in scope.texts else outcome.written
         passes = outcome.passes or text_at(step, "continue-on-error") not in OFF
-        return replace(outcome, written=written, passes=passes, fails=not outcome.passes, traps=traps, bare=bare)
+        return replace(outcome, written=written, passes=passes, fails=not outcome.passes, traps=traps)
 
     def outcome(self, step, scope: Scope, actions: tuple) -> Outcome:
         uses = text_at(step, "uses")
@@ -418,9 +281,21 @@ class Steps:
             closed = OUTPUT_FILE in written and REST in written[OUTPUT_FILE]
             scope.trail.read.update([code] if reached else [])
             return Outcome(reached, passes, without_rest(written), closed=closed, trail=scope.trail)
+        return replace(self.unread(code, (), bool(scope.unsigned)), unread=shell in POSIX_SHELLS)
+
+    def unread(self, code: str, paths, foreign: bool) -> Outcome:
+        """
+        Args:
+            code: The code of a step, or the action it uses.
+            paths: The files it runs besides that nobody follows either.
+            foreign: True while the job is followed for a commit.
+
+        Returns:
+            The Outcome of a step that nobody can follow.
+        """
         merges = [(code, UNREAD)] if self.files.names_merge(code) else []
-        foreign = {FOREIGN: UNKNOWN} if scope.unsigned else {}
-        return Outcome(merges, True, {**unread_writes(code), **foreign}, unread=shell in POSIX_SHELLS, trail=Trail(unread={code}))
+        writes = unread_writes("\n".join([code, *map(self.files.text, sorted(paths))]))
+        return Outcome(merges, True, {**writes, **({FOREIGN: UNKNOWN} if foreign else {})}, unread=True, trail=Trail(unread={code}))
 
     def strict(self, step, scope: Scope) -> bool:
         """
@@ -462,15 +337,63 @@ class Steps:
             actions: The folders of the local actions it stands in.
 
         Returns:
-            The Outcome of all the action runs.
+            The Outcome of all the action runs, or of one that nobody can
+            follow once the actions of the job ran INNER_LIMIT steps.
         """
         folder = posixpath.normpath(text_at(step, "uses"))
         root = None if folder in actions else self.files.action(folder)
+        self.inner += len(sequence_items(mapping_value(mapping_value(root, "runs"), "steps")))
+        if self.inner > INNER_LIMIT:
+            return self.crowded(step, folder, scope)
+        return self.composite(root, with_inputs(step, root, scope), (*actions, folder))
+
+    def crowded(self, step, folder: str, scope: Scope) -> Outcome:
+        """
+        Args:
+            step: As in action(), behind the last one that is followed.
+            folder: The folder of its action.
+            scope: As in action().
+
+        Returns:
+            Its Outcome, with a merge when anything it can lead to makes one
+            or a script it is given.
+        """
+        name = f"{LOCAL}{folder}"
+        if folder not in self.merging:
+            self.merging[folder] = self.hides_merge(step, scope)
+        found = self.unread(name, self.files.reached(name), bool(scope.unsigned))
+        given = any(map(MERGE_TEXT.search, values_at(step, "with").values()))
+        return replace(found, merges=[(name, UNREAD)] if given or self.merging[folder] else found.merges)
+
+    def hides_merge(self, step, scope: Scope) -> bool:
+        """
+        Args:
+            step: A step that uses a local action.
+            scope: As in action().
+
+        Returns:
+            Whether an action merges that it uses, or a program one of its
+            local actions starts.
+        """
+        used = {text_at(inner, "uses") for inner in self.files.steps_of(step)}
+        folders = [posixpath.normpath(name) for name in sorted(used) if name.startswith(LOCAL)]
+        programs = [program for folder in folders for program in self.programs(folder, mapping_value(self.files.action(folder), "runs"), scope)]
+        return any(map(MERGING_ACTION.search, used)) or any(program.merges for program in programs)
+
+    def composite(self, root, inside: Scope, actions: tuple) -> Outcome:
+        """
+        Args:
+            root: The root node of a local action, None without one.
+            inside: The scope it runs in.
+            actions: As in outcomes(), its own folder last.
+
+        Returns:
+            As action().
+        """
         runs = mapping_value(root, "runs")
-        inside = with_inputs(step, root, scope)
         steps = sequence_items(mapping_value(runs, "steps"))
-        outcomes = self.outcomes(steps, inside, (*actions, folder))
-        programs = self.programs(folder, runs, inside)
+        outcomes = self.outcomes(steps, inside, actions)
+        programs = self.programs(actions[-1], runs, inside)
         reached = [outcome for place, outcome in enumerate(outcomes) if not blocked(steps, outcomes, place)]
         merges = [found for outcome in reached + programs for found in outcome.merges]
         writes = written_by([*steps, None], outcomes, len(steps))
@@ -479,4 +402,5 @@ class Steps:
         behind = replace(behind, contexts={**behind.contexts, **rests_of(steps, outcomes)})
         answers = answers_of(root, behind)
         trail = Trail.together([outcome.trail for outcome in reached])
-        return Outcome(merges, may_end_well(steps, outcomes), {**written, OUTPUT_FILE: answers} if answers else written, trail=trail)
+        written = {**written, OUTPUT_FILE: answers} if answers else written
+        return Outcome(merges, may_end_well(steps, outcomes), written, unread=any(map(lost, reached)), trail=trail)

@@ -108,3 +108,16 @@ def test_a_scan_at_its_limit_shows_what_was_open_as_text(tmp_path):
     (state / "reports" / f"{ident(1)}.json").write_text(json.dumps(report), encoding="utf-8")
     page = app.test_client(use_cookies=False).get(f"/r/{ident(1)}", headers=webapp.headers()).get_data(as_text=True)
     assert "rule clean.comment at &lt;b&gt;.py" in page
+
+
+def test_a_report_shows_the_day_of_its_scan_and_one_without_a_scan_shows_none(tmp_path):
+    app, state = app_without_captcha(tmp_path)
+    done = json.loads(webapp.store_report(state, 1)) | {"finished": 1796083199, "database": {"updated": "2026-11-28", "digest": None}}
+    failed = {"status": "failed", "reason": "timeout", "finished": 1796083199}
+    pages = []
+    for number, report in ((1, done), (2, failed)):
+        (state / "reports" / f"{ident(number)}.json").write_text(json.dumps(report), encoding="utf-8")
+        pages.append(app.test_client(use_cookies=False).get(f"/r/{ident(number)}", headers=webapp.headers()).get_data(as_text=True))
+    title = i18n.SOURCE["report.title"]
+    assert f"<h1>{title} <time>2026-11-30</time></h1>" in pages[0]
+    assert f"<h1>{title}</h1>" in pages[1]

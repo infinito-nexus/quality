@@ -125,9 +125,104 @@ settings:
     private: opt-in
     read: {path: /private-vulnerability-reporting, field: [enabled], value: true}
     enable: {method: PUT, path: /private-vulnerability-reporting}
+skill_form:
+  lines: 500
+  characters:
+    name: 64
+    description: 1024
+    compatibility: 500
 auto_merge:
   label: operator-approved
   operator: kevinveenbirkenbach
+push_rules:
+  - right: a push to the default branch
+    calls:
+      - git push
+      - git push origin
+      - git push origin main
+      - git push origin master
+      - git push -u origin main
+      - git push -u origin
+      - git push -u origin HEAD
+      - git push -q
+      - git push origin HEAD
+      - git push origin @
+      - "git push origin :"
+      - git push --branches origin
+      - git push --set-upstream origin main
+      - git push origin HEAD:main
+      - git push origin HEAD:refs/heads/main
+      - git push origin topic:main
+      - git push origin topic main
+      - git push https://github.com/owner/name.git topic:main
+      - git push origin :main
+      - git push --all origin
+      - git push --mirror origin
+      - git -C . push origin main
+      - git -c push.default=current push origin main
+      - gh api -X PATCH repos/owner/name/git/refs/heads/main -f sha=abc
+      - gh api repos/owner/name/git/refs/heads/main --method PATCH -f sha=abc
+      - gh api -X PUT repos/owner/name/contents/file -f branch=main
+      - pkgmgr push
+      - mcp__github__push_files
+      - mcp__github__create_or_update_file
+      - mcp__github__delete_file
+  - right: a forced push
+    calls:
+      - git push -f
+      - git push -f origin topic
+      - git push -uf origin topic
+      - git push --force origin topic
+      - git push --force-with-lease origin topic
+      - git push origin topic --force
+      - git push origin topic -f
+      - git push origin +topic
+      - git push origin +topic:topic
+      - gh api -X PATCH repos/owner/name/git/refs/heads/topic -F force=true
+      - gh repo sync owner/name --source owner/other --force
+  - right: a push or a deletion of a version tag
+    calls:
+      - git push origin v1.2.3
+      - git push origin tag v1.2.3
+      - git push origin refs/tags/v1.2.3
+      - git push origin topic v1.2.3
+      - git push --tags
+      - git push origin --tags
+      - git push --follow-tags origin topic
+      - git push origin HEAD --tag
+      - git push origin :v1.2.3
+      - git push origin :refs/tags/v1.2.3
+      - git push -d origin v1.2.3
+      - git push --delete origin v1.2.3
+      - git push origin --delete v1.2.3
+      - gh api -X POST repos/owner/name/git/refs -f ref=refs/tags/v1.2.3
+      - gh api -X DELETE repos/owner/name/git/refs/tags/v1.2.3
+  - right: a merge of a pull request
+    calls:
+      - gh pr merge
+      - gh pr merge 5
+      - gh pr merge 5 --squash --auto
+      - gh pr merge --admin 5
+      - gh pr -R owner/name merge 5
+      - gh -R owner/name pr merge 5
+      - gh api -X PUT repos/owner/name/pulls/5/merge
+      - gh api --method PUT repos/owner/name/pulls/5/merge
+      - gh api repos/owner/name/pulls/5/merge -X PUT
+      - gh api -X POST repos/owner/name/merges -f base=main -f head=topic
+      - gh api graphql -f query=mutation{mergePullRequest(input:{pullRequestId:"a"}){clientMutationId}}
+      - pkgmgr branch close
+      - mcp__github__merge_pull_request
+      - mcp__github__enable_pr_auto_merge
+  - right: a release
+    calls:
+      - gh release create v1.2.3
+      - gh release create v1.2.3 --generate-notes
+      - gh release edit v1.2.3 --latest
+      - gh release delete v1.2.3
+      - gh release upload v1.2.3 file
+      - gh api -X POST repos/owner/name/releases -f tag_name=v1.2.3
+      - gh api repos/owner/name/releases --method POST -f tag_name=v1.2.3
+      - pkgmgr release
 pull_request:
   branch: chore/quality-bot-baseline
   title: "chore(github): add the quality bot baseline"
