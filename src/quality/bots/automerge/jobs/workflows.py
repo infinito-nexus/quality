@@ -54,7 +54,7 @@ SENT = "because the trap '%s' can end a failed check well when a signal comes wi
 APART = "; give both a step of their own, since %s"
 GH = re.compile(r"\bgh\b")
 OTHER_CLIENT = re.compile(r"\b(?:curl|wget|python3?|node)\b")
-FOR_ONE_COMMAND = re.compile(r"(?:^|[;&|(])[ \t]*G(?:H|ITHUB)_TOKEN=(?:\"[^\"\n]*\"|'[^'\n]*'|\$\{\{[^\n]*?\}\}|[^\s;&|\"'])*[ \t]+[^\s;&|][^\n]*", re.MULTILINE)
+FOR_ONE_COMMAND = re.compile(r"(?:^|[;&|(])[ \t]*G(?:H|ITHUB)_TOKEN=(?:\"[^\"\n]*\"|'[^'\n]*'|\$\{\{(?:[^\n}$]|\}[^\n}$])*\}\}|\$\{?[^\s;&|\"'${]|[^\s;&|\"'$])*[ \t]+[^\s;&|][^\n]*", re.MULTILINE)
 WINDOWS_RUNNER = re.compile(r"windows", re.IGNORECASE)
 TURNING = re.compile(r"(?:^|[;&|({]|\b(?:then|do|else))[^\S\n]*(source|\.|eval|shopt)\s", re.MULTILINE)
 NOBODY = "\0nobody\0"

@@ -1,13 +1,14 @@
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 import yaml
 
 from quality.bots.automerge.jobs.repair import KEEP, LIMITS, TOKEN, WINDOWS
-from quality.bots.automerge.jobs.workflows import CALLS, NAME_SHOWN, SECOND, SEVERAL
+from quality.bots.automerge.jobs.workflows import CALLS, NAME_SHOWN, SECOND, SEVERAL, has_token
 from tests.unit.bots.automerge.support import (
     HEAD,
     OWNERS,
@@ -20,6 +21,7 @@ from tests.unit.bots.automerge.support import (
 )
 
 COMMIT, PUSHED = "c" * 40, "e" * 40
+LONG, SECONDS = 40_000, 5
 OPTIONS = "5 --repo o/r --squash"
 FETCHED = f'gh pr merge {OPTIONS} --match-head-commit "$(gh pr view 5 --json headRefOid --jq .headRefOid)"'
 PULL = {"pull_request": {"head": {"sha": COMMIT}}}
@@ -432,6 +434,13 @@ def test_token_is_shown_for_a_step_that_merges_without_gh():
 def test_token_for_the_merge_alone_is_none_for_the_check(line: str, asks: bool):
     assert (TOKEN in told({"env": {"SHA": COMMIT}, "run": line})) is asks
     assert TOKEN not in told({"env": {"SHA": COMMIT, "GH_TOKEN": "x"}, "run": line})
+
+
+@pytest.mark.parametrize("piece", ["${{{{}}}}", "}}}}${{{{", "${{", ";GH_TOKEN=${{", "$a", '"'])
+def test_a_token_of_many_expressions_is_read_in_linear_time(piece: str):
+    started = time.process_time()
+    has_token("GH_TOKEN=" + piece * (LONG // len(piece)))
+    assert time.process_time() - started < SECONDS
 
 
 @pytest.mark.parametrize(
