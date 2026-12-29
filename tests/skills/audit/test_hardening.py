@@ -317,11 +317,16 @@ def test_a_translation_catalogue_binds_no_document(target):
     assert json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)["verdict"] == "skipped: docs-only"
 
 
-def test_a_glob_reference_reaches_its_document_whatever_pathspecs_the_caller_reads(target):
-    target.commit({"scripts/collect.sh": "cat ../*.md\n"})
+@pytest.mark.parametrize("kind", ["LITERAL", "GLOB", "NOGLOB"])
+def test_the_pathspecs_the_caller_reads_never_change_what_binds_a_document(target, kind):
+    target.commit({"locale/de.po": 'msgid "Read *.md"\nmsgstr "Lies *.md"\n'})
     target.commit({"README.md": "# app\n\nMore.\n"})
-    target.env["GIT_LITERAL_PATHSPECS"] = "1"
+    target.commit({"scripts/collect.sh": "cat ../*.md\n"})
+    target.commit({"README.md": "# app\n"})
+    target.env[f"GIT_{kind}_PATHSPECS"] = "1"
     assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+    target.git("checkout", "-q", "--detach", "HEAD~2")
+    assert json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)["verdict"] == "skipped: docs-only"
 
 
 @pytest.mark.parametrize("setting", ["grep.lineNumber", "grep.column"])

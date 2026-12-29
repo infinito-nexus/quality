@@ -58,8 +58,10 @@ def test_the_medusa_asked_for_its_version_gets_no_folder_of_the_reviewed_reposit
     assert given == [(str(tmp_path / "own"), kept, str(tmp_path / "lib"))]
 
 
-@pytest.mark.parametrize("search", ["", os.pathsep, "."])
+@pytest.mark.parametrize("search", ["", os.pathsep, ".", "{repo}", "{linked}"])
 def test_a_script_of_the_review_imports_nothing_of_the_reviewed_repository(repo, tmp_path, monkeypatch, search):
+    (tmp_path / "linked").symlink_to(repo)
+    search = search.format(repo=repo, linked=tmp_path / "linked")
     script = tmp_path / "own" / "script.py"
     script.parent.mkdir()
     script.write_text("import planted\n", encoding="utf-8")

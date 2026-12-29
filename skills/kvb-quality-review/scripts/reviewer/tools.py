@@ -62,6 +62,15 @@ def last_line(stream: bytes) -> str:
     return lines[-1] if lines else "no output"
 
 
+def reviewed_roots(change: Change) -> list:
+    """
+    Returns:
+        The folders of the reviewed repository, whose programs and modules
+        start no tool.
+    """
+    return [*enclosing_roots(change.repo.root), shared_folder(Path(change.repo.root))]
+
+
 def launched(argv: list, change: Change, seconds: int):
     """
     Args:
@@ -70,14 +79,14 @@ def launched(argv: list, change: Change, seconds: int):
         seconds: Seconds before the script's process group is killed.
 
     Returns:
-        The finished process, whose PYTHONPATH keeps absolute entries only:
-        any other would name a folder of the root.
+        The finished process, whose PYTHONPATH keeps the absolute entries
+        outside the reviewed_roots() only.
 
     Raises:
         QualityError: The script could not start, timed out or died from a signal.
     """
-    absolute = {name: os.pathsep.join(outside(value, [])) for name, value in os.environ.items() if name == MODULE_PATH}
-    return run([sys.executable, *argv], change.repo.root, {**os.environ, **absolute}, seconds)
+    kept = {name: os.pathsep.join(outside(value, reviewed_roots(change))) for name, value in os.environ.items() if name == MODULE_PATH}
+    return run([sys.executable, *argv], change.repo.root, {**os.environ, **kept}, seconds)
 
 
 def medusa_version(change: Change, stderr: bytes) -> str:
@@ -97,7 +106,7 @@ def medusa_version(change: Change, stderr: bytes) -> str:
     if named is None:
         return "medusa unnamed by security.py"
     program, confine = named["path"], security_module(CONFINE_MODULE)
-    roots = [*enclosing_roots(change.repo.root), shared_folder(Path(change.repo.root))]
+    roots = reviewed_roots(change)
     try:
         own = confine.lead(program, "medusa", roots)
         env = {**confine.handed(roots), "PATH": os.pathsep.join(outside(validated_path(os.environ), roots))}

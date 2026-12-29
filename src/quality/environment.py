@@ -53,10 +53,11 @@ def outside(path_value: str, roots: list) -> list:
         roots: Resolved directories of the target.
 
     Returns:
-        Its absolute entries that lie in none of roots.
+        Its absolute entries that lie in none of roots, a link that leads
+        in a circle by its own place.
     """
     folders = [folder for folder in path_value.split(os.pathsep) if os.path.isabs(folder)]
-    return [folder for folder in folders if not any(Path(folder).resolve().is_relative_to(root) for root in roots)]
+    return [folder for folder in folders if not any(Path(os.path.realpath(folder)).is_relative_to(root) for root in roots)]
 
 
 def from_outside(tool: str, repository: str, fetch: Callable) -> Callable:

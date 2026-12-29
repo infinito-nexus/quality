@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from quality import environment
 from tests.integration.hardening.support import F401, plant_canary, python_canary
 from tests.integration.support import (
     DEEP_KIND_RULES,
@@ -190,6 +191,13 @@ def test_no_interpreter_of_the_target_starts_a_tool_from_outside(target, tmp_pat
     assert not canary.exists()
     subprocess.run([started], env={"PATH": path_value}, capture_output=True, check=True)
     assert canary.exists()
+
+
+def test_a_link_in_a_circle_on_path_never_stops_a_check(tmp_path):
+    root, own = tmp_path / "repo", tmp_path / "own"
+    root.mkdir()
+    (root / "bin").symlink_to("bin")
+    assert environment.outside(os.pathsep.join([str(root / "bin"), str(own)]), [root]) == [str(own)]
 
 
 def test_git_inside_target_refused(target, tmp_path):

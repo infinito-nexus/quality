@@ -25,6 +25,12 @@ def docs(scope, monkeypatch):
 
 
 @pytest.fixture
+def objects(scope, monkeypatch):
+    monkeypatch.setitem(sys.modules, "scope", scope)
+    return loaded("audit_objects", SCRIPTS / "objects.py")
+
+
+@pytest.fixture
 def rundir(scope, monkeypatch):
     monkeypatch.setitem(sys.modules, "scope", scope)
     return loaded("audit_rundir", SCRIPTS / "rundir.py")
@@ -361,6 +367,27 @@ def test_an_out_dir_swapped_for_a_link_after_its_check_never_receives_the_run(sc
     with pytest.raises(scope.Usage, match="changed since it was checked"):
         rundir.started(folder, PLAN)
     assert list(elsewhere.iterdir()) == []
+
+
+def test_an_out_dir_swapped_for_a_link_after_its_check_never_gets_or_loses_a_store(scope, objects, tmp_path):
+    folder, elsewhere = tmp_path / "out", tmp_path / "elsewhere"
+    kept = objects.store(elsewhere, "a" * 40)
+    kept.mkdir(parents=True)
+    folder.symlink_to(elsewhere)
+    with pytest.raises(scope.Usage, match="changed since it was checked"):
+        objects.dropped(folder, "a" * 40)
+    with pytest.raises(scope.Usage, match="changed since it was checked"), objects.anchored(objects.store(folder, "b" * 40)):
+        pass
+    assert list(elsewhere.iterdir()) == [kept]
+
+
+def test_a_store_replaced_while_git_fills_it_ends_the_audit(scope, objects, tmp_path):
+    kept = objects.store(tmp_path, "a" * 40)
+    with objects.anchored(kept):
+        assert kept.is_dir()
+    with pytest.raises(scope.Usage, match="was replaced"), objects.anchored(kept):
+        kept.rename(tmp_path / "moved")
+        kept.mkdir()
 
 
 def test_nested_includes_and_linked_manifests_are_followed(scope, docs, tmp_path):

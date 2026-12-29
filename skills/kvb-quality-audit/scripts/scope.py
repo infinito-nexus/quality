@@ -28,7 +28,8 @@ WRITTEN = 0o600
 STORE = "GIT_OBJECT_DIRECTORY"
 ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
 OBJECTS: dict[str, str] = {}
-GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_LITERAL_PATHSPECS": "0", **OFFLINE}
+PATTERNS = {f"GIT_{kind}_PATHSPECS": "0" for kind in ("LITERAL", "GLOB", "NOGLOB", "ICASE")}
+GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", **PATTERNS, **OFFLINE}
 SIGNATURE_TRUST = r"^gpg\.([a-z0-9]+\.)?(program|allowedsignersfile|revocationfile|mintrustlevel)$"
 OWN_CONFIG = frozenset({"local", "worktree"})
 

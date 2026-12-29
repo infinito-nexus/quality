@@ -1,10 +1,21 @@
+import os
 import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from scope import ALTERNATES, OBJECTS, PRIVATE, STORE, Usage, audit_env, git, ran
+from scope import (
+    ALTERNATES,
+    OBJECTS,
+    PRIVATE,
+    STORE,
+    Usage,
+    audit_env,
+    git,
+    held,
+    ran,
+)
 
 from quality.agent.diff import DiffError, streamed
 
@@ -25,11 +36,12 @@ def dropped(folder: Path, tree: str) -> None:
         tree: The tree of the plan.
 
     Raises:
-        Usage: Its store is there and cannot be removed.
+        Usage: Its store is there and cannot be removed, or the output
+            directory is none of the caller's any more, as held() tells.
     """
     try:
-        with suppress(FileNotFoundError):
-            shutil.rmtree(store(folder, tree))
+        with held(folder, None) as directory, suppress(FileNotFoundError):
+            shutil.rmtree(store(folder, tree).name, dir_fd=directory)
     except OSError as error:
         raise Usage(f"{store(folder, tree)} cannot be removed ({error.strerror or error}): remove it") from None
 
@@ -54,6 +66,26 @@ def filling(folder: Path, tree: str) -> Iterator[Path]:
     except Usage:
         dropped(folder, tree)
         raise
+
+
+@contextmanager
+def anchored(kept: Path) -> Iterator[None]:
+    """
+    Args:
+        kept: The object store, made in the output directory when missing.
+
+    Raises:
+        Usage: The output directory or the store is a link or not the
+            caller's, or another directory stands at the path of the store
+            after the block, so git wrote there.
+    """
+    with held(kept.parent, None) as above:
+        with suppress(FileExistsError):
+            os.mkdir(kept.name, PRIVATE, dir_fd=above)
+        with held(kept, above) as directory:
+            yield
+            if not kept.exists() or not os.path.samestat(os.fstat(directory), kept.stat()):
+                raise Usage(f"{kept} was replaced while git filled it: run it again")
 
 
 def below(root: Path, ends: list[str], part: str) -> str:
@@ -85,7 +117,8 @@ def genuine(root: Path, ends: list[str], kept: Path) -> None:
 
     Raises:
         Usage: An object below them holds other bytes than its id stands
-            for, or one the kept objects name is not among them. git does not compare every object it reads and may hold two
+            for, or one the kept objects name is not among them, or as
+            anchored() tells. git does not compare every object it reads and may hold two
             copies of one, so a repository that came with its git directory
             could show the audit other files than a clone of the commit
             holds.
@@ -93,9 +126,8 @@ def genuine(root: Path, ends: list[str], kept: Path) -> None:
     OBJECTS.clear()
     listed = (below(root, ends, WHOLE) + below(root, ends, EARLIER)).encode()
     source = audit_env()
-    kept.mkdir(mode=PRIVATE, exist_ok=True)
     OBJECTS.update({STORE: str(kept), ALTERNATES: ""})
-    with tempfile.TemporaryFile() as names:
+    with anchored(kept), tempfile.TemporaryFile() as names:
         names.write(listed)
         names.seek(0)
         try:

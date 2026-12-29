@@ -1,6 +1,8 @@
 import contextlib
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,20 @@ RAW = "* !text !eol !ident !filter !working-tree-encoding\n"
 AUTHOR = ("-c", "user.name=audit", "-c", "user.email=audit@localhost")
 REASON_CHARS = 200
 DEADLINE = "21600"
+ESCAPED = re.compile(rb'["\\]|[^ -~]')
+
+
+def quoted(folder: str) -> str:
+    """
+    Args:
+        folder: The path of an object store.
+
+    Returns:
+        Its line of objects/info/alternates, in the C quotes git reads
+        there, so a line break in the path starts no second entry.
+    """
+    escaped = ESCAPED.sub(lambda found: b"\\%03o" % found[0][0], os.fsencode(folder)).decode("ascii")
+    return f'"{escaped}"\n'
 
 
 @contextlib.contextmanager
@@ -45,7 +61,7 @@ def range_end(root: Path, start: str, end: str) -> Iterator[tuple[Path, str]]:
         copy = Path(folder) / "range"
         try:
             isolated_git(root, "init", "--quiet", "--template=", f"--object-format={isolated_git(root, 'rev-parse', '--show-object-format').strip()}", str(copy))
-            for name, text in (("info/attributes", RAW), ("objects/info/alternates", f"{OBJECTS[STORE]}\n")):
+            for name, text in (("info/attributes", RAW), ("objects/info/alternates", quoted(OBJECTS[STORE]))):
                 (copy / ".git" / name).parent.mkdir(exist_ok=True)
                 (copy / ".git" / name).write_text(text, encoding="utf-8")
             isolated_git(copy, "remote", "add", "origin", str(root))
