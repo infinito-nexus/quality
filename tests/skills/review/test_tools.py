@@ -51,7 +51,8 @@ def test_the_medusa_asked_for_its_version_gets_no_folder_of_the_reviewed_reposit
         return Completed(0, b"2026.7.0", b"")
 
     monkeypatch.setattr(tools, "run", answered)
-    kept = os.environ["PATH"].split(os.pathsep, 1)[1]
+    kept = str(tmp_path / "programs")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(repo / "bin"), "bin", "", kept]))
     monkeypatch.setenv("PYTHONPATH", f"{repo / 'src'}{os.pathsep}{tmp_path / 'lib'}")
     version_of(repo, install_stub(tmp_path / "own", "medusa", "shell/tool.sh", {}))
     assert given == [(str(tmp_path / "own"), kept, str(tmp_path / "lib"))]

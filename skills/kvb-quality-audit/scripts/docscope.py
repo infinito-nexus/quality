@@ -29,6 +29,7 @@ GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
 QUOTED_GLOB = "\"[^\"]*[*?[][^\"]*\"|'[^']*[*?[][^']*'"
 BRACED = "[]A-Za-z0-9_./*?[!{},-]*[{][]A-Za-z0-9_./*?[!{},-]*,[]A-Za-z0-9_./*?[!{},-]*[}][]A-Za-z0-9_./*?[!{},-]*"
 CHOICE = re.compile(r"\{([^{}]*)\}")
+VARYING = re.compile(r"[\[{].*[\]}]", re.DOTALL)
 MOST_CHOICES = 64
 LONGEST = 4096
 QUOTES = "\"'"
@@ -266,8 +267,8 @@ def chosen(pattern: str) -> set[str]:
         The pattern itself, whose braces may stand for themselves, and every
         glob a shell makes of its choices such as `{md,txt}`. Where they give
         more than MOST_CHOICES, lie deeper than that or the pattern is longer
-        than LONGEST, one `*` from the first brace to the last instead, which
-        matches at least as much.
+        than LONGEST, one `*` from the first bracket or brace to the last
+        instead, which matches at least as much.
     """
     globs = {pattern}
     for _ in range(MOST_CHOICES):
@@ -277,7 +278,7 @@ def chosen(pattern: str) -> set[str]:
         if len(pattern) > LONGEST or sum(map(width, groups.values())) > MOST_CHOICES:
             break
         globs = {glob for current, group in groups.items() for glob in written_out(current, group)}
-    return {pattern, f"{pattern[: pattern.index('{')]}*{pattern[pattern.rindex('}') + 1 :]}"}
+    return {pattern, VARYING.sub("*", pattern)}
 
 
 def spelled(token: str) -> set[str]:

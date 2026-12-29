@@ -173,6 +173,8 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target, attributes)
         ("scripts/collect.sh", "cat {" + "x" * 4096 + ",README}.md\n", "README.md"),
         ("scripts/collect.sh", "cat do{c,x}s/" + "{a,a}" * 65 + ".md\n", f"docs/{'a' * 65}.md"),
         ("scripts/collect.py", "import glob\nprint(glob.glob('**/[{,}].txt', recursive=True))\n", "docs/{.txt"),
+        ("scripts/collect.sh", "cat do{c,x}s/[{!," + "x" * 4096 + "}a].md\n", "docs/b.md"),
+        ("scripts/collect.sh", "cat do[a{-d," + "x" * 4096 + "}]s/*.md\n", "docs/b.md"),
     ],
     ids=[
         "agent-instruction-binds-folder",
@@ -194,6 +196,8 @@ def test_a_document_the_code_reads_at_run_time_is_never_docs(target, attributes)
         "long-choice",
         "choice-after-choice",
         "braces-in-a-class",
+        "class-that-ends-after-a-long-choice",
+        "class-that-starts-before-a-long-choice",
     ],
 )
 def test_a_document_a_folder_or_glob_reference_reaches_is_never_docs(target, referrer, text, doc):
