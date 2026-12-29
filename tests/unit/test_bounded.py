@@ -22,7 +22,7 @@ def test_a_process_past_its_limits_is_ended(tmp_path):
 
 
 def test_a_limit_nobody_can_set_leaves_no_process_behind(tmp_path):
-    proc = started(["sleep", "60"], str(tmp_path), dict(os.environ), subprocess.DEVNULL, subprocess.DEVNULL)
+    proc = started(["sleep", "60"], str(tmp_path), dict(os.environ), (subprocess.DEVNULL, subprocess.DEVNULL, subprocess.DEVNULL))
     with pytest.raises(ValueError):
         bound(proc, {NO_RESOURCE: 1})
     assert proc.returncode is not None

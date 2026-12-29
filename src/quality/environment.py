@@ -1,5 +1,6 @@
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from quality import QualityError, db
@@ -43,6 +44,25 @@ def validated_path(environ: dict) -> str:
     if raw is None:
         raise QualityError("environment is missing key 'PATH'")
     return os.pathsep.join(entry for entry in raw.split(os.pathsep) if os.path.isabs(entry))
+
+
+def from_outside(tool: str, repository: str, fetch: Callable) -> Callable:
+    """
+    Args:
+        tool: The program fetch starts from PATH.
+        repository: Root of the checked repository.
+        fetch: A function without arguments.
+
+    Returns:
+        A function that calls fetch, or raises the QualityError of
+        refuse_inside() when that program lies in the repository.
+    """
+    def fetched():
+        found = shutil.which(tool, path=validated_path(os.environ))
+        if found is not None:
+            refuse_inside(found, tool, [Path(repository).resolve()])
+        return fetch()
+    return fetched
 
 
 def tool_environment(path_value: str, home: Path, bundle: db.Bundle | None) -> dict:

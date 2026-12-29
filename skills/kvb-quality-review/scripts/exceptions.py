@@ -21,7 +21,14 @@ import re
 import sys
 from pathlib import Path
 
-from quality.agent.diff import DiffError, added_lines, git, own_env, quiet
+from quality.agent.diff import (
+    DiffError,
+    added_lines,
+    git,
+    own_env,
+    quiet,
+    toplevel,
+)
 from quality.agent.nofollow import plain_file
 from quality.repo import OFFLINE
 
@@ -86,8 +93,9 @@ def unconfirmed(root: Path, args: argparse.Namespace) -> list[str]:
 def main(argv: list[str]) -> int:
     args = options(argv)
     os.environ.update(OFFLINE)
+    folder = Path(args.repo)
     try:
-        hits = unconfirmed(Path(git(Path(args.repo), "rev-parse", "--show-toplevel").strip()), args)
+        hits = unconfirmed(toplevel(folder, git(folder, "rev-parse", "--show-toplevel")), args)
     except (DiffError, OSError) as error:
         print(f"exceptions: {error}", file=sys.stderr)
         return 2

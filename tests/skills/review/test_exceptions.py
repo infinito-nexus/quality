@@ -46,6 +46,15 @@ def test_an_added_exception_comment_asks_for_confirmation(repo):
     assert "--confirm <path>:<line>" in result.stdout
 
 
+def test_a_work_tree_beside_the_folder_asked_for_is_never_read(repo):
+    change(repo, f"y = 2  {COMMENT}")
+    (repo / "clean").mkdir()
+    git(repo, "config", "core.worktree", "../clean")
+    result = run(EXCEPTIONS, repo, "--repo", str(repo), "--staged")
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "unset core.worktree" in result.stderr
+
+
 def test_a_confirmed_comment_passes(repo):
     change(repo, COMMENT)
     result = run(EXCEPTIONS, repo, "--repo", str(repo), "--staged", "--confirm", "a.py:3")

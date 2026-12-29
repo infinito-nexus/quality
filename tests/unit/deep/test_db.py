@@ -423,6 +423,15 @@ def test_check_updates_a_missing_bundle_exactly_once(tmp_path, monkeypatch):
     assert calls == [(str(root), None)]
 
 
+def test_check_never_updates_with_a_trivy_of_the_checked_repository(tmp_path, monkeypatch):
+    checked = tmp_path / "checked"
+    install_stub(checked / "bin", "trivy", "shell/tool.sh", {"touch": tmp_path / "ran"})
+    monkeypatch.setenv("PATH", f"{checked / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    with pytest.raises(QualityError, match="tool trivy resolves inside the target repository"):
+        modes.open_database(database_options(tmp_path / "db", True), DATA, modes.ALL_TIERS, str(checked))
+    assert not (tmp_path / "ran").exists()
+
+
 def test_check_without_update_refuses_a_missing_bundle(tmp_path, monkeypatch):
     monkeypatch.setattr(modes, "update_database", lambda *_args: pytest.fail("updated although refused"))
     with pytest.raises(QualityError, match="no vulnerability database .*quality db update"):

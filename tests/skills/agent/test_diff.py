@@ -1,4 +1,5 @@
 import os
+import signal
 import subprocess
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from quality.environment import open_repository
 from tests.skills.gitcase import submodule
 from tests.unit.stubs import install_stub
 
+PAST_A_PIPE = 100_000
 GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -270,6 +272,32 @@ def test_no_hook_file_runs_when_a_diff_meets_a_stale_index(repo, tmp_path):
     mark = tmp_path / "ran"
     install_stub(repo / ".git" / "hooks", "post-index-change", "shell/tool.sh", {"touch": mark})
     quiet_past_the_hook(repo, mark)
+
+
+def test_a_streamed_git_answers_what_it_is_asked_and_a_failed_one_is_named(repo, tmp_path):
+    head = commit(repo, {"a.txt": "one\n"})
+    asked = tmp_path / "asked"
+    asked.write_text(f"{head}\n", encoding="utf-8")
+    with asked.open("rb") as names, diff.streamed(repo, ("cat-file", "--batch-check=%(objecttype)"), diff.own_env(), names) as printed:
+        assert printed.read() == b"commit\n"
+    with asked.open("rb") as names, pytest.raises(diff.DiffError, match="git cat-file: error: unknown option"), diff.streamed(repo, ("cat-file", "--unknown"), diff.own_env(), names) as printed:
+        assert printed.read() == b""
+
+
+def test_a_streamed_git_that_complains_at_length_never_blocks(repo, tmp_path, monkeypatch):
+    def blocked(*_args) -> None:
+        raise AssertionError("blocked on what git complains of")
+
+    stub = install_stub(tmp_path / "stubs", "git", "shell/tool.sh", {"stdout": "one", "stderr": "x" * PAST_A_PIPE, "exit": 1})
+    monkeypatch.setenv("PATH", f"{stub.parent}{os.pathsep}{os.environ['PATH']}")
+    previous = signal.signal(signal.SIGALRM, blocked)
+    signal.alarm(20)
+    try:
+        with open(os.devnull, "rb") as names, pytest.raises(diff.DiffError, match="^git cat-file: x+$"), diff.streamed(repo, ("cat-file", "--batch"), diff.own_env(), names) as printed:
+            assert printed.read() == b"one\n"
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 @pytest.mark.parametrize("read", [

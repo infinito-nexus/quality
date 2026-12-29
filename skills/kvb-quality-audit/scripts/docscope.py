@@ -27,6 +27,11 @@ STAGE = "--from="
 NO_MATCH = 1
 GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
 QUOTED_GLOB = "\"[^\"]*[*?[][^\"]*\"|'[^']*[*?[][^']*'"
+BRACED = "[]A-Za-z0-9_./*?[!{},-]*[{][]A-Za-z0-9_./*?[!{},-]*,[]A-Za-z0-9_./*?[!{},-]*[}][]A-Za-z0-9_./*?[!{},-]*"
+CHOICE = re.compile(r"\{([^{}]*)\}")
+VARYING = re.compile(r"[\[{].*[\]}]", re.DOTALL)
+MOST_CHOICES = 64
+LONGEST = 4096
 QUOTES = "\"'"
 GLOB_ONLY = "*?[]!"
 GLOBSTAR = "**/"
@@ -239,6 +244,60 @@ class Reach(NamedTuple):
     documents: dict
 
 
+def choice(pattern: str) -> re.Match | None:
+    return next((group for group in CHOICE.finditer(pattern) if "," in group[1]), None)
+
+
+def width(group: re.Match | None) -> int:
+    return group[1].count(",") + 1 if group else 1
+
+
+def written_out(pattern: str, group: re.Match | None) -> list[str]:
+    if group is None:
+        return [pattern]
+    return [pattern[: group.start()] + part + pattern[group.end() :] for part in group[1].split(",")]
+
+
+def chosen(pattern: str) -> set[str]:
+    """
+    Args:
+        pattern: A glob as a file holds it.
+
+    Returns:
+        The pattern itself, whose braces may stand for themselves, and every
+        glob a shell makes of its choices such as `{md,txt}`. Where they give
+        more than MOST_CHOICES, lie deeper than that or the pattern is longer
+        than LONGEST, one `*` from the first bracket or brace to the last
+        instead, which matches at least as much.
+    """
+    globs = {pattern}
+    for _ in range(MOST_CHOICES):
+        groups = {current: choice(current) for current in globs}
+        if not any(groups.values()):
+            return globs | {pattern}
+        if len(pattern) > LONGEST or sum(map(width, groups.values())) > MOST_CHOICES:
+            break
+        globs = {glob for current, group in groups.items() for glob in written_out(current, group)}
+    return {pattern, VARYING.sub("*", pattern)}
+
+
+def spelled(token: str) -> set[str]:
+    """
+    Args:
+        token: A glob as a file holds it, in quotes or not.
+
+    Returns:
+        What chosen() makes of it, relative to the root and without a leading
+        ./ or /; nothing for one outside quotes that holds glob characters
+        only.
+    """
+    quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
+    pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
+    if not quoted and not pattern.strip(GLOB_ONLY):
+        return set()
+    return {choice.removeprefix("./").removeprefix("/") for choice in chosen(pattern)}
+
+
 def globs(root: Path, refs: tuple[str, ...]) -> dict:
     """
     Args:
@@ -246,18 +305,16 @@ def globs(root: Path, refs: tuple[str, ...]) -> dict:
         refs: The range's start and end.
 
     Returns:
-        Every glob a text file of either end holds, relative to the root,
-        without a leading ./ or /, and holding more than glob characters,
+        Every glob a text file of either end holds, as spelled() gives it,
         keyed by the path of the file that holds it.
     """
     found = {}
-    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB)):
+    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB, BRACED)):
         for row in grepped(root, ref, "-o", "-E", "-e", expression).split("\n"):
             other, separator, token = row.partition("\0")
-            quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
-            pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
-            if separator and (quoted or pattern.strip(GLOB_ONLY)):
-                found.setdefault(other.removeprefix(f"{ref}:"), set()).add(pattern)
+            patterns = spelled(token)
+            if separator and patterns:
+                found.setdefault(other.removeprefix(f"{ref}:"), set()).update(patterns)
     return found
 
 

@@ -33,7 +33,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    else. In a sandbox whose user namespace maps no root, every other user's
    directories show up as the overflow uid; such a directory counts only
    when nobody but its owner can write it, so a sticky `/tmp` is refused
-   there. A range that changes no file is refused.
+   there. A range that changes no file is refused, and so is a repository
+   that holds other bytes under the id of an object of either end, or of the
+   tree `--carry` names, than that id stands for: audit a fresh clone.
 
    `upstream/` and the scripts of `kvb-quality-security` under
    `~/.agents/skills` must equal those beside the copy that runs, since the
@@ -94,7 +96,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      range end holds (code reading it at run time, a CI step, `tox.ini`,
      `pyproject.toml`, an `AGENTS.md` that binds every file under
      `docs/contributing/`), a file a glob in such a file matches (`*` also
-     crosses `/`, a leading `**/` also matches the top level), agent
+     crosses `/`, a leading `**/` also matches the top level, and a choice
+     such as `{md,txt}` is written out, beyond 64 globs it counts as `*`), agent
      instructions (`SKILL*`, `AGENT*`, `CLAUDE*`, `GEMINI*`, `CONVENTIONS*`,
      `copilot-instructions*`, `*.instructions.md`, `*.prompt.md`,
      `*.chatmode.md`) and anything
@@ -118,7 +121,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    - git in the audited repository: only the calls `diff` and `blob` of the
      plan's `git`, each with every variable of its `env` set; any other call
      may start a program its config names or read other bytes than the commit
-     holds;
+     holds. A changed file is read whole with `blob` at the second id of
+     `pinned`, never from the work tree;
    - profile and `budget`: the plan's; the budget caps every agent
      invocation of every phase;
    - `quick` adds one coverage wave (wave 2) after its final critic: hunters

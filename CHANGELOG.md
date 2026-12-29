@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.10.2] - 2026-12-28
+
+Fixed:
+
+- Audit: each object at both ends of the range holds the bytes of its id
+- Audit: the diff of the plan names each changed submodule and reads no cache
+- Audit: a document that a *{md,txt}* choice in a script names is never skipped
+- Skills: a git config never points a check at another folder than the one read
+- Check, review: a *trivy* or *medusa* of the scanned folder is never started
+
+Upgrade notes:
+
+- Audit: a clone it refuses for an object with other bytes needs a fresh clone
+- Skills: a folder whose *core.worktree* names another is refused, unset it
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): security
+
 ## [1.10.1] - 2026-12-28
 
 Fixed:

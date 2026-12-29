@@ -68,14 +68,13 @@ def tracked(proc: subprocess.Popen, name: str):
         RUNNING.discard(proc)
 
 
-def started(argv: list, cwd: str, env: dict, stdin: int, stdout) -> subprocess.Popen:
+def started(argv: list, cwd: str, env: dict, streams: tuple) -> subprocess.Popen:
     """
     Args:
         argv: Program and arguments, never passed through a shell.
         cwd: Working directory.
         env: Complete environment.
-        stdin: Where the process reads from, as Popen takes it.
-        stdout: Where it writes to, as Popen takes it.
+        streams: Its stdin, stdout and stderr, each as Popen takes it.
 
     Returns:
         The running process, leader of a group of its own.
@@ -83,8 +82,9 @@ def started(argv: list, cwd: str, env: dict, stdin: int, stdout) -> subprocess.P
     Raises:
         QualityError: The process could not start.
     """
+    stdin, stdout, stderr = streams
     try:
-        return subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, start_new_session=True)
+        return subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr, start_new_session=True)
     except OSError as error:
         raise QualityError(f"{os.path.basename(argv[0])} could not start: {error.strerror}") from None
 
@@ -134,7 +134,8 @@ def run(argv: list, cwd: str, env: dict, timeout: float, stdin: bytes | None = N
         ToolTimeout: The process ran past its timeout and was killed.
         QualityError: The process could not start or died from a signal.
     """
-    proc = started(argv, cwd, env, subprocess.DEVNULL if stdin is None else subprocess.PIPE, subprocess.PIPE)
+    fed = subprocess.DEVNULL if stdin is None else subprocess.PIPE
+    proc = started(argv, cwd, env, (fed, subprocess.PIPE, subprocess.PIPE))
     return finished(proc, os.path.basename(argv[0]), timeout, stdin)
 
 
@@ -170,7 +171,7 @@ def run_bounded(argv: list, cwd: str, env: dict, timeout: float, limits: dict) -
         QualityError: The process could not start.
     """
     with tempfile.TemporaryFile(dir=cwd) as output:
-        proc = started(argv, cwd, env, subprocess.DEVNULL, output)
+        proc = started(argv, cwd, env, (subprocess.DEVNULL, output, subprocess.PIPE))
         bound(proc, limits)
         done = finished(proc, os.path.basename(argv[0]), timeout, None)
         output.seek(0)

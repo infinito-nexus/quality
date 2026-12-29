@@ -3,11 +3,40 @@ import os
 import pty
 import shutil
 import subprocess
+import zlib
 
 import pytest
 
-from tests.skills.audit.support import SEEDED
+from tests.skills.audit.support import SEEDED, ledger, needs_node, recorded
 from tests.unit.stubs import install_stub
+
+COMMITTED = "value = 1\n"
+SWAPPED = "value = 2\n"
+OLD = (1700000000, 1700000000)
+
+
+def swapped(target, name: str, other: str) -> None:
+    """
+    Args:
+        target: The repository.
+        name: The loose object that gets other bytes and keeps its id.
+        other: The object whose bytes it gets.
+    """
+    held = target.git("rev-parse", name).strip()
+    kind = target.git("cat-file", "-t", other).strip()
+    data = subprocess.run(["git", "cat-file", kind, other], cwd=target.repo, env=target.env, capture_output=True, check=True).stdout
+    path = target.repo / ".git" / "objects" / held[:2] / held[2:]
+    path.unlink()
+    path.write_bytes(zlib.compress(b"%s %d\0" % (kind.encode(), len(data)) + data))
+
+
+def shown(target, plan: dict) -> str:
+    """
+    Returns:
+        What the diff of the plan prints between its two ids.
+    """
+    call = [*plan["git"]["diff"], *plan["pinned"]]
+    return subprocess.run(call, cwd=target.repo, env={**target.env, **plan["git"]["env"]}, capture_output=True, text=True, check=True).stdout
 
 
 def test_the_range_starts_at_the_newest_release_tag(target):
@@ -186,14 +215,14 @@ def test_the_git_calls_of_the_plan_start_no_program_of_the_repository(target):
 
     def called(call: list, *args: str, **env: str) -> str:
         main, terminal = pty.openpty()
-        with os.fdopen(main, "rb") as shown, os.fdopen(terminal, "wb") as out:
+        with os.fdopen(main, "rb") as printed, os.fdopen(terminal, "wb") as out:
             subprocess.run([*call, *args], cwd=target.repo, env={**target.env, **env}, stdout=out, stderr=subprocess.PIPE, check=True)
-            return shown.read1().decode()
+            return printed.read1().decode()
 
     assert "+print(2)" in called(calls["diff"], *plan["pinned"], **calls["env"])
     assert called(calls["blob"], held, **calls["env"]).splitlines() == ["print(1)"]
     assert [name for name, mark in marks.items() if mark.exists()] == []
-    called(calls["diff"], *plan["pinned"])
+    called([arg for arg in calls["diff"] if not arg.startswith("--ignore-submodules")], *plan["pinned"])
     assert [name for name, mark in marks.items() if mark.exists()] == ["fsmonitor"]
     called(["git", "cat-file", "blob"], held)
     target.git("diff", *plan["pinned"])
@@ -213,6 +242,99 @@ def test_the_git_calls_of_the_plan_never_lead_to_a_git_in_the_repository(target)
     assert not planted.exists()
     subprocess.run(["git", "version"], cwd=target.repo, env=agent, capture_output=True, check=True)
     assert planted.exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "other"),
+    [("HEAD:pkg/app.py", "HEAD~1:pkg/app.py"), ("HEAD:pkg", "HEAD~1:pkg"), ("HEAD", "HEAD~1"), ("HEAD~1:pkg/app.py", "HEAD:pkg/app.py"), ("HEAD~1:", "HEAD~2:"), ("HEAD~1", "HEAD~2")],
+    ids=["blob", "folder", "commit", "blob of the start", "tree of the start", "commit of the start"],
+)
+def test_an_object_with_other_bytes_than_its_id_stands_for_ends_the_audit(target, name, other):
+    target.commit({"pkg/app.py": COMMITTED})
+    target.commit({"pkg/app.py": SWAPPED, "README.md": "# app\n\nMore.\n"})
+    start = f"{target.git('rev-parse', 'HEAD~1').strip()}..HEAD"
+    assert target.prepare("--range", start).returncode == 0
+    held = target.git("rev-parse", name).strip()
+    swapped(target, name, other)
+    result = target.prepare("--range", start)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert held in result.stderr
+
+
+def test_an_object_with_other_bytes_leaves_no_accept_command_of_an_earlier_run(target):
+    target.commit({"app.py": COMMITTED})
+    commands = target.out / f"accept-{json.loads(target.prepare().stdout)['tree']}.txt"
+    commands.write_text("security.py accept\n", encoding="utf-8")
+    swapped(target, "HEAD:app.py", "HEAD:README.md")
+    assert "holds other bytes" in target.prepare().stderr
+    assert commands.read_text(encoding="utf-8") == ""
+
+
+def test_a_commit_graph_never_gives_a_commit_another_tree(target):
+    target.commit({"app.py": COMMITTED})
+    before, after = (target.git("rev-parse", f"{name}^{{tree}}").strip() for name in ("HEAD~1", "HEAD"))
+    target.git("commit-graph", "write", "--reachable")
+    graph = target.repo / ".git" / "objects" / "info" / "commit-graph"
+    data = graph.read_bytes().replace(bytes.fromhex(after), bytes.fromhex(before))
+    graph.unlink()
+    graph.write_bytes(data)
+    plan = json.loads(target.prepare().stdout)
+    assert (plan["tree"], plan["files"]) == (after, ["app.py"])
+    assert f"+{COMMITTED}" in shown(target, plan)
+    assert target.git("diff", *plan["pinned"]) == ""
+
+
+def test_a_range_from_the_empty_tree_is_checked_too(target):
+    empty = target.git("mktree", "--missing", "-z").strip()
+    assert target.prepare("--range", f"{empty}..HEAD").returncode == 0
+    swapped(target, "HEAD:app.py", "HEAD:README.md")
+    assert "holds other bytes" in target.prepare("--range", f"{empty}..HEAD").stderr
+
+
+@needs_node
+def test_the_tree_an_audit_carries_from_is_checked_too(target):
+    target.commit({"app.py": COMMITTED, "lib.py": "print(2)\n"})
+    plan = json.loads(target.prepare().stdout)
+    recorded(target.out / f"run-{plan['tree']}", plan["profile"], [], ledger(["app.py", "lib.py"]))
+    assert target.attest("8").returncode == 0
+    target.commit({"app.py": SWAPPED})
+    target.commit({"lib.py": "print(3)\n"})
+    ranged = ("--range", "HEAD~1..HEAD", "--carry", plan["tree"])
+    assert target.prepare(*ranged).returncode == 0
+    swapped(target, plan["tree"], "HEAD^{tree}")
+    result = target.prepare(*ranged)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert f"{plan['tree']} holds other bytes" in result.stderr
+
+
+@pytest.mark.parametrize("other", ["../clean", "../.."], ids=["below", "above"])
+def test_another_work_tree_than_the_folder_asked_for_is_never_audited(target, other):
+    target.commit({"app.py": COMMITTED, "clean/app.py": COMMITTED})
+    target.git("config", "core.worktree", "..")
+    assert target.prepare().returncode == 0
+    target.git("config", "core.worktree", other)
+    result = target.prepare()
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "unset core.worktree" in result.stderr
+
+
+def test_the_diff_of_the_plan_shows_the_commit_and_never_the_work_tree(target):
+    first = target.git("rev-parse", "HEAD").strip()
+    path = target.repo / "app.py"
+    path.write_text(COMMITTED, encoding="utf-8")
+    os.utime(path, OLD)
+    (target.repo / "lib").mkdir()
+    target.git("update-index", "--add", "--cacheinfo", f"160000,{first},lib")
+    target.git("add", "app.py")
+    target.git("commit", "-q", "-m", "submodule")
+    for key, value in (("core.trustctime", "false"), ("core.checkStat", "minimal"), ("diff.ignoreSubmodules", "all")):
+        target.git("config", key, value)
+    path.write_text(SWAPPED, encoding="utf-8")
+    os.utime(path, OLD)
+    plan = json.loads(target.prepare().stdout)
+    printed = shown(target, plan)
+    assert (f"+{COMMITTED}" in printed, f"+{SWAPPED}" in printed, f"+Subproject commit {first}" in printed) == (True, False, True)
+    assert f"+{SWAPPED}" in target.git("diff", *plan["pinned"])
 
 
 def test_an_out_directory_inside_the_tree_starts_no_program_of_the_repository(target):

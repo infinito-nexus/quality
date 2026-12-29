@@ -5,7 +5,11 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 from quality import QualityError
 from quality.adapters import refuse_inside
@@ -17,12 +21,14 @@ from quality.environment import (
     validated_path,
     with_overrides,
 )
+from quality.process import started
 from quality.repo import hardened_env
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 OWN_TREE = "--ignore-submodules=dirty"
 SEEN = [
     ("core.fsmonitor", "false"),
+    ("core.commitGraph", "false"),
     ("core.checkStat", "default"),
     ("core.ignoreCase", "false"),
     ("core.trustctime", "true"),
@@ -49,6 +55,7 @@ ANY_REPOSITORY = [("safe.bareRepository", "all")]
 MOVING = ("GIT_CONFIG", "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
 NO_COUNT = ("GIT_CONFIG_COUNT", "")
 QUOTED = ("-c", "core.quotepath=true")
+TOLD = 4096
 
 
 class DiffError(RuntimeError):
@@ -131,8 +138,56 @@ def quiet(repo: Path, args: tuple, env: dict, **options) -> subprocess.Completed
     return subprocess.run([program, *args], cwd=repo, env={**env, "PATH": path}, capture_output=True, check=False, **options)
 
 
+@contextmanager
+def streamed(repo: Path, args: tuple, env: dict, asked: IO[bytes]) -> Iterator[IO[bytes]]:
+    """
+    Args:
+        repo: Directory git runs in.
+        args: The git command and its arguments, as quiet() takes them.
+        env: own_env(), or a dict over it.
+        asked: The file git reads as its standard input.
+
+    Yields:
+        What the git resolved() names prints, while it prints it.
+
+    Raises:
+        DiffError: As resolved(), or git does not start, or exits non-zero
+            once all is read, told with the first TOLD bytes of its reason.
+    """
+    path, program = resolved(repo)
+    with tempfile.TemporaryFile() as reason:
+        try:
+            running = started([program, *args], str(repo), {**env, "PATH": path}, (asked, subprocess.PIPE, reason))
+        except QualityError as error:
+            raise DiffError(str(error)) from None
+        with running:
+            yield running.stdout
+        if running.returncode != 0:
+            reason.seek(0)
+            raise DiffError(f"git {command(args)}: {reason.read(TOLD).decode('utf-8', 'replace').strip()}")
+
+
 def git(repo: Path, *args: str) -> str:
     return text(succeeded(quiet(repo, args, own_env()), args))
+
+
+def toplevel(folder: Path, printed: str) -> Path:
+    """
+    Args:
+        folder: A directory.
+        printed: What `git rev-parse --show-toplevel` printed in it.
+
+    Returns:
+        The top level of the work tree that holds folder.
+
+    Raises:
+        DiffError: The repository's own config names another work tree than
+            the one its .git lies in, whose files would be read in its place.
+    """
+    root, here = Path(printed.removesuffix("\n")), folder.resolve()
+    if root.resolve() != next((place for place in (here, *here.parents) if (place / ".git").exists()), None):
+        raise DiffError(f"git takes {root} for the work tree of {folder}: unset core.worktree in its config")
+    return root
 
 
 def unfiltered(program: str, repo: Path, args: tuple, env: dict) -> bytes:
@@ -145,7 +200,8 @@ def unfiltered(program: str, repo: Path, args: tuple, env: dict) -> bytes:
 
     Returns:
         git's output, a name it quotes as unquote() reads it. git tells a
-        changed file by its whole stat data whatever the config says, and
+        changed file by its whole stat data whatever the config says, takes
+        the tree of a commit from the commit and never from a commit graph, and
         gets silenced(), so reading the work tree runs no clean, process,
         hook or fsmonitor command the config names. git hands these
         overrides to no submodule, so a diff gets OWN_TREE and never

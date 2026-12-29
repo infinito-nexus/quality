@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 from quality import QualityError
+from quality.agent.repository import shared_folder
+from quality.environment import enclosing_roots, validated_path
 from quality.process import run
 
 from .document import Result, failed, skipped
@@ -26,6 +28,7 @@ UNSCORED = 4
 MEASURED = (0, 3)
 DIGEST_LENGTH = 16
 TALLY_MODULE = "verdict"
+CONFINE_MODULE = "confine"
 BROKEN = (QualityError, ValueError, LookupError, TypeError, AttributeError, ImportError)
 MEDUSA_LINE = re.compile(r"^security: medusa (?P<path>.+) from \S+$", re.MULTILINE)
 NO_BASE = "{script} compares against a base commit; this change has none"
@@ -81,16 +84,31 @@ def medusa_version(change: Change, stderr: bytes) -> str:
         stderr: What security.py printed on stderr, naming the medusa it ran.
 
     Returns:
-        `medusa <its --version line>`, the rule-set version of the scan.
+        `medusa <its --version line>`, the rule-set version of the scan. It
+        is started as the scan starts it, by a lead() outside the reviewed
+        repository, from its own folder, with what is handed() to a scan and
+        the folders of PATH outside the repository; one that has no such
+        lead() is unreadable.
     """
     named = MEDUSA_LINE.search(stderr.decode("utf-8", errors="replace"))
     if named is None:
         return "medusa unnamed by security.py"
+    program, confine = named["path"], security_module(CONFINE_MODULE)
+    roots = [*enclosing_roots(change.repo.root), shared_folder(Path(change.repo.root))]
     try:
-        result = run([named["path"], "--version"], change.repo.root, dict(os.environ), VERSION_SECONDS)
+        own = confine.lead(program, "medusa", roots)
+        env = {**confine.handed(roots), "PATH": os.pathsep.join(confine.outside(validated_path(os.environ), roots))}
+        result = run([*own, program, "--version"], str(Path(program).resolve().parent), env, VERSION_SECONDS)
     except QualityError:
         return "medusa version unreadable"
     return f"medusa {last_line(result.stdout)}" if result.code == 0 else "medusa version unreadable"
+
+
+def security_module(name: str):
+    folder = str(SECURITY_SCRIPT.parent)
+    if folder not in sys.path:
+        sys.path.append(folder)
+    return importlib.import_module(name)
 
 
 def security_value(document: dict, found: list) -> int:
@@ -105,10 +123,7 @@ def security_value(document: dict, found: list) -> int:
     """
     if len(found) == len(document["findings"]):
         return document["security"]
-    folder = str(SECURITY_SCRIPT.parent)
-    if folder not in sys.path:
-        sys.path.append(folder)
-    return importlib.import_module(TALLY_MODULE).tally(found)[1]
+    return security_module(TALLY_MODULE).tally(found)[1]
 
 
 def security_finding(item: dict, blobs: dict) -> dict:

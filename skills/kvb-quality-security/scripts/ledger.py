@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
-from staging import fail, git
+from staging import fail, toplevel
 
 from quality import printable
 from quality.agent import ledger as shared
@@ -287,7 +287,7 @@ def accept(argv: list[str], listing: Path) -> int:
         a hit reviewed_context() refuses or a ledger record() refuses.
     """
     parser, args = options(argv)
-    root = git(Path(args.repo), "rev-parse", "--show-toplevel").removesuffix("\n")
+    root = str(toplevel(Path(args.repo)))
     here = governed(root)
     hits = named(parser, args) if args.scan is None else picked(parser, args, here)
     rows = [row_of(hit, reviewed_context(parser, Path(root), hit), args.reason, root, here) for hit in hits]

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from quality import QualityError, db, dbhome
+from quality import QualityError, db, dbhome, environment
 from quality.adapters import REGISTRY, Collector, Runtime, reads_by_name
 from quality.adapters.base import thread_environment
 from quality.adapters.builtin import (
@@ -252,7 +252,7 @@ def open_database(options: Options, data: RuleData, tiers: tuple, repository: st
     if not needs_database(data, tiers):
         return None
     dbhome.refuse_checked(options.db, os.environ, repository)
-    heal = (lambda: update_database(options.db, options.rules)) if options.update_missing else None
+    heal = environment.from_outside("trivy", repository, lambda: update_database(options.db, options.rules)) if options.update_missing else None
     bundle = dbhome.open_healed(dbhome.bundle_root(options.db, os.environ), data.limit("db_max_age_days"), dbhome.utc_now, heal)
     db.warn_if_aging(bundle, data.limit("db_warn_age_days"), data.limit("db_max_age_days"), dbhome.utc_now())
     return bundle

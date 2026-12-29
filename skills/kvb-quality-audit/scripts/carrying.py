@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from docscope import entries
+from objects import genuine
 from rundir import (
     BLOCKING,
     EVIDENCE,
@@ -52,6 +53,7 @@ def carried(root: Path, folder: Path, plan: dict) -> list[dict]:
             if tree == plan["tree"] or tree in {run["tree"] for run in chain}:
                 raise Usage(f"--carry {tree}: an audit never carries from its own tree")
             run = attested(folder, plan, tree)
+            genuine(root, [tree])
             chain.append(run | {"same": regular.difference(changed(root, tree, plan["tree"]))})
             tree = run["carry"]
         unbroken(chain)
