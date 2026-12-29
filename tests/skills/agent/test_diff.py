@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from quality import QualityError
 from quality.agent import diff
 from quality.environment import open_repository
 from tests.skills.gitcase import submodule
@@ -314,6 +315,39 @@ def test_the_files_of_a_tree_are_never_taken_for_a_git_directory(repo, read):
     assert git(carried, "diff", "--name-only", "HEAD") == "a.txt"
     with pytest.raises(diff.DiffError):
         read(carried)
+
+
+def root_of(folder: Path, inherited: dict) -> str:
+    return open_repository(str(folder), 60, os.environ["PATH"], inherited).root
+
+
+@pytest.mark.parametrize("named", [(), ("GIT_DIR",)], ids=["found", "git-dir"])
+def test_a_repository_whose_config_names_another_work_tree_is_refused(repo, named):
+    commit(repo, {"a.txt": "one\n", "inner/b.txt": "two\n"})
+    inherited = dict.fromkeys(named, str(repo / ".git"))
+    assert root_of(repo, inherited) == str(repo)
+    git(repo, "config", "core.worktree", str(repo / "inner"))
+    with pytest.raises(QualityError, match=f"git takes {repo / 'inner'} for the work tree of {repo}: unset core.worktree"):
+        root_of(repo, inherited)
+
+
+def test_every_honest_way_into_a_work_tree_is_taken(repo, tmp_path):
+    commit(repo, {"a.txt": "one\n", "inner/b.txt": "two\n"})
+    linked, link = tmp_path / "linked", tmp_path / "link"
+    git(repo, "worktree", "add", "--quiet", str(linked))
+    link.symlink_to(repo)
+    nested = submodule(repo, "sub", tmp_path / "ran")
+    ways = {repo / "inner": repo, linked / "inner": linked, link: repo, nested: nested}
+    assert {folder: root_of(folder, {}) for folder in ways} == {folder: str(root) for folder, root in ways.items()}
+
+
+def test_the_work_tree_the_caller_names_is_taken(repo, tmp_path):
+    commit(repo, {"a.txt": "one\n"})
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    git_dir = {"GIT_DIR": str(repo / ".git")}
+    assert root_of(elsewhere, git_dir) == str(elsewhere)
+    assert root_of(repo, {**git_dir, "GIT_WORK_TREE": str(elsewhere)}) == str(elsewhere)
 
 
 def test_the_added_lines_never_enter_the_work_tree_of_a_submodule(repo, tmp_path):

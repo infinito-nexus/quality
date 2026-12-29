@@ -285,7 +285,7 @@ def open_session(options: Options, scratch: Path) -> Session:
     }
     runtime = Runtime(
         path_value,
-        {**tool_environment(path_value, home, bundle), **git_hardening(repo.env), **thread_environment(threads)},
+        {**tool_environment(os.pathsep.join(environment.outside(path_value, [Path(repo.root).resolve()])), home, bundle), **git_hardening(repo.env), **thread_environment(threads)},
         empty_file,
         Path(repo.root).resolve(),
         options.verbose,

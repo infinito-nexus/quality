@@ -1,22 +1,30 @@
 import json
 import os
 import shutil
+import sys
+from unittest import mock
 
 import pytest
 
 from quality.agent.ledger import digest
 from tests.skills.audit.support import (
     HIGH,
+    SCRIPTS,
     SEEDED,
     SPENT,
     audited,
     ledger,
+    loaded,
     needs_node,
     record,
     rejected_seed_audit,
     seed_print,
 )
 from tests.unit.stubs import install_stub
+from tests.unit.timing import spent
+
+LONG = 400_000
+SECONDS = 10
 
 
 @needs_node
@@ -211,6 +219,109 @@ def test_braces_that_choose_no_file_name_leave_a_document_a_document(target, tex
     target.commit({"scripts/check.py": text})
     target.commit({"README.md": "# app\n\nMore.\n"})
     assert json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)["verdict"] == "skipped: docs-only"
+
+
+@pytest.fixture
+def docs(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    with mock.patch.dict(sys.modules):
+        yield loaded("audit_docscope", SCRIPTS / "docscope.py")
+
+
+@pytest.mark.parametrize(
+    ("line", "doc"),
+    [
+        ("cat ../*.md", "README.md"),
+        ("cat ../docs/*.md", "docs/a.md"),
+        ("cat scripts/../*.md", "README.md"),
+        ("cat $ROOT/*.md", "README.md"),
+        ('cat "$ROOT"/*.md', "README.md"),
+        ('cat "$(dirname "$0")"/../*.md', "README.md"),
+        ('glob(f"{root}/*.md")', "README.md"),
+        ("cat docs/$X/*.txt", "docs/b/c.txt"),
+        ("cat docs/v{1..3}.md", "docs/v2.md"),
+        ("cat {README,v{1..3}}.md", "v2.md"),
+        ("cat {README,$X}.md", "README.md"),
+        ('cat {"README",NEWS}.md', "README.md"),
+        ("cat *.@(md|txt)", "README.md"),
+        ("cat [^a]*.md", "README.md"),
+        ("cat [[:alpha:]]*.md", "README.md"),
+        ("git show HEAD:{README,NEWS}.md", "README.md"),
+        ("FILES=*.{md,txt}:x", "README.md"),
+        ("git show a^{README,x}.md", "README.md"),
+        ("git show HEAD:[^a]*.md", "README.md"),
+        ("git show HEAD:$DIR/{README,NEWS}.md", "README.md"),
+        ("cat \udce9*.md", "\u00e9a.md"),
+    ],
+)
+def test_a_glob_reaches_its_document_however_it_is_spelled(docs, line, doc):
+    assert docs.globbed(doc, frozenset(docs.globs_in(line)))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "re.compile(r'[0-9a-f]{40}')",
+        "print(f'{name}.md')",
+        'cp "$SRC/$FILE" "$DST"',
+        'f"**{title}**"',
+        "for name in *; do",
+        "x[i] = {a: b}",
+        "[a-z]{2,3}",
+        'f"{a}/../{b}"',
+        "print('-' * 40, 'x')",
+    ],
+)
+def test_a_line_that_names_no_document_reaches_none(docs, line):
+    found = frozenset(docs.globs_in(line))
+    assert [name for name in ("README.md", "docs/a.md", "logo.png") if docs.globbed(name, found)] == []
+
+
+@pytest.mark.parametrize("start", ["", "{a,b}"], ids=["open braces", "a choice before them"])
+@pytest.mark.parametrize("piece", ["{", "[", "$", "@(", "{a,", "[:a:", "../", '"', "*"])
+def test_a_long_hostile_line_is_read_in_linear_time(docs, start, piece):
+    line = start + piece * (LONG // len(piece))
+    assert spent(lambda: docs.globs_in(line)) < SECONDS
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("scripts/collect.sh", b"cat ../*.md\n"),
+        ("scripts/collect.sh", b"# \x00\ncat *.md\n"),
+        ("scripts/collect.sh", b"# caf\xe9\ncat *.md\n"),
+        ("scripts/a\nb.sh", b"cat *.md\n"),
+        ("scripts/collect.sh\n", b"cat *.md\n"),
+    ],
+    ids=["above", "beside-a-nul", "beside-latin-1", "line-break-in-the-path", "line-break-at-its-end"],
+)
+@pytest.mark.parametrize("attributes", [None, "* binary\n"], ids=["plain", "binary"])
+def test_a_file_git_takes_for_binary_or_splits_still_binds_its_documents(target, name, text, attributes):
+    (target.repo / "scripts").mkdir()
+    (target.repo / name).write_bytes(text)
+    target.commit({} if attributes is None else {".gitattributes": attributes})
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    plan = json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)
+    assert (plan["files"], "verdict" in plan) == (["README.md"], False)
+
+
+def test_a_glob_only_the_start_of_the_range_holds_still_binds_its_document(target):
+    target.commit({"docs/index.md": "Read ../*.md first.\n", "AGENTS.md": "Read docs/index.md.\n"})
+    target.commit({"docs/index.md": "Nothing.\n", "README.md": "# app\n\nMore.\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+def test_a_translation_catalogue_binds_no_document(target):
+    target.commit({"locale/de.po": 'msgid "Read *.md"\nmsgstr "Lies *.md"\n'})
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    assert json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)["verdict"] == "skipped: docs-only"
+
+
+def test_a_glob_reference_reaches_its_document_whatever_pathspecs_the_caller_reads(target):
+    target.commit({"scripts/collect.sh": "cat ../*.md\n"})
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    target.env["GIT_LITERAL_PATHSPECS"] = "1"
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
 
 
 @pytest.mark.parametrize("setting", ["grep.lineNumber", "grep.column"])

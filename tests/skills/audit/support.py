@@ -1,4 +1,5 @@
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ from tests.unit.needs import demand
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILLS = REPO_ROOT / "skills"
 SKILL = SKILLS / "kvb-quality-audit"
+SCRIPTS = SKILL / "scripts"
 SCANNER = SKILLS / "kvb-quality-security"
 FAKE_SCANNER = Path(__file__).resolve().parent / "fixtures" / "security.py"
 INSTALL = Path(".agents") / "skills"
@@ -33,6 +35,13 @@ def seed_print(item: dict) -> str:
 
 
 needs_node = pytest.mark.needs("node")
+
+
+def loaded(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Target(GitCase):

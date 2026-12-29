@@ -8,7 +8,7 @@ from pathlib import Path
 
 from quality import QualityError
 from quality.agent.repository import shared_folder
-from quality.environment import enclosing_roots, validated_path
+from quality.environment import enclosing_roots, outside, validated_path
 from quality.process import run
 
 from .document import Result, failed, skipped
@@ -29,6 +29,7 @@ MEASURED = (0, 3)
 DIGEST_LENGTH = 16
 TALLY_MODULE = "verdict"
 CONFINE_MODULE = "confine"
+MODULE_PATH = "PYTHONPATH"
 BROKEN = (QualityError, ValueError, LookupError, TypeError, AttributeError, ImportError)
 MEDUSA_LINE = re.compile(r"^security: medusa (?P<path>.+) from \S+$", re.MULTILINE)
 NO_BASE = "{script} compares against a base commit; this change has none"
@@ -69,12 +70,14 @@ def launched(argv: list, change: Change, seconds: int):
         seconds: Seconds before the script's process group is killed.
 
     Returns:
-        The finished process.
+        The finished process, whose PYTHONPATH keeps absolute entries only:
+        any other would name a folder of the root.
 
     Raises:
         QualityError: The script could not start, timed out or died from a signal.
     """
-    return run([sys.executable, *argv], change.repo.root, dict(os.environ), seconds)
+    absolute = {name: os.pathsep.join(outside(value, [])) for name, value in os.environ.items() if name == MODULE_PATH}
+    return run([sys.executable, *argv], change.repo.root, {**os.environ, **absolute}, seconds)
 
 
 def medusa_version(change: Change, stderr: bytes) -> str:
@@ -97,7 +100,7 @@ def medusa_version(change: Change, stderr: bytes) -> str:
     roots = [*enclosing_roots(change.repo.root), shared_folder(Path(change.repo.root))]
     try:
         own = confine.lead(program, "medusa", roots)
-        env = {**confine.handed(roots), "PATH": os.pathsep.join(confine.outside(validated_path(os.environ), roots))}
+        env = {**confine.handed(roots), "PATH": os.pathsep.join(outside(validated_path(os.environ), roots))}
         result = run([*own, program, "--version"], str(Path(program).resolve().parent), env, VERSION_SECONDS)
     except QualityError:
         return "medusa version unreadable"

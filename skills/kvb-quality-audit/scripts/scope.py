@@ -25,7 +25,10 @@ PRIVATE = 0o700
 WRITTEN = 0o600
 
 
-GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", **OFFLINE}
+STORE = "GIT_OBJECT_DIRECTORY"
+ALTERNATES = "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+OBJECTS: dict[str, str] = {}
+GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_LITERAL_PATHSPECS": "0", **OFFLINE}
 SIGNATURE_TRUST = r"^gpg\.([a-z0-9]+\.)?(program|allowedsignersfile|revocationfile|mintrustlevel)$"
 OWN_CONFIG = frozenset({"local", "worktree"})
 
@@ -39,9 +42,10 @@ def audit_env() -> dict:
     Returns:
         GIT_ENV and SEEN over the caller's environment, so no replace ref and
         no commit graph of the clone and no system config steers what the
-        audit reads, and git fetches nothing a partial clone left out.
+        audit reads, and git fetches nothing a partial clone left out; with
+        OBJECTS over it, once genuine() filled its store.
     """
-    return with_overrides({**own_env(), **GIT_ENV}, SEEN)
+    return with_overrides({**own_env(), **GIT_ENV, **OBJECTS}, SEEN)
 
 
 def ran(root: Path, *args: str, **options) -> subprocess.CompletedProcess:
@@ -78,7 +82,7 @@ def agent_git(root: Path) -> dict:
     """
     path, program = resolved(root)
     return {
-        "env": with_overrides({"PATH": path, "GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV}, [*QUIET, *SEEN]),
+        "env": with_overrides({"PATH": path, "GIT_CONFIG_COUNT": "0", "GIT_OPTIONAL_LOCKS": "0", **GIT_ENV, **OBJECTS}, [*QUIET, *SEEN]),
         "diff": [program, "--no-pager", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none"],
         "blob": [program, "--no-pager", "cat-file", "blob"],
     }

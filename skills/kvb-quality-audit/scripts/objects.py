@@ -1,66 +1,114 @@
-import hashlib
+import shutil
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import IO
 
-from scope import Usage, audit_env, git
+from scope import ALTERNATES, OBJECTS, PRIVATE, STORE, Usage, audit_env, git, ran
 
 from quality.agent.diff import DiffError, streamed
 
-HASHES = {40: "sha1", 64: "sha256"}
-HEADER_FIELDS = 3
-READ_AT_ONCE = 1 << 20
+PACKED = ("pack-objects", "--stdout", "--quiet", "--window=0", "--compression=1")
+WHOLE = "--no-walk"
+EARLIER = "--filter=tree:0"
+MISSING = " missing"
 
 
-def digested(printed: IO[bytes], name: str) -> str:
+def store(folder: Path, tree: str) -> Path:
+    return folder / f"objects-{tree}"
+
+
+def dropped(folder: Path, tree: str) -> None:
     """
     Args:
-        printed: What `git cat-file --batch` prints, at the header of an object.
-        name: The id asked for.
-
-    Returns:
-        The id the kind and the bytes of that object make, read in parts of
-        READ_AT_ONCE.
+        folder: The output directory.
+        tree: The tree of the plan.
 
     Raises:
-        Usage: git printed no such object, or stopped before its end.
+        Usage: Its store is there and cannot be removed.
     """
-    header = printed.readline().split()
-    if len(header) != HEADER_FIELDS:
-        raise Usage(f"git reads no object {name}: audit a fresh clone")
-    _, kind, size = header
-    digest = hashlib.new(HASHES[len(name)], b"%s %s\0" % (kind, size), usedforsecurity=False)
-    left = int(size)
-    while left:
-        data = printed.read(min(left, READ_AT_ONCE))
-        if not data:
-            raise Usage(f"git stopped inside the object {name}: audit a fresh clone")
-        digest.update(data)
-        left -= len(data)
-    printed.read(1)
-    return digest.hexdigest()
+    try:
+        with suppress(FileNotFoundError):
+            shutil.rmtree(store(folder, tree))
+    except OSError as error:
+        raise Usage(f"{store(folder, tree)} cannot be removed ({error.strerror or error}): remove it") from None
 
 
-def genuine(root: Path, ends: list[str]) -> None:
+@contextmanager
+def filling(folder: Path, tree: str) -> Iterator[Path]:
+    """
+    Args:
+        folder: The output directory.
+        tree: The tree of the plan.
+
+    Yields:
+        The path of its store, which holds nothing yet.
+
+    Raises:
+        Usage: As dropped(), and the one of the block, once the store is
+            gone.
+    """
+    dropped(folder, tree)
+    try:
+        yield store(folder, tree)
+    except Usage:
+        dropped(folder, tree)
+        raise
+
+
+def below(root: Path, ends: list[str], part: str) -> str:
     """
     Args:
         root: The repository.
         ends: The commit and tree ids the audit reads.
+        part: WHOLE for every object below them, EARLIER for the commits
+            before them.
+
+    Returns:
+        A line with the id of each.
+
+    Raises:
+        Usage: git cannot read one, or a blob is missing.
+    """
+    return git(root, "rev-list", "--objects", "--no-object-names", part, *ends)
+
+
+def genuine(root: Path, ends: list[str], kept: Path) -> None:
+    """
+    Args:
+        root: The repository.
+        ends: The commit and tree ids the audit reads.
+        kept: The object store that gets every object below them and every
+            earlier commit, whose first ones tell the ledger which repository
+            it is, each under the id git makes of its bytes there; ran() and
+            agent_git() read from it alone afterwards.
 
     Raises:
         Usage: An object below them holds other bytes than its id stands
-            for. git does not compare every object it reads, so a repository
-            that came with its git directory could show the audit other
-            files than a clone of the commit holds.
+            for, or one the kept objects name is not among them. git does not compare every object it reads and may hold two
+            copies of one, so a repository that came with its git directory
+            could show the audit other files than a clone of the commit
+            holds.
     """
-    listed = git(root, "rev-list", "--objects", "--no-object-names", "--no-walk", *ends)
+    OBJECTS.clear()
+    listed = (below(root, ends, WHOLE) + below(root, ends, EARLIER)).encode()
+    source = audit_env()
+    kept.mkdir(mode=PRIVATE, exist_ok=True)
+    OBJECTS.update({STORE: str(kept), ALTERNATES: ""})
     with tempfile.TemporaryFile() as names:
-        names.write(listed.encode())
+        names.write(listed)
         names.seek(0)
         try:
-            with streamed(root, ("cat-file", "--batch"), audit_env(), names) as printed:
-                for name in listed.split():
-                    if digested(printed, name) != name:
-                        raise Usage(f"the object {name} holds other bytes than its id stands for: audit a fresh clone")
+            with streamed(root, PACKED, source, names) as packed:
+                indexed = ran(root, "index-pack", "--stdin", stdin=packed)
         except DiffError as error:
-            raise Usage(str(error)) from None
+            raise Usage(f"{error}: audit a fresh clone") from None
+    if indexed.returncode != 0:
+        raise Usage(f"git index-pack exited {indexed.returncode}: {indexed.stderr.decode('utf-8', 'replace').strip()}")
+    for row in ran(root, "cat-file", "--batch-check", input=listed).stdout.decode().splitlines():
+        if row.endswith(MISSING):
+            raise Usage(f"the object {row.removesuffix(MISSING)} holds other bytes than its id stands for: audit a fresh clone")
+    try:
+        below(root, ends, WHOLE)
+    except Usage as error:
+        raise Usage(f"{error}: audit a fresh clone") from None

@@ -15,7 +15,7 @@ from launch import Incomplete
 
 from quality import QualityError
 from quality.adapters import refuse_inside
-from quality.environment import tool_environment, validated_path
+from quality.environment import outside, tool_environment, validated_path
 
 LINTERS = ("bandit", "gitleaks", "hadolint", "semgrep", "shellcheck")
 CONFIGURING = (
@@ -85,14 +85,6 @@ def room() -> Iterator[Path]:
         if error.errno not in FULL:
             raise
         raise Incomplete(f"no room for the scan below {below}: {error.strerror}") from None
-
-
-def outside(path: str, roots: list[Path]) -> list[str]:
-    """Returns:
-        the absolute entries of path that lie in none of roots.
-    """
-    folders = [folder for folder in path.split(os.pathsep) if os.path.isabs(folder)]
-    return [folder for folder in folders if not any(Path(folder).resolve().is_relative_to(root) for root in roots)]
 
 
 def interpreter(script: str, folders: list[str]) -> list[str] | None:

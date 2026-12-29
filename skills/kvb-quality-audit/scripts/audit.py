@@ -60,7 +60,7 @@ from pathlib import Path
 
 from carrying import carried, outline, unsettled
 from docscope import docs_only
-from objects import genuine
+from objects import dropped, filling, genuine
 from rundir import SEVERITIES, VERDICTS, carrying, judged, started
 from scope import (
     UNSCANNED,
@@ -181,10 +181,10 @@ def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
         "carry": args.carry,
         "out": str(folder),
         "skill": str(installed(UPSTREAM) / "SKILL.md"),
-        "git": agent_git(root),
     }
-    with refusing(folder, plan):
-        genuine(root, [first, last])
+    with refusing(folder, plan), filling(folder, plan["tree"]) as kept:
+        genuine(root, [first, last], kept)
+        plan["git"] = agent_git(root)
         plan["files"] = changed(root, first, last)
         if not plan["files"]:
             raise Usage(f"{start}..{end} changes no file")
@@ -243,14 +243,15 @@ def empty_run() -> dict:
     }
 
 
-def emitted(document: dict) -> int:
+def emitted(folder: Path, document: dict) -> int:
+    dropped(folder, document["tree"])
     print(json.dumps(document, indent=2, sort_keys=True))
     return 1 if document["verdict"] in STOPS else 0
 
 
 def written(folder: Path, document: dict) -> int:
     put(folder, f"attestation-{document['tree']}.json", json.dumps(document, indent=2, sort_keys=True))
-    return emitted(document)
+    return emitted(folder, document)
 
 
 def supported(root: Path, folder: Path, plan: dict, invocations: int) -> tuple[str, dict, list[str]]:
@@ -344,7 +345,7 @@ def prepare(args: argparse.Namespace) -> int:
     with refusing(folder, plan):
         document = reused(root, folder, plan)
     if document is not None:
-        return emitted(document)
+        return emitted(folder, document)
     if exempt(root, plan):
         return written(folder, attestation(plan, SKIPPED, empty_run()))
     funded(plan)

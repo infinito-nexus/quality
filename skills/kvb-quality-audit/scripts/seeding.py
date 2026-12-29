@@ -7,7 +7,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from scope import UNSCANNED, Usage, blob, moved, pointers
+from scope import OBJECTS, STORE, UNSCANNED, Usage, blob, moved, pointers
 
 from quality import printable
 from quality.agent import ledger as shared
@@ -34,19 +34,18 @@ def range_end(root: Path, start: str, end: str) -> Iterator[tuple[Path, str]]:
         end: The commit id the range ends at.
 
     Returns:
-        A private repository over root's objects and with root as its origin,
+        A private repository over the store genuine() filled and with root as its origin,
         so what the ledger accepts in root holds in it, checked out at end,
         and a commit in it that holds the tree start, both gone after the
         block: neither an uncommitted edit of root, hidden from git status or
         not, nor a conversion its .gitattributes ask for decides what MEDUSA
         reads.
     """
-    located = ("rev-parse", "--path-format=absolute", "--git-path")
     with tempfile.TemporaryDirectory(prefix="kvb-audit-") as folder:
         copy = Path(folder) / "range"
         try:
             isolated_git(root, "init", "--quiet", "--template=", f"--object-format={isolated_git(root, 'rev-parse', '--show-object-format').strip()}", str(copy))
-            for name, text in (("info/attributes", RAW), ("objects/info/alternates", isolated_git(root, *located, "objects"))):
+            for name, text in (("info/attributes", RAW), ("objects/info/alternates", f"{OBJECTS[STORE]}\n")):
                 (copy / ".git" / name).parent.mkdir(exist_ok=True)
                 (copy / ".git" / name).write_text(text, encoding="utf-8")
             isolated_git(copy, "remote", "add", "origin", str(root))

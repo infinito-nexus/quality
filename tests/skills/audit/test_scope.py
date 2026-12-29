@@ -1,24 +1,15 @@
-import importlib.util
-import io
 import json
 import os
 import subprocess
 import sys
-import tracemalloc
 from pathlib import Path
 from unittest import mock
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[3] / "skills" / "kvb-quality-audit" / "scripts"
+from tests.skills.audit.support import SCRIPTS, loaded
+
 PLAN = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profile": "quick", "budget": 4, "carry": None}
-
-
-def loaded(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture
@@ -27,36 +18,8 @@ def scope():
 
 
 @pytest.fixture
-def objects(scope, monkeypatch):
-    monkeypatch.setitem(sys.modules, "scope", scope)
-    return loaded("audit_objects", SCRIPTS / "objects.py")
-
-
-def test_the_objects_are_read_in_parts_whatever_they_hold_together(scope, objects, tmp_path):
-    scope.git(tmp_path, "init", "-q", "-b", "main")
-    parts = 24
-    for number in range(parts):
-        (tmp_path / f"{number}.bin").write_bytes(bytes([number]) * objects.READ_AT_ONCE)
-    scope.git(tmp_path, "add", ".")
-    tree = scope.git(tmp_path, "write-tree").strip()
-    tracemalloc.start()
-    try:
-        objects.genuine(tmp_path, [tree])
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    assert peak < parts * objects.READ_AT_ONCE / 4
-
-
-@pytest.mark.parametrize(("printed", "said"), [(b"", "git reads no object"), (b"%s missing\n", "git reads no object"), (b"%s blob 9\nshort", "git stopped inside")])
-def test_an_object_git_does_not_print_whole_is_refused(scope, objects, printed, said):
-    name = "a" * 40
-    with pytest.raises(scope.Usage, match=f"{said}.*{name}"):
-        objects.digested(io.BytesIO(printed.replace(b"%s", name.encode())), name)
-
-
-@pytest.fixture
 def docs(scope, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
     monkeypatch.setitem(sys.modules, "scope", scope)
     return loaded("audit_docscope", SCRIPTS / "docscope.py")
 

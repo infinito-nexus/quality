@@ -56,3 +56,17 @@ def test_the_medusa_asked_for_its_version_gets_no_folder_of_the_reviewed_reposit
     monkeypatch.setenv("PYTHONPATH", f"{repo / 'src'}{os.pathsep}{tmp_path / 'lib'}")
     version_of(repo, install_stub(tmp_path / "own", "medusa", "shell/tool.sh", {}))
     assert given == [(str(tmp_path / "own"), kept, str(tmp_path / "lib"))]
+
+
+@pytest.mark.parametrize("search", ["", os.pathsep, "."])
+def test_a_script_of_the_review_imports_nothing_of_the_reviewed_repository(repo, tmp_path, monkeypatch, search):
+    script = tmp_path / "own" / "script.py"
+    script.parent.mkdir()
+    script.write_text("import planted\n", encoding="utf-8")
+    (repo / "planted.py").write_text("print('planted')\n", encoding="utf-8")
+    library = tmp_path / "lib"
+    library.mkdir()
+    (library / "planted.py").write_text("print('own')\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", f"{search}{os.pathsep}{library}")
+    change = SimpleNamespace(repo=SimpleNamespace(root=str(repo)))
+    assert tools.launched([str(script)], change, 60).stdout == b"own\n"

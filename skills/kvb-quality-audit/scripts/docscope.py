@@ -3,12 +3,13 @@ import itertools
 import json
 import posixpath
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 from scope import UNSCANNED, Usage, changed, git, pointers, ran
+from spelling import DOCS, GLOBSTAR, MARKS, globs_in
 
-DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
 DOC_FOLDERS = frozenset({"docs", "doc", "documentation"})
 DOC_NAMES = frozenset({"readme", "changelog", "changes", "history", "license", "licence", "notice", "authors", "contributing", "security", "code_of_conduct"})
@@ -25,16 +26,10 @@ INSTRUCTION_SUFFIXES = (".instructions.md", ".prompt.md", ".chatmode.md")
 AGENT_DIRS = frozenset({"skills", "agents", ".claude", ".agents", ".codex", ".gemini", ".cursor", ".clinerules", ".windsurf", ".roo", ".kiro", ".junie"})
 STAGE = "--from="
 NO_MATCH = 1
-GLOB = r"[]A-Za-z0-9_./*?[!-]*[*?[][]A-Za-z0-9_./*?[!-]*"
-QUOTED_GLOB = "\"[^\"]*[*?[][^\"]*\"|'[^']*[*?[][^']*'"
-BRACED = "[]A-Za-z0-9_./*?[!{},-]*[{][]A-Za-z0-9_./*?[!{},-]*,[]A-Za-z0-9_./*?[!{},-]*[}][]A-Za-z0-9_./*?[!{},-]*"
-CHOICE = re.compile(r"\{([^{}]*)\}")
-VARYING = re.compile(r"[\[{].*[\]}]", re.DOTALL)
-MOST_CHOICES = 64
-LONGEST = 4096
-QUOTES = "\"'"
-GLOB_ONLY = "*?[]!"
-GLOBSTAR = "**/"
+NO_CATALOGUE = ":(exclude)*.po"
+WILDCARD = re.compile(r"[]*?[]")
+ROW = re.compile(rb"[^\n]+")
+NO_TEXT = re.compile("[\0\udc80-\udcff]")
 
 
 def manifest(name: str) -> bool:
@@ -217,11 +212,15 @@ def listed(path: Path, folders: set) -> bool:
     return suffix in DOCS and kept and not any(part.startswith(".") for part in path.parts)
 
 
-def grepped(root: Path, ref: str, *options: str) -> str:
-    result = ran(root, "grep", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--", text=True)
+def grepped(root: Path, ref: str, options: list[str], paths: list[str]) -> bytes:
+    result = ran(root, "grep", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--", *paths)
     if result.returncode not in {0, NO_MATCH}:
-        raise Usage(f"git grep in {ref} exited {result.returncode}: {result.stderr.strip()}")
+        raise Usage(f"git grep in {ref} exited {result.returncode}: {read(result.stderr).strip()}")
     return result.stdout
+
+
+def read(text: bytes) -> str:
+    return text.decode("utf-8", "surrogateescape")
 
 
 def mentioning(root: Path, ref: str, name: str) -> list[str]:
@@ -231,11 +230,11 @@ def mentioning(root: Path, ref: str, name: str) -> list[str]:
         as a whole word, the name of a folder above it, as an instruction to
         read every file under docs/contributing/ does.
     """
-    listing = grepped(root, ref, "-l", "-F", "-e", posixpath.basename(name))
+    listing = grepped(root, ref, ["-l", "-F", "-e", posixpath.basename(name)], [])
     folders = [arg for folder in posixpath.dirname(name).split("/") if folder for arg in ("-e", folder)]
     if folders:
-        listing += grepped(root, ref, "-l", "-w", "-F", *folders)
-    return [found.removeprefix(f"{ref}:") for found in listing.split("\0") if found]
+        listing += grepped(root, ref, ["-l", "-w", "-F", *folders], [])
+    return [found.removeprefix(f"{ref}:") for found in read(listing).split("\0") if found]
 
 
 class Reach(NamedTuple):
@@ -244,58 +243,49 @@ class Reach(NamedTuple):
     documents: dict
 
 
-def choice(pattern: str) -> re.Match | None:
-    return next((group for group in CHOICE.finditer(pattern) if "," in group[1]), None)
+def rows(root: Path, ref: str, options: list[str]) -> Iterator[tuple[str, str]]:
+    """
+    Yields:
+        The path and the text of every line of ref that holds one of MARKS.
+        No translation catalogue counts, since no program globs with its
+        text. The rest of a path that holds a line break ends in one, so it
+        never names a document.
+    """
+    asked = [*options, "-F", *(arg for mark in MARKS for arg in ("-e", mark))]
+    for row in ROW.finditer(grepped(root, ref, asked, [NO_CATALOGUE])):
+        other, found, line = read(row[0]).partition("\0")
+        if found:
+            yield other.removeprefix(f"{ref}:") if other.startswith(f"{ref}:") else f"{other}\n", line
 
 
-def width(group: re.Match | None) -> int:
-    return group[1].count(",") + 1 if group else 1
+def marked(root: Path, ref: str) -> Iterator[tuple[str, str]]:
+    """
+    Yields:
+        What rows() gives of the files git takes for text, and of those it
+        takes for binary, as an attribute or one NUL makes it, each line that
+        is UTF-8 without a NUL, as few lines of a picture are.
+    """
+    texts = set()
+    for place, line in rows(root, ref, []):
+        texts.add(place)
+        yield place, line
+    yield from ((place, line) for place, line in rows(root, ref, ["--text"]) if place not in texts and not NO_TEXT.search(line))
 
 
-def written_out(pattern: str, group: re.Match | None) -> list[str]:
-    if group is None:
-        return [pattern]
-    return [pattern[: group.start()] + part + pattern[group.end() :] for part in group[1].split(",")]
-
-
-def chosen(pattern: str) -> set[str]:
+def both(root: Path, refs: tuple[str, ...]) -> Iterator[tuple[str, str]]:
     """
     Args:
-        pattern: A glob as a file holds it.
+        root: The target's work tree.
+        refs: The range's start and end.
 
-    Returns:
-        The pattern itself, whose braces may stand for themselves, and every
-        glob a shell makes of its choices such as `{md,txt}`. Where they give
-        more than MOST_CHOICES, lie deeper than that or the pattern is longer
-        than LONGEST, one `*` from the first bracket or brace to the last
-        instead, which matches at least as much.
+    Yields:
+        What marked() gives for the end, and for the start of what the range
+        touches, since every other file is the same.
     """
-    globs = {pattern}
-    for _ in range(MOST_CHOICES):
-        groups = {current: choice(current) for current in globs}
-        if not any(groups.values()):
-            return globs | {pattern}
-        if len(pattern) > LONGEST or sum(map(width, groups.values())) > MOST_CHOICES:
-            break
-        globs = {glob for current, group in groups.items() for glob in written_out(current, group)}
-    return {pattern, VARYING.sub("*", pattern)}
-
-
-def spelled(token: str) -> set[str]:
-    """
-    Args:
-        token: A glob as a file holds it, in quotes or not.
-
-    Returns:
-        What chosen() makes of it, relative to the root and without a leading
-        ./ or /; nothing for one outside quotes that holds glob characters
-        only.
-    """
-    quoted = len(token) > 1 and token[0] in QUOTES and token[-1] == token[0]
-    pattern = (token[1:-1] if quoted else token).removeprefix("./").removeprefix("/")
-    if not quoted and not pattern.strip(GLOB_ONLY):
-        return set()
-    return {choice.removeprefix("./").removeprefix("/") for choice in chosen(pattern)}
+    start, end = refs
+    touched = frozenset(changed(root, start, end))
+    yield from marked(root, end)
+    yield from ((place, line) for place, line in marked(root, start) if place in touched or place.endswith("\n"))
 
 
 def globs(root: Path, refs: tuple[str, ...]) -> dict:
@@ -305,16 +295,12 @@ def globs(root: Path, refs: tuple[str, ...]) -> dict:
         refs: The range's start and end.
 
     Returns:
-        Every glob a text file of either end holds, as spelled() gives it,
-        keyed by the path of the file that holds it.
+        Every glob a line of either end holds, as globs_in() gives it, keyed
+        by the path of the file.
     """
     found = {}
-    for ref, expression in itertools.product(refs, (QUOTED_GLOB, GLOB, BRACED)):
-        for row in grepped(root, ref, "-o", "-E", "-e", expression).split("\n"):
-            other, separator, token = row.partition("\0")
-            patterns = spelled(token)
-            if separator and patterns:
-                found.setdefault(other.removeprefix(f"{ref}:"), set()).update(patterns)
+    for other, line in both(root, refs):
+        found.setdefault(other, set()).update(globs_in(line))
     return found
 
 
@@ -334,8 +320,19 @@ def reach(root: Path, refs: tuple[str, ...], inputs: frozenset) -> Reach:
     return Reach(inputs, patterns, {path: frozenset(found) for path, found in held.items() if documentation(path, inputs)})
 
 
+def framed(name: str, glob: str) -> bool:
+    """
+    Returns:
+        Whether name starts and ends with what glob holds before its first
+        and after its last wildcard or bracket, as every match does.
+    """
+    parts = WILDCARD.split(glob)
+    return name.startswith(parts[0]) and name.endswith(parts[-1])
+
+
 def globbed(name: str, patterns: frozenset) -> bool:
-    return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, pattern.replace(GLOBSTAR, "*")) for pattern in patterns)
+    loose = ((pattern, pattern.replace(GLOBSTAR, "*")) for pattern in patterns)
+    return any(framed(name, short) and any(fnmatch.fnmatchcase(name, glob) for glob in (pattern, short)) for pattern, short in loose)
 
 
 def referrers(root: Path, refs: tuple[str, ...], name: str, scope: Reach) -> set:
