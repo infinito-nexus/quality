@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.10.3] - 2026-12-29
+
+Fixed:
+
+- Audit: it reads the range from checked copies of its objects alone
+- Audit: more spellings of a glob in a script bind the document they name
+- Audit: long lines and large repositories take less time and memory
+- Check: a folder whose git config names another work tree is refused
+- Check, review: no program or module of the scanned folder starts a tool
+
+Upgrade notes:
+
+- Audit: *--out* needs room for a copy of the range until the verdict
+- Check: unset *core.worktree* in a folder it refuses, or set *GIT_WORK_TREE*
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): security
+
 ## [1.10.2] - 2026-12-28
 
 Fixed:

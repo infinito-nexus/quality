@@ -1,7 +1,9 @@
+import hashlib
 import json
 import os
 import pty
 import shutil
+import struct
 import subprocess
 import zlib
 
@@ -28,6 +30,29 @@ def swapped(target, name: str, other: str) -> None:
     path = target.repo / ".git" / "objects" / held[:2] / held[2:]
     path.unlink()
     path.write_bytes(zlib.compress(b"%s %d\0" % (kind.encode(), len(data)) + data))
+
+
+def lone_delta(target, name: str, base: str) -> None:
+    """
+    Args:
+        target: The repository.
+        name: The tree, shorter than 128 bytes, that gets a second copy in a
+            pack, as a delta.
+        base: The tree the delta counts from, which that pack lacks, so git
+            reads the copy nowhere but in pack-objects.
+    """
+    held, other = (target.git("rev-parse", one).strip() for one in (name, base))
+    data = subprocess.run(["git", "cat-file", "tree", held], cwd=target.repo, env=target.env, capture_output=True, check=True).stdout
+    delta = bytes([int(target.git("cat-file", "-s", other)), len(data), len(data)]) + data
+    entry = bytes([0xF0 | len(delta) & 15, len(delta) >> 4]) + bytes.fromhex(other) + zlib.compress(delta)
+    pack = b"PACK" + struct.pack(">II", 2, 1) + entry
+    pack += hashlib.sha1(pack).digest()
+    key = bytes.fromhex(held)
+    index = b"\377tOc" + struct.pack(">257I", 2, *(key[0] <= first for first in range(256)))
+    index += key + struct.pack(">II", zlib.crc32(entry), 12) + pack[-20:]
+    place = target.repo / ".git" / "objects" / "pack" / f"pack-{pack[-20:].hex()}"
+    place.with_suffix(".pack").write_bytes(pack)
+    place.with_suffix(".idx").write_bytes(index + hashlib.sha1(index).digest())
 
 
 def shown(target, plan: dict) -> str:
@@ -259,6 +284,74 @@ def test_an_object_with_other_bytes_than_its_id_stands_for_ends_the_audit(target
     result = target.prepare("--range", start)
     assert (result.returncode, result.stdout) == (2, "")
     assert held in result.stderr
+
+
+def test_a_second_copy_of_an_object_never_shows_other_bytes(target):
+    target.commit({"app.py": COMMITTED})
+    target.commit({"app.py": SWAPPED, "lib.py": "x = 1\n"})
+    held = target.git("rev-parse", "HEAD:app.py").strip()
+    loose = target.repo / ".git" / "objects" / held[:2] / held[2:]
+    genuine = loose.read_bytes()
+    swapped(target, held, "HEAD~1:app.py")
+    subprocess.run(["git", "pack-objects", "-q", ".git/objects/pack/pack"], cwd=target.repo, env=target.env, input=f"{held}\n".encode(), capture_output=True, check=True)
+    loose.unlink()
+    loose.write_bytes(genuine)
+    result = target.prepare("--range", "HEAD~1..HEAD")
+    if result.returncode == 0:
+        assert f"+{SWAPPED}" in shown(target, json.loads(result.stdout))
+    else:
+        assert (result.returncode, held in result.stderr) == (2, True)
+
+
+def test_a_copy_only_a_part_of_git_can_read_never_hides_a_file(target):
+    target.commit({"scripts/c.sh": "true\n", "docs/a.md": "a\n"})
+    target.commit({"scripts/collect.sh": "cat ../*.md\n"})
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    ranged = ("--range", "HEAD~1..HEAD")
+    listed, hidden = ("rev-list", "--objects", "--no-walk", "HEAD"), target.git("rev-parse", "HEAD:scripts/collect.sh").strip()
+    assert "verdict" not in json.loads(target.prepare(*ranged).stdout)
+    assert hidden in target.git(*listed)
+    lone_delta(target, "HEAD:scripts", "HEAD:docs")
+    swapped(target, "HEAD:scripts", "HEAD~2:scripts")
+    assert hidden not in target.git(*listed)
+    result = target.prepare(*ranged)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "audit a fresh clone" in result.stderr
+
+
+def test_an_object_folder_the_caller_adds_never_shows_other_bytes(target):
+    target.commit({"app.py": COMMITTED})
+    target.commit({"app.py": SWAPPED})
+    target.env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = str(target.repo / ".git" / "objects")
+    assert target.prepare("--range", "HEAD~1..HEAD").returncode == 0
+    swapped(target, "HEAD:app.py", "HEAD~1:app.py")
+    assert "holds other bytes" in target.prepare("--range", "HEAD~1..HEAD").stderr
+
+
+def test_a_refused_audit_leaves_no_object_store(target):
+    result = target.prepare("--range", "HEAD..HEAD")
+    assert "changes no file" in result.stderr
+    assert list(target.out.glob("objects-*")) == []
+
+
+def test_the_calls_of_the_plan_read_what_the_audit_read(target):
+    target.commit({"app.py": COMMITTED})
+    target.commit({"app.py": SWAPPED})
+    plan = json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)
+    swapped(target, "HEAD:app.py", "HEAD~1:app.py")
+    assert target.git("show", "HEAD:app.py") == COMMITTED
+    assert f"+{SWAPPED}" in shown(target, plan)
+
+
+@needs_node
+def test_the_object_store_ends_with_its_audit(target):
+    target.commit({"app.py": COMMITTED})
+    plan = json.loads(target.prepare().stdout)
+    kept = target.out / f"objects-{plan['tree']}"
+    assert kept.is_dir()
+    recorded(target.out / f"run-{plan['tree']}", plan["profile"], [], ledger(["app.py"]))
+    assert target.attest("8").returncode == 0
+    assert not kept.exists()
 
 
 def test_an_object_with_other_bytes_leaves_no_accept_command_of_an_earlier_run(target):

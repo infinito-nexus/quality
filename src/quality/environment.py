@@ -46,6 +46,20 @@ def validated_path(environ: dict) -> str:
     return os.pathsep.join(entry for entry in raw.split(os.pathsep) if os.path.isabs(entry))
 
 
+def outside(path_value: str, roots: list) -> list:
+    """
+    Args:
+        path_value: A search path such as PATH.
+        roots: Resolved directories of the target.
+
+    Returns:
+        Its absolute entries that lie in none of roots, a link that leads
+        in a circle by its own place.
+    """
+    folders = [folder for folder in path_value.split(os.pathsep) if os.path.isabs(folder)]
+    return [folder for folder in folders if not any(Path(os.path.realpath(folder)).is_relative_to(root) for root in roots)]
+
+
 def from_outside(tool: str, repository: str, fetch: Callable) -> Callable:
     """
     Args:
@@ -109,6 +123,22 @@ def enclosing_roots(cwd: str) -> list:
     return [start, *marked[:1]]
 
 
+def refuse_moved(root: str, folder: str, places: list) -> None:
+    """
+    Args:
+        root: The work tree git names for folder.
+        folder: The directory git ran in.
+        places: Resolved directories that may be that work tree.
+
+    Raises:
+        QualityError: It is none of places, so the repository's own config
+            names a work tree whose files would be read in its place, or the
+            nearest .git is none git can use.
+    """
+    if Path(root).resolve() not in places:
+        raise QualityError(f"git takes {root} for the work tree of {folder}: unset core.worktree in its config, or remove a .git there that is no repository")
+
+
 def trusted_worktree(cwd: str) -> Path | None:
     """
     Args:
@@ -135,18 +165,24 @@ def open_repository(cwd: str, timeout: float, path_value: str, inherited: dict) 
     Returns:
         The repository, read by a git that lives outside it, its
         environment also silencing() every filter driver and every hook
-        its config sets.
+        its config sets. Its root holds the `.git` nearest to cwd, is cwd
+        itself where inherited names a GIT_DIR, and any directory where it
+        names a GIT_WORK_TREE.
 
     Raises:
         QualityError: git is missing or resolves inside the target, or cwd is
-            no git work tree.
+            no git work tree or, as refuse_moved() tells, one of another
+            directory.
     """
     git = shutil.which("git", path=path_value)
     if git is None:
         raise QualityError("missing tool: git")
-    refuse_inside(git, "git", enclosing_roots(cwd))
+    here, *holding = enclosing_roots(cwd)
+    refuse_inside(git, "git", [here, *holding])
     env = hardened_env(path_value, inherited, trusted_worktree(cwd))
     repo = Repo.open(cwd, env, timeout, git)
+    if "GIT_WORK_TREE" not in inherited:
+        refuse_moved(repo.root, cwd, [here, *holding] if "GIT_DIR" in inherited else holding)
     refuse_inside(git, "git", [Path(repo.root).resolve()])
     return Repo(repo.root, with_overrides(env, command_overrides(repo)), timeout, git)
 

@@ -36,6 +36,11 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    there. A range that changes no file is refused, and so is a repository
    that holds other bytes under the id of an object of either end, or of the
    tree `--carry` names, than that id stands for: audit a fresh clone.
+   Prepare and attest copy those objects into `<dir>/objects-<tree>`, where
+   git makes each id anew from the bytes, and read the range from there
+   alone, as the calls in the plan's `git` do. The folder goes once the
+   request has its verdict or is refused before its plan is whole; prepare
+   again when it is missing.
 
    `upstream/` and the scripts of `kvb-quality-security` under
    `~/.agents/skills` must equal those beside the copy that runs, since the
@@ -96,8 +101,12 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      range end holds (code reading it at run time, a CI step, `tox.ini`,
      `pyproject.toml`, an `AGENTS.md` that binds every file under
      `docs/contributing/`), a file a glob in such a file matches (`*` also
-     crosses `/`, a leading `**/` also matches the top level, and a choice
-     such as `{md,txt}` is written out, beyond 64 globs it counts as `*`), agent
+     crosses `/`, a leading `**/` also matches the top level, a choice
+     such as `{md,txt}` is written out, beyond 64 globs it counts as `*`, as
+     do a variable beside another wildcard, a sequence such as `{1..3}`, an
+     extended glob such as `@(md|txt)`, a named class such as `[[:alpha:]]`
+     and every folder before a `../`; a variable alone, as in `$NAME.md`,
+     and a translation catalogue, `*.po`, bind no document), agent
      instructions (`SKILL*`, `AGENT*`, `CLAUDE*`, `GEMINI*`, `CONVENTIONS*`,
      `copilot-instructions*`, `*.instructions.md`, `*.prompt.md`,
      `*.chatmode.md`) and anything

@@ -16,6 +16,7 @@ from quality.adapters import refuse_inside
 from quality.environment import (
     COMMAND_KEYS,
     enclosing_roots,
+    refuse_moved,
     silencing,
     trusted_worktree,
     validated_path,
@@ -181,13 +182,15 @@ def toplevel(folder: Path, printed: str) -> Path:
         The top level of the work tree that holds folder.
 
     Raises:
-        DiffError: The repository's own config names another work tree than
-            the one its .git lies in, whose files would be read in its place.
+        DiffError: As refuse_moved(), when it is not the directory that holds
+            the .git nearest to folder.
     """
-    root, here = Path(printed.removesuffix("\n")), folder.resolve()
-    if root.resolve() != next((place for place in (here, *here.parents) if (place / ".git").exists()), None):
-        raise DiffError(f"git takes {root} for the work tree of {folder}: unset core.worktree in its config")
-    return root
+    root = printed.removesuffix("\n")
+    try:
+        refuse_moved(root, str(folder), enclosing_roots(str(folder))[1:])
+    except QualityError as error:
+        raise DiffError(str(error)) from None
+    return Path(root)
 
 
 def unfiltered(program: str, repo: Path, args: tuple, env: dict) -> bytes:

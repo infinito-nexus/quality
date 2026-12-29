@@ -82,6 +82,13 @@ def test_an_attribute_of_the_range_never_rewrites_what_medusa_reads(scanning):
     assert ("FAKE-HIGH", "app.py", 2) in seeded(target)
 
 
+def test_medusa_reads_the_range_whatever_the_name_of_the_out_directory(scanning):
+    target, _ran = scanning
+    target.commit({"app.py": HOLE})
+    target.out = target.home / 'o"\nü\\t'
+    assert seeded(target) == [("FAKE-HIGH", "app.py", 2)]
+
+
 def test_a_scan_cache_the_agents_can_write_never_answers(scanning):
     target, case = scanning
     ran = case.bin / "argv.json"

@@ -1,13 +1,15 @@
 import contextlib
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from scope import UNSCANNED, Usage, blob, moved, pointers
+from scope import OBJECTS, STORE, UNSCANNED, Usage, blob, moved, pointers
 
 from quality import printable
 from quality.agent import ledger as shared
@@ -23,6 +25,20 @@ RAW = "* !text !eol !ident !filter !working-tree-encoding\n"
 AUTHOR = ("-c", "user.name=audit", "-c", "user.email=audit@localhost")
 REASON_CHARS = 200
 DEADLINE = "21600"
+ESCAPED = re.compile(rb'["\\]|[^ -~]')
+
+
+def quoted(folder: str) -> str:
+    """
+    Args:
+        folder: The path of an object store.
+
+    Returns:
+        Its line of objects/info/alternates, in the C quotes git reads
+        there, so a line break in the path starts no second entry.
+    """
+    escaped = ESCAPED.sub(lambda found: b"\\%03o" % found[0][0], os.fsencode(folder)).decode("ascii")
+    return f'"{escaped}"\n'
 
 
 @contextlib.contextmanager
@@ -34,19 +50,18 @@ def range_end(root: Path, start: str, end: str) -> Iterator[tuple[Path, str]]:
         end: The commit id the range ends at.
 
     Returns:
-        A private repository over root's objects and with root as its origin,
+        A private repository over the store genuine() filled and with root as its origin,
         so what the ledger accepts in root holds in it, checked out at end,
         and a commit in it that holds the tree start, both gone after the
         block: neither an uncommitted edit of root, hidden from git status or
         not, nor a conversion its .gitattributes ask for decides what MEDUSA
         reads.
     """
-    located = ("rev-parse", "--path-format=absolute", "--git-path")
     with tempfile.TemporaryDirectory(prefix="kvb-audit-") as folder:
         copy = Path(folder) / "range"
         try:
             isolated_git(root, "init", "--quiet", "--template=", f"--object-format={isolated_git(root, 'rev-parse', '--show-object-format').strip()}", str(copy))
-            for name, text in (("info/attributes", RAW), ("objects/info/alternates", isolated_git(root, *located, "objects"))):
+            for name, text in (("info/attributes", RAW), ("objects/info/alternates", quoted(OBJECTS[STORE]))):
                 (copy / ".git" / name).parent.mkdir(exist_ok=True)
                 (copy / ".git" / name).write_text(text, encoding="utf-8")
             isolated_git(copy, "remote", "add", "origin", str(root))
