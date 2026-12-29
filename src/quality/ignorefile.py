@@ -367,11 +367,29 @@ class Waivers:
         return found
 
 
-def planned_notes(entries: list, paths: frozenset) -> list:
+def arrived(entry: IgnoreEntry, paths: frozenset, data: RuleData) -> str | None:
+    """
+    Args:
+        entry: An entry with a list of literal file paths.
+        paths: Every file of the checked side.
+        data: Rule data naming the rules it stands for.
+
+    Returns:
+        The first of the files it waives, None while there is none. A rule
+        that takes literal file paths only goes by the path itself, each
+        other one by the pattern the path makes.
+    """
+    kinds = {member.file_gap() for member in data.members(entry.rule)}
+    named = entry.literal_paths() & paths if True in kinds else set()
+    return min({*named, *(filter(entry.spec.match_file, paths) if False in kinds else ())}, default=None)
+
+
+def planned_notes(entries: list, paths: frozenset, data: RuleData) -> list:
     """
     Args:
         entries: The checked side's `.qualityignore.yml` entries.
         paths: Every file of that side.
+        data: Rule data naming the catalogue rules and groups.
 
     Returns:
         One note per entry that waits for its files.
@@ -380,12 +398,11 @@ def planned_notes(entries: list, paths: frozenset) -> list:
         QualityError: Such an entry waives a file that is there.
     """
     planned = [entry for entry in entries if entry.planned]
-    arrived = [(entry, min(filter(entry.spec.match_file, paths), default=None)) for entry in planned]
     said = [
         f"{entry.source} entry is {PLANNED}, but it waives {path!r}, which is there, so remove {PLANNED} or name another file from the root, "
         f"with a / in front: {describe(entry)}"
-        for entry, path in arrived
-        if path is not None
+        for entry in planned
+        if (path := arrived(entry, paths, data)) is not None
     ]
     if said:
         raise QualityError("; ".join(said))

@@ -24,6 +24,11 @@ QUESTION = f"{CALL} --jq {FIELD}"
         "false",
         "exit 1",
         "echo no >&2",
+        "echo true >/dev/stderr",
+        "echo true >>/dev/stderr",
+        "echo true >/dev/fd/2",
+        "echo true >/dev/tty",
+        "echo true >>/dev/null",
         "{ echo no >&2; exit 1; }",
         "{ echo unknown; }",
         ": > /dev/null",
@@ -49,6 +54,9 @@ def test_word_in_place_of_a_failed_answer_counts_as_no(fallback: str, check: str
         "{ echo no; echo true; }",
         "{ echo no; cat other; }",
         "echo no > file",
+        "echo true >/dev/stdout",
+        "echo true >/dev/fd/1",
+        "echo true >&1",
         "tr a-z",
     ],
 )
@@ -62,6 +70,24 @@ def test_word_a_variable_holds_when_the_answer_fails_counts_as_no(word: str):
     assert judged(f'verified={word}\nif {QUESTION} | grep -q true; then verified=true; fi\n[ "$verified" = true ]', {}) == {True}
     assert judged(f'verified={ASK} || verified={word}\n[ "$verified" != false ]', {}) == {False}
     assert judged(f'verified={ASK} || verified={word}\n[ "$verified" = {word} ]', {}) == {False}
+
+
+@pytest.mark.parametrize(
+    ("fallback", "holds"),
+    [
+        ("echo '{}'", True),
+        ("printf '{}'", True),
+        ('echo "[]"', True),
+        ("echo '{}' >&2", True),
+        ('echo \'{"commit":{"verification":{"verified":true}}}\'', False),
+        ("cat old.json", False),
+    ],
+)
+def test_json_without_a_field_in_place_of_a_failed_answer_counts_as_no(fallback: str, holds: bool):
+    kept = f"json=$({CALL} || {fallback})"
+    assert judged(f'{kept}\n[ "$(jq -r {FIELD} <<<"$json")" = true ]', {}) == {holds}
+    assert judged(f'{kept}\n[ "$(jq -r {FIELD} <<<"$json")" != false ]', {}) == {False}
+    assert judged(f'verified=$({CALL} --jq {FIELD} || {fallback})\n[ "$verified" != "{{}}" ]', {}) == {False}
 
 
 def test_word_in_an_output_counts_as_no():

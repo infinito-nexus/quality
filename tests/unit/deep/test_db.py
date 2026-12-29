@@ -4,11 +4,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+import yaml
 
 from quality import QualityError, db, dbhome, modes
 from quality.environment import tool_environment
 from quality.legal import index
-from quality.process import Completed
+from quality.process import Completed, ToolTimeout
 from quality.ruledata import load
 from tests.unit.deep.support import DATA, NOW, RULES, bundle_at
 from tests.unit.stubs import install_stub
@@ -247,9 +248,69 @@ def test_fetch_trivy_loads_the_vulnerability_and_the_java_database(tmp_path):
     calls = [line.split() for line in log.read_text(encoding="utf-8").splitlines()]
     settings = data.tool("trivy")
     assert [call[1] for call in calls] == ["--download-db-only", "--download-java-db-only"]
-    assert calls[0][calls[0].index("--db-repository") + 1] == settings["db_repository"]
-    assert calls[1][calls[1].index("--java-db-repository") + 1] == settings["java_db_repository"]
+    assert calls[0][calls[0].index("--db-repository") + 1] == settings["db_repositories"][0]
+    assert calls[1][calls[1].index("--java-db-repository") + 1] == settings["java_db_repositories"][0]
     assert not (work / "home").exists()
+
+
+def asked_places(monkeypatch, tmp_path, answers: dict) -> list:
+    """
+    Args:
+        answers: Host to the exit code trivy ends with when it asks there,
+            None for a host that never answers.
+
+    Returns:
+        The (host, seconds it has) of each question of fetch_trivy(), filled
+        while it runs.
+    """
+    install_stub(tmp_path / "shims", "trivy", "shell/tool.sh", {})
+    (tmp_path / "work").mkdir()
+    asked = []
+
+    def answered(argv: list, _cwd: str, _env: dict, timeout: int) -> Completed:
+        host = argv[next(at for at, word in enumerate(argv) if word.endswith("db-repository")) + 1].partition("/")[0]
+        asked.append((host, timeout))
+        if answers[host] is None:
+            raise ToolTimeout(f"{host} never answered")
+        return Completed(answers[host], b"", f"{host} said no\x1b]0;owned\x07".encode())
+
+    monkeypatch.setattr(db, "run", answered)
+    return asked
+
+
+@pytest.mark.parametrize(("answer", "said"), [(1, "mirror.gcr.io said no"), (None, "mirror.gcr.io never answered")])
+def test_a_place_that_fails_costs_its_short_time_once_and_the_next_one_serves(tmp_path, monkeypatch, capsys, answer, said):
+    asked = asked_places(monkeypatch, tmp_path, {"mirror.gcr.io": answer, "ghcr.io": 0})
+    data = load(RULES)
+    whole, short = (data.tool("trivy")[key] for key in ("update_timeout", "place_timeout"))
+    db.fetch_trivy(tmp_path / "work", data, str(tmp_path / "shims"), {})
+    assert asked == [("mirror.gcr.io", short), ("ghcr.io", whole), ("ghcr.io", whole)]
+    shown = capsys.readouterr().err
+    assert shown.count("asking the next place") == 1
+    assert said in shown
+    assert "\x1b" not in shown and "\x07" not in shown
+
+
+def test_a_place_that_never_answers_leaves_the_hosted_update_most_of_its_time():
+    meta = yaml.safe_load((RULES.parent / "ansible/roles/web-app-cst-quality-check/meta/services.yml").read_text(encoding="utf-8"))
+    hosted = meta["quality-check"]["limits"]["timeouts"]["database"]
+    assert load(RULES).tool("trivy")["place_timeout"] < hosted / 2
+
+
+def test_a_mirror_that_serves_the_databases_is_the_only_place_asked(tmp_path, monkeypatch, capsys):
+    asked = asked_places(monkeypatch, tmp_path, {"mirror.gcr.io": 0})
+    db.fetch_trivy(tmp_path / "work", load(RULES), str(tmp_path / "shims"), {})
+    assert [host for host, _timeout in asked] == ["mirror.gcr.io"] * 2
+    assert capsys.readouterr().err == ""
+
+
+def test_a_database_no_place_serves_names_what_each_one_said(tmp_path, monkeypatch):
+    asked = asked_places(monkeypatch, tmp_path, {"mirror.gcr.io": 1, "ghcr.io": 1})
+    with pytest.raises(QualityError) as raised:
+        db.fetch_trivy(tmp_path / "work", load(RULES), str(tmp_path / "shims"), {})
+    assert [host for host, _timeout in asked] == ["mirror.gcr.io", "ghcr.io"]
+    assert "mirror.gcr.io said no" in str(raised.value)
+    assert "ghcr.io said no" in str(raised.value)
 
 
 def test_failed_fetch_names_the_tail_of_trivy_stderr_without_credentials(tmp_path, monkeypatch):
@@ -269,7 +330,7 @@ def test_failed_fetch_names_the_tail_of_trivy_stderr_without_credentials(tmp_pat
     with pytest.raises(QualityError) as raised:
         db.fetch_trivy(work, data, str(shims), {})
     message = str(raised.value)
-    assert message.startswith(f"trivy could not fetch {data.tool('trivy')['db_repository']} (exit 1): ")
+    assert message.startswith(f"trivy could not fetch {data.tool('trivy')['db_repositories'][0]} (exit 1): ")
     assert "DENIED: requested access is denied" in message
     assert "INFO line 14" in message
     assert "INFO line 13" not in message

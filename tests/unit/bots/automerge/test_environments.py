@@ -35,7 +35,7 @@ def release(events, **job) -> Workflows:
         What a workflow with that job does.
     """
     text = workflow(events, {"environment": "release", "steps": [{"run": "true"}], **job})
-    return workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text}))
+    return workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text}), False)
 
 
 def environment(policy) -> dict:
@@ -74,7 +74,7 @@ def test_environment_without_policy_is_reported_when_it_guards_something(workflo
 def test_workflow_permissions_count_for_a_job_without_its_own():
     jobs = workflow(BRANCH_PUSH, {"environment": "release"}, {"environment": "other", "permissions": {}})
     text = f"permissions:\n  id-token: write\n{jobs}"
-    found = workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text}))
+    found = workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text}), False)
     assert found.uses == {"release": Use(True, False), "other": Use(False, False)}
 
 
@@ -96,12 +96,18 @@ def test_called_workflow_has_what_its_caller_has_over_any_number_of_calls(events
     starts = [events, *[{"workflow_call": None}] * len(jobs)]
     texts = [workflow(start, job) for start, job in zip(starts, [*calls, {"environment": "release"}], strict=True)]
     files = dict(zip(names, texts, strict=True))
-    assert workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, **files})).uses == {"release": use}
+    assert workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, **files}), False).uses == {"release": use}
+
+
+@pytest.mark.parametrize(("condition", "tags"), [("${{ github.ref_type == 'branch' }}", False), (" github.ref_type == 'branch' ", False), ("${{ github.ref_type == 'branch' }}\n", True)])
+def test_condition_with_a_blank_around_its_braces_is_always_true(condition: str, tags: bool):
+    text = workflow(TAG_PUSH, {"if": condition, "environment": "release"})
+    assert workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text}), False).uses == {"release": Use(False, tags)}
 
 
 def test_workflows_that_call_each_other_end():
     text = workflow({"workflow_call": None}, {"uses": f"./{WORKFLOW}"}, {"environment": "release"})
-    assert workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text})).uses == {"release": Use(False, False)}
+    assert workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: text}), False).uses == {"release": Use(False, False)}
 
 
 @pytest.mark.parametrize(

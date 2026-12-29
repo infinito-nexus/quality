@@ -70,7 +70,7 @@ def judged(text: str, files: dict) -> list:
         (gate, pin) reasons per step of it that can merge a pull request.
     """
     side = Side({"CODEOWNERS": OWNERS, WORKFLOW: text, **files})
-    return [(step.gate, step.pin) for step in workflows_of(catalogue().auto_merge, side).merging[WORKFLOW]]
+    return [(step.gate, step.pin) for step in workflows_of(catalogue().auto_merge, side, False).merging[WORKFLOW]]
 
 
 def findings(files: dict) -> list:

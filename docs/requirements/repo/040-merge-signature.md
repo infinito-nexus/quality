@@ -21,6 +21,8 @@ Decision 1 is the operator's of 2026-12-24 (do not re-litigate). All others are 
 - **What checking all of them would cost** (proposal for the operator, not built): `GET /repos/OWNER/REPO/pulls/NUMBER/commits` holds the same field for up to 100 commits per call and ends at 250 commits, so a merge takes one call, at most three, instead of one. A larger pull request needs the comparison of two commits, one call per 100 commits. The `GITHUB_TOKEN` of a workflow has 1,000 calls per hour and repository, so the limit is out of reach for either way. The list is read at the time of the merge, so a script also has to compare its last commit with the pinned one. The real price is another: one unsigned commit anywhere in a pull request then blocks it until its history is rewritten.
 - **A branch setting of GitHub**: branch protection and rulesets can demand signed commits too. Quality cannot see that in the files, so it is no proof here, and a repository that relies on it alone is reported.
 
+- **The later commit of `gh pr merge --auto`**: the check in front of it asks for the signature of the pinned head once, when auto-merge is switched on. A commit that somebody with write access pushes after that is merged once the required checks pass, and nobody asks for its signature. The rule is content with such a merge, since the file shows a check of the commit it names. A required check that asks for the signature of every new head closes that, or a merge without `--auto`.
+
 ## Approach
 
 ```mermaid
@@ -58,16 +60,16 @@ flowchart TD
 
 ### Limits
 
-- [x] `repo.bots.automerge-gate`, `repo.bots.merge-pin`, `repo.bots.workflow-owner` and `repo.bots.environment-policy` report the same as before.
+- [x] `repo.bots.automerge-gate`, `repo.bots.merge-pin`, `repo.bots.workflow-owner` and `repo.bots.environment-policy` report the same as before, with one difference in 1.10.0: an `if:` with a blank or a line break around its `${{ }}`, as `if: |` leaves one, is a text that GitHub always takes as true, so these rules take it as true now as well (tests/unit/bots/automerge/test_environments.py). Since 1.11.0 there are three more: a loop over a pattern for file names or with `select` may have no round, a program behind `exec` can end the script (`test_output_a_loop_writes_for_sure_keeps_the_merge_away` and `test_exec_of_a_program_ends_the_step_in_front_of_the_check` in tests/unit/bots/automerge/signature), and `shopt -uo errexit` counts like `set +e` (`test_step_that_lets_anyone_pass_proves_nothing` in tests/unit/bots/automerge/test_guards.py).
 - [x] Twice the steps or twice the lines of a script make at most twice the work of the rule, counted in calls and not with a clock (tests/unit/bots/automerge/shell/test_signature_linear.py).
 - [x] The workflows of this repository are clean under the rule.
 
 ### End to end
 
-- [ ] A test in tests/e2e runs the rule on the public repositories infinito-nexus/core and infinito-nexus/quality. Open until that test exists.
+- [x] A test in tests/e2e runs the rule on the public repositories infinito-nexus/core and infinito-nexus/quality: `make test-e2e-signature` clones both, adds one workflow that checks the signature and one that goes on without it, and finds the second one only (tests/e2e/test_merge_signature.py).
 
 ### Tests
 
 - Unit: every criterion above on workflows, one that is reported and one that is not per form.
 - Integration: the rule on a fixture repository through `quality check`.
-- E2E: the rule reads the public repositories infinito-nexus/core and infinito-nexus/quality. Not written yet, see the open criterion.
+- E2E: the rule reads the public repositories infinito-nexus/core and infinito-nexus/quality.

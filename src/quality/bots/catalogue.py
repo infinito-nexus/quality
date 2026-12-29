@@ -37,6 +37,9 @@ AGENT_LOCK = "agents-branch-lock"
 AGENT_SECRET = "agents-open-secret"
 AGENT_GUIDE = "agents-guide"
 AGENT_LABELS = "agents-labels"
+AGENT_RIGHTS = "agents-push-rules"
+SKILL_FORM = "skills-form"
+SKILL_PLACE = "skills-place"
 
 
 @dataclass(frozen=True)

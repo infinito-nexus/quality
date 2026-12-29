@@ -106,18 +106,21 @@ def prepared(name: str, mode: str, directory: Path) -> tuple:
     return clone, flags[mode]
 
 
-def host_quality(binary: str, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+def host_quality(binary: str, cwd: Path, *args: str, home: Path | None = None) -> subprocess.CompletedProcess:
     """
     Args:
         binary: The host binary of the flake.
-        cwd: Directory quality runs in; its sibling home becomes HOME, cache and TMPDIR.
+        cwd: Directory quality runs in.
         args: Arguments of quality.
+        home: An empty directory that becomes HOME, cache and TMPDIR, a new
+            sibling of the working directory when it is not given.
 
     Returns:
         The finished process, its output as text.
     """
-    home = cwd.parent / "home"
-    home.mkdir()
+    if home is None:
+        home = cwd.parent / "home"
+        home.mkdir()
     env = {"HOME": str(home), "XDG_CACHE_HOME": str(home / "cache"), "TMPDIR": str(home)}
     return subprocess.run([binary, *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=CHECK_SECONDS, check=False)
 

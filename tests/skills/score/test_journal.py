@@ -177,7 +177,7 @@ class TestScoreJournal(JournalCase):
         signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n -----END PGP SIGNATURE-----"
         made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], **plain, check=True, input=f"{head}\n{signature}\n\n{message}")
         sha = made.stdout.strip()
-        for key, value in {"log.showSignature": "true", "gpg.program": str(checker), "core.fsmonitor": f"touch '{watched}'; false"}.items():
+        for key, value in {"log.showSignature": "true", "gpg.program": str(checker), "core.fsmonitor": f": >'{watched}'; false"}.items():
             subprocess.run(["git", "config", key, value], **plain, check=True)
         for commit in ([], ["--commit", sha]):
             done = self.score(*values({}), "--commit-table", str(repo), *commit, cwd=self.tmp)

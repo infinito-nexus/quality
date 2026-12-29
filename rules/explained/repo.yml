@@ -1,0 +1,9 @@
+repo.tool-config-drift:
+  wants: The settings of the checking tools are the ones quality makes.
+  ends: Let quality write the file again and save it.
+repo.skills.form:
+  wants: A skill for agents has the form agents can load.
+  ends: Correct the point the finding names in SKILL.md.
+repo.skills.place:
+  wants: A skill lies in one place and has a name no other project uses.
+  ends: Move it to skills/ and set the common start of the names in .quality/skills.yml.

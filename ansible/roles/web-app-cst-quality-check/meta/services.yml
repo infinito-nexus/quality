@@ -101,7 +101,7 @@ quality-check:
   provides: quality-check
   name: quality-check-web
   image: ghcr.io/infinito-nexus/quality/web
-  version: "0.1.4"
+  version: "0.1.5"
   min_storage: 1GB
   cpus: 0.5
   mem_reservation: 0.128g
@@ -179,7 +179,7 @@ scan:
   shared: true
   name: quality-check-scan
   image: ghcr.io/infinito-nexus/quality/scan
-  version: "0.1.7"
+  version: "0.1.8"
   cpus: 2
   mem_reservation: 0.256g
   mem_limit: 4g
@@ -192,15 +192,15 @@ proxy:
   shared: true
   name: quality-check-proxy
   image: ghcr.io/infinito-nexus/quality/proxy
-  version: "0.1.7"
+  version: "0.1.8"
   cpus: 0.25
   mem_reservation: 0.064g
   mem_limit: 0.256g
   pids_limit: 64
   # nocheck: version-key  Reason: static container IPv4 of the proxy on the fetch network, not a version
-  address: 192.168.89.2
+  address: 192.168.239.2
   network: quality-check-fetch
-  subnet: 192.168.89.0/24
+  subnet: 192.168.239.0/24
   dns_nameservers:
     - 9.9.9.9
     - 149.112.112.112

@@ -19,6 +19,7 @@ from tests.integration.support import (
     quality,
     tools,
 )
+from tests.unit import needs
 from tests.unit.needs import NETWORK, demand
 
 WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
@@ -42,11 +43,12 @@ def database_hosts() -> list:
     """
     Returns:
         The hosts `quality db update` fetches the databases of trivy and
-        osv-scanner from.
+        osv-scanner from: of trivy's places the first one that answers, the
+        last one where none does.
     """
     catalogue = tools()
-    trivy = catalogue["trivy"]
-    return [trivy["db_repository"].partition("/")[0], urlsplit(catalogue["osv-scanner"]["offline_url"]).hostname]
+    places = [place.partition("/")[0] for place in catalogue["trivy"]["db_repositories"]]
+    return [next((host for host in places if not needs.RUN.problem(f"{NETWORK}{host}")), places[-1]), urlsplit(catalogue["osv-scanner"]["offline_url"]).hostname]
 
 
 def set_writable(root: Path, writable: bool) -> None:

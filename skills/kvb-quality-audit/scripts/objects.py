@@ -1,9 +1,11 @@
 import os
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import IO
 
 from scope import (
     ALTERNATES,
@@ -17,9 +19,11 @@ from scope import (
     ran,
 )
 
-from quality.agent.diff import DiffError, streamed
+from quality.agent.diff import DiffError, quiet, streamed
 
 PACKED = ("pack-objects", "--stdout", "--quiet", "--window=0", "--compression=1")
+INDEXED = ("index-pack", "--stdin")
+OPEN_FILES = Path("/proc/self/fd")
 WHOLE = "--no-walk"
 EARLIER = "--filter=tree:0"
 MISSING = " missing"
@@ -69,21 +73,24 @@ def filling(folder: Path, tree: str) -> Iterator[Path]:
 
 
 @contextmanager
-def anchored(kept: Path) -> Iterator[None]:
+def anchored(kept: Path) -> Iterator[int]:
     """
     Args:
         kept: The object store, made in the output directory when missing.
 
+    Yields:
+        A descriptor of the store.
+
     Raises:
         Usage: The output directory or the store is a link or not the
             caller's, or another directory stands at the path of the store
-            after the block, so git wrote there.
+            after the block, so the audit would read that one.
     """
     with held(kept.parent, None) as above:
         with suppress(FileExistsError):
             os.mkdir(kept.name, PRIVATE, dir_fd=above)
         with held(kept, above) as directory:
-            yield
+            yield directory
             if not kept.exists() or not os.path.samestat(os.fstat(directory), kept.stat()):
                 raise Usage(f"{kept} was replaced while git filled it: run it again")
 
@@ -103,6 +110,23 @@ def below(root: Path, ends: list[str], part: str) -> str:
         Usage: git cannot read one, or a blob is missing.
     """
     return git(root, "rev-list", "--objects", "--no-object-names", part, *ends)
+
+
+def indexing(root: Path, directory: int, packed: IO[bytes]) -> subprocess.CompletedProcess:
+    """
+    Args:
+        root: The repository.
+        directory: Descriptor of the object store.
+        packed: The pack git reads.
+
+    Returns:
+        What git index-pack gives, which writes through the descriptor where
+        the system names one below OPEN_FILES, so whatever stands at the path
+        of the store meanwhile gets nothing.
+    """
+    there = OPEN_FILES / str(directory)
+    place = {STORE: str(there)} if there.exists() else {}
+    return quiet(root, INDEXED, audit_env() | place, stdin=packed, pass_fds=(directory,))
 
 
 def genuine(root: Path, ends: list[str], kept: Path) -> None:
@@ -127,12 +151,12 @@ def genuine(root: Path, ends: list[str], kept: Path) -> None:
     listed = (below(root, ends, WHOLE) + below(root, ends, EARLIER)).encode()
     source = audit_env()
     OBJECTS.update({STORE: str(kept), ALTERNATES: ""})
-    with anchored(kept), tempfile.TemporaryFile() as names:
+    with anchored(kept) as directory, tempfile.TemporaryFile() as names:
         names.write(listed)
         names.seek(0)
         try:
             with streamed(root, PACKED, source, names) as packed:
-                indexed = ran(root, "index-pack", "--stdin", stdin=packed)
+                indexed = indexing(root, directory, packed)
         except DiffError as error:
             raise Usage(f"{error}: audit a fresh clone") from None
     if indexed.returncode != 0:

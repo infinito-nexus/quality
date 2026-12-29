@@ -10,11 +10,11 @@ import pytest
 
 from quality.bots.automerge.files import Files
 from quality.bots.automerge.shell.run import COMMAND_LIMIT, ran
-from quality.bots.automerge.shell.scope import OUTPUT_FILE, Scope
+from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.commits import HEAD
 from quality.bots.automerge.shell.syntax.grammar import Simple, parsed
 from quality.bots.automerge.shell.syntax.parts import plain
-from quality.bots.automerge.shell.texts import ACTOR, ANYTHING, UNWRITTEN
+from quality.bots.automerge.shell.texts import ACTOR, ANYTHING, OUTPUT_FILE, UNWRITTEN
 from tests.unit.bots.automerge.support import FIXTURES, Side, fixture
 
 OPERATOR, STRANGER, SHA = "kevin", "mallory", "headsha"
@@ -224,7 +224,7 @@ def test_output_over_a_pipe_may_be_cut_off_or_come_from_elsewhere(stages: str, o
     assert followed(f'echo "sha=$HEAD" | tee -a "$GITHUB_OUTPUT" {stages}', True) == ({}, True, others | {f"sha={SHA}"})
 
 
-@pytest.mark.parametrize("line", ["shopt -s lastpipe", "shopt -s expand_aliases", "declare -n y=x"])
+@pytest.mark.parametrize("line", ["shopt -s lastpipe", "shopt -s expand_aliases", "shopt -s {lastpipe,nullglob}", "declare -n y=x"])
 def test_script_that_changes_what_its_names_mean_is_not_followed(line: str):
     assert ran(Files(Side({})), parsed(f"{line}\ntrue"), Scope(re.compile(OPERATOR)), True) is None
 

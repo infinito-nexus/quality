@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -48,6 +49,22 @@ HAND = "review trust boundaries, secrets and injection in the diff by hand, then
 MARKERS = ("pid.txt", "child.txt")
 WAIT = 5.0
 START_SECONDS = 20
+
+
+@contextlib.contextmanager
+def handled(handler, *numbers: int) -> Iterator[None]:
+    """
+    Args:
+        handler: what the signals do in the block, and in a program started in
+            it, as signal.signal() takes it.
+        numbers: the signals.
+    """
+    previous = {number: signal.signal(number, handler) for number in numbers}
+    try:
+        yield
+    finally:
+        for number, earlier in previous.items():
+            signal.signal(number, earlier)
 
 
 def gone(pid: int, wait: float) -> bool:

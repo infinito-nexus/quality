@@ -1,13 +1,15 @@
 import re
 from posixpath import basename, normpath
 
-from quality.bots.automerge.shell.texts import UNSURE
+from quality.bots.automerge.shell.texts import BRACES, UNSURE
 
 FILE, END = "\0file\0", "\0"
 FIRM = ("/", "$", "~")
 OWN_FILE = re.compile(r"\$(\(mktemp\b[^()]*\)|\{GITHUB_(?:OUTPUT|ENV|PATH|STATE|STEP_SUMMARY|EVENT_PATH|SHA|RUN_\w+)\})")
-UNKNOWN = re.compile(rf"\$|{UNSURE}")
+PATTERN = re.compile(rf"[*?\[]|{BRACES.pattern}")
+UNKNOWN = re.compile(rf"\$|{UNSURE}|{PATTERN.pattern}")
 CLOSING = re.compile(r"[)}\]]")
+VAGUE_LIMIT = 64
 
 
 def place_of(path: str) -> str:
@@ -21,7 +23,8 @@ def may_be(one: str, other: str) -> bool:
         other: That of another name.
 
     Returns:
-        Whether a variable in one of them may make both the same file.
+        Whether a variable, a pattern or braces in one of them may make both the
+        same file.
     """
     if UNKNOWN.search(one + other) is None:
         return False
@@ -39,7 +42,7 @@ def edges(place: str) -> tuple:
         variable is in it that can be any other name. One that is may hold a
         folder, so nothing in front of it is sure.
     """
-    path = OWN_FILE.sub(r"\1", place.removeprefix(FILE)).replace(UNSURE, "${}")
+    path = PATTERN.sub("${}", OWN_FILE.sub(r"\1", place.removeprefix(FILE)).replace(UNSURE, "${}"))
     _before, sign, last = path.rpartition("$")
     after = CLOSING.split(last)[-1] if CLOSING.search(last) else ""
     if sign and "/" not in after:
@@ -58,8 +61,10 @@ def named_in(scope, words: list) -> list:
     Returns:
         The files among them that the script has written.
     """
-    paths = [place.removeprefix(FILE) for place in scope.writes]
-    return [path for path in paths if any(word.endswith(path) or place_of(word) == FILE + path for word in words if word)]
+    longest = max(map(len, scope.writes), default=0) - len(FILE)
+    ends = {word[start:] for word in words if word for start in range(max(0, len(word) - longest), len(word))}
+    named = ends.union(place_of(word).removeprefix(FILE) for word in words if word)
+    return sorted(path for path in named if FILE + path in scope.writes)
 
 
 def filed(scope, path: str) -> tuple:
@@ -88,9 +93,27 @@ def keep(scope, path: str, texts: tuple) -> None:
     place = place_of(path)
     scope.writes[place] += 1
     if scope.writes[place] == 1:
-        alike = [each for each in scope.writes if each != place and may_be(each, place)]
+        alike = alike_to(scope, place)
         scope.loose.update([place, *alike] if alike else [])
     scope.texts.update(dict.fromkeys(scope.loose, (UNSURE,)) if place in scope.loose else {place: texts})
+
+
+def alike_to(scope, place: str) -> list:
+    """
+    Args:
+        scope: As in filed(). Its `vague` are the files with a variable in
+            their name, of which VAGUE_LIMIT are compared.
+        place: The place_of() a file written for the first time.
+
+    Returns:
+        The files written before that may be the same one, all of them past
+        the limit. Two without a variable in their names never are.
+    """
+    vague = UNKNOWN.search(place) is not None
+    scope.vague.update([place] if vague else [])
+    if len(scope.vague) > VAGUE_LIMIT:
+        return [each for each in scope.writes if each != place]
+    return [each for each in (scope.writes if vague else scope.vague) if each != place and may_be(each, place)]
 
 
 def scattered(scope) -> None:

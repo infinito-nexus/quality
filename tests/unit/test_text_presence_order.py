@@ -7,6 +7,7 @@ from quality.adapters.pymodules import Index
 from quality.adapters.pyrings import Rings
 from quality.adapters.textpresence import Tests
 from tests.unit.support import Files
+from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 RING = 50
 ROUNDS = 4
@@ -147,3 +148,21 @@ def test_a_file_read_far_below_other_calls_is_read_or_refused_but_never_taken_fo
         with contextlib.suppress(RecursionError):
             below(calls)
     assert None not in found
+
+
+def with_helpers(size: int) -> dict:
+    """
+    Args:
+        size: How many small helpers two functions that call each other ask.
+
+    Returns:
+        The path of a test file to its source.
+    """
+    helpers = "".join(f"def help_{number}(x):\n    return x\n\n\n" for number in range(size))
+    calls = "".join(f"    help_{number}(x)\n" for number in range(size))
+    ring = f"def ask(x):\n    answer(x)\n{calls * 2}    return x\n\n\ndef answer(x):\n    return ask(x)\n"
+    return {ONE: f"{helpers}{ring}\n\ndef test_it():\n    ask(1)\n    answer(1)\n    assert 'x' in answer('y')\n"}
+
+
+def test_kept_answers_of_many_small_helpers_are_asked_in_linear_time():
+    assert min(slowdowns(lambda files: Tests(Index(Files(files))).flagged(ONE), 300, with_helpers)) < SLOWDOWN_LIMIT

@@ -1,6 +1,10 @@
-from tests.integration.support import findings_of_rule
+import pytest
+import yaml
+
+from tests.integration.support import findings_of_rule, rule_for, rules_copy
 
 RULE = "coding.import-order"
+WIDE = "coding.too-wide"
 NAMES = [f"name_{number}" for number in range(100, 120)]
 
 
@@ -18,3 +22,33 @@ def test_the_order_of_an_import_is_judged_and_not_the_width_of_its_line(target):
     target.commit()
     found = findings_of_rule(target.check("--all", "--rule", RULE, "--json"), RULE)
     assert found == [("mixed_block.py", 1), ("mixed_line.py", 1)]
+
+
+@pytest.fixture(name="own_rules")
+def own_rules_fixture(tmp_path) -> str:
+    """
+    Returns:
+        A catalogue that also asks ruff for the width of a line.
+    """
+    rules = rules_copy(tmp_path / "rules")
+    held = yaml.safe_load((rules / "coding.yml").read_text())
+    rule = {"id": WIDE, "severity": "low", "summary": "Line is too wide", "enforcer": {"python": {"tool": "ruff", "codes": ["E501"]}}}
+    (rules / "coding.yml").write_text(yaml.safe_dump([*held, rule]))
+    return str(rules)
+
+
+def test_only_the_order_of_an_import_is_judged_at_a_line_of_its_own(target, own_rules):
+    for width in (88, 89, 200, 320, 321):
+        target.write(f"wide_{width}.py", f"NAME = '{'x' * (width - 9)}'\n")
+    target.write("sorted_line.py", imported(NAMES, "", ", ", ""))
+    target.commit()
+    found = target.check("--all", "--rules", own_rules, "--json")
+    assert findings_of_rule(found, WIDE) == [("sorted_line.py", 1), *((f"wide_{width}.py", 1) for width in (200, 320, 321, 89))]
+    assert findings_of_rule(found, RULE) == []
+
+
+def test_a_file_that_does_not_parse_is_named_once(target):
+    target.write("broken.py", "import os\nNAME = (\n")
+    target.commit()
+    found = target.check("--all", "--json")
+    assert findings_of_rule(found, rule_for("invalid-syntax")) == [("broken.py", 3)]

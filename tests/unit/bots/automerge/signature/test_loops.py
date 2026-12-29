@@ -9,6 +9,8 @@ from tests.unit.bots.automerge.test_signature import (
 )
 
 WAIT = "sleep 5"
+OF_ONE = VERIFIED.replace("$SHA", "$sha")
+SKIP = 'echo "skip=true" >> "$GITHUB_OUTPUT"'
 COUNTED = 'count=$((count + 1))\n[ "$count" -lt 5 ] || exit 1'
 
 
@@ -34,6 +36,13 @@ COUNTED = 'count=$((count + 1))\n[ "$count" -lt 5 ] || exit 1'
         f"SECONDS=0\nuntil {VERIFIED}; do {WAIT}; [ $SECONDS -lt 60 ] || exit 1; done",
         f"for ((i = 0; i < 5; i++)); do {VERIFIED} && break; {WAIT}; done\n{VERIFIED}",
         f"for try in $(seq 5); do {VERIFIED} && exit_code=0 && break; exit_code=1; {WAIT}; done\n{VERIFIED}",
+        f"for each in $(seq 010); do {VERIFIED} || exit 1; done",
+        f"for each in $(seq 01 5); do {VERIFIED} || exit 1; done",
+        f"for ((i = 0; i < 010; i++)); do {VERIFIED} || exit 1; done",
+        f"for ((i = 07; i < 010; i++)); do {VERIFIED} || exit 1; done",
+        f'for sha in "$SHA"; do {OF_ONE} || exit 1; done',
+        f'for sha in "$SHA"; do\n{OF_ONE} || {{ echo no; exit 1; }}\ndone',
+        f'for name in "pre-$NAME"; do {VERIFIED} || exit 1; done',
     ],
 )
 def test_loop_that_asks_again_until_the_commit_is_verified_counts(check: str):
@@ -56,6 +65,14 @@ def test_loop_that_asks_again_until_the_commit_is_verified_counts(check: str):
         f"for each in $(cat list); do {VERIFIED} || exit 1; done",
         f"for each in $(seq 0); do {VERIFIED} || exit 1; done",
         f"for each in $(seq 5 1); do {VERIFIED} || exit 1; done",
+        f"for each in $(seq 00); do {VERIFIED} || exit 1; done",
+        f"for ((i = 8; i < 010; i++)); do {VERIFIED} || exit 1; done",
+        f"for ((i = 0; i < 08; i++)); do {VERIFIED} || exit 1; done",
+        f"for sha in $SHAS; do {VERIFIED} || exit 1; done",
+        f'for each in "$@"; do {VERIFIED} || exit 1; done',
+        f'list=()\nfor each in "${{list[@]}}"; do {VERIFIED} || exit 1; done',
+        f'for sha in "$OTHER"; do {OF_ONE} || exit 1; done',
+        f'for sha in "$SHA"; do {OF_ONE} || break; done',
         f"timeout 60 bash -c 'until {VERIFIED}; do {WAIT}; done' || true",
         f"(until {VERIFIED}; do exit 0; done)",
         f"until {VERIFIED}; do {WAIT}; done &\nwait",
@@ -86,6 +103,35 @@ def test_loop_that_asks_again_until_the_commit_is_verified_counts(check: str):
 )
 def test_loop_that_ends_without_a_verified_commit_proves_nothing(check: str):
     assert judged(check, {}) == {False}
+
+
+@pytest.mark.parametrize(
+    ("script", "holds"),
+    [
+        (f"for each in 1 2; do {VERIFIED} || {SKIP}; done", True),
+        (f"for each in 1 2; do if ! {VERIFIED}; then {SKIP}; fi; done", True),
+        (f"set +e\nfor each in 1 2; do {VERIFIED}; done\ndate", False),
+        (f"for each in $LIST; do {VERIFIED} || {SKIP}; done", False),
+        (f"for each in 1 2; do [ -f x ] && break; {VERIFIED} || {SKIP}; done", False),
+        (f"for each in 1 2; do [ -f x ] || continue; {VERIFIED} || {SKIP}; done", False),
+        (f"for each in 1 2; do [ -f x ] && ! {VERIFIED} && {SKIP}; done || true", False),
+        (f"for each in 1 2; do {VERIFIED} || {SKIP}; done\n[ -f x ] && echo skip= >> \"$GITHUB_OUTPUT\"", False),
+        (f"while [ -f x ]; do {VERIFIED} || {SKIP}; done", False),
+        (f"for each in {{1..3}}; do {VERIFIED} || {SKIP}; done", True),
+        (f"shopt -s nullglob\nfor each in ci/*.sh; do {VERIFIED} || {SKIP}; done", False),
+        (f"shopt -s nullglob\nfor each in 'ci'/*.sh; do {VERIFIED} || {SKIP}; done", False),
+        (f"for each in {{a,b}}; do {VERIFIED} || {SKIP}; done", True),
+        (f"for each in {{,}}; do {VERIFIED} || {SKIP}; done", False),
+        (f"shopt -s nullglob\nname='*.sh'\nfor each in \"ci\"/$name; do {VERIFIED} || {SKIP}; done", False),
+        (f"shopt -s nullglob\nfor each in \"ci\"/$(echo '*.sh'); do {VERIFIED} || {SKIP}; done", False),
+        (f"list=()\nall='list[@]'\nfor each in \"${{!all}}\"; do {VERIFIED} || {SKIP}; done", False),
+        (f"select each in a b; do {VERIFIED} || {SKIP}; break; done", False),
+        (f"for each in 1 2; do {{ {VERIFIED} || {SKIP}; }} & done", False),
+        (f"for each in 1 2; do {VERIFIED} || {SKIP}; done &", False),
+    ],
+)
+def test_output_a_loop_writes_for_sure_keeps_the_merge_away(script: str, holds: bool):
+    assert clean({"id": "s", "run": script}, {"if": "steps.s.outputs.skip != 'true'", "run": MERGE}, files={}) is holds
 
 
 def test_loop_that_cannot_end_well_fails_the_chain_behind_it_as_its_last_round_does():

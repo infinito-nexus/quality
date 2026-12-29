@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from quality import QualityError
+from quality import QualityError, printable
 from quality.dbswap import (
     MANIFEST,
     UPDATE_HINT,
@@ -21,7 +21,7 @@ from quality.dbswap import (
     replace_bundle,
     staging,
 )
-from quality.process import run
+from quality.process import ToolTimeout, run
 from quality.ruledata import RuleData, require
 
 FORMAT = 1
@@ -32,8 +32,8 @@ LICENSE_INDEX = "index.json"
 LICENSE_KEY = "licenses"
 CONTENT_DIRS = (TRIVY_DIR, OSV_DIR, LICENSE_DIR)
 TRIVY_DATABASES = (
-    ("db_repository", "--download-db-only", "--db-repository"),
-    ("java_db_repository", "--download-java-db-only", "--java-db-repository"),
+    ("db_repositories", "--download-db-only", "--db-repository"),
+    ("java_db_repositories", "--download-java-db-only", "--java-db-repository"),
 )
 TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"
 COPY_CHUNK = 1 << 20
@@ -303,36 +303,83 @@ def network_env(path_value: str, home: Path, environ: dict) -> dict:
 
 
 def fetch_trivy(work: Path, data: RuleData, path_value: str, environ: dict) -> None:
+    """
+    Args:
+        work: The staging directory of the bundle.
+        data, path_value, environ: As update() takes them.
+
+    Raises:
+        QualityError: No place of a database serves it in time. trivy itself
+            goes on to another place only after an error that passes, not
+            where the first one cannot be reached or does not answer. Each
+            place but the last has `place_timeout` seconds, and one that
+            failed is not asked again while another one is left.
+    """
     settings = data.tool("trivy")
     binary = shutil.which("trivy", path=path_value)
     if binary is None:
         raise QualityError("missing tool: trivy")
-    timeout = require(settings, "update_timeout", "tools.yml trivy")
+    limits = [require(settings, key, "tools.yml trivy") for key in ("place_timeout", "update_timeout")]
     home = work / "home"
     home.mkdir()
+    env, failing = network_env(path_value, home, environ), set()
     for key, only, option in TRIVY_DATABASES:
-        repository = require(settings, key, "tools.yml trivy")
-        argv = [
-            binary,
-            "image",
-            only,
-            "--cache-dir",
-            str(work / TRIVY_DIR),
-            option,
-            repository,
-            "--timeout",
-            f"{timeout}s",
-            "--no-progress",
-            "--quiet",
-            "--disable-telemetry",
-            "--skip-version-check",
-        ]
-        result = run(argv, str(work), network_env(path_value, home, environ), timeout)
-        if result.code != 0:
-            said = masked_tail(result.stderr)
-            reason = f": {said}" if said else ""
-            raise QualityError(f"trivy could not fetch {repository} (exit {result.code}){reason}")
+        named = require(settings, key, "tools.yml trivy")
+        places = [place for place in named if host_of(place) not in failing] or named
+        argv = [binary, "image", only, "--cache-dir", str(work / TRIVY_DIR), option]
+        failing |= failed_before(argv, work, env, places, limits)
     shutil.rmtree(home)
+
+
+def host_of(place: str) -> str:
+    return place.partition("/")[0]
+
+
+def failed_before(argv: list, work: Path, env: dict, places: list, limits: list) -> set:
+    """
+    Args:
+        argv: The call of trivy, which ends with the place it asks.
+        work, env: As place_fault() takes them.
+        places: The places in the order they are asked.
+        limits: The seconds each of them has, and those of the last one.
+
+    Returns:
+        The hosts that failed before one served the database.
+
+    Raises:
+        QualityError: None of them serves it.
+    """
+    faults = {}
+    for place in places:
+        fault = place_fault([*argv, place], work, env, limits[place == places[-1]])
+        if fault is None:
+            return {host_of(failed) for failed in faults}
+        faults[place] = f"trivy could not fetch {place}{fault}"
+        if place != places[-1]:
+            sys.stderr.write(f"quality: {printable(faults[place])}; asking the next place\n")
+    raise QualityError("; ".join(faults.values()))
+
+
+def place_fault(argv: list, work: Path, env: dict, timeout: int) -> str | None:
+    """
+    Args:
+        argv: The call of trivy that asks one place.
+        work, env: Where and with what it runs.
+        timeout: The seconds it has.
+
+    Returns:
+        Why the place served nothing, as the end of a message; None when it
+        did.
+    """
+    options = ("--timeout", f"{timeout}s", "--no-progress", "--quiet", "--disable-telemetry", "--skip-version-check")
+    try:
+        result = run([*argv, *options], str(work), env, timeout)
+    except ToolTimeout as late:
+        return f": {late}"
+    if result.code == 0:
+        return None
+    said = masked_tail(result.stderr)
+    return f" (exit {result.code}){f': {said}' if said else ''}"
 
 
 def masked_tail(stream: bytes) -> str:

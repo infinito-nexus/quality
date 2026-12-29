@@ -5,7 +5,7 @@ from itertools import pairwise
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.commits import HEAD
 from quality.bots.automerge.shell.syntax.names import GREPS
-from quality.bots.automerge.shell.syntax.words import ASSIGNED
+from quality.bots.automerge.shell.syntax.parts import ASSIGNED
 from quality.bots.automerge.shell.texts import ANY_OF, alternatives
 from quality.embedded.statements import closing
 

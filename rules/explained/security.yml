@@ -1,0 +1,105 @@
+security.secret:
+  wants: No password or key lies in the project, not even in an old version.
+  ends: The owner of the key makes it invalid at once and creates a new one. Deleting the line alone does not help.
+security.eval-exec:
+  wants: The program runs no text that somebody else can shape.
+  ends: Replace the call with one that only reads data.
+security.tls-disabled:
+  wants: The program checks whom it talks to on the network.
+  ends: Switch the check of certificates on again and give the program the right certificate.
+security.shell-exec:
+  wants: No text from outside becomes a command.
+  ends: Pass the command and its values as a list, without a shell between them.
+security.oversized-code:
+  wants: Every changed code file is small enough to be checked.
+  ends: Split the file, or move data out of it.
+security.binary-code:
+  wants: A code file holds readable text only.
+  ends: Replace it with the source as text.
+security.unread-python:
+  wants: Every changed Python file can be checked.
+  ends: Repair the file as the finding says, so that the check can read it.
+security.python-encoding:
+  wants: A file shows a reader the same text the computer runs.
+  ends: Save the file as UTF-8 and delete the line that names another encoding.
+security.uncounted-line-break:
+  wants: No code hides behind an unusual line break.
+  ends: Save the file with common line ends.
+security.temp-path:
+  wants: Temporary files get a name nobody can guess.
+  ends: Let the system make the temporary file.
+security.workflow-fork-checkout:
+  wants: Code of strangers never runs beside the secrets of the project.
+  ends: Let the run read the project's own state, or run without secrets.
+security.deprecated-http-header:
+  wants: The web server uses the protection browsers know today.
+  ends: Replace the old header with a Content-Security-Policy.
+security.apt-stale-lists:
+  wants: A container is built from the current list of packages.
+  ends: Delete the old lists first and leave the check of their date on.
+security.sudo-preserve-env:
+  wants: A command with more rights gets only the settings it needs.
+  ends: Name the settings one by one.
+security.unverified-download:
+  wants: A program from the internet is checked before it runs.
+  ends: Save it as a file and compare its checksum first.
+security.static-analysis:
+  wants: The code avoids patterns attackers are known to use.
+  ends: A developer reads the place and repairs it, or notes with a reason why it is safe.
+security.vulnerable-dependency:
+  wants: No used library has a known weakness.
+  ends: Update the library to a version without it. Without such a version, replace it or limit its use.
+security.vulnerable-image:
+  wants: No package in a container has a known weakness.
+  ends: Build the container anew on a current base, or update the package.
+security.partial-scan:
+  wants: A changed file is read in full by the security check.
+  ends: Repair the place, or note the gap for this one path with a reason.
+repo.bots.missing-config:
+  wants: The helpers that watch the project are set up.
+  ends: Let quality write the missing file, or name an owner in CODEOWNERS.
+repo.bots.config-drift:
+  wants: The settings of a helper are the ones quality makes.
+  ends: Let quality write the file again and save it.
+repo.bots.dependabot-coverage:
+  wants: Every list of used libraries is watched for updates.
+  ends: Add its folder and kind to .github/dependabot.yml.
+repo.bots.codeql-languages:
+  wants: The security check of GitHub reads every language of the project.
+  ends: List exactly the languages the project holds.
+repo.bots.missing-evidence:
+  wants: The helpers that watch the project really run.
+  ends: A person with rights on GitHub looks why the helper left no result and switches it on.
+repo.bots.setting-off:
+  wants: The protections GitHub offers are switched on.
+  ends: A person with rights on GitHub switches the setting on.
+repo.bots.automerge-gate:
+  wants: Nothing is taken over automatically without the yes of the operator.
+  ends: Let the step check who gave the yes. An approval of somebody else is removed.
+repo.bots.merge-pin:
+  wants: Only what the operator saw and approved is taken over.
+  ends: Tie the step to the approved state and to the required checks.
+repo.bots.merge-signature:
+  wants: Only changes with a proven author are taken over.
+  ends: Let the step ask GitHub for the signature and stop without one.
+repo.bots.workflow-owner:
+  wants: Nobody changes the automatic runs without the operator.
+  ends: Name the operator for that folder in CODEOWNERS.
+repo.bots.environment-policy:
+  wants: Secrets for a release are given only to the branches and versions meant for it.
+  ends: A person with rights on GitHub limits the environment.
+repo.agents.guide:
+  wants: Agents that work here read the same basic rules everywhere.
+  ends: Let quality write the common part and save it.
+repo.agents.labels:
+  wants: The labels of the work of agents say the same in every project.
+  ends: A person with rights on GitHub adds the missing label.
+repo.agents.branch-lock:
+  wants: Only named accounts change a branch or a released version.
+  ends: A person with rights on GitHub locks it, or the exception is named with a reason.
+repo.agents.push-rules:
+  wants: An agent asks before it publishes, takes over or releases something.
+  ends: Put the command under the ones that need a question.
+repo.agents.open-secret:
+  wants: A secret is readable only where it is needed.
+  ends: A person with rights on GitHub moves it into an environment, or names it with the reason.

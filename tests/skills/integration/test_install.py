@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from quality.export.explained import FILE, SKILLS, explanations
 from tests.unit.needs import lacking
 from tests.unit.stubs import STUBS
 
@@ -223,7 +224,10 @@ def test_the_python_step_installs_the_package_behind_kvb_quality_python(tmp_path
     probe = tmp_path / "probe.py"
     shutil.copy2(STUBS / "python" / "probe.py", probe)
     probe.chmod(0o755)
-    env = {"PATH": f"{home / LAUNCHER.parent}{os.pathsep}{os.environ['PATH']}", "HOME": str(home)}
+    planted = tmp_path / "planted"
+    (planted / "quality").mkdir(parents=True)
+    (planted / "quality" / "__init__.py").write_text("", encoding="utf-8")
+    env = {"PATH": f"{home / LAUNCHER.parent}{os.pathsep}{os.environ['PATH']}", "HOME": str(home), "PYTHONPATH": str(planted)}
     ran = subprocess.run([str(probe)], env=env, capture_output=True, text=True, check=False, timeout=60)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.strip() == str(home / VENV)
@@ -231,3 +235,15 @@ def test_the_python_step_installs_the_package_behind_kvb_quality_python(tmp_path
     second = install(repo, home, "python")
     assert second.returncode == 0, second.stderr
     assert stamps(home / LAUNCHER.parent) == launcher
+
+
+def test_the_skills_without_the_code_bring_their_explanations_and_no_script(tmp_path):
+    repo, home = checkout(tmp_path, ROOT / "skills"), tmp_path / "home"
+    home.mkdir()
+    result = install(repo, home, "skills")
+    assert result.returncode == 0, result.stderr
+    for root in ROOTS:
+        for skill in SKILLS:
+            folder = home / root / skill
+            assert {path.relative_to(folder).as_posix() for path in folder.rglob("*")} == {"SKILL.md", FILE}
+            assert (folder / FILE).read_text(encoding="utf-8") == explanations(ROOT / "rules")

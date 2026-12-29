@@ -12,19 +12,22 @@ from quality.bots.automerge.shell.ends import (
     RETURNED,
     TRUE,
 )
+from quality.bots.automerge.shell.held import UNDEFINED
 from quality.bots.automerge.shell.signature.arguments import MORE
-from quality.bots.automerge.shell.signature.files import renamed
+from quality.bots.automerge.shell.signature.streams.files import renamed
 from quality.bots.automerge.shell.signature.verdict import TESTS
 from quality.bots.automerge.shell.syntax.parts import plain
-from quality.bots.automerge.shell.texts import FAILURE, number
+from quality.bots.automerge.shell.texts import BRACES, FAILURE, number
 
 STATUSES = 256
 LAST_STATUS = ("", "${?}")
 SIGNS = ("-", "+")
+LAST_OPTION = ("-", "--")
 VARIABLE_NAME = re.compile(r"[A-Za-z_]\w*")
 INTO_VARIABLE, INTO_PROCESS = "-v", "-p"
 FILLED = ("REPLY", "MAPFILE", "OPTARG", "OPTIND")
-UNFOLLOWED = frozenset({"expand_aliases", "lastpipe"})
+UNFOLLOWED = ("expand_aliases", "lastpipe")
+SWITCHING = re.compile(r"(?=.*o)[oq]*s[osq]*")
 
 
 def leave(shell, words: list) -> int:
@@ -99,7 +102,9 @@ def switch(scope, flags: str, name: str) -> None:
     Args:
         scope: The scope of the script.
         flags: Options of `set` with the sign in front.
-        name: The name behind an `o` among them, empty without one.
+        name: The word behind an `o` among them, empty without one. One that
+            is no plain name may be any name, which counts only as a reason
+            to take the shell for one that goes on behind a failure.
 
     Raises:
         Unreadable: For the option under which the shell refuses to write a
@@ -108,17 +113,26 @@ def switch(scope, flags: str, name: str) -> None:
     turned_on = flags[0] == "-"
     if scope.unsigned and turned_on and ("C" in flags or name == "noclobber"):
         raise Unreadable
-    if "e" in flags or name == "errexit":
+    unsure = name != "" and VARIABLE_NAME.fullmatch(name) is None
+    if "e" in flags or name == "errexit" or (unsure and not turned_on):
         scope.strict = turned_on
 
 
 def options(shell, words: list) -> int:
+    """
+    Returns:
+        TRUE. A lone `-` ends the options as `--` does, and leaves the
+        arguments alone when none follows it.
+    """
     given = words[1:]
-    while given and given[0][:1] in SIGNS and given[0] != "--":
+    while given and given[0][:1] in SIGNS and given[0] not in LAST_OPTION:
         flags = given.pop(0)
-        switch(shell.scope, flags, given.pop(0) if given and flags.endswith("o") else "")
-    if given:
-        shell.scope.args = tuple(given[1:] if given[0] == "--" else given)
+        switch(shell.scope, flags, "")
+        for _letter in range(flags.count("o")):
+            if given and given[0][:1] not in ("", *SIGNS):
+                switch(shell.scope, flags[0], given.pop(0))
+    if given and given != [LAST_OPTION[0]]:
+        shell.scope.args = tuple(given[1:] if given[0] in LAST_OPTION else given)
     return TRUE
 
 
@@ -140,11 +154,24 @@ def forget(shell, words: list) -> int:
     names = [word.removeprefix(INTO_VARIABLE) for word in words[1:]]
     if shell.scope.unsigned:
         names = [*(name.partition("[")[0] for name in names), *FILLED]
+    if words[:1] == ["unset"]:
+        take_away(shell.scope, names)
     for name in names:
         shell.scope.forget(name)
     renamed(shell.scope, [f"${{{name}}}" for name in names])
     shell.changed.update(names if shell.scope.unsigned else ())
     return EITHER
+
+
+def take_away(scope, names: list) -> None:
+    """
+    Args:
+        scope: The variables and functions of the shell. While the job is
+            followed for a commit a call of these functions may find none.
+        names: What the shell forgets.
+    """
+    held = [name for name in names if name in scope.functions] if scope.unsigned else []
+    scope.functions.update({name: (*scope.functions[name], UNDEFINED) for name in held})
 
 
 def wait(shell, words: list) -> int:
@@ -157,15 +184,35 @@ def wait(shell, words: list) -> int:
     return forget(shell, words[:1] + named) if named else EITHER
 
 
-def behave(_shell, words: list) -> int:
+def behave(shell, words: list) -> int:
     """
     Returns:
         EITHER. Raises Unreadable when the shell from here on takes names for
-        other commands, or keeps what the last stage of a pipe sets.
+        other commands, or keeps what the last stage of a pipe sets. With
+        `-o` and `-s` or `-u` it sets what `set` does.
     """
-    if not UNFOLLOWED.isdisjoint(words):
+    if any(option in word for option in UNFOLLOWED for word in words):
         raise Unreadable
+    sign = turning(words)
+    for name in [word for word in words[1:] if word[:1] != "-"] if sign else ():
+        switch(shell.scope, sign, name)
     return EITHER
+
+
+def turning(words: list) -> str:
+    """
+    Args:
+        words: A `shopt` with the words behind it.
+
+    Returns:
+        The one of SIGNS with which `set` does the same, empty when it leaves
+        the options of `set` alone. One with `-u` among others counts as
+        switching off, also where the shell refuses them together.
+    """
+    flags = "".join(word[1:] for word in words[1:] if word[:1] == "-")
+    if {"o", "u"} <= set(flags):
+        return "+"
+    return "-" if SWITCHING.fullmatch(flags) else ""
 
 
 def declared(scope, word: tuple) -> tuple | None:
@@ -192,6 +239,23 @@ def compared(shell, words: list) -> int:
     return shell.compare.test(words)
 
 
+def built_in(shell, name: str, words: list) -> int:
+    """
+    Args:
+        shell: The Shell that runs the command.
+        name: One of BUILTINS.
+        words: The command with the words behind it.
+
+    Returns:
+        As run(). Raises Unreadable for one of FOLDING with braces that the
+        shell makes several words of, while the job is followed for a commit.
+    """
+    if name in FOLDING and shell.scope.unsigned and any(map(BRACES.search, words)):
+        raise Unreadable
+    return BUILTINS[name](shell, words)
+
+
+FOLDING = frozenset({"set", "shopt", "unset"})
 BUILTINS = {
     "exit": leave,
     "return": leave,

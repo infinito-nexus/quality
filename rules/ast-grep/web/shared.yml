@@ -179,29 +179,52 @@ documents:
       hook:
         kind: call_expression
         has: {field: function, regex: '^(?:(?:test|t)\.)?(?:before|beforeAll|beforeEach|setup)$'}
+      dropped:
+        any:
+          - inside: {kind: expression_statement}
+          - inside: {kind: await_expression, inside: {kind: expression_statement}}
       outer-call:
-        matches: strange
-        kind: call_expression
-        not:
-          has:
-            field: function
-            any:
-              - regex: '^(?:vi|jest|Object|JSON|Math|mock|t\.mock|(?:(?:test|t)\.)?(?:describe|suite|context|before|beforeAll|beforeEach|after|afterAll|afterEach|setup))\b'
-              - regex: '(?:^|\.)(?:require|import|createRequire|Symbol|Number|Boolean|parseInt|promisify|tmpdir|homedir|platform|(?:exists|readdir|l?stat|realpath|glob|mkdtemp)Sync|load\w*)$'
+        any:
+          - {kind: await_expression, has: {any: [{kind: identifier}, {kind: member_expression}]}}
+          - {matches: strange, kind: new_expression, not: {has: {field: constructor, regex: '^(?:Date|Promise|Proxy|Weak(?:Map|Set|Ref)|Text(?:De|En)coder|AbortController|URLSearchParams|Blob|File|FormData|Headers|Request|Response|(?:\w+\.)?EventEmitter|\w*Error|\w*Array|ArrayBuffer|DataView|Intl\.\w+)$'}}}
+          - matches: strange
+            kind: call_expression
+            not:
+              any:
+                - has:
+                    field: function
+                    any:
+                      - regex: '^(?:vi|jest|Object|JSON|Math|mock|t\.mock|(?:(?:test|t)\.)?(?:describe|suite|context|before|beforeAll|beforeEach|after|afterAll|afterEach|setup))\b'
+                      - regex: '(?:^|\.)(?:require|import|createRequire|Symbol|Number|Boolean|parseInt|promisify|tmpdir|homedir|platform|(?:exists|readdir|l?stat|realpath|glob|mkdtemp)Sync)$'
+                - {has: {field: function, regex: '(?:^|\.)load\w*$', not: {regex: 'And[A-Z]\w*$'}}, not: {matches: dropped}}
       building-call:
         kind: call_expression
         any:
-          - has: {field: function, regex: '(?i)(?:^|\.)(?:build|bundle|compile|generate|transpile|to_?match\w*snapshot|match_?snapshot)\w*$'}
-          - {has: {field: function, regex: '(?i)^\$$|(?:^|\.)(?:exec|spawn|fork)\w*(?:\.sync)?$'}, all: [{has: {field: arguments, regex: '(?i)build|bundle|compil|generat|transpil|render|\bmake\b'}}]}
+          - has: {field: function, regex: '(?i)(?:^|\.)(?:(?:build|bundle|compile|generate|transpile|to_?match\w*snapshot|match_?snapshot)\w*|(?:run)?(?:webpack|rollup|parcel)(?:Async|Sync)?)$'}
+          - {has: {field: function, regex: '(?i)^\$$|(?:^|\.)(?:exec|spawn|fork)\w*(?:\.sync)?$'}, all: [{has: {field: arguments, any: [{regex: '(?i)build|bundle|compil|generat|transpil|render|\bmake\b'}, {matches: builds-by-name}]}}]}
+      builds-by-name:
+        any:
+          - regex: '(?i)webpack|rollup|parcel|\b(?:vite|tsc|gulp|grunt)\b|(?:[\s''"`:]|scripts/|\./)dist(?:[\s''"`;&|)]|\.\w)'
+        not:
+          any:
+            - regex: '^\(?\s*[''"`](?:ls|cat|stat|test|head|tail|grep|rg|find|du|wc|file|diff|cmp|eslint|prettier|(?:npm|yarn|pnpm)[''"`,\[\s]+(?:ls|list|why|install|i|ci|add|view|info|outdated))\b[^&;|]*$'
+            - regex: '^\(?\s*[''"`][^&;|]*\s[''"`]?-(?:-noEmit|-version|-help|v|h)\b[^&;|]*$'
+      member-name:
+        any: [{kind: property_identifier}, {kind: private_property_identifier}, {kind: computed_property_name}, {kind: string}, {kind: number}]
       own-body:
         any:
           - matches: test-call
           - kind: function_declaration
           - kind: method_definition
-          - {any: [{kind: arrow_function}, {kind: function_expression}], inside: {any: [{kind: variable_declarator}, {kind: pair}, {kind: arguments, inside: {kind: call_expression, has: {field: function, regex: '^(?:(?:test|t)\.)?(?:before|after)(?:All|Each)?$|^(?:vi|jest)\.'}}}]}}
+          - all: [{not: {kind: member_expression}}, {any: [{kind: decorator}, {has: {field: name, matches: member-name}}, {has: {field: property, matches: member-name}}]}, {inside: {kind: class_body}}, {not: {regex: '^static\b'}}]
+          - {any: [{kind: arrow_function}, {kind: function_expression}], inside: {any: [{kind: variable_declarator}, {kind: pair}, {kind: export_statement}, {inside: {kind: class_body}}, {kind: arguments, inside: {kind: call_expression, has: {field: function, regex: '^(?:(?:test|t)\.)?(?:before|after)(?:All|Each)?$|^(?:vi|jest)\.'}}}]}}
           - matches: suite-body
       opening:
         any: [{kind: program}, {matches: suite-body}]
+      loading:
+        any:
+          - {any: [{kind: expression_statement}, {kind: lexical_declaration}, {kind: variable_declaration}, {kind: export_statement}, {kind: statement_block}]}
+          - {any: [{kind: if_statement}, {kind: switch_statement}, {kind: for_statement}, {kind: for_in_statement}, {kind: while_statement}, {kind: do_statement}, {kind: try_statement}]}
       suite-body:
         kind: statement_block
         inside:
@@ -305,7 +328,7 @@ documents:
           - not:
               any:
                 - inside: {stopBy: end, matches: hook}
-                - inside: {stopBy: {matches: own-body}, any: &statement [{kind: expression_statement}, {kind: lexical_declaration}, {kind: variable_declaration}, {kind: if_statement}, {kind: for_statement}, {kind: for_in_statement}, {kind: try_statement}], inside: {matches: opening}}
+                - inside: {stopBy: {matches: own-body}, matches: loading, inside: {matches: opening}}
   - <<: *fact
     id: test.text-presence/fact/planted
     rule: {matches: planting}
@@ -317,9 +340,9 @@ documents:
         - {matches: hook, has: {field: arguments, has: {kind: identifier}}}
         - {matches: hook, has: {stopBy: {matches: hook}, matches: strange}}
         - matches: building-call
-        - {any: *statement, inside: {matches: opening}, has: {stopBy: {matches: own-body}, matches: outer-call}}
+        - {matches: loading, not: {not: {all: [{inside: {matches: opening}}, {has: {stopBy: {matches: own-body}, matches: outer-call}}]}}}
         - {kind: import_statement, not: {has: {kind: import_clause}}, has: {field: source, regex: '^.\.'}}
-        - {kind: expression_statement, regex: '^require\(\s*[''"]\.'}
+        - {kind: expression_statement, regex: '^(?:(?:await|void)\s+)?(?:require|import)\(\s*(?:/\*[^*]*\*/\s*)?(?:new\s+URL\(\s*)?[''"`]\.'}
   - <<: *fact
     id: test.text-presence/fact/bound
     rule:

@@ -60,3 +60,11 @@
             - text: "Codacy > Repository > Code patterns > Lizard: set the parameter count threshold to {limit}"
               rule: clean.parameters
             - text: "Codacy > Repository > Code patterns > Prospector: switch on Use configuration file"
+- id: repo.skills.form
+  severity: medium
+  summary: A folder below skills/ is no skill in the form of the open specification (agentskills.io), so an agent may not load it
+  enforcer: skills-form
+- id: repo.skills.place
+  severity: medium
+  summary: A skill lies where skills are installed, or skills/ and .quality/skills.yml name no common prefix, so an installer can overwrite or delete the skill of another repository
+  enforcer: skills-place

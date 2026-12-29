@@ -7,6 +7,7 @@ import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -29,19 +30,24 @@ SHA1 = shared.digest(SEEDED)
 HIGH = {"rule": "FAKE-HIGH", "path": "app.py", "line": 2, "sha1": SHA1, "severity": "high"}
 
 
+def linters() -> tuple:
+    """
+    Returns:
+        The linters MEDUSA may start, as the scripts of SCANNER name them.
+    """
+    with mock.patch.dict(sys.modules), mock.patch.object(sys, "path", [str(SCANNER / "scripts"), *sys.path]):
+        return importlib.import_module("confine").LINTERS
+
+
+LINTERS = linters()
+
+
 def seed_print(item: dict) -> str:
     place = hashlib.sha256(f"{item['path']}\0{item['line']}\0{item['sha1']}".encode()).hexdigest()
     return f"medusa:{item['rule']}:{place}"
 
 
 needs_node = pytest.mark.needs("node")
-
-
-def loaded(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 class Target(GitCase):
@@ -51,7 +57,8 @@ class Target(GitCase):
             base: Directory for the fixture repository, the council, the
                 output and, as HOME, the installed skills; the installed
                 security.py is the fixture that prints the findings a test
-                names and the files in missed as not covered, and points
+                names, the files in missed as not covered and the linters in
+                linters as found or not, and points
                 HEAD of each repository in moves at the commit beside it.
         """
         self.home = base
@@ -61,6 +68,7 @@ class Target(GitCase):
         self.scripts.mkdir(parents=True)
         shutil.copyfile(FAKE_SCANNER, self.scripts / "security.py")
         self.missed: list[str] = []
+        self.linters = dict.fromkeys(LINTERS, True)
         self.moves: list[list[str]] = []
         self.budget = BUDGET
         self.repo = base / "repo"
@@ -97,7 +105,7 @@ class Target(GitCase):
         self.git("tag", "-s", "-m", name, name)
 
     def report(self, findings: list) -> None:
-        document = {"security": 100, "findings": findings, "accepted": [], "not_covered": self.missed, "moves": self.moves, "exit": 0}
+        document = {"security": 100, "findings": findings, "accepted": [], "not_covered": self.missed, "linters": self.linters, "moves": self.moves, "exit": 0}
         (self.scripts / "report.json").write_text(json.dumps(document), encoding="utf-8")
 
     def run_from(self, skills: Path, *args: str) -> subprocess.CompletedProcess:
@@ -242,3 +250,10 @@ def rejected_seed_audit(target: Target) -> tuple[dict, Path]:
     assert result.returncode == 1, result.stderr
     document = json.loads(result.stdout)
     return document, target.out / f"accept-{document['tree']}.txt"
+
+
+def loaded(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

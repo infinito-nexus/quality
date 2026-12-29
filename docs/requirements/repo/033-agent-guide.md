@@ -92,9 +92,9 @@ flowchart TD
 
 ### Push rules
 
-- [ ] `repo.agents.push-rules` reports a settings file that lets one of these pass: a push to the default branch, a forced push, a push or deletion of a version tag, a merge of a pull request, a release.
+- [x] `repo.agents.push-rules` reports a settings file that lets one of these pass: a push to the default branch, a forced push, a push or deletion of a version tag, a merge of a pull request, a release: `test_each_right_a_list_leaves_open_is_reported`, `test_a_list_that_only_looks_right_is_reported_by_what_passes_it`, `test_settings_that_let_an_agent_push_or_merge_are_reported_where_agents_work`. A call that no entry of `deny` or `ask` stops passes, also where `allow` does not name it, since a mode without questions runs it; a repository without the file lets every one pass. The calls stand in `rules/bots.yml`.
 - [ ] It reports a settings file under which an agent in the cloud cannot commit on its own branch, by `deny` or by `ask`, since nobody answers there; also for a commit whose message holds the word push. An agent there hands in a package and needs no push. Open: the same file serves the laptop, where the operator is asked before every commit, so the first repository has to show where that question stands.
-- [ ] The answers for a table of entries and commands equal those of Claude Code, recorded once per supported version.
+- [ ] The answers for a table of entries and commands equal those of Claude Code, recorded once per supported version. Open: the table of its documentation of 2026-12-28 is held by `test_an_entry_stops_what_the_documentation_of_claude_code_says`; nobody has recorded the answers of the program yet.
 
 ### Tests
 

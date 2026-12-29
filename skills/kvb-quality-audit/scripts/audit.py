@@ -60,6 +60,7 @@ from pathlib import Path
 
 from carrying import carried, outline, unsettled
 from docscope import docs_only
+from exclusive import aimed_at, alone
 from objects import dropped, filling, genuine
 from rundir import SEVERITIES, VERDICTS, carrying, judged, started
 from scope import (
@@ -155,47 +156,50 @@ def scripts(folder: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in folder.glob("*.py")}
 
 
-def planned(args: argparse.Namespace) -> tuple[Path, Path, dict]:
+@contextlib.contextmanager
+def planned(args: argparse.Namespace) -> Iterator[tuple[Path, Path, dict]]:
     """
     Args:
         args: The options prepare and attest share.
 
     Returns:
-        The target's work tree, the output directory and the plan, derived
-        from the repository and the options alone.
+        The target's work tree, the output directory, which no other run
+        writes to during the block, and the plan, derived from both alone.
     """
     lock = verified_upstream(UPSTREAM)
     verified_upstream(installed(UPSTREAM))
     acceptor()
     root = toplevel(args.repo)
     folder = output_dir(root, args.out)
-    start, end = resolved_range(root, args.range)
-    first, last = pinned(root, start, end)
-    plan = {
-        "tree": git(root, "rev-parse", f"{last}^{{tree}}").strip(),
-        "range": f"{start}..{end}",
-        "pinned": [first, last],
-        "upstream": lock["commit"],
-        "profile": args.profile,
-        "budget": args.budget,
-        "carry": args.carry,
-        "out": str(folder),
-        "skill": str(installed(UPSTREAM) / "SKILL.md"),
-    }
-    with refusing(folder, plan), filling(folder, plan["tree"]) as kept:
-        genuine(root, [first, last], kept)
-        plan["git"] = agent_git(root)
-        plan["files"] = changed(root, first, last)
-        if not plan["files"]:
-            raise Usage(f"{start}..{end} changes no file")
-        plan["deleted"] = deleted(root, first, last)
-        plan["carried"] = carried(root, folder, plan)
-        plan["sources"] = {run["tree"]: run["sha256"] for run in plan["carried"]}
-        report = scanned(root, first, last, lock["medusa"])
-        plan["seeds"] = seeds(report, root, first, last, plan["files"])
-        plan["medusa"] = bound(report, plan["seeds"])
-        put(folder, f"medusa-{plan['tree']}.json", canonical(report))
-    return root, folder, plan
+    with alone(folder):
+        with refusing(folder, {"tree": aimed_at(root, args.range)}):
+            start, end = resolved_range(root, args.range)
+            first, last = pinned(root, start, end)
+            plan = {
+                "tree": git(root, "rev-parse", f"{last}^{{tree}}").strip(),
+                "range": f"{start}..{end}",
+                "pinned": [first, last],
+                "upstream": lock["commit"],
+                "profile": args.profile,
+                "budget": args.budget,
+                "carry": args.carry,
+                "out": str(folder),
+                "skill": str(installed(UPSTREAM) / "SKILL.md"),
+            }
+        with refusing(folder, plan), filling(folder, plan["tree"]) as kept:
+            genuine(root, [first, last], kept)
+            plan["git"] = agent_git(root)
+            plan["files"] = changed(root, first, last)
+            if not plan["files"]:
+                raise Usage(f"{start}..{end} changes no file")
+            plan["deleted"] = deleted(root, first, last)
+            plan["carried"] = carried(root, folder, plan)
+            plan["sources"] = {run["tree"]: run["sha256"] for run in plan["carried"]}
+            report = scanned(root, first, last, lock["medusa"])
+            plan["seeds"] = seeds(report, root, first, last, plan["files"])
+            plan["medusa"] = bound(report, plan["seeds"])
+            put(folder, f"medusa-{plan['tree']}.json", canonical(report))
+        yield root, folder, plan
 
 
 @contextlib.contextmanager
@@ -203,16 +207,18 @@ def refusing(folder: Path, plan: dict) -> Iterator[None]:
     """
     Args:
         folder: The output directory.
-        plan: The derived plan, its tree known.
+        plan: The derived plan, or its tree alone, empty when a refused
+            range names none.
 
     Raises:
         The Usage of the block, once accept-<tree>.txt is emptied: a refused
-        reuse or attest leaves no accept command of an earlier run behind.
+        run leaves no accept command of an earlier one behind.
     """
     try:
         yield
     except Usage:
-        handed(folder, plan, [])
+        if plan["tree"]:
+            handed(folder, plan, [])
         raise
 
 
@@ -331,7 +337,7 @@ def reused(root: Path, folder: Path, plan: dict) -> dict | None:
         verdict, derived, commands = supported(root, folder, plan, run["invocations"])
         expected = attestation(plan, verdict, run | derived)
     if document != expected:
-        raise Usage(f"{stored} disagrees with what its run supports: remove it and attest again")
+        raise Usage(f"{stored} disagrees with what its run supports: remove it and prepare again")
     handed(folder, plan, commands)
     return document
 
@@ -341,19 +347,19 @@ def exempt(root: Path, plan: dict) -> bool:
 
 
 def prepare(args: argparse.Namespace) -> int:
-    root, folder, plan = planned(args)
-    with refusing(folder, plan):
-        document = reused(root, folder, plan)
-    if document is not None:
-        return emitted(folder, document)
-    if exempt(root, plan):
-        return written(folder, attestation(plan, SKIPPED, empty_run()))
-    funded(plan)
-    started(folder, plan)
-    text = json.dumps(plan | {"carried": outline(plan["carried"])}, indent=2, sort_keys=True)
-    put(folder, f"plan-{plan['tree']}.json", text)
-    print(text)
-    return 0
+    with planned(args) as (root, folder, plan):
+        with refusing(folder, plan):
+            document = reused(root, folder, plan)
+            if document is not None:
+                return emitted(folder, document)
+            if exempt(root, plan):
+                return written(folder, attestation(plan, SKIPPED, empty_run()))
+            funded(plan)
+            started(folder, plan)
+        text = json.dumps(plan | {"carried": outline(plan["carried"])}, indent=2, sort_keys=True)
+        put(folder, f"plan-{plan['tree']}.json", text)
+        print(text)
+        return 0
 
 
 def traced(item: dict, seed: dict) -> bool:
@@ -442,20 +448,20 @@ def handed(folder: Path, plan: dict, commands: list[str]) -> None:
 
 
 def attest(args: argparse.Namespace) -> int:
-    root, folder, plan = planned(args)
-    handed(folder, plan, [])
-    with refusing(folder, plan):
-        verdict, derived, commands = supported(root, folder, plan, args.invocations)
-        handed(folder, plan, commands)
-        run = {
-            "invocations": args.invocations,
-            **derived,
-            "tokens": args.tokens,
-            "minutes": args.minutes,
-        }
-        code = written(folder, attestation(plan, verdict, run))
-    print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
-    return code
+    with planned(args) as (root, folder, plan):
+        handed(folder, plan, [])
+        with refusing(folder, plan):
+            verdict, derived, commands = supported(root, folder, plan, args.invocations)
+            handed(folder, plan, commands)
+            run = {
+                "invocations": args.invocations,
+                **derived,
+                "tokens": args.tokens,
+                "minutes": args.minutes,
+            }
+            code = written(folder, attestation(plan, verdict, run))
+        print("".join(f"{command}\n" for command in commands), end="", file=sys.stderr)
+        return code
 
 
 def count(text: str) -> int:

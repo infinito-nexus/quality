@@ -220,15 +220,24 @@ class Program(Rings):
         return env
 
     def global_taint(self, module: Module, name: str) -> frozenset:
+        """
+        Args:
+            module: Module the name is used in.
+            name: A top-level name of it, or one it imports.
+
+        Returns:
+            The taint of the constant it means, asked for under the name the
+            module that assigns it gives it; EMPTY for anything else.
+        """
         asked = set()
-        while module.path not in asked:
-            asked.add(module.path)
+        while (module.path, name) not in asked:
+            asked.add((module.path, name))
             env = self.module_env(module)
             if name in env:
                 return env[name]
             found = self.index.lookup(module, name, 0)
             if found is not None and found[0] == "constant":
-                module = found[1]
+                module, name = found[1], found[2]
         return EMPTY
 
     def member_taint(self, module: Module, owner: str, attr: str) -> frozenset | None:

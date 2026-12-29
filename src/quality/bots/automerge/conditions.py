@@ -24,8 +24,9 @@ ALIASES = {
     "github.event.pull_request.base.repo.default_branch": "github.event.repository.default_branch",
 }
 STATUS = re.compile(r"\b(?:success|always|failure|cancelled)\s*\(", re.IGNORECASE)
-SUCCESS = re.compile(r"\bsuccess\s*\(\s*\)", re.IGNORECASE)
-BROKEN = re.compile(r"\b(?:failure|cancelled)\s*\(\s*\)", re.IGNORECASE)
+SUCCESS = re.compile(r"('[^']*')|\bsuccess\s*\(\s*\)", re.IGNORECASE)
+BROKEN = re.compile(r"('[^']*')|\b(?:failure|cancelled)\s*\(\s*\)", re.IGNORECASE)
+USUAL = frozenset({"always()", "success()", "!cancelled()"})
 LITERAL_OR_BLANK = re.compile(r"('[^']*')|\s+")
 
 
@@ -190,7 +191,7 @@ class Reader:
         if self.peek() == "(":
             self.arguments()
             self.path("")
-            return self.cases.constant("'always'", True) if name == "always" else self.cases.open(None)
+            return self.cases.constant(*CONSTANTS["true"]) if name == "always" else self.cases.open(None)
         if name in CONSTANTS:
             return self.cases.constant(*CONSTANTS[name])
         path = self.path(name)
@@ -337,6 +338,73 @@ def normal(condition: str) -> str:
     return LITERAL_OR_BLANK.sub(lambda found: " " if found[1] is None else found[1], text).strip()
 
 
+def told(condition: str, call: re.Pattern, result: str) -> str:
+    """
+    Args:
+        condition: The text of an `if:`.
+        call: SUCCESS or BROKEN.
+        result: What these calls return.
+
+    Returns:
+        The condition with that in place of them.
+    """
+    return call.sub(lambda found: found[1] or result, condition)
+
+
+def parts_of(condition: str) -> set:
+    """
+    Args:
+        condition: The normal() text of an `if:`.
+
+    Returns:
+        The tokens of each part that has to hold, those between its outer
+        `&&`. A condition with an outer `||` is one part, and one that nobody
+        can read has none.
+    """
+    try:
+        tokens = tokens_of(condition)
+    except Unreadable:
+        return set()
+    found, depth = [[]], 0
+    for token in tokens:
+        depth += SHIFTS[token] if token in SHIFTS else 0
+        if token == "||" and not depth:
+            return {tuple(tokens)}
+        if token == "&&" and not depth:
+            found.append([])
+        else:
+            found[-1].append(token)
+    return {bare(part) for part in found}
+
+
+def bare(tokens: list) -> tuple:
+    """
+    Args:
+        tokens: The tokens of a part.
+
+    Returns:
+        The tokens without parentheses around all of them.
+    """
+    while tokens[:1] == ["("] and tokens[-1] == ")" and min(accumulate(SHIFTS[token] if token in SHIFTS else 0 for token in tokens[:-1])) > 0:
+        tokens = tokens[1:-1]
+    return tuple(tokens)
+
+
+def includes(condition: str, guard: str) -> bool:
+    """
+    Args:
+        condition: The normal() text of the `if:` of a step that needs a good
+            end of all before it.
+        guard: That of a step before it.
+
+    Returns:
+        Whether the first holds only where the second does, as far as both
+        read the same: each part of the second is one of the first, or USUAL.
+    """
+    wanted = {part for part in parts_of(guard) if "".join(part).lower() not in USUAL}
+    return condition == guard or (bool(wanted) and wanted <= parts_of(condition))
+
+
 def survives(condition: str) -> bool:
     """
     Args:
@@ -346,7 +414,7 @@ def survives(condition: str) -> bool:
         Whether the step can run after an earlier one failed, which only a
         status function in its condition allows.
     """
-    return STATUS.search(condition) is not None and may_hold(SUCCESS.sub("false", condition), NOTHING)
+    return STATUS.search(condition) is not None and may_hold(told(condition, SUCCESS, "false"), NOTHING)
 
 
 def due(condition: str, facts: Facts) -> bool:
@@ -357,7 +425,6 @@ def due(condition: str, facts: Facts) -> bool:
 
     Returns:
         Whether it surely runs while every step before it ended well and
-        nobody cancelled the job, by what GitHub answered. One that compares
-        a text needs facts for that.
+        nobody cancelled the job, by what GitHub answered.
     """
-    return (facts != NOTHING or "'" not in condition) and must_hold(BROKEN.sub("false", SUCCESS.sub("true", condition)), facts)
+    return must_hold(told(told(condition, SUCCESS, "true"), BROKEN, "false"), facts)

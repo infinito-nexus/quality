@@ -1,4 +1,5 @@
 import fnmatch
+import functools
 import itertools
 import json
 import posixpath
@@ -7,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from scope import UNSCANNED, Usage, changed, git, pointers, ran
+from scope import UNSCANNED, Unreadable, Usage, changed, deleted, git, pointers, ran
 from spelling import DOCS, GLOBSTAR, MARKS, globs_in
 
 IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
@@ -133,7 +134,7 @@ def sources(line: str) -> list[str]:
     if rest.startswith("["):
         try:
             return options.split() + [str(word) for word in json.loads(rest)]
-        except ValueError:
+        except (ValueError, RecursionError):
             return stripped.split()
     return stripped.split()
 
@@ -223,6 +224,7 @@ def read(text: bytes) -> str:
     return text.decode("utf-8", "surrogateescape")
 
 
+@functools.cache
 def mentioning(root: Path, ref: str, name: str) -> list[str]:
     """
     Returns:
@@ -246,13 +248,12 @@ class Reach(NamedTuple):
 def rows(root: Path, ref: str, options: list[str]) -> Iterator[tuple[str, str]]:
     """
     Yields:
-        The path and the text of every line of ref that holds one of MARKS.
+        The path and the text of every line of ref that MARKS finds.
         No translation catalogue counts, since no program globs with its
         text. The rest of a path that holds a line break ends in one, so it
         never names a document.
     """
-    asked = [*options, "-F", *(arg for mark in MARKS for arg in ("-e", mark))]
-    for row in ROW.finditer(grepped(root, ref, asked, [NO_CATALOGUE])):
+    for row in ROW.finditer(grepped(root, ref, [*options, "-E", "-e", MARKS], [NO_CATALOGUE])):
         other, found, line = read(row[0]).partition("\0")
         if found:
             yield other.removeprefix(f"{ref}:") if other.startswith(f"{ref}:") else f"{other}\n", line
@@ -263,11 +264,14 @@ def marked(root: Path, ref: str) -> Iterator[tuple[str, str]]:
     Yields:
         What rows() gives of the files git takes for text, and of those it
         takes for binary, as an attribute or one NUL makes it, each line that
-        is UTF-8 without a NUL, as few lines of a picture are.
+        is UTF-8 without a NUL, as few lines of a picture are. The lines
+        under a path with a line break come both ways, since two such paths
+        can end alike.
     """
     texts = set()
     for place, line in rows(root, ref, []):
-        texts.add(place)
+        if not place.endswith("\n"):
+            texts.add(place)
         yield place, line
     yield from ((place, line) for place, line in rows(root, ref, ["--text"]) if place not in texts and not NO_TEXT.search(line))
 
@@ -280,12 +284,30 @@ def both(root: Path, refs: tuple[str, ...]) -> Iterator[tuple[str, str]]:
 
     Yields:
         What marked() gives for the end, and for the start of what the range
-        touches, since every other file is the same.
+        touches, since every other file is the same. Both are read as trees,
+        where git grep heeds no attribute that calls a script binary.
     """
     start, end = refs
     touched = frozenset(changed(root, start, end))
-    yield from marked(root, end)
+    yield from marked(root, git(root, "rev-parse", f"{end}^{{tree}}").strip())
     yield from ((place, line) for place, line in marked(root, start) if place in touched or place.endswith("\n"))
+
+
+def beside(name: str, found: set[str]) -> set[str]:
+    """
+    Args:
+        name: The path of a file.
+        found: The globs it holds.
+
+    Returns:
+        Each of them, and those that start with a name also below the folder
+        of the file, where a program that runs or searches there finds its
+        matches. For the rest of a path that holds a line break that is
+        any folder.
+    """
+    file = "*/" if name.endswith("\n") else name
+    below = {place for glob in found if not glob.startswith("*") for place in (glob, f"*/{glob}")}
+    return found | {joined(file, place) for place in below}
 
 
 def globs(root: Path, refs: tuple[str, ...]) -> dict:
@@ -295,12 +317,12 @@ def globs(root: Path, refs: tuple[str, ...]) -> dict:
         refs: The range's start and end.
 
     Returns:
-        Every glob a line of either end holds, as globs_in() gives it, keyed
-        by the path of the file.
+        Every glob a line of either end holds, as globs_in() gives it, from
+        the root and from the folder of the file, keyed by its path.
     """
     found = {}
     for other, line in both(root, refs):
-        found.setdefault(other, set()).update(globs_in(line))
+        found.setdefault(other, set()).update(beside(other, globs_in(line)))
     return found
 
 
@@ -331,8 +353,25 @@ def framed(name: str, glob: str) -> bool:
 
 
 def globbed(name: str, patterns: frozenset) -> bool:
-    loose = ((pattern, pattern.replace(GLOBSTAR, "*")) for pattern in patterns)
-    return any(framed(name, short) and any(fnmatch.fnmatchcase(name, glob) for glob in (pattern, short)) for pattern, short in loose)
+    """
+    Args:
+        name: The path of a document.
+        patterns: Globs as globs_in() gives them.
+
+    Returns:
+        Whether one of them matches it as both are written, where a class
+        such as `[!A-Z]` tells the case, or both in lower case.
+    """
+    return any(matched(name, pattern) or matched(name.lower(), pattern.lower()) for pattern in patterns)
+
+
+def matched(name: str, pattern: str) -> bool:
+    """
+    Returns:
+        Whether pattern matches name, a `**/` in it also no folder at all.
+    """
+    short = pattern.replace(GLOBSTAR, "*")
+    return framed(name, short) and any(fnmatch.fnmatchcase(name, glob) for glob in (pattern, short))
 
 
 def referrers(root: Path, refs: tuple[str, ...], name: str, scope: Reach) -> set:
@@ -379,20 +418,20 @@ def docs_only(root: Path, plan: dict) -> bool:
     Returns:
         True when MEDUSA found nothing in the range, the range adds, changes
         or moves no symbolic link or submodule, whose bytes lie elsewhere,
-        and every added, changed, deleted or renamed path is documentation:
-        no build input, no agent instruction, nothing under an agent
-        directory and nothing a non-documentation file names, names a folder
-        of or matches with a glob; False when a manifest, container file or
-        grep result of either end is no text it can decode.
+        it deletes and renames no path, and every added or changed one is
+        documentation: no build input, no agent instruction, nothing under an
+        agent directory and nothing a non-documentation file names, names a
+        folder of or matches with a glob; False when a manifest or container
+        file of either end is no text it can decode.
     """
     if any(seed["rule"] != UNSCANNED for seed in plan["seeds"]):
         return False
     start, end = plan["pinned"]
-    if pointers(root, start, end):
+    if pointers(root, start, end) or deleted(root, start, end):
         return False
     try:
         return documented(root, start, end)
-    except UnicodeDecodeError:
+    except Unreadable:
         return False
 
 

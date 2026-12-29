@@ -36,7 +36,7 @@ def submodule(outer: Path, name: str, mark: Path) -> Path:
     committed(inner, "one")
     for args in (["add", name], ["commit", "-qm", "submodule"]):
         subprocess.run(["git", *args], cwd=outer, check=True, capture_output=True)
-    subprocess.run(["git", "config", "filter.inner.clean", f"touch '{mark}'; cat"], cwd=inner, check=True)
+    subprocess.run(["git", "config", "filter.inner.clean", f": >'{mark}'; cat"], cwd=inner, check=True)
     (inner / ".git" / "info").mkdir(exist_ok=True)
     (inner / ".git" / "info" / "attributes").write_text("* filter=inner\n", encoding="utf-8")
     (inner / "f").write_text("two", encoding="utf-8")

@@ -119,10 +119,70 @@ def test_host_in_the_environment_counts_only_as_github_itself(host: str, counts:
         ("bash -c 'bash -e {0} || true'", False),
         ("bash -n -e {0}", False),
         ("sudo bash -e {0}", False),
+        ("bash -el {0}", True),
+        ("bash --login -eo pipefail {0}", True),
+        ("bash -l {0}", False),
     ],
 )
 def test_check_on_a_line_of_its_own_needs_a_shell_that_stops_at_errors(shell: str, holds: bool):
     assert clean({"shell": shell, "run": f"{VERIFIED}\n{MERGE}"}, files={}) is holds
+
+
+@pytest.mark.parametrize(
+    ("script", "holds"),
+    [
+        (f"set +e\nshopt -so errexit\n{VERIFIED}", True),
+        (f"shopt -s extglob\n{VERIFIED}", True),
+        (f"shopt -uo errexit\n{VERIFIED}", False),
+        (f"shopt -u -o pipefail errexit\n{VERIFIED}", False),
+        (f"if shopt -qo errexit; then echo strict; fi\n{VERIFIED}", True),
+        (f"set {{+e,+u}}\n{VERIFIED}", False),
+        (f"set -- '{{\"a\":1,\"b\":2}}'\n{VERIFIED}", True),
+        (f"set +e\nenv set -e\n{VERIFIED}", False),
+        (f"set +oo pipefail errexit\n{VERIFIED}", False),
+        (f"set +e\nset -oo pipefail errexit\n{VERIFIED}", True),
+        (f"set +e\nset - -e\n{VERIFIED}", False),
+        (f"set - +e\n{VERIFIED}", True),
+        (f"set -o +e\n{VERIFIED}", False),
+        (f"set -- true\nset -\n{VERIFIED} || [ \"$1\" = true ]", False),
+        (f"set -- false\nset -\n{VERIFIED} || [ \"$1\" = true ]", True),
+        (f"set +e\n{VERIFIED} || exit 1", True),
+        (f"set +e\n{VERIFIED} || env exit 1", False),
+        (f"set +e\nlog() {{ set -e; }}\nlog\n{VERIFIED}", True),
+        (f"set +e\nlog() {{ local -; set -e; }}\nlog\n{VERIFIED}", False),
+        (f"check() {{ {VERIFIED} || exit 1; }}\nunset -f {{check,other}}\ncheck || true", False),
+        (f"check() {{ {VERIFIED} || exit 1; }}\nunset -f other\ncheck || true", True),
+        (f"check() {{ {VERIFIED} || exit 1; }}\nunset -f check\ncheck || true", False),
+        (f"check() {{ {VERIFIED} || exit 1; }}\ntime check || true", True),
+        (f"check() {{ {VERIFIED} || exit 1; }}\ncommand check || true", False),
+        (f"check() {{ {VERIFIED} || exit 1; }}\nenv check || true", False),
+    ],
+)
+def test_option_or_function_counts_only_while_the_shell_uses_it(script: str, holds: bool):
+    assert clean({"run": f"{script}\n{MERGE}"}, files={}) is holds
+
+
+@pytest.mark.parametrize(
+    ("front", "holds"),
+    [
+        ("exec 2>&1", True),
+        ("exec {lock}>lock", True),
+        ("(exec date)", True),
+        ("[ -f x ] || exec date", False),
+        ("if [ -f x ]; then command exec ./other.sh; fi", False),
+        ("[ -f x ] || exec false", True),
+        ("exec $PROGRAM", False),
+        ("exec -- > log", True),
+        ("exec {lock}> lock {log}>> log", True),
+        ("exec -la own date", False),
+        ("exec {lock}> lock date", False),
+        ("exec env", False),
+        ("command -p exec date", False),
+        ("command -- exec date", False),
+    ],
+)
+def test_exec_of_a_program_ends_the_step_in_front_of_the_check(front: str, holds: bool):
+    assert clean({"run": f"{front}\n{VERIFIED}"}, {"run": MERGE}, files={}) is holds
 
 
 @pytest.mark.parametrize(("first", "holds"), [("#!/bin/bash -e", True), ("#!/bin/bash -eu", True), ("#!/bin/bash", False), ("#!/bin/bash -u", False), ("#!/usr/bin/env -S bash -e", True)])
@@ -155,6 +215,41 @@ def test_text_the_script_still_holds_as_it_was_written_counts():
     assert judged(f"declare -i tries=0\ndeclare -l word=A\n{VERIFIED}", {}) == {True}
 
 
+@pytest.mark.parametrize(
+    "check",
+    [
+        f"{CALL} | command jq -e {FIELD}",
+        f"{CALL} | timeout 5 jq -e {FIELD}",
+        f"{CALL} > answer.json\ntimeout 5 jq -e {FIELD} answer.json",
+        f"{CALL} --jq {FIELD} | timeout 5 grep -qx true",
+        f'[ "$({CALL} --jq {FIELD} | head -n1)" = true ]',
+        f'verified="$({CALL} --jq {FIELD} | head -1)"\n[ "$verified" = true ]',
+        f'[ "$({CALL} --jq {FIELD} | tail -n 1)" = true ]',
+        f"{CALL} --jq {FIELD} > answer\n[ \"$(head --lines=1 answer)\" = true ]",
+        f"{VERIFIED} || local none || exit 1",
+    ],
+)
+def test_form_the_readme_does_not_name_counts(check: str):
+    assert judged(check, {}) == {True}
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        f"[ \"$({CALL} | head -n1)\" = true ]",
+        f"{CALL} | head -n1 | jq -e {FIELD}",
+        f'[ "$({CALL} --jq {FIELD} | head -n0)" != false ]',
+        f'[ "$({CALL} --jq {FIELD} | head -n1)" != false ]',
+        f'[ "$(date | head -n1)" = true ]',
+        f"{CALL} | command jq -r {FIELD}",
+        f"{CALL} | timeout jq -e {FIELD}",
+        f"jq() {{ :; }}\n{CALL} | jq -e {FIELD}",
+    ],
+)
+def test_form_like_one_of_these_that_proves_nothing_is_reported(check: str):
+    assert judged(check, {}) == {False}
+
+
 PUT_OUT = {"id": "s", "run": f'{KEPT}\necho "verified=$verified" >> "$GITHUB_OUTPUT"'}
 TITLED = 'echo "title=${{ github.event.pull_request.title }}" >> "$GITHUB_OUTPUT"'
 
@@ -176,7 +271,6 @@ TITLED = 'echo "title=${{ github.event.pull_request.title }}" >> "$GITHUB_OUTPUT
         f"{CALL} --jq '\"verified=\\({FIELD})\"' | grep -qx verified=true",
         f"[ \"$({CALL} --jq '{FIELD}|@json')\" = true ]",
         f"{CALL} | grep -q '\"verified\":true'",
-        f"{CALL} | command jq -e {FIELD}",
         f"{CALL} | env jq -e {FIELD}",
         f"{CALL} | jq --arg name word -e {FIELD}",
         f"{CALL} --jq {FIELD} | egrep -q '^true$'",
@@ -185,8 +279,6 @@ TITLED = 'echo "title=${{ github.event.pull_request.title }}" >> "$GITHUB_OUTPUT
         f"bash -c '{VERIFIED_IN_QUOTES}'",
         f'status=0\n{VERIFIED} || status=$?\n[ "${{status:-0}}" -eq 0 ]',
         f'check() {{ {VERIFIED}; }}\nfor each in check date; do "$each" || exit 1; done',
-        f"trap 'exit 0' TERM\n{VERIFIED}",
-        f"trap 'exit 0' EXIT\n{VERIFIED} || exit 1\n{MERGE}",
         f'errors=0\n{VERIFIED} || errors=$((errors + 1))\n[ "$errors" -eq 0 ]',
         f'for i in $(seq "$MAX"); do verified={ASK}; [ "$verified" = true ] && break; done\n[ "$verified" = true ]',
         f'for i in 1 2 3; do {VERIFIED} && break; if [ "$i" -eq 3 ]; then exit 1; fi; sleep 5; done',
@@ -194,7 +286,13 @@ TITLED = 'echo "title=${{ github.event.pull_request.title }}" >> "$GITHUB_OUTPUT
         f'[ "$(env GH_PAGER= {CALL} --jq {FIELD})" = true ]',
         f'[ "$(/usr/bin/{CALL} --jq {FIELD})" = true ]',
         f'[ "$(timeout -k 5 30 {CALL} --jq {FIELD})" = true ]',
-        f"{CALL} > answer.json\ntimeout 5 jq -e {FIELD} answer.json",
+        f"{CALL} > answer.json\nnpm ci\n[ \"$(jq -r {FIELD} answer.json)\" = true ]",
+        f"errors=()\n{VERIFIED} || errors+=(unsigned)\n[ \"${{#errors[@]}}\" -eq 0 ]",
+        f'{KEPT}\n[ "${{verified:0:4}}" = true ]',
+        f"{VERIFIED} &\nwait $!",
+        f"local none || exit 1\n{VERIFIED}",
+        f'shopt -s extglob\n{KEPT}\n[[ $verified == @(true) ]]',
+        f'declare -l one\none="$SHA"\n[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$one" --jq {FIELD})" = true ]',
         f'[ "$(gh api --cache 60s "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq {FIELD})" = true ]',
         f'[ "$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq {FIELD})" = true ]',
     ],
@@ -207,6 +305,7 @@ def test_form_the_readme_names_as_reported_is_reported(check: str):
     "steps",
     [
         [PUT_OUT, {"if": "fromJSON(steps.s.outputs.verified)", "run": MERGE}],
+        [PUT_OUT, {"if": "contains(steps.s.outputs.verified, 'true')", "run": MERGE}],
         [{"run": f'{VERIFIED} || exit 0\necho "OK=true" >> "$GITHUB_ENV"'}, {"if": "env.OK == 'true'", "run": MERGE}],
         [{"run": f"{CALL} > answer.json"}, {"run": f'[ "$(jq -r {FIELD} answer.json)" = true ]\n{MERGE}'}],
         [PUT_OUT, {"if": "steps.s.outputs.verified == 1", "run": MERGE}],

@@ -74,10 +74,11 @@ class TestProcess(support.SecurityCase):
             with self.subTest(signal=number.name):
                 for name in support.MARKERS:
                     (self.bin / name).unlink(missing_ok=True)
-                security = subprocess.Popen(
-                    [sys.executable, str(support.SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base,
-                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                )
+                with support.handled(signal.SIG_DFL, signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                    security = subprocess.Popen(
+                        [sys.executable, str(support.SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base,
+                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                    )
                 medusa, child = self.started(support.MARKERS)
                 os.killpg(security.pid, number)
                 self.assertEqual(security.wait(timeout=20), -number)
@@ -88,16 +89,12 @@ class TestProcess(support.SecurityCase):
     def test_signals_the_caller_ignores_stay_ignored_and_the_scan_scores(self):
         self.write("app.py", "print(2)\n")
         ignored = (signal.SIGHUP, signal.SIGINT)
-        previous = {number: signal.signal(number, signal.SIG_IGN) for number in ignored}
-        try:
+        with support.handled(signal.SIG_IGN, *ignored):
             security = subprocess.Popen(
                 [sys.executable, str(support.SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base,
                 env={**self.env, "MEDUSA_FAKE_SLEEP": "2"}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, start_new_session=True,
             )
-        finally:
-            for number, handler in previous.items():
-                signal.signal(number, handler)
         self.started(("pid.txt",))
         for number in ignored:
             os.killpg(security.pid, number)
@@ -156,6 +153,8 @@ class TestLinters(support.SecurityCase):
         result = self.scan(env=env)
         self.assertEqual([mark.exists() for mark in left_out + ran], [False] * 4 + [True] * 2)
         self.assertIn("security: linters bandit, shellcheck\n", result.stderr)
+        found = {"bandit": True, "gitleaks": False, "hadolint": False, "semgrep": False, "shellcheck": True}
+        self.assertEqual(json.loads(self.scan("--json", env=env).stdout)["linters"], found)
 
     def test_a_linter_inside_the_repository_never_runs_and_hides_no_other(self):
         outside, inside = self.base / "tools", self.repo / "bin"

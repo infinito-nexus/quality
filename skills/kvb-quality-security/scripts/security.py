@@ -177,11 +177,12 @@ Outputs:
         values are never printed. --json adds the counts per severity, every
         location with its rule, sha1 and description, the accepted ones,
         every file not covered, every path in `not_followed`, `repository`, the sha1 accept --scan knows
-        the repository by, and `other_words`, the findings that hit another
-        word than their rule names, in the form of the others. --open leaves
+        the repository by, `other_words`, the findings that hit another
+        word than their rule names, in the form of the others, and `linters`,
+        which of those medusa may start it found. --open leaves
         out the accepted ones, the files not covered, the paths not
-        followed, the other_words and the hashes around each finding and
-        names the first four by number, `accepted_count`,
+        followed, the other_words, the linters and the hashes around each
+        finding and names the first four by number, `accepted_count`,
         `not_covered_count`, `not_followed_count` and `other_words_count`.
     `- <severity> <path>:<line> <rule>: <description>` below it for every
         finding that counts, not in --json, with NEW before the severity when
@@ -386,7 +387,7 @@ def main() -> int:
         return problem(f"medusa never covers this diff, nothing cached: {error}", args.form is not None)
     named, other_words = parted(scanned.found)
     counted, passed = separated(named, {key for key, _row in own})
-    result = Result(scanned.files, annotated(counted, own, others), passed, scanned.missed, scanned.unfollowed, subject, other_words)
+    result = Result(scanned.files, annotated(counted, own, others), passed, scanned.missed, scanned.unfollowed, subject, other_words, scanned.linters)
     print(json.dumps(args.form(result)) if args.form else text(result))
     return exit_code(result.found)
 

@@ -1,9 +1,10 @@
 import re
-from dataclasses import dataclass, field
-from itertools import dropwhile
 
 from quality.bots.automerge.conditions import Unreadable
+from quality.bots.automerge.shell.syntax.level import PATTERN, Level
 from quality.bots.automerge.shell.syntax.parts import (
+    ASSIGNED,
+    BESIDE,
     COMMANDS,
     ENCLOSED,
     MARK,
@@ -11,6 +12,7 @@ from quality.bots.automerge.shell.syntax.parts import (
     VARIABLE,
     WORDS,
     Part,
+    joined,
     marked,
     plain,
 )
@@ -19,7 +21,6 @@ from quality.embedded.statements import HEREDOC, closing, line_end, unquoted
 DEPTH_LIMIT = 8
 GAP = r"(?:\\\r?\n)+"
 GAPS = re.compile(GAP)
-CONTINUED = re.compile(r"\\\r?\n|(\\.)")
 SPLIT = re.compile(
     rf"""\$(?:{GAP}[\w({{'@*#?$!-]|[A-Za-z_]\w*{GAP}\w)|\$?\({GAP}\(|<<-?[ \t]*{GAP}"""
     rf"""|&{GAP}[&>]|\|{GAP}[|&]|;{GAP}[;&]|[<>]{{1,2}}{GAP}[<>&|(]"""
@@ -31,58 +32,11 @@ ANSI = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.DOTALL)
 TICKS = re.compile(r"`((?:[^`\\]|\\.)*)`", re.DOTALL)
 ESCAPED = re.compile(r"\\([\\`$])")
 NAME = re.compile(r"[A-Za-z_]\w*|[0-9@*#?$!-]")
-ASSIGNED = re.compile(r"([A-Za-z_]\w*)(?:(\[[^\]]*\]=|\+=)|=)")
 REDIRECT = re.compile(r"<<<|<>|>>|>\||[<>]&?")
 KEEPS_BACKSLASH = '"\\$`'
 OPENING = frozenset({"if", "then", "elif", "else", "do", "while", "until", "for", "!", "{", "time"})
-PATTERN = "@("
-EMPTYING, APPENDING, READING, HERE = ">", ">>", "<", "<<"
+EMPTYING, APPENDING, READING, HERE, BOTH_WAYS = ">", ">>", "<", "<<", "<>"
 USUAL = {READING: "0", EMPTYING: "1"}
-
-
-def assigned(word: tuple) -> re.Match | None:
-    """
-    Returns:
-        The match of ASSIGNED when the word assigns a variable.
-    """
-    first = word[0]
-    return ASSIGNED.match(first.text) if first.kind == TEXT and not first.quoted else None
-
-
-def joined(text: str) -> str:
-    """
-    Returns:
-        The text of a substitution without its line continuations.
-    """
-    return CONTINUED.sub(r"\1", text)
-
-
-def behind_assigned(words: tuple) -> tuple:
-    return tuple(dropwhile(lambda word: assigned(word) is not None, words))
-
-
-@dataclass
-class Level:
-    """
-    Args:
-        closer: The character that ends it, empty for a whole script.
-        tokens: The words, as tuples of Parts, and the signs read so far.
-        word: The Parts of the word being read, None between words.
-        start: True where a command can start.
-        blocks: The `(` and `case` that are open in it, so a `)` that ends a
-            pattern closes nothing; PATTERN for a `(` inside a word of a test.
-        test: True inside `[[ ]]`.
-        heredocs: (place in tokens, delimiter, tabs stripped, filled in) per
-            here-document whose lines follow the next line break.
-    """
-
-    closer: str
-    tokens: list = field(default_factory=list)
-    word: list | None = None
-    start: bool = True
-    blocks: list = field(default_factory=list)
-    test: bool = False
-    heredocs: list = field(default_factory=list)
 
 
 class Lexer:
@@ -283,7 +237,8 @@ class Lexer:
         start = self.pos + 2
         self.pos = start
         inner = self.read(")")
-        self.add(COMMANDS, joined(self.text[start : self.pos - 1]), quoted, inner)
+        sign = self.text[start - 2 : start]
+        self.add(COMMANDS, (sign if sign in BESIDE else "") + joined(self.text[start : self.pos - 1]), quoted, inner)
 
     def ansi(self) -> bool:
         """
@@ -369,7 +324,7 @@ class Lexer:
         elif self.text.startswith("(", self.pos + 1):
             self.substitution(True)
         else:
-            sign = next((sign for sign in (APPENDING, HERE) if self.text.startswith(sign, self.pos)), self.text[self.pos])
+            sign = next((sign for sign in (APPENDING, HERE, BOTH_WAYS) if self.text.startswith(sign, self.pos)), self.text[self.pos])
             number = plain(level.word or ()) or ""
             if number.isdigit():
                 level.word = None

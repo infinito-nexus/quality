@@ -66,7 +66,7 @@ def protection(level: str) -> dict:
 
 
 def merging(*steps: dict) -> Workflows:
-    return workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: workflow(LABELED, job_of(APPROVED, *steps))}))
+    return workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: workflow(LABELED, job_of(APPROVED, *steps))}), False)
 
 
 def checked(changes: dict, workflows: Workflows, rule: str) -> tuple:
@@ -243,5 +243,5 @@ def test_unreadable_protection_is_not_covered_and_never_a_pass():
 def test_step_that_can_have_a_secret_of_its_own_counts_as_a_user(job: dict, steps: list, user: bool):
     text = workflow(LABELED, {**job_of(APPROVED, *steps), **job})
     for given, expected in ((text, user), (text.replace("secrets.PAT", "secrets.GITHUB_TOKEN"), False)):
-        found = workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: given}))
+        found = workflows_of(catalogue().auto_merge, Side({"CODEOWNERS": OWNERS, WORKFLOW: given}), False)
         assert [step.user for step in found.merging[WORKFLOW]] == [expected]

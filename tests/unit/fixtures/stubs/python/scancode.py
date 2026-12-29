@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import sys
+import time
 from pathlib import Path
 
 DATA = Path(f"{sys.argv[0]}.stub")
@@ -57,6 +58,8 @@ def scanned(path: Path) -> dict:
     return entry
 
 
+if (DATA / "held").exists() and any(path.read_text(encoding="utf-8") == "HELD\n" for path in Path("in").glob("*/*")):
+    time.sleep(60)
 files = [scanned(path) for path in sorted(Path("in").glob("*/*")) if "UNLISTED" not in path.read_text(encoding="utf-8").splitlines()]
 errors = [f"Path: in/{entry['path']}" for entry in files if entry["scan_errors"]]
 errors += (DATA / "errors").read_text(encoding="utf-8").splitlines()

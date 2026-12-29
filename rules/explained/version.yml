@@ -1,0 +1,15 @@
+version.dockerfile-pip-pin:
+  wants: The versions of used libraries stand where the update helper sees them.
+  ends: Move the version into a requirements file.
+version.image-pin-class:
+  wants: A container names the exact version it is built on.
+  ends: Name the version or the checksum.
+version.image-missing:
+  wants: The named version of a container can still be downloaded.
+  ends: Name a version that exists.
+version.unwatched-pin:
+  wants: Every fixed version is watched for updates.
+  ends: Add its folder to .github/dependabot.yml, or note the exception in .quality/pins.yml.
+version.waiver-placement:
+  wants: A note for an exception stands at the version it is meant for.
+  ends: Move the note directly above that line, or delete it.

@@ -27,9 +27,11 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         _empty_file: Unused.
 
     Returns:
-        One command.
+        One command for the codes ruff judges at its own line length, and one
+        for each other code whose verdict depends on another one.
     """
     codes = sorted({code for item in bound for code in item.binding.settings.get("codes", ())})
+    widths = require(settings, "line_lengths", "tools.yml ruff")
     prefix = [
         "check",
         "--isolated",
@@ -42,13 +44,15 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         "json",
         "--target-version",
         require(settings, "target_version", "tools.yml ruff"),
-        "--line-length",
-        str(require(settings, "line_length", "tools.yml ruff")),
-        "--select",
-        ",".join(codes),
-        "--",
     ]
-    return [Command(prefix, all_files(bound), bound)]
+    plain = [code for code in codes if code not in widths]
+    first = [Command([*prefix, "--select", ",".join(plain), "--"], all_files(bound), bound)] if plain else []
+    wide = [([*prefix, "--line-length", str(widths[code]), "--select", code, "--"], asking(bound, code)) for code in codes if code in widths]
+    return first + [Command(start, all_files(found), found, beside=bool(plain)) for start, found in wide]
+
+
+def asking(bound: list, code: str) -> list:
+    return [item for item in bound if code in item.binding.settings.get("codes", ())]
 
 
 def opens(bound: list, snapshot) -> set:
@@ -214,6 +218,8 @@ def reexported(violations: list, snapshot) -> list:
 
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     hits = reported(stdout, command, snapshot)
+    if command.beside:
+        return hits
     skipped = [gap for path in command.files if posixpath.basename(path) in OTHER_FORMATS for gap in gaps(command, path, snapshot)]
     return hits + skipped + unresolved(command, snapshot, {(hit.rule.id, hit.path, hit.line) for hit in hits})
 
@@ -222,6 +228,8 @@ def reported(stdout: bytes, command: Command, snapshot) -> list:
     index = code_index(command.bound)
     hits = []
     for item in reexported(json.loads(stdout), snapshot):
+        if command.beside and item["code"] == UNPARSED:
+            continue
         if item["code"] not in index:
             raise QualityError("ruff reported a code outside the selected rules")
         path = known_path(relative(item["filename"], snapshot.root), snapshot)

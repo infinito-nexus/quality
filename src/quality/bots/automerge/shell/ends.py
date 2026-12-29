@@ -29,8 +29,7 @@ def widen(scope, other) -> None:
         if name not in scope.texts or scope.texts[name] != other.held(name):
             scope.either(name, other.held(name))
     for name in other.functions.keys() | scope.functions.keys():
-        known = scope.bodies(name)
-        scope.functions[name] = known + tuple(body for body in other.bodies(name) if not any(body is each for each in known))
+        scope.functions[name] = tuple({id(body): body for body in scope.bodies(name) + other.bodies(name)}.values())
 
 
 def joined(scopes: list):

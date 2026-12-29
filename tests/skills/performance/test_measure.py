@@ -56,7 +56,8 @@ class TestMeasure(GitCase, TestCase):
         self.git("init", "-q", "-b", "main")
         self.write({"pkg/work.py": COSTLY})
         self.commit({})
-        self.leftovers = set(Path(tempfile.gettempdir()).glob("kvb-measure-*"))
+        self.scratch = self.base / "scratch"
+        self.scratch.mkdir()
 
     def work(self, *flags: str, **patched) -> tuple[int, str, str, int]:
         return self.measured("--base", "HEAD", *flags, "--", sys.executable, "work.py", **patched)
@@ -65,6 +66,7 @@ class TestMeasure(GitCase, TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env, clear=True),
+            mock.patch.object(tempfile, "tempdir", str(self.scratch)),
             mock.patch.object(measure, "cpu_ticks", ticks if ticks is not None else Ticks(0)),
             mock.patch.object(measure, "SAMPLE_SECONDS", 0),
             mock.patch.object(measure, "sample", wraps=measure.sample) as samples,
@@ -86,7 +88,7 @@ class TestMeasure(GitCase, TestCase):
     def assertCleanedUp(self):
         trees = [line for line in self.git("worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
         self.assertEqual(trees, [f"worktree {self.repo.resolve()}"])
-        self.assertLessEqual(set(Path(tempfile.gettempdir()).glob("kvb-measure-*")), self.leftovers)
+        self.assertEqual(list(self.scratch.iterdir()), [])
 
     def test_a_malformed_label_file_exits_2_before_any_run(self):
         labels = self.base / "labels.json"

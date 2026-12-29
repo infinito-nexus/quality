@@ -3,21 +3,85 @@ import posixpath
 
 from quality import QualityError
 from quality.adapters.pychecks import DIFFERENT, POSITIVE, Analyzer, classify
-from quality.adapters.pylabels import PATH, TEMP, TEMP_NAME, TEXT, call_name
-from quality.adapters.pymodules import TEST_FILE, Index, Module
+from quality.adapters.pylabels import (
+    EMPTY,
+    OTHER,
+    PATH,
+    TEMP,
+    TEMP_NAME,
+    TEXT,
+    call_name,
+)
+from quality.adapters.pymodules import (
+    TEST_FILE,
+    Index,
+    Module,
+    assigned_names,
+    uncollected,
+)
 from quality.adapters.pyprogram import Program, Scope, parameters
 from quality.adapters.pytaint import Names
 from quality.gate import code_hit
+from quality.generic.python.bindings import defaults
 
 PATCHES = ("patch", "mock")
+MARKS = "pytestmark"
 
 
 def fixture(node) -> bool:
     return any("fixture" in ast.unparse(item) for item in node.decorator_list)
 
 
+def spelled(node) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def taken_as(node) -> str:
+    """
+    Args:
+        node: A fixture.
+
+    Returns:
+        The name a test takes it by: `name=` of its decorator, else its own.
+    """
+    calls = [call for call in node.decorator_list if isinstance(call, ast.Call) and "fixture" in ast.unparse(call.func)]
+    given = [item.value for call in calls for item in call.keywords if item.arg == "name"]
+    return given[0].value if given and spelled(given[0]) else node.name
+
+
+def fixtures(functions) -> dict:
+    """
+    Args:
+        functions: Function definitions of a module or a class.
+
+    Returns:
+        The name of each fixture among them, as taken_as() gives it, to the
+        fixture.
+    """
+    return {taken_as(node): node for node in functions if fixture(node)}
+
+
+def methods(cls) -> list:
+    return [node for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def marks(statements: list) -> list:
+    """
+    Args:
+        statements: Statements of a module or a class.
+
+    Returns:
+        The marks its `pytestmark` puts on each of its tests.
+    """
+    found = []
+    for node in statements:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and MARKS in assigned_names(node):
+            found += node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
+    return found
+
+
 def parametrized(names) -> list:
-    if isinstance(names, ast.Constant) and isinstance(names.value, str):
+    if spelled(names):
         return [name.strip() for name in names.value.split(",")]
     if isinstance(names, (ast.List, ast.Tuple)):
         return [item.value for item in names.elts if isinstance(item, ast.Constant)]
@@ -27,7 +91,7 @@ def parametrized(names) -> list:
 def tests(module: Module) -> list:
     found = [(None, node) for name, node in module.functions.items() if name.startswith("test")]
     for cls in module.classes.values():
-        found += [(cls, node) for node in cls.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test")]
+        found += [(cls, node) for node in methods(cls) if node.name.startswith("test")]
     return found
 
 
@@ -39,6 +103,7 @@ class Tests(Program):
     def __init__(self, index: Index):
         super().__init__(index)
         self.own_fixtures = {}
+        self.marked = {}
         self.fixture_owners = {}
 
     def owners(self, module: Module) -> list:
@@ -58,41 +123,126 @@ class Tests(Program):
             self.fixture_owners[module.path] = [module, *(owner for owner in found if owner is not None)]
         return self.fixture_owners[module.path]
 
-    def fixture_of(self, module: Module, name: str) -> tuple | None:
+    def held_fixtures(self, module: Module) -> dict:
+        """
+        Returns:
+            The scope and the node of each of the fixtures() of the module,
+            read once.
+        """
+        if module not in self.own_fixtures:
+            self.own_fixtures[module] = {name: (Scope(module, None, 1), node) for name, node in fixtures(module.functions.values()).items()}
+        return self.own_fixtures[module]
+
+    def class_fixtures(self, module: Module, cls) -> dict:
+        """
+        Args:
+            module: The module of the class.
+            cls: A class.
+
+        Returns:
+            The scope and the node of each of its fixtures(), its own before
+            those of a class above it, read once.
+        """
+        if cls not in self.own_fixtures:
+            self.own_fixtures[cls] = {}
+            found = {}
+            for holder, base in reversed(self.bases(module, cls)):
+                found.update(self.class_fixtures(holder, base))
+            found.update({name: (Scope(module, cls, 1), node) for name, node in fixtures(methods(cls)).items()})
+            self.own_fixtures[cls] = found
+        return self.own_fixtures[cls]
+
+    def fixture_of(self, module: Module, cls, name: str) -> tuple | None:
         """
         Args:
             module: A test module.
-            name: A parameter of one of its tests.
+            cls: The class of one of its tests, or None.
+            name: A parameter of that test.
 
         Returns:
-            The module defining the fixture of that name nearest to it, and
-            the fixture; None without one.
+            The scope of the fixture of that name nearest to it, and the
+            fixture: of the class or one above it, of the module, which may
+            import it, or of a conftest.py; None without one.
         """
+        if cls is not None and name in self.class_fixtures(module, cls):
+            return self.class_fixtures(module, cls)[name]
         for owner in self.owners(module):
-            if owner.path not in self.own_fixtures:
-                self.own_fixtures[owner.path] = {key: node for key, node in owner.functions.items() if fixture(node)}
-            if name in self.own_fixtures[owner.path]:
-                return owner, self.own_fixtures[owner.path][name]
+            if name in self.held_fixtures(owner):
+                return self.held_fixtures(owner)[name]
+            found = self.index.lookup(owner, name, 0) if name in owner.imports else None
+            if found is not None and found[0] == "function" and fixture(found[2]):
+                return Scope(found[1], None, 1), found[2]
         return None
 
-    def parametrize_taints(self, module: Module, function) -> dict:
+    def parametrize_taints(self, module: Module, decorators: list) -> dict:
+        """
+        Args:
+            module: The module the decorators stand in.
+            decorators: Decorators or marks of a test, a class or a module.
+
+        Returns:
+            What each parameter holds that a parametrize among them names.
+        """
         analyzer = Analyzer(self, Scope(module, None, 0), Names(self.module_env(module)), {})
         found = {}
-        for decorator in function.decorator_list:
+        for decorator in decorators:
             if isinstance(decorator, ast.Call) and call_name(decorator.func) == "parametrize" and len(decorator.args) > 1:
                 found.update(dict.fromkeys(parametrized(decorator.args[0]), analyzer.taint(decorator.args[1])))
         return found
 
-    def parameter_taints(self, module: Module, function) -> dict:
-        found = self.parametrize_taints(module, function)
-        for name in parameters(function):
-            defined = None if name in found else self.fixture_of(module, name)
-            if defined is not None:
-                owner, node = defined
-                given = self.summary(Scope(owner, None, 1), node, ())
-                found[name] = given.ret - {TEXT} | given.read
-            elif TEMP_NAME.match(name):
-                found[name] = frozenset({TEMP, PATH})
+    def marked_taints(self, module: Module, cls) -> dict:
+        """
+        Args:
+            module: A test module.
+            cls: One of its classes, or None for the module itself.
+
+        Returns:
+            The parametrize_taints() of the marks and decorators on all its
+            tests, worked out once.
+        """
+        owner = module if cls is None else cls
+        if owner not in self.marked:
+            around = marks(module.assignments) if cls is None else [*marks(cls.body), *cls.decorator_list]
+            self.marked[owner] = self.parametrize_taints(module, around)
+        return self.marked[owner]
+
+    def given_taint(self, module: Module, cls, name: str) -> frozenset:
+        """
+        Args:
+            module: A test module.
+            cls: The class of one of its tests, or None.
+            name: A parameter of that test without a value of its own.
+
+        Returns:
+            What a parametrize on the class or the module gives it, what its
+            fixture returns, or something a run made where the fixture runs
+            anything, a temporary path by its name, else nothing, also where
+            the module has a constant of that name.
+        """
+        for owner in (cls, None) if cls is not None else (None,):
+            if name in self.marked_taints(module, owner):
+                return self.marked_taints(module, owner)[name]
+        defined = self.fixture_of(module, cls, name)
+        if defined is None:
+            return frozenset({TEMP, PATH}) if TEMP_NAME.match(name) else EMPTY
+        given = self.summary(*defined, ())
+        return OTHER if given.acts else given.ret - {TEXT} | given.read
+
+    def parameter_taints(self, module: Module, cls, function) -> dict:
+        """
+        Args:
+            module: A test module.
+            cls: The class of one of its tests, or None.
+            function: The test.
+
+        Returns:
+            What each of its parameters holds: its default, the values of a
+            parametrize on the test, else its given_taint().
+        """
+        analyzer = Analyzer(self, Scope(module, None, 0), Names(self.module_env(module)), {})
+        found = {item.arg: analyzer.taint(value) for item, value in defaults(function)}
+        found.update(self.parametrize_taints(module, function.decorator_list))
+        found.update({name: self.given_taint(module, cls, name) for name in parameters(function) if name not in found})
         return found
 
     def flagged(self, path: str) -> list:
@@ -123,7 +273,7 @@ class Tests(Program):
         """
         self.work.reach(function)
         env = Names(self.module_env(module))
-        env.update(self.parameter_taints(module, function))
+        env.update(self.parameter_taints(module, cls, function))
         attrs = self.class_attrs(module, cls) if cls is not None else {}
         return Scope(module, cls, 0), env, attrs
 
@@ -156,7 +306,8 @@ def judged(kind):
     def check(item, snapshot) -> list:
         program = kind(Index(snapshot))
         rule = item.binding.rule
-        return [code_hit(rule, path, line, "", snapshot) for path in filter(TEST_FILE.search, item.files) for line in program.flagged(path)]
+        with uncollected():
+            return [code_hit(rule, path, line, "", snapshot) for path in filter(TEST_FILE.search, item.files) for line in program.flagged(path)]
 
     return check
 

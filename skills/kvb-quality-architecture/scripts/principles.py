@@ -47,7 +47,7 @@ from pathlib import Path
 from quality import QualityError
 from quality.agent.diff import DiffError, added_lines, own_env, quiet, toplevel
 from quality.agent.nofollow import plain_file
-from quality.environment import validated_path
+from quality.environment import enclosing_roots, outside, validated_path
 from quality.repo import OFFLINE
 from quality.snapshot import safe_path
 
@@ -321,7 +321,7 @@ def main() -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        os.environ.update(OFFLINE, PATH=validated_path(os.environ))
+        os.environ.update(OFFLINE, PATH=os.pathsep.join(outside(validated_path(os.environ), enclosing_roots(args.repo))))
         hits = collect(Path(args.repo), args.staged, args.file, args)
     except (ScanError, DiffError, QualityError) as error:
         print(f"principles: {error}", file=sys.stderr)

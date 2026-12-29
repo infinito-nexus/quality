@@ -24,6 +24,7 @@ from tests.unit.stubs import install_stub
 from tests.unit.timing import spent
 
 LONG = 400_000
+MANY = 80_000
 SECONDS = 10
 
 
@@ -252,6 +253,22 @@ def docs(monkeypatch):
         ("git show HEAD:[^a]*.md", "README.md"),
         ("git show HEAD:$DIR/{README,NEWS}.md", "README.md"),
         ("cat \udce9*.md", "\u00e9a.md"),
+        ("cat \u00fcber*.md", "\u00fcbersicht.md"),
+        ("cat *.$EXT", "README.md"),
+        ("cat *.${EXT}", "README.md"),
+        ("cat docs/*.$EXT", "docs/a.md"),
+        ("Path('.').glob(f'*.{ext}')", "README.md"),
+        ("cat *\\.md", "README.md"),
+        ("cat *.$'md'", "README.md"),
+        ("cat *.@(md|@(txt|rst))", "README.rst"),
+        ("cat *@2x.png", "logo@2x.png"),
+        ("git show user@*.md", "README.md"),
+        ("find . -iname 'readme*' -print", "README.md"),
+        ("cat [!A-Z]*.md", "readme.md"),
+        ("cat docs/[!a-z]*.md", "docs/A.md"),
+        ("cat ?ndex.md", "\u0130ndex.md"),
+        ("cat *.$1", "README.md"),
+        ("cat docs/*.${1}", "docs/a.md"),
     ],
 )
 def test_a_glob_reaches_its_document_however_it_is_spelled(docs, line, doc):
@@ -290,10 +307,11 @@ def test_a_long_hostile_line_is_read_in_linear_time(docs, start, piece):
         ("scripts/collect.sh", b"cat ../*.md\n"),
         ("scripts/collect.sh", b"# \x00\ncat *.md\n"),
         ("scripts/collect.sh", b"# caf\xe9\ncat *.md\n"),
+        ("scripts/collect.sh", b"cat *.md # caf\xe9\n"),
         ("scripts/a\nb.sh", b"cat *.md\n"),
         ("scripts/collect.sh\n", b"cat *.md\n"),
     ],
-    ids=["above", "beside-a-nul", "beside-latin-1", "line-break-in-the-path", "line-break-at-its-end"],
+    ids=["above", "beside-a-nul", "beside-latin-1", "latin-1-on-the-line", "line-break-in-the-path", "line-break-at-its-end"],
 )
 @pytest.mark.parametrize("attributes", [None, "* binary\n"], ids=["plain", "binary"])
 def test_a_file_git_takes_for_binary_or_splits_still_binds_its_documents(target, name, text, attributes):
@@ -303,6 +321,41 @@ def test_a_file_git_takes_for_binary_or_splits_still_binds_its_documents(target,
     target.commit({"README.md": "# app\n\nMore.\n"})
     plan = json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)
     assert (plan["files"], "verdict" in plan) == (["README.md"], False)
+
+
+def test_two_paths_that_end_alike_after_a_line_break_hide_no_glob(target):
+    (target.repo / "scripts").mkdir()
+    (target.repo / "scripts/a\nb.sh").write_bytes(b"echo [x]\n")
+    (target.repo / "scripts/c\nb.sh").write_bytes(b"# \x00\ncat *.md\n")
+    target.commit({})
+    target.commit({"README.md": "# app\n\nMore.\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+@pytest.mark.parametrize(
+    ("reader", "text", "doc"),
+    [
+        ("docs/build.sh", "cat chapter-*.md\n", "docs/chapter-1.md"),
+        ("src/icons/build.py", "Path(__file__).parent.glob('icon-*.png')\n", "src/icons/icon-1.png"),
+        ("src/icons/build.py", "Path(__file__).parent.rglob('icon-*.png')\n", "src/icons/small/icon-1.png"),
+        ("docs/b\nc/build.sh", "cat chapter-*.md\n", "docs/b\nc/chapter-1.md"),
+        ("Docs/build.sh", "cat [!A-Z]hapter-*.md\n", "Docs/chapter-1.md"),
+    ],
+    ids=["shell", "python", "folders-below", "folder-with-a-line-break", "class-that-tells-the-case"],
+)
+def test_a_glob_reaches_a_document_from_the_folder_of_its_own_file(target, reader, text, doc):
+    target.commit({reader: text, doc: "one\n"})
+    target.commit({doc.replace("-1", "x-1"): "new\n"})
+    assert json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)["verdict"] == "skipped: docs-only"
+    target.commit({doc: "two\n"})
+    assert_plans_the_audit(target, "--range", "HEAD~1..HEAD")
+
+
+def test_many_lines_with_a_bracket_are_searched_in_linear_time(target, docs):
+    target.commit({"data.json": '{"id": 1, "name": "item"}\n' * MANY})
+    before = os.times().children_user
+    assert len(list(docs.rows(target.repo, "HEAD", []))) == MANY
+    assert os.times().children_user - before < SECONDS
 
 
 def test_a_glob_only_the_start_of_the_range_holds_still_binds_its_document(target):

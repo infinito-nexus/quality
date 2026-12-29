@@ -53,7 +53,10 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    findings in changed files are the `seeds`, as is every changed regular
    file MEDUSA never reads (rule `NOT-COVERED`), unless the range only moved
    it, and every changed or moved symbolic link and submodule. A range in
-   which MEDUSA reads no file at all is refused. The budget has to fund four
+   which MEDUSA reads no file at all is refused, and so is a scan that went
+   without one of the linters MEDUSA may start (`bandit`, `gitleaks`,
+   `hadolint`, `semgrep`, `shellcheck`): the message names the missing ones.
+   The budget has to fund four
    reconnaissance agents, one hunter, one critic (two past `quick`) and one
    verifier (two past `quick`) per line with MEDUSA findings and per other
    record `--carry` leaves due, at least one. Only the
@@ -85,8 +88,8 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      `run-<tree>` and today's MEDUSA report through the gates of step 3;
    - a `skipped: docs-only` attestation: a range without a MEDUSA finding,
      a changed symbolic link or a changed submodule, that carries nothing
-     due and no confirmed critical or high finding, whose added,
-     changed, deleted and renamed paths are all documentation: images, texts
+     due and no confirmed critical or high finding, that deletes and renames
+     nothing and whose added and changed paths are all documentation: images, texts
      under `docs/`, `doc/` or `documentation/`, and top-level README,
      CHANGELOG, LICENSE-style files with a `.md`, `.txt` or `.rst` suffix
      (an extensionless `LICENSE` counts as code); every other `.md`, `.txt`
@@ -100,13 +103,17 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      the name of a folder above it, a non-documentation file of either
      range end holds (code reading it at run time, a CI step, `tox.ini`,
      `pyproject.toml`, an `AGENTS.md` that binds every file under
-     `docs/contributing/`), a file a glob in such a file matches (`*` also
+     `docs/contributing/`), a file a glob in such a file matches, read from
+     the root and from the folder of that file, whatever the case (`*` also
      crosses `/`, a leading `**/` also matches the top level, a choice
      such as `{md,txt}` is written out, beyond 64 globs it counts as `*`, as
      do a variable beside another wildcard, a sequence such as `{1..3}`, an
      extended glob such as `@(md|txt)`, a named class such as `[[:alpha:]]`
-     and every folder before a `../`; a variable alone, as in `$NAME.md`,
-     and a translation catalogue, `*.po`, bind no document), agent
+     and every folder before a `../`; a variable alone, as in `$NAME.md`, a
+     suffix put together in another way, as in `*$EXT` or `'*.' + ext`, a
+     glob a continued line breaks apart, one on a line that is no plain
+     UTF-8 in a file with a NUL, and a translation catalogue, `*.po`, bind
+     no document), agent
      instructions (`SKILL*`, `AGENT*`, `CLAUDE*`, `GEMINI*`, `CONVENTIONS*`,
      `copilot-instructions*`, `*.instructions.md`, `*.prompt.md`,
      `*.chatmode.md`) and anything
@@ -207,7 +214,12 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    `security.py accept` command, with the verdict's reason stripped of
    control and format characters and this run's council root, goes to
    stderr and to `<dir>/accept-<tree>.txt`, which attest and reuse empty
-   first, so a refused run leaves no earlier command behind. Once the
+   first and every refusal over the range or the settings empties too, so a
+   refused run leaves no earlier command behind. A run refused earlier, over the
+   installed skills, `--out` or a `--range` whose end names no commit,
+   knows no tree and changes no file. Only one
+   `prepare` or `attest` works in `<dir>` at a time, a second one is
+   refused, so the commands and the attestation come from one run. Once the
    operator ran them, attest again: MEDUSA reports the finding no more, and
    the audit can pass. A `deferred` unit needs a new audit: move `run-<tree>`
    and the attestation away and prepare again, past `quick` when the unit
@@ -222,7 +234,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
 
 `tree`, `range`, `upstream` (commit), `profile`, `budget`, `medusa` (the
 `sha256` of `medusa-<tree>.json`, its `seeds`, how many of them are
-`not_covered` files, and the findings the `accepted` ledger waived),
+`not_covered` files, the findings the `accepted` ledger waived, and the
+`scanners` that took part: `medusa` and its linters, none where the range
+holds no file for them),
 `carry` and `sources` (only with `--carry`: the tree it names, and the
 sha256 of the files of every audit it rests on), `carried` (how many units
 and which records came from the audit of which tree; a `skipped: docs-only`

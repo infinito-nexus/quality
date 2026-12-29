@@ -104,7 +104,7 @@ def store_report(state: Path, number: int, **lists) -> str:
     Returns:
         The report of a finished scan as the launcher stored it.
     """
-    document = {"status": "done", "reason": None, "kind": "url", "commit": None, "history": None, "quality": "local", "database": None}
+    document = {"status": "done", "reason": None, "kind": "url", "commit": None, "history": None, "quality": "local", "database": None, "finished": 0}
     stored = json.dumps({**document, "result": {**REPORT, **lists}})
     (state / "reports" / f"{ident(number)}.json").write_text(stored, encoding="utf-8")
     return stored

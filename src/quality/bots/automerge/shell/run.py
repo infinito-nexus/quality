@@ -1,23 +1,15 @@
-import re
 from dataclasses import replace
 from functools import partial
 from itertools import dropwhile, takewhile
 
-from quality.bots.automerge.calls import start_of
+from quality.bots.automerge.calls import PREFIXES, start_of
 from quality.bots.automerge.conditions import Unreadable
-from quality.bots.automerge.shell.builtins import BUILTINS, declared
-from quality.bots.automerge.shell.compare import Comparisons
-from quality.bots.automerge.shell.ends import (
-    EITHER,
-    FAILED,
-    FAILS,
-    FALSE,
-    SUCCEEDS,
-    TRUE,
-    joined,
-)
-from quality.bots.automerge.shell.flow import (
+from quality.bots.automerge.shell.commands.builtins import BUILTINS, built_in, told
+from quality.bots.automerge.shell.commands.compare import Comparisons
+from quality.bots.automerge.shell.commands.declaring import DECLARING, declare
+from quality.bots.automerge.shell.commands.flow import (
     SOURCE,
+    called,
     case,
     chain,
     choice,
@@ -26,27 +18,40 @@ from quality.bots.automerge.shell.flow import (
     pipe,
     source,
 )
-from quality.bots.automerge.shell.outputs import Outputs
-from quality.bots.automerge.shell.programs import (
+from quality.bots.automerge.shell.commands.names import (
+    IN_FRONT,
+    may_replace,
+    own_name,
+)
+from quality.bots.automerge.shell.commands.programs import (
     external,
     given,
     note_signals,
-    own_name,
     trap,
 )
+from quality.bots.automerge.shell.ends import (
+    EITHER,
+    FAILED,
+    FAILS,
+    FALSE,
+    LEFT,
+    SUCCEEDS,
+    TRUE,
+    joined,
+)
+from quality.bots.automerge.shell.outputs import Outputs
 from quality.bots.automerge.shell.scope import (
     Scope,
 )
 from quality.bots.automerge.shell.signature.arguments import MORE
-from quality.bots.automerge.shell.signature.files import lose
-from quality.bots.automerge.shell.signature.speech import (
+from quality.bots.automerge.shell.signature.streams.files import loosen, lose
+from quality.bots.automerge.shell.signature.streams.speech import (
     fails,
     fed,
     given_to,
     heard,
-    kept,
-    note,
 )
+from quality.bots.automerge.shell.signature.streams.written import kept, note
 from quality.bots.automerge.shell.signature.verdict import heeded
 from quality.bots.automerge.shell.syntax.arithmetic import (
     MOVING,
@@ -63,8 +68,12 @@ from quality.bots.automerge.shell.syntax.grammar import (
     Pipe,
     Simple,
 )
-from quality.bots.automerge.shell.syntax.parts import plain, substitutions
-from quality.bots.automerge.shell.syntax.words import assigned
+from quality.bots.automerge.shell.syntax.parts import (
+    assigned,
+    beside,
+    plain,
+    substitutions,
+)
 from quality.bots.automerge.shell.texts import (
     FAILURE,
     STATUS,
@@ -74,11 +83,7 @@ from quality.bots.automerge.shell.texts import (
 
 COMMAND_LIMIT = 10000
 NAMES_PER_COMMAND = 100
-ONLY_INSIDE = "local"
-LOCAL = frozenset({ONLY_INSIDE, "declare", "typeset"})
-DECLARING = LOCAL | {"export", "readonly"}
-IN_FRONT = frozenset({"command", "builtin"})
-CHANGES = re.compile("[iluc]")
+OUTSIDE = PREFIXES - {"time"}
 STATUS_TEXTS = {TRUE: (SUCCESS,), FALSE: (FAILURE,)}
 
 
@@ -88,17 +93,6 @@ def in_front(word: tuple) -> bool:
 
 def doubtful(words: list) -> bool:
     return any(UNSURE in word or MORE in word for word in words)
-
-
-def flags_of(words: tuple) -> str:
-    """
-    Args:
-        words: The words behind one of DECLARING.
-
-    Returns:
-        Its options, one letter each, with the signs between them.
-    """
-    return "".join(word for word in map(plain, words) if word and word[0] == "-")
 
 
 class Shell:
@@ -137,6 +131,7 @@ class Shell:
         self.killing = False
         self.signalled = ""
         self.again = {}
+        self.nested = set()
         self.trail = scope.trail
 
     def run(self, node, tested: bool) -> int:
@@ -236,15 +231,17 @@ class Shell:
         Returns:
             TRUE, FALSE or both: `exit` ends only this shell, and nothing it
             sets comes back. One that waits without an end counts as failed,
-            because the shell around it may not wait for it.
+            because the shell around it may not wait for it, and one with a
+            `trap` that can end a failed check well may do so.
         """
         outer, writes = (self.scope, self.exits, self.loops, self.saved), dict(scope.writes)
         self.scope, self.exits, self.loops = scope, [], loops
         self.saved = None if self.saved is None else {}
         state = self.body(nodes, tested)
+        note_signals(self)
         self.scope, self.exits, self.loops, self.saved = outer
         lose(self.scope, writes)
-        return (TRUE if state & SUCCEEDS else 0) | (FALSE if state & FAILS or not state else 0)
+        return (TRUE if state & SUCCEEDS or self.hides else 0) | (FALSE if state & FAILS or not state else 0)
 
     def group(self, node: Group, tested: bool) -> int:
         self.filled_in((), node.files)
@@ -276,7 +273,7 @@ class Shell:
         declared = tuple(dropwhile(in_front, node.words))
         if declared and plain(declared[0]) in DECLARING:
             self.promised = {}
-            return self.declare(plain(declared[0]), declared[1:])
+            return declare(self, plain(declared[0]), declared[1:])
         ways = self.scope.called(node.words)
         self.spend(len(ways), len(node.words))
         stops, wrote = fails(node, ways, self.scope), kept(node, ways, self.scope)
@@ -317,70 +314,39 @@ class Shell:
         whole = [*words, *(word for _sign, word in files)]
         self.scope.doubt(changed_by(reckoned(whole), self.scope.texts) if self.scope.unsigned else ())
         for part, certain in substitutions(whole, True):
-            with self.outputs.into(frozenset()), self.outputs.only(certain):
+            writes = dict(self.scope.writes)
+            with self.outputs.into(frozenset()), self.outputs.late() if beside(part) else self.outputs.only(certain):
                 ended = self.aside(part.inner, True, replace(self.scope.copy(), strict=False), self.loops)
+            if beside(part) and self.scope.unsigned:
+                loosen(self.scope, writes)
             state, last = (ended, ended) if certain else (ended | state, ended | last)
             self.last = last
         self.captured = outer
         return state
-
-    def ends_here(self, name: str, words: tuple) -> bool:
-        """
-        Args:
-            name: One of DECLARING.
-            words: The words behind it.
-
-        Returns:
-            Whether what it declares ends with the function it stands in.
-            Raises Unreadable for a name that stands for another variable.
-        """
-        flags = flags_of(words)
-        if "n" in flags:
-            raise Unreadable
-        return self.saved is not None and name in LOCAL and "g" not in flags
 
     def assign(self, name: str, texts: tuple) -> None:
         self.changed.add(name)
         self.scope.hold(name, texts)
         self.scope.doubt([name] if self.scope.unsigned and name in self.bent | MOVING else [])
 
-    def declare(self, name: str, words: tuple) -> int:
-        if name == ONLY_INSIDE and self.scope.unsigned and self.saved is None:
-            return FALSE
-        inside, flags = self.ends_here(name, words), flags_of(words)
-        for word in words:
-            self.introduce(name, word, flags, inside)
-        return TRUE
-
-    def introduce(self, name: str, word: tuple, flags: str, inside: bool) -> None:
-        """
-        Args:
-            name: One of DECLARING.
-            word: One of the words behind it.
-            flags: The flags_of() all these words.
-            inside: Whether what it declares ends with a function.
-        """
-        given = declared(self.scope, word)
-        variable = plain(word) if given is None else given[0]
-        if inside and variable:
-            self.saved.setdefault(variable, self.scope.texts.get(variable))
-            given = (variable, ("",)) if given is None else given
-        self.bend(variable, CHANGES.search(flags) is not None)
-        if given is not None:
-            self.assign(*given)
-        self.bend(variable, name == "readonly" or "r" in flags)
-        self.scope.exported |= {variable} if name == "export" and variable else set()
-
-    def bend(self, variable: str | None, changes: bool) -> None:
-        """
-        Args:
-            variable: What a word of a declaration names.
-            changes: Whether the variable no longer holds what is assigned to
-                it from now on.
-        """
-        self.bent.update([variable] if changes else [])
-
     def command(self, node: Simple, words: list, tested: bool, state: int) -> int:
+        """
+        Args:
+            node: As in started().
+            words: As in started().
+            tested: As in run().
+            state: As in started().
+
+        Returns:
+            As run(). A program behind `exec` takes the place of the shell,
+            which ends as the program does. The shell goes on where it finds
+            no program, cannot open a file or has an `exec` of its own, so
+            both count.
+        """
+        ended = self.started(node, words, tested, state)
+        return ended | (told(ended, LEFT, FAILED) if may_replace(words) else 0)
+
+    def started(self, node: Simple, words: list, tested: bool, state: int) -> int:
         """
         Args:
             node: The command.
@@ -394,21 +360,33 @@ class Shell:
             return state
         start = start_of(words)
         name = own_name(words, self.scope)
-        if name in self.scope.functions:
+        if self.defines(name, words[:start]):
             args = tuple(self.scope.listed(node.words, words)[start + 1 :])
             self.lend(node)
-            return self.any_of([partial(self.call, body, args, tested) for body in self.scope.functions[name]])
+            return called(self, self.scope.functions[name], args, tested)
         reckoned = self.compare.numbers(words[0], self.scope)
         if reckoned:
             return reckoned
         if name in BUILTINS:
-            return BUILTINS[name](self, (self.scope.listed(node.words, words) if name == "set" else words)[start:])
+            return built_in(self, name, (self.scope.listed(node.words, words) if name == "set" else words)[start:])
         if name in (SOURCE, "."):
             self.lend(node)
             return source(self, self.scope.listed(node.words, words)[start:], tested)
         if name == "eval":
             self.scope.doubt(self.scope.texts)
         return external(self, node, words)
+
+    def defines(self, name: str, before: list) -> bool:
+        """
+        Args:
+            name: The program a command names.
+            before: The words in front of it.
+
+        Returns:
+            Whether it is a function of the script. While the job is followed
+            for a commit, none is called behind a word like `command`.
+        """
+        return name in self.scope.functions and not (self.scope.unsigned and OUTSIDE.intersection(before))
 
     def lend(self, node: Simple) -> None:
         """
@@ -482,8 +460,9 @@ def ran(files, tree: tuple, scope: Scope, stranger: bool) -> tuple | None:
         key being the same for the same command in every run; whether it can
         end with success; and per file of GitHub it writes to the texts of
         each name it sets there, ANYTHING among the names when one of them
-        cannot be told. None for a script that takes too long to follow, or
-        with a `trap` that can end a failed check well.
+        cannot be told. One with a `trap` that can end a failed check well
+        does so, and may leave out what it writes. None for a script that
+        takes too long to follow.
     """
     shell = Shell(files, scope, stranger)
     try:
@@ -491,4 +470,5 @@ def ran(files, tree: tuple, scope: Scope, stranger: bool) -> tuple | None:
     except (Unreadable, RecursionError):
         return None
     note_signals(shell)
-    return None if shell.hides else (shell.merges, bool(state & SUCCEEDS), shell.outputs.closed() if scope.unsigned else shell.outputs.result())
+    written = shell.outputs.closed() if scope.unsigned else shell.outputs.result()
+    return shell.merges, shell.hides or bool(state & SUCCEEDS), shell.outputs.partly(written) if shell.hides else written

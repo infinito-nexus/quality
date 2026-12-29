@@ -79,7 +79,7 @@ class TestLinters(support.SecurityCase):
         self.rule.write_text(RULE, encoding="utf-8")
         self.mark = self.base / "ran"
         subprocess.run(["git", "init", "-q", str(self.base)], env=self.env, check=True)
-        self.env["PATH"] = os.pathsep.join([self.env["PATH"], *(str(Path(shutil.which(name)).parent) for name in CASES)])
+        self.env["PATH"] = os.pathsep.join([self.env["PATH"], *(str(Path(shutil.which(name)).parent) for name in (*CASES, "uname"))])
 
     def variables(self, name: str) -> dict[str, str]:
         case, off = CASES[name], self.repo / "off.conf"

@@ -11,6 +11,7 @@ STATUS, SUCCESS, FAILURE = "?", "0", "\0failure\0"
 ACTOR_TEXT = re.compile(r"\0actor\0|(?<!\w)\.sender\.login\b")
 NUMBER = re.compile(r"[0-9]{1,9}")
 OPEN, CLOSE = "${{", "}}"
+BRACES = re.compile(r"(?<!\$)\{[\w+./*-]*(?:,|\.\.)[\w+,./*-]*\}")
 TEXT_LIMIT = 20000
 ECHO_OPTION = re.compile(r"-[neE]+")
 SLOT = re.compile(r"%(%|[-+ #0-9.]*[A-Za-z])")

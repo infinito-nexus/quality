@@ -481,8 +481,8 @@ def new_side(tmp_path, mode):
 
 
 def test_only_the_tool_of_a_finding_runs_on_the_old_side(target, mode, new_side):
-    assert new_side["ruff"] == 1
-    assert started(target, mode, "foo(1)\n", "foo( 1)\n") - new_side == Counter(ruff=1)
+    assert new_side["ruff"] == 2
+    assert started(target, mode, "foo(1)\n", "foo( 1)\n") - new_side == Counter(ruff=2)
 
 
 def test_every_tool_runs_on_the_old_side_of_an_unused_nocheck(target, mode, new_side):

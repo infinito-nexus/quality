@@ -30,6 +30,27 @@ WRITES = 'echo "ok=true" >> "$GITHUB_OUTPUT"'
 OK = {"if": "steps.check.outputs.ok == 'true'", "run": MERGE}
 
 
+def test_variable_of_the_step_that_uses_an_action_wins_over_what_a_step_in_it_writes():
+    write = {"run": f'{VERIFIED} || echo "OK=no" >> "$GITHUB_ENV"'}
+    for merge in ({"if": "env.OK == 'yes'", "run": MERGE}, {"run": f'[ "$OK" = yes ] || exit 1\n{MERGE}'}):
+        inside, behind = action("", write, merge), action("", write)
+        deeper = {**inside, "outer/action.yml": action("", {"uses": "./check"})["check/action.yml"]}
+        for steps, files, holds in (
+            ([{"uses": "./check"}], inside, True),
+            ([{"uses": "./check", "env": {"OK": "yes"}}], inside, False),
+            ([{"uses": "./outer", "env": {"OK": "yes"}}], deeper, False),
+            ([{"uses": "./check", "env": {"OK": "yes"}}, merge], behind, True),
+        ):
+            job = {**job_of(APPROVED, *steps), "env": {**ENV, "OK": "yes"}}
+            assert (signatures(job, files=files) == []) is holds
+
+
+@pytest.mark.parametrize(("name", "holds"), [("GITHUB_JOB", False), ("RUNNER_OS", False), ("MY_JOB", True)])
+def test_variable_that_github_sets_for_each_step_is_not_changed_by_one(name: str, holds: bool):
+    write = {"run": f'{VERIFIED} || echo "{name}=no" >> "$GITHUB_ENV"'}
+    assert clean(write, {"run": f'[ "${name}" != no ] || exit 1\n{MERGE}'}, files={}) is holds
+
+
 def action(value: str, *steps: dict) -> dict:
     """
     Args:
@@ -227,6 +248,25 @@ def test_word_in_a_variable_is_known_until_a_program_nobody_follows_may_set_it(b
     for merge in ({"if": "env.OK == 'yes'", "run": MERGE}, {"run": f'[ "$OK" = yes ] || exit 0\n{MERGE}'}):
         job = {**job_of(APPROVED, between, {"run": write}, merge), "env": {**ENV, "OK": "no"}}
         assert (signatures(job, files=action) == []) is holds
+
+
+@pytest.mark.parametrize(
+    ("start", "script", "holds"),
+    [
+        ("yes", f"{VERIFIED} || {{set}}no{{end}}", True),
+        ("yes", f"if ! {VERIFIED}; then {{set}}no{{end}}; fi", True),
+        ("no", f"if {VERIFIED}; then {{set}}yes{{end}}; else {{set}}no{{end}}; fi", True),
+        ("no", f"if {VERIFIED}; then {{set}}yes{{end}}; fi", True),
+        ("yes", f"if {VERIFIED}; then {{set}}yes{{end}}; fi", False),
+        ("yes", f"[ -f x ] || {VERIFIED} || {{set}}no{{end}}", False),
+        ("yes", f"{VERIFIED} || {{set}}no{{end}}\n[ -f x ] && {{set}}yes{{end}}", False),
+    ],
+)
+def test_variable_of_the_job_holds_what_a_step_sets_it_to_anew(start: str, script: str, holds: bool):
+    step = {"run": script.replace("{set}", 'echo "OK=').replace("{end}", '" >> "$GITHUB_ENV"')}
+    for merge in ({"if": "env.OK == 'yes'", "run": MERGE}, {"run": f'[ "$OK" = yes ] || exit 1\n{MERGE}'}):
+        job = {**job_of(APPROVED, step, merge), "env": {**ENV, "OK": start}}
+        assert (signatures(job, files={}) == []) is holds
 
 
 def test_output_of_a_step_is_not_the_one_of_a_step_with_its_name_inside_an_action():

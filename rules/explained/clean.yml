@@ -1,0 +1,84 @@
+clean.file-lines:
+  wants: A file stays short enough to be read in one go.
+  ends: Split the file by topic.
+clean.folder-items:
+  wants: A folder holds only so many entries that a reader finds what they look for.
+  ends: Sort the entries into subfolders by topic.
+clean.prefix-groups:
+  wants: Files that belong together lie in a folder of their own instead of sharing the start of their name.
+  ends: Make a folder with that name and move the files into it.
+clean.unused-nocheck:
+  wants: A note that silences a check stands only where there is something to silence.
+  ends: Delete the note.
+clean.refused-waiver:
+  wants: Some rules allow no exception.
+  ends: Repair what the rule reports and delete the exception.
+clean.inline-script:
+  wants: A longer script lies in a file of its own, not inside a page.
+  ends: Move the script into its own file and load it from the page.
+clean.inline-style:
+  wants: Looks are described in a style file, not inside a page.
+  ends: Move the style into a .css file.
+clean.inline-handler:
+  wants: What a button does is described in a script file, not in the page.
+  ends: Bind the action from a .js file and drop the attribute from the page.
+clean.inline-shell-logic:
+  wants: Longer shell logic of an automatic run lies in a script that can be tested.
+  ends: Move the logic into a script file and call it from the step.
+clean.inline-shell-script:
+  wants: A shell script lies in a file of its own, not inside a settings file.
+  ends: Move the script into its own file and let the task run it.
+clean.embedded-code:
+  wants: A program is a file that tools can check, not a text inside another program.
+  ends: Move the program into a file of its own and call it.
+clean.inline-sql:
+  wants: A database query lies in a file of its own or is built by a library made for it.
+  ends: Move the query into a .sql file or use a query builder.
+clean.complexity:
+  wants: A function takes few enough paths to be understood and tested.
+  ends: Split the function into smaller ones.
+clean.function-length:
+  wants: A function is short enough to be read at a glance.
+  ends: Split the function into steps with names of their own.
+clean.parameters:
+  wants: A function asks its caller for only a few values.
+  ends: Join values that belong together, or split the function.
+clean.tool-pragma:
+  wants: Whoever switches off a check says why, in the one form quality reads.
+  ends: Repair what the check reports, or write a nocheck comment with the reason.
+clean.em-dash:
+  wants: Texts do without the long dash.
+  ends: Write a colon, a semicolon or a comma in its place.
+clean.private-use-char:
+  wants: Texts hold only characters every device can show.
+  ends: Replace the character with a common one or a picture.
+clean.line-reference:
+  wants: A link names a file or a heading, since line numbers move with every edit.
+  ends: Link the file or a heading of it.
+clean.self-path-reference:
+  wants: A file does not repeat where it lies, since that turns wrong when it moves.
+  ends: Delete the path, or let the program find it out.
+clean.static-template:
+  wants: Only a file that is filled in at setup counts as a template.
+  ends: Move the file to the plain files and copy it as it is.
+clean.todo-without-link:
+  wants: A note about open work leads to the place where that work is tracked.
+  ends: Do the work now, or add the link to its issue.
+clean.comment:
+  wants: The code speaks for itself, and only a few kinds of comments stay.
+  ends: Delete the comment, or rename things so that nobody needs it.
+clean.default-value:
+  wants: A missing setting stops the program with a clear message instead of being guessed.
+  ends: Drop the guessed value and report which setting is missing and where to set it.
+clean.markdown-broken-link:
+  wants: Every link in a document leads to something that exists.
+  ends: Correct the link or remove it.
+clean.markdown-unlinked-path:
+  wants: A document that names a folder with a start page also links it.
+  ends: Turn the name into a link.
+clean.unreachable-url:
+  wants: Every link to the internet still leads somewhere.
+  ends: Correct the address or remove the link.
+clean.clones:
+  wants: The same piece of program is written only once.
+  ends: Keep one copy and use it in both places.

@@ -1,0 +1,18 @@
+test.text-presence:
+  wants: A test tries what a file does, not which words it holds.
+  ends: Run or read the file in the test and check the result.
+test.presence-assertion:
+  wants: A test tries what a file does, not which words it holds.
+  ends: Delete the line, or check the result of a run.
+test.value-pinning:
+  wants: A test checks a rule, not a copy of the settings.
+  ends: Check what must always hold in place of the value of today.
+test.empty-test-file:
+  wants: A test file holds a test.
+  ends: Add the test, or name the file as a helper.
+test.declares-inputs:
+  wants: A test names the files it depends on, so that it runs when they change.
+  ends: Add the files the finding names, or follow the message of passledger.
+test.fixture-copy:
+  wants: Test data does not repeat a file that already lies in the project.
+  ends: Let the test read the file itself.

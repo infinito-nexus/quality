@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from quality.bots.automerge.repair import LIMITS, TOKEN
-from quality.bots.automerge.workflows import CALLS, NAME_SHOWN, SECOND, SEVERAL
+from quality.bots.automerge.jobs.repair import KEEP, LIMITS, TOKEN, WINDOWS
+from quality.bots.automerge.jobs.workflows import CALLS, NAME_SHOWN, SECOND, SEVERAL
 from tests.unit.bots.automerge.support import (
     HEAD,
     OWNERS,
@@ -19,8 +19,9 @@ from tests.unit.bots.automerge.support import (
     workflow,
 )
 
-COMMIT = "c" * 40
-FETCHED = 'gh pr merge 5 --match-head-commit "$(gh pr view 5 --json headRefOid --jq .headRefOid)"'
+COMMIT, PUSHED = "c" * 40, "e" * 40
+OPTIONS = "5 --repo o/r --squash"
+FETCHED = f'gh pr merge {OPTIONS} --match-head-commit "$(gh pr view 5 --json headRefOid --jq .headRefOid)"'
 PULL = {"pull_request": {"head": {"sha": COMMIT}}}
 STARTS = {
     "pull_request_target": ({"types": ["labeled"]}, {"github.event": PULL, "github.sha": "d" * 40}),
@@ -29,9 +30,9 @@ STARTS = {
     "check_suite": ({"types": ["completed"]}, {"github.event": {"check_suite": {"head_sha": COMMIT}}, "github.sha": "d" * 40}),
     "check_run": ({"types": ["completed"]}, {"github.event": {"check_run": {"head_sha": COMMIT}}, "github.sha": "d" * 40}),
     "status": ({}, {"github.event": {"sha": COMMIT}, "github.sha": "d" * 40}),
-    "push": ({"branches": ["next"]}, {"github.event": {"after": COMMIT}, "github.sha": COMMIT}),
-    "workflow_call": ({}, {"github.event": {}, "github.sha": "d" * 40, "inputs": {"sha": COMMIT}}),
-    "workflow_dispatch": ({}, {"github.event": {}, "github.sha": "d" * 40, "inputs": {"sha": COMMIT}}),
+    "push": ({"branches": ["next"]}, {"github.event": {"after": PUSHED}, "github.sha": PUSHED}),
+    "workflow_call": ({}, {"github.event": {}, "github.sha": "d" * 40, "inputs": {"sha": COMMIT, "commit": COMMIT}}),
+    "workflow_dispatch": ({}, {"github.event": {}, "github.sha": "d" * 40, "inputs": {"sha": COMMIT, "commit": COMMIT}}),
     "schedule": ([{"cron": "0 5 * * *"}], {"github.event": {"schedule": "0 5 * * *"}, "github.sha": "d" * 40}),
     "issue_comment": ({"types": ["created"]}, {"github.event": {"issue": {"number": 5}}, "github.sha": "d" * 40}),
 }
@@ -41,28 +42,56 @@ def reported(text: str) -> list:
     return [reason for rule, _path, _line, reason in findings({WORKFLOW: text, ".github/CODEOWNERS": OWNERS}) if rule == SIGNATURE]
 
 
-def repaired(events: dict, reason: str) -> dict:
+def shown_in(reason: str) -> list:
+    """
+    Returns:
+        What a message shows as code, without the names of the keys it
+        speaks about.
+    """
+    return [part for part in re.findall(r"`([^`]+)`", reason) if part not in ("env:", "inputs:", "needs:", "with:")]
+
+
+def with_input(options, given: dict) -> dict:
+    """
+    Args:
+        options: What `on:` says about an event.
+        given: The input the message shows, with its options.
+
+    Returns:
+        The same with that input, next to what it says about it already.
+    """
+    inputs = dict(options["inputs"]) if options and "inputs" in options else {}
+    for name, more in given.items():
+        inputs[name] = {**(inputs[name] if name in inputs else {}), **more}
+    return {**(options if options else {}), "inputs": inputs}
+
+
+def repaired(events: dict, reason: str, present: str) -> dict:
     """
     Args:
         events: The value of `on:` of a workflow that is reported.
         reason: The message of the finding.
+        present: The command that merges there.
 
     Returns:
-        The workflow with nothing but the lines the message shows.
+        The workflow with nothing but the lines the message shows. What it
+        merges, where and how stays only when the message says so.
     """
-    check, merge, variable, *others = [part for part in re.findall(r"`([^`]+)`", reason) if part not in ("env:", "inputs:", "needs:", "with:")]
+    check, merge, variable, *others = shown_in(reason)
     tokens = [yaml.safe_load(others.pop(0))] if others[:1] == ["GH_TOKEN: ${{ github.token }}"] else []
     env = {name: value for given in [yaml.safe_load(variable), *tokens] for name, value in given.items()}
-    job = {"runs-on": "ubuntu-latest", "steps": [{"env": env, "run": f"{check}\n{merge}"}]}
-    jobs, started = {}, dict(events)
+    kept = re.sub(r" --match-head-commit .*", merge.removeprefix("gh pr merge"), present) if KEEP in reason else merge
+    job = {"runs-on": "ubuntu-latest", "steps": [{"env": env, "run": f"{check}\n{kept}"}]}
+    jobs, started, declared = {}, dict(events), {}
     for part in others:
-        if part.startswith("sha:"):
-            declared = yaml.safe_load(part)
-        elif part in events:
-            started[part] = {"inputs": declared}
-        else:
+        if part in events:
+            started[part] = with_input(started[part], declared)
+        elif part.startswith("head:"):
             jobs = yaml.safe_load(part.replace("NUMBER", "5"))
             job["needs"] = [*jobs]
+        else:
+            declared.clear()
+            declared.update(yaml.safe_load(part))
     return {"on": started, "jobs": {**jobs, "merge": job}}
 
 
@@ -84,18 +113,37 @@ def evaluated(text: str, contexts: dict) -> str:
         contexts: Name to value of what an expression can read.
 
     Returns:
-        The text the runner gives the step: of `A || B` the first that is
-        not empty.
+        The text the runner gives the step.
     """
-    return re.sub(r"\$\{\{ (.+?) \}\}", lambda found: next(filter(None, [looked_up(path, contexts) for path in found.group(1).split(" || ")]), ""), text)
+    return re.sub(r"\$\{\{ (.+?) \}\}", lambda found: value_of(found.group(1), contexts), text)
 
 
-def ran(step: dict, contexts: dict, answer: str, folder: Path) -> str:
+def value_of(expression: str, contexts: dict) -> str:
+    """
+    Args:
+        expression: What stands in a `${{ }}`.
+        contexts: As in evaluated().
+
+    Returns:
+        Of `A || B` the first that is not empty, of `NAME == 'x' && B` the
+        second where the first is true.
+    """
+    for way in expression.split(" || "):
+        *tests, value = way.split(" && ")
+        if all(looked_up(test.split(" == ")[0], contexts) == test.split("'")[1] for test in tests):
+            found = "true" if " == " in value and looked_up(value.split(" == ")[0], contexts) == value.split("'")[1] else looked_up(value, contexts)
+            if found:
+                return found
+    return ""
+
+
+def ran(step: dict, contexts: dict, commit: str, answer: str, folder: Path) -> str:
     """
     Args:
         step: A step the message shows.
         contexts: As in evaluated().
-        answer: What GitHub says about COMMIT.
+        commit: The commit GitHub knows.
+        answer: What it says about that one.
         folder: Holds the program that stands for `gh`.
 
     Returns:
@@ -106,7 +154,7 @@ def ran(step: dict, contexts: dict, answer: str, folder: Path) -> str:
     script = folder / "script"
     script.write_text(step["run"], encoding="utf-8")
     given = {name: evaluated(value, contexts) for name, value in step["env"].items()}
-    known = {"GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(log), "MERGED": str(log), "COMMIT": COMMIT, "ANSWER": answer}
+    known = {"GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(log), "MERGED": str(log), "COMMIT": commit, "ANSWER": answer}
     env = {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", **known, **given}
     subprocess.run(["bash", "-e", str(script)], env=env, check=False, capture_output=True, timeout=30)
     return log.read_text(encoding="utf-8")
@@ -120,7 +168,7 @@ def folder(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize("merge", [FETCHED, f'gh pr merge 5 --match-head-commit "{HEAD}"'])
+@pytest.mark.parametrize("merge", [FETCHED, f'gh pr merge {OPTIONS} --match-head-commit "{HEAD}"'])
 @pytest.mark.parametrize(
     "names",
     [
@@ -136,18 +184,51 @@ def folder(tmp_path: Path) -> Path:
 def test_shown_lines_repair_the_workflow_in_each_event_that_starts_it(names: list, merge: str, folder: Path):
     events = {name: STARTS[name][0] for name in names}
     (reason,) = reported(workflow(events, job_of(None, {"run": merge})))
-    fixed = repaired(events, reason)
+    fixed = repaired(events, reason, merge)
     assert reported(yaml.safe_dump(fixed, sort_keys=False)) == []
-    (step,) = fixed["jobs"]["merge"]["steps"]
     for name in names:
-        contexts = dict(STARTS[name][1])
-        if "head" in fixed["jobs"]:
-            (fetch,) = fixed["jobs"]["head"]["steps"]
-            written = ran(fetch, contexts, "true", folder)
-            contexts["needs.head.outputs"] = dict([written.strip().split("=", 1)])
-        assert ran(step, contexts, "true", folder) == f"pr merge --match-head-commit {COMMIT}\n"
+        contexts = {**STARTS[name][1], "github.event_name": name}
+        commit = PUSHED if name == "push" else COMMIT
+        assert merged(fixed, contexts, commit, "true", folder) == f"pr merge {OPTIONS} --match-head-commit {commit}\n"
         for answer in ("false", "null", "", "error"):
-            assert ran(step, contexts, answer, folder) == ""
+            assert merged(fixed, contexts, commit, answer, folder) == ""
+
+
+def merged(fixed: dict, contexts: dict, commit: str, answer: str, folder: Path) -> str:
+    """
+    Args:
+        fixed: The result of repaired().
+        contexts: As in evaluated().
+        commit: The commit the event is about.
+        answer: What GitHub says about it.
+        folder: Holds the program that stands for `gh`.
+
+    Returns:
+        What the job that merges does, nothing when the one it needs fails.
+    """
+    known = dict(contexts)
+    if "head" in fixed["jobs"]:
+        head = fixed["jobs"]["head"]
+        (fetch,) = head["steps"]
+        runs = "if" not in fetch or value_of(fetch["if"], known) == "true"
+        written = ran(fetch, known, commit, answer, folder).strip() if runs else "sha="
+        if not written:
+            return ""
+        known["needs.head.outputs"] = {"sha": evaluated(head["outputs"]["sha"], {**known, "steps.head.outputs": dict([written.split("=", 1)])})}
+    (step,) = fixed["jobs"]["merge"]["steps"]
+    return ran(step, known, commit, answer, folder)
+
+
+def test_push_and_a_call_do_not_wait_for_the_lookup_of_a_schedule(folder: Path):
+    events = {name: STARTS[name][0] for name in ("push", "workflow_run", "schedule")}
+    (reason,) = reported(workflow(events, job_of(None, {"run": FETCHED})))
+    fixed = repaired(events, reason, FETCHED)
+    (fetch,) = fixed["jobs"]["head"]["steps"]
+    fetch["run"] = "exit 1"
+    for name in events:
+        contexts = {**STARTS[name][1], "github.event_name": name}
+        commit = PUSHED if name == "push" else COMMIT
+        assert (merged(fixed, contexts, commit, "true", folder) != "") is (name != "schedule")
 
 
 def test_value_of_an_event_that_does_not_start_the_job_is_not_shown():
@@ -199,6 +280,29 @@ def test_input_counts_only_for_an_event_that_declares_it():
     assert "`SHA: ${{ inputs.commit }}`" in reason
 
 
+@pytest.mark.parametrize(
+    ("options", "asks"),
+    [
+        (None, "declare `commit: {type: string, required: true}`"),
+        ({"type": "string"}, "set `commit: {required: true}`"),
+        ({"type": "string", "required": False}, "set `commit: {required: true}`"),
+        ({"type": "string", "required": True}, None),
+        ({"type": "string", "default": COMMIT}, None),
+    ],
+)
+@pytest.mark.parametrize("event", ["workflow_dispatch", "workflow_call"])
+def test_input_the_merge_reads_already_is_one_nobody_can_leave_out(options, asks: str | None, event: str, folder: Path):
+    events = {event: {} if options is None else {"inputs": {"commit": options}}}
+    merge = f"gh pr merge {OPTIONS} --match-head-commit '${{{{ inputs.commit }}}}'"
+    (reason,) = reported(workflow(events, job_of(None, {"run": merge})))
+    assert (asks in reason) if asks else ("`inputs:`" not in reason)
+    fixed = repaired(events, reason, merge)
+    assert reported(yaml.safe_dump(fixed, sort_keys=False)) == []
+    chosen = fixed["on"][event]["inputs"]["commit"]
+    assert chosen["type"] == "string" and ("default" in chosen or chosen["required"] is True)
+    assert merged(fixed, {**STARTS[event][1], "github.event_name": event}, COMMIT, "true", folder) == f"pr merge {OPTIONS} --match-head-commit {COMMIT}\n"
+
+
 @pytest.mark.parametrize("given", [{}, {"GH_TOKEN": "${{ github.token }}"}, {"GITHUB_TOKEN": "${{ github.token }}"}])
 def test_token_is_shown_for_a_step_that_runs_no_gh_itself_where_nothing_sets_one(given: dict):
     script = {"uses": "actions/github-script@v7", "with": {"script": f'await github.rest.pulls.merge({{pull_number: 5, sha: "{COMMIT}"}})'}}
@@ -229,8 +333,8 @@ def test_message_says_where_a_check_does_not_count(given: dict, told: bool):
 def test_input_that_is_declared_already_is_not_shown_again():
     called = {"workflow_call": {"inputs": {"sha": {"type": "string"}}}, "workflow_dispatch": {}}
     (reason,) = reported(workflow(called, job_of(None, {"run": FETCHED})))
-    assert "`workflow_dispatch`" in reason
-    assert "`workflow_call`" not in reason
+    assert "declare `sha: {type: string, required: true}` under the `inputs:` of `workflow_dispatch`," in reason
+    assert "set `sha: {required: true}` under the `inputs:` of `workflow_call`," in reason
 
 
 def test_second_commit_of_a_job_is_shown_the_lines_of_a_job_of_its_own():
@@ -242,7 +346,7 @@ def test_second_commit_of_a_job_is_shown_the_lines_of_a_job_of_its_own():
     other = "${{ github.event.workflow_run.head_sha }}"
     (reason,) = reported(workflow(events, job_of(None, check, pinned(COMMIT), pinned(other))))
     assert reason.startswith(f'step 3 of job "job0" {SECOND} ')
-    fixed = repaired(events, reason)
+    fixed = repaired(events, reason, PINNED)
     assert fixed["jobs"]["merge"]["steps"][0]["env"] == {"SHA": other}
     fixed["jobs"]["first"] = job_of(None, check, pinned(COMMIT))
     assert reported(yaml.safe_dump(fixed, sort_keys=False)) == []
@@ -276,10 +380,66 @@ def test_message_says_why_the_check_does_not_count_in_a_script_nobody_follows(li
     assert reported(workflow(["schedule"], job_of(None, {**step, "run": line}, {**step, "run": CHECKED}))) == []
 
 
+def composite(*steps: dict) -> dict:
+    """
+    Args:
+        steps: The steps of a local action, without their shell.
+
+    Returns:
+        The file of that action.
+    """
+    return {"act/action.yml": yaml.safe_dump({"runs": {"using": "composite", "steps": [{"shell": "bash", **step} for step in steps]}})}
+
+
+@pytest.mark.parametrize("line", ["ls +([0-9])", "source .venv/bin/activate"])
+@pytest.mark.parametrize("env", [{"SHA": COMMIT, "GH_TOKEN": "x"}, {"SHA": COMMIT}])
+def test_lines_shown_for_a_local_action_with_a_script_nobody_follows_repair_it(line: str, env: dict):
+    def found(files: dict) -> list:
+        given = {WORKFLOW: workflow(["schedule"], job_of(None, {"uses": "./act"})), ".github/CODEOWNERS": OWNERS, **files}
+        return [reason for rule, _path, _line, reason in findings(given) if rule == SIGNATURE]
+
+    (reason,) = found(composite({"env": env, "run": f"{line}\n{CHECKED}"}))
+    assert "give both a step of their own" in reason
+    assert TOKEN not in reason
+    check, merge, variable = shown_in(reason)[:3]
+    assert found(composite({"run": line}, {"env": yaml.safe_load(variable), "run": f"{check}\n{merge}"})) == []
+
+
+def test_token_is_shown_for_a_local_action_that_sets_none_where_it_merges():
+    files = composite({"uses": "actions/github-script@v7", "with": {"script": f'await github.rest.pulls.merge({{pull_number: 5, sha: "{COMMIT}"}})'}})
+    given = {WORKFLOW: workflow(["schedule"], job_of(None, {"uses": "./act"})), ".github/CODEOWNERS": OWNERS, **files}
+    (reason,) = [reason for rule, _path, _line, reason in findings(given) if rule == SIGNATURE]
+    assert TOKEN in reason
+
+
 def test_token_is_shown_for_a_step_that_merges_without_gh():
     run = 'curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge -d "{\\"sha\\": \\"$SHA\\"}"'
     assert TOKEN in told({"env": {"SHA": COMMIT}, "run": run})
     assert TOKEN not in told({"env": {"SHA": COMMIT}, "run": PINNED})
+
+
+@pytest.mark.parametrize(
+    ("line", "asks"),
+    [
+        (f"GH_TOKEN=${{{{ secrets.A }}}} {PINNED}", True),
+        (f'GH_TOKEN="$A" {PINNED}', True),
+        (f'date && GITHUB_TOKEN="$A" {PINNED}', True),
+        (f'GH_TOKEN="$A" {PINNED}\ngh pr view 5', False),
+        (f'export GH_TOKEN="$A"\n{PINNED}', False),
+        (f'GH_TOKEN="$A"\nexport GH_TOKEN; {PINNED}', False),
+    ],
+)
+def test_token_for_the_merge_alone_is_none_for_the_check(line: str, asks: bool):
+    assert (TOKEN in told({"env": {"SHA": COMMIT}, "run": line})) is asks
+    assert TOKEN not in told({"env": {"SHA": COMMIT, "GH_TOKEN": "x"}, "run": line})
+
+
+@pytest.mark.parametrize(
+    ("runner", "step", "asks"),
+    [("windows-latest", {}, True), (["self-hosted", "Windows"], {}, True), ("windows-2025", {"shell": "bash"}, False), ("ubuntu-latest", {}, False)],
+)
+def test_message_says_that_a_step_on_windows_needs_bash(runner, step: dict, asks: bool):
+    assert (WINDOWS in told({"env": {"SHA": COMMIT}, "run": PINNED, **step}, **{"runs-on": runner})) is asks
 
 
 def test_step_that_names_two_commits_is_told_to_merge_each_in_a_job_of_its_own():
@@ -299,7 +459,8 @@ def test_name_of_a_step_is_shown_on_one_line_and_not_in_full():
 
 def test_message_names_the_same_trap_every_time_and_also_next_to_another_reason():
     traps = "trap 'rm -f b; exit 0' EXIT\ntrap 'rm -f a; exit 0' ERR"
-    assert "the trap 'rm -f a; exit 0'" in told({"env": {"SHA": COMMIT}, "run": f"{traps}\n{CHECKED}"})
+    check = CHECKED.removesuffix(PINNED)
+    assert "the trap 'rm -f a; exit 0'" in told({"env": {"SHA": COMMIT}, "run": f"{traps}\n{check}"}, {"env": {"SHA": COMMIT}, "run": PINNED})
     reason = told({"run": f"trap 'exit 0' EXIT\n{FETCHED}"})
     assert "names no commit" in reason and "the trap 'exit 0'" in reason
 

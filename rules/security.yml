@@ -439,6 +439,10 @@
   severity: high
   summary: A branch or a version tag of a repository in which agents work can be changed by somebody it does not name; lock it with a ruleset, or name the account or the ref in .quality/agents.yml
   enforcer: agents-branch-lock
+- id: repo.agents.push-rules
+  severity: high
+  summary: The settings of Claude Code let an agent push to the default branch, force a push, set a version tag, merge or release without a question
+  enforcer: agents-push-rules
 - id: repo.agents.open-secret
   severity: high
   summary: Every branch of a repository in which agents work can read a secret; store it in an environment, or name it with the reason in .quality/agents.yml

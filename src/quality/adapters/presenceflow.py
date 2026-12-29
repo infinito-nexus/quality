@@ -122,6 +122,8 @@ def derived_names(function, origins: set) -> set:
     Returns:
         The names assigned in it from an origin or from another such name.
     """
+    if not origins:
+        return set()
     assigns = [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None]
     names = set()
     while fresh := {name for assign in assigns if uses(assign.value, origins, names) for name in assigned(assign)} - names:
@@ -184,7 +186,10 @@ def generated_lines(function) -> set:
         The line of each assertion statement that reads a path the test
         writes, straight or through a name assigned from it.
     """
-    paths = aliases(function, written(function))
+    paths = written(function)
+    if not paths:
+        return set()
+    paths = aliases(function, paths)
     origins = {id(node) for node in ast.walk(function) if isinstance(node, ast.expr) and ast.unparse(node) in paths}
     names = derived_names(function, origins)
     return {node.lineno for node in ast.walk(function) if isinstance(node, (ast.Assert, ast.Expr)) and uses(node, origins, names)}

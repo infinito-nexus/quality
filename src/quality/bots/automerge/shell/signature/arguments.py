@@ -21,7 +21,8 @@ def at_place(args: tuple, place: int | None, followed: bool) -> tuple:
         followed: True while the job is followed for a commit.
 
     Returns:
-        Its text, the empty one past the last. None when nobody can tell it.
+        Its text as the only one of a tuple, the empty text past the last. An
+        empty tuple when nobody can tell it.
     """
     if place is None or MORE in args[:place] or (followed and not place):
         return ()
@@ -56,7 +57,7 @@ def placed(words: tuple, scope) -> int:
 
     Returns:
         How many of the words the shell makes of them surely stand at their
-        place.
+        place, -1 when all of them do.
     """
     count = 0
     for word in words:

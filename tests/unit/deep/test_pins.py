@@ -1,12 +1,16 @@
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from quality import QualityError
 from quality.declared import pinfile
 from quality.declared.pins import Pin, discover
 from tests.unit.deep.support import snapshot_of
+from tests.unit.stubs import install_stub
 
 SERVICE = Path(__file__).resolve().parents[3] / "service"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -302,3 +306,21 @@ def test_the_dev_stack_names_a_base_image_by_tag_and_digest_too(tmp_path):
     pins = service_pins(tmp_path)
     base_images = {pin.name for pin in pins if pin.origin == "dockerfile"}
     assert unpinned([pin for pin in pins if pin.origin == "compose" and pin.name in base_images]) == []
+
+
+@pytest.mark.needs("make")
+def test_make_up_builds_each_image_the_dev_stack_never_pulls_before_it_starts(tmp_path):
+    services = yaml.safe_load((SERVICE / "compose.yml").read_text(encoding="utf-8"))["services"]
+    built = {service["image"] for service in services.values() if "build" in service}
+    never_pulled = {name: service["image"] for name, service in services.items() if service.get("pull_policy") == "never"}
+    assert never_pulled["state"] == services["launcher"]["image"]
+    assert set(never_pulled.values()) <= built
+
+    (tmp_path / "db" / "bundle").mkdir(parents=True)
+    (tmp_path / "db" / "bundle" / "manifest.json").write_text("{}", encoding="utf-8")
+    install_stub(tmp_path / "bin", "docker", "shell/tool.sh", {"log": tmp_path / "calls", "log_format": "args"})
+    places = [f"QUALITY_DEV_DB={tmp_path / 'db'}", f"WEB_SECRET={tmp_path / 'secret'}", f"DEV_CONFIG={tmp_path / 'config.json'}"]
+    env = {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "HOME": str(tmp_path)}
+    subprocess.run(["make", "up", *places], cwd=SERVICE.parent, env=env, capture_output=True, text=True, check=True)
+    calls = [line.split() for line in (tmp_path / "calls").read_text(encoding="utf-8").splitlines()]
+    assert [call[-1] if "up" not in call else "up" for call in calls] == ["build", "up"]

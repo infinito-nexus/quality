@@ -430,7 +430,7 @@ def check_all(session: Session, options: Options) -> Outcome:
     checked = checked_entries(session.data, soft, {**disabled, **head.uncovered}, head.unjudged)
     refuse_stale([entry for entry in checked if entry not in ignored and entry not in unread])
     findings, undecided = split_unchecked(without_known(without_changed_only(kept + unused), hits, session.data.bindings()))
-    notes = session.database_notes() + planned_notes(head_entries, head.tracked) + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
+    notes = session.database_notes() + planned_notes(head_entries, head.tracked, session.data) + not_covered_notes(disabled) + session.pending_notes(ALL_TIERS) + unparsed_notes(kept) + unchecked_notes(undecided)
     if session.repo.is_shallow():
         notes.append(HEAD_ONLY_NOTE)
     pending = [rule.id for rule in session.data.pending_rules(ALL_TIERS)]

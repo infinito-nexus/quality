@@ -48,6 +48,14 @@ def test_a_docs_only_range_is_skipped_without_a_plan(target):
     assert sorted(path.name for path in target.out.iterdir()) == [f"attestation-{document['tree']}.json", f"medusa-{document['tree']}.json"]
 
 
+@pytest.mark.parametrize("change", [("rm", "-q", "docs/guide.md"), ("mv", "docs/guide.md", "docs/manual.md")], ids=["deleted", "renamed"])
+def test_a_document_the_range_takes_away_is_never_docs(target, change):
+    target.commit({"docs/guide.md": "# Guide\n\nA text of its own.\n"})
+    target.git(*change)
+    target.git("commit", "-q", "-m", "take the guide away")
+    assert "verdict" not in json.loads(target.prepare("--range", "HEAD~1..HEAD").stdout)
+
+
 @pytest.mark.parametrize("inside", ["tracked", "missing"])
 def test_out_must_lie_outside_the_tracked_tree(target, inside):
     named = [] if inside == "missing" else ["--out", str(target.repo / "audit")]

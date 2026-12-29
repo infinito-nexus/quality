@@ -17,6 +17,10 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 export GIT_TERMINAL_PROMPT=0
+fetch=(fetch --quiet --depth 1 --no-tags)
+if [[ -d "${url}" ]]; then
+  fetch+=("--upload-pack=git -c safe.directory='*' upload-pack")
+fi
 git init --quiet --bare "${work}"
-git --git-dir="${work}" fetch --quiet --depth 1 --no-tags -- "${url}" "${version}"
+git --git-dir="${work}" "${fetch[@]}" -- "${url}" "${version}"
 git --git-dir="${work}" archive --format=tar.gz --output="${archive}" FETCH_HEAD

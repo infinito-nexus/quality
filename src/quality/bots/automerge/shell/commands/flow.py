@@ -1,9 +1,11 @@
 import re
+from collections import Counter
 from functools import partial
 from itertools import product
 from math import inf
 
 from quality.bots.automerge.calls import feeds, program
+from quality.bots.automerge.conditions import Unreadable
 from quality.bots.automerge.shell.ends import (
     EITHER,
     FALSE,
@@ -13,9 +15,13 @@ from quality.bots.automerge.shell.ends import (
     TRUE,
     swapped,
 )
-from quality.bots.automerge.shell.scope import UNDEFINED
-from quality.bots.automerge.shell.signature.files import loosen
-from quality.bots.automerge.shell.signature.speech import note, staged
+from quality.bots.automerge.shell.held import UNDEFINED
+from quality.bots.automerge.shell.signature.streams.files import loosen
+from quality.bots.automerge.shell.signature.streams.written import (
+    note,
+    once_written,
+    staged,
+)
 from quality.bots.automerge.shell.signature.verdict import same
 from quality.bots.automerge.shell.syntax.arithmetic import (
     OPENED,
@@ -31,14 +37,13 @@ from quality.bots.automerge.shell.syntax.grammar import (
     Pipe,
 )
 from quality.bots.automerge.shell.syntax.names import TEE
-from quality.bots.automerge.shell.syntax.parts import plain
-from quality.bots.automerge.shell.texts import Unreadable
+from quality.bots.automerge.shell.syntax.parts import one_word, plain
 
 ROUNDS = 5
 DRAINS = frozenset({TEE, "cat"})
 SEQ, SOURCE = "seq", "source"
 NESTING = "FUNCNEST"
-COUNTING = re.compile(rf"{SEQ}\s+(?:1\s+)?[1-9][0-9]*")
+COUNTING = re.compile(rf"{SEQ}\s+(?:0*1\s+)?0*[1-9][0-9]*")
 
 
 def choice(shell, node: If, tested: bool) -> int:
@@ -99,6 +104,7 @@ def moved_by(shell, node: Loop) -> set:
 def rounds(shell, node: Loop, tested: bool, mark: int) -> tuple:
     """
     Args:
+        shell: The Shell that runs the loop.
         node: The loop.
         tested: As in run().
         mark: How many `exits` there were before the loop.
@@ -109,7 +115,7 @@ def rounds(shell, node: Loop, tested: bool, mark: int) -> tuple:
         changes nothing; the last of ROUNDS starts with every variable
         unknown that those before it assigned.
     """
-    entered = any(map(plain, node.values)) or counted(shell, node)
+    entered = counted(shell, node)
     endless = bool(node.test and shell.scope.unsigned)
     done = 0 if entered or endless else TRUE
     args = shell.scope.args
@@ -145,19 +151,21 @@ def counted(shell, node: Loop) -> bool:
         node: The loop.
 
     Returns:
-        Whether it surely has a round because it counts, with a `seq` that
-        prints a number or in its `(( ))`. That is read only while the job is
-        followed for a commit.
+        Whether it surely has a round: one of its values is a word, or it
+        counts with a `seq` that prints a number or in its `(( ))`, which is
+        read only while the job is followed for a commit. A `select` may get
+        no answer.
     """
-    if not shell.scope.unsigned:
-        return False
+    if node.asks or not shell.scope.unsigned:
+        return not node.asks and any(map(one_word, node.values))
     listed = SEQ not in shell.scope.functions and any(len(word) == 1 and COUNTING.fullmatch(word[0].text) for word in node.values)
-    return listed or has_round(node.name)
+    return listed or has_round(node.name) or any(map(one_word, node.values))
 
 
 def round_of(shell, node: Loop, tested: bool, over: bool, mark: int) -> tuple:
     """
     Args:
+        shell: The Shell that runs the loop.
         node: The loop.
         tested: As in run().
         over: False when the round takes place for sure, unless the test in
@@ -175,7 +183,7 @@ def round_of(shell, node: Loop, tested: bool, over: bool, mark: int) -> tuple:
     ends = [shell.scope] if over else []
     done = state & ~EITHER
     if state & TRUE:
-        done |= shell.arm(partial(shell.body, node.body, tested), TRUE if node.test else shell.last, ends, False)
+        done |= shell.arm(partial(shell.body, node.body, tested), TRUE if node.test else shell.last, ends, not over)
     left = [scope for levels, scope in shell.exits[mark:] if levels == 1]
     shell.after(ends + left)
     ended = bool(left) or (fails and bool(shell.scope.unsigned))
@@ -221,9 +229,10 @@ def case(shell, node: Case, tested: bool) -> int:
 
 
 def chain(shell, node: Chain, tested: bool) -> int:
-    writes = dict(shell.scope.writes)
-    state = shell.run(node.first, True)
-    if shell.scope.unsigned and node.rest[-1][1] is SUCCESS:
+    writes, behind = dict(shell.scope.writes), bool(shell.scope.unsigned) and node.rest[-1][1] is SUCCESS
+    with shell.outputs.late() if behind else shell.outputs.only(True):
+        state = shell.run(node.first, True)
+    if behind:
         loosen(shell.scope, writes)
     for place, (sign, part) in enumerate(node.rest, start=1):
         wanted = TRUE if sign == "&&" else FALSE
@@ -269,13 +278,17 @@ def pipe(shell, node: Pipe, tested: bool) -> int:
         return swapped(shell.run(first, tested))
     outer, last = (shell.fed, shell.piped), shell.last
     scopes, wrote = staged(node.stages, shell.scope)
-    for scope, (stage, runs, drained, sinks) in zip(scopes, readers(shell, node.stages), strict=True):
-        shell.served = None if stage is first else stage
-        shell.fed, shell.piped, shell.last = runs, outer[1] or stage is not final, last
-        with shell.outputs.into(sinks), shell.outputs.only(drained):
-            state = shell.aside((stage,), tested, scope, 0)
+    writers = Counter()
+    with shell.outputs.together():
+        for scope, (stage, runs, drained, sinks) in zip(scopes, readers(shell, node.stages), strict=True):
+            shell.served = None if stage is first else stage
+            shell.fed, shell.piped, shell.last = runs, outer[1] or stage is not final, last
+            before = dict(shell.scope.writes)
+            with shell.outputs.stage(), shell.outputs.into(sinks), shell.outputs.only(drained):
+                state = shell.aside((stage,), tested, scope, 0)
+            writers.update(place for place, count in shell.scope.writes.items() if before.get(place) != count)
     shell.fed, shell.piped = outer
-    note(wrote, shell.scope, False)
+    note(once_written(wrote, writers), shell.scope, False)
     return swapped(state) if node.negated else shell.settled(state, tested)
 
 
@@ -296,9 +309,9 @@ def entered(shell, nodes: tuple, args: tuple | None, tested: bool) -> int:
     if nodes is UNDEFINED or (key in shell.active and not shell.scope.unsigned):
         return EITHER
     if key in shell.again:
-        return shell.again[key]
+        return ended(shell, key)
     if key in shell.active:
-        return repeated(shell, nodes, tested)
+        return repeated(shell, key, lambda: through(shell, nodes, None, tested))
     shell.active.add(key)
     state = through(shell, nodes, args, tested)
     shell.active.discard(key)
@@ -323,12 +336,62 @@ def through(shell, nodes: tuple, args: tuple | None, tested: bool) -> int:
     return state & ~(RETURNED | REFUSED) | returned
 
 
-def repeated(shell, nodes: tuple, tested: bool) -> int:
+def ended(shell, key) -> int:
+    """
+    Args:
+        shell: The Shell that runs a function that calls itself.
+        key: As in repeated().
+
+    Returns:
+        How that call ends, as far as it is known yet. Nobody can tell what
+        the variables hold behind it that the function sets.
+    """
+    state, moving = shell.again[key]
+    shell.scope.doubt(moving)
+    return state
+
+
+def called(shell, bodies: tuple, args: tuple | None, tested: bool) -> int:
+    """
+    Args:
+        shell: The Shell that runs the call.
+        bodies: The commands a function may stand for.
+        args: The arguments it is given.
+        tested: As in run().
+
+    Returns:
+        As run(). One of several bodies that calls the function again may
+        start each of them, so the call is then repeated() for all together.
+    """
+
+    def run(given: tuple | None) -> int:
+        return shell.any_of([partial(shell.call, body, given, tested) for body in bodies])
+
+    key = frozenset(map(id, bodies))
+    if len(bodies) == 1:
+        return run(args)
+    if key in shell.again:
+        return ended(shell, key)
+    if key in shell.active:
+        shell.nested.add(key)
+        return 0
+    start = shell.scope.copy()
+    shell.active.add(key)
+    state = run(args)
+    shell.active.discard(key)
+    if key not in shell.nested:
+        return state
+    shell.nested.discard(key)
+    shell.scope = start
+    return repeated(shell, key, partial(run, None))
+
+
+def repeated(shell, key, run) -> int:
     """
     Args:
         shell: As in entered().
-        nodes: The commands of a function that calls itself.
-        tested: As in run().
+        key: Names the function that calls itself.
+        run: Runs its commands, whatever its arguments are.
 
     Returns:
         How such a call ends, whatever the arguments are and whatever the
@@ -338,16 +401,17 @@ def repeated(shell, nodes: tuple, tested: bool) -> int:
     Raises:
         Unreadable: Where the variable NESTING is set.
     """
-    if NESTING in shell.scope.texts:
+    if shell.scope.unsigned and NESTING in shell.scope.texts:
         raise Unreadable
-    key, start, moving, stable = id(nodes), shell.scope, set(), False
-    outer, shell.changed, shell.again[key] = shell.changed, set(), 0
+    start, moving, stable, known = shell.scope, set(), False, 0
+    outer, shell.changed = shell.changed, set()
     while not stable:
         shell.scope = start.copy()
         shell.scope.doubt(moving)
-        state = through(shell, nodes, None, tested)
-        stable = shell.changed <= moving and not state & ~shell.again[key]
-        shell.again[key] |= state
+        shell.again[key] = known, frozenset(moving)
+        state = run()
+        stable = shell.changed <= moving and not state & ~known
+        known |= state
         moving |= shell.changed
     del shell.again[key]
     shell.scope.doubt(moving)

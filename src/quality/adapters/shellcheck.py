@@ -37,7 +37,8 @@ VALUE = re.compile(r"=(?:\$?\((?:[^()\n]|\([^()\n]*\))*\)|\$\{[^{}\n]*\}|`[^`\n]
 READ_VARIABLE = re.compile(r"(?<!\\)\$\{?[#!]?([A-Za-z_]\w*)")
 LISTED = re.compile(r"(?<![\w${=])[A-Za-z_]\w*")
 ARITHMETIC = re.compile(r"\(\(([^()\n]*)\)\)")
-COUNTED = re.compile(r"(?:(?<=\+\+)|(?<=--))[A-Za-z_]\w*|(?<!\w)[A-Za-z_]\w*(?=(?:\[[^\[\]\n]*\])?[ \t]*(?:(?:[-+*/%&^|]|<<|>>)?=(?!=)|\+\+|--))")
+SIGNED = re.compile(r"(?:\+\+|--)[ \t]*([A-Za-z_]\w*)")
+COUNTED = re.compile(r"(?<!\w)[A-Za-z_]\w*(?=(?:\[[^\[\]\n]*\])?[ \t]*(?:(?:[-+*/%&^|]|<<|>>)?=(?!=)|\+\+|--))")
 DECLARED = re.compile(r"\b(?:declare|local|typeset)[ \t]([^\n;&|]*)")
 FUNCTION_END = re.compile(r"(?m)^\}")
 SCRIPT_TEXT = re.compile(r"(\btrap[ \t]+(?:--[ \t]+)?|sh[ \t]+-[A-Za-z]*c[ \t]+)['\"]")
@@ -312,7 +313,8 @@ def known_names(script: str) -> set:
     found.update(ASSIGNED.findall("\n".join(RUNNING.findall(joined))))
     found.update(start[1] for words in SETTING.findall(joined) for word in WORD.findall(words) if (start := STARTING.match(word)))
     found.update(NAMING.findall(blank), LISTED.findall("\n".join(FILLING.findall(blank))))
-    return found.union(COUNTED.findall("\n".join(ARITHMETIC.findall(joined))))
+    arithmetic = "\n".join(ARITHMETIC.findall(joined))
+    return found.union(SIGNED.findall(arithmetic), COUNTED.findall(arithmetic))
 
 
 def unquoted(script: str) -> str:

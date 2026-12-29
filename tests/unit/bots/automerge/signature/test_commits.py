@@ -1,7 +1,7 @@
 import pytest
 import yaml
 
-from quality.bots.automerge.workflows import NO_COMMIT
+from quality.bots.automerge.jobs.workflows import NO_COMMIT
 from tests.unit.bots.automerge.support import APPROVED, HEAD, job_of
 from tests.unit.bots.automerge.test_signature import (
     ENV,

@@ -2,7 +2,7 @@
 {% macro code(text) %}<code>{{ text }}</code>{% endmacro %}
 {% block title %}{{ t("report.title") }}{% endblock %}
 {% block main %}
-<h1>{{ t("report.title") }}</h1>
+<h1>{{ t("report.title") }}{% if report.status == "done" %} <time>{{ report.finished | day }}</time>{% endif %}</h1>
 {% if report.reason == "report storage full" %}
 <p class="failed">{{ t("report.storage_full", hours=hours) }}</p>
 {% elif report.status != "done" %}

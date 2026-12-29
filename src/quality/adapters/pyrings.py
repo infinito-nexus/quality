@@ -39,14 +39,28 @@ class Trail:
         Returns:
             Whether the function went through that one.
         """
-        found, waiting = {self} - known.keys(), [self]
-        while waiting:
-            ahead = {trail for trail in waiting.pop().below if trail.number >= first} - known.keys() - found
-            found |= ahead
-            waiting += ahead
-        for trail in sorted(found, key=attrgetter("number")):
+        if self in known:
+            return known[self]
+        for trail in sorted(self.reached(first, known), key=attrgetter("number")):
             known[trail] = trail.key == key or any(known[below] for below in trail.below if below.number >= first)
         return known[self]
+
+    def reached(self, first: int, known: dict) -> set:
+        """
+        Args:
+            first: As in passes().
+            known: As in passes().
+
+        Returns:
+            This trail and each one below it, however deep, that was made
+            since the first and is not known yet.
+        """
+        found, waiting = {self}, [self]
+        while waiting:
+            ahead = {trail for trail in waiting.pop().below if trail.number >= first and trail not in known and trail not in found}
+            found |= ahead
+            waiting += ahead
+        return found
 
 
 class Rings:

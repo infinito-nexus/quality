@@ -2,9 +2,11 @@ import ast
 import contextlib
 import http.client
 import os
+import signal
 import ssl
 import subprocess
 import sys
+import time
 import urllib.error
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from tests.unit import needs
 from tests.unit.stubs import install_stub
 
 SUITE = Path("tests") / "unit" / "fixtures" / "needs" / "suite.py"
+RULES_HOLDER, ASKER = SUITE.with_name("rules.py"), SUITE.with_name("ask.py")
 SKIPS = {"skip", "skipif", "importorskip", "skipIf", "skipTest", "skipUnless", "SkipTest"}
 RUNNERS = {"pytest", "unittest"}
 AWAITING = {"raises", "assertRaises"}
@@ -293,3 +296,65 @@ def test_no_test_skips_past_the_helper():
     assert files
     found = [f"{path.relative_to(needs.ROOT)}:{line}" for path in files for line in skips(path.read_text(encoding="utf-8"))]
     assert found == [], "name the need with tests/unit/needs.py: a mark needs(), demand() or lacking()"
+
+
+@contextlib.contextmanager
+def running(tmp_path: Path, program: Path, *args: str):
+    """
+    Args:
+        tmp_path: Holds `temp`, the folder for temporary files, and `bin`,
+            the programs in front of PATH.
+        program: One of the fixtures that keep a folder of the tests.
+        args: Its arguments.
+
+    Yields:
+        The process, in a group of its own that is killed at the end.
+    """
+    (tmp_path / "temp").mkdir(exist_ok=True)
+    path = f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "TMPDIR": str(tmp_path / "temp"), "PYTHONPATH": f"{needs.ROOT / 'src'}{os.pathsep}{needs.ROOT}"}
+    argv = [sys.executable, "-B", str(program), *args]
+    with subprocess.Popen(argv, cwd=needs.ROOT, env=env, stdout=subprocess.PIPE, text=True, start_new_session=True) as process:
+        try:
+            yield process
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def folders(tmp_path: Path, kind: str) -> set:
+    return {path.name for path in (tmp_path / "temp").glob(f"quality-test-{kind}-*")}
+
+
+def test_the_rules_a_killed_run_left_are_swept_and_those_of_a_running_one_stay(tmp_path):
+    with running(tmp_path, RULES_HOLDER, "60") as first:
+        kept = Path(first.stdout.readline().strip())
+        [held] = folders(tmp_path, "rules")
+        with running(tmp_path, RULES_HOLDER, "0") as second:
+            assert Path(second.stdout.readline().strip()) != kept
+            assert second.wait(timeout=60) == 0
+        assert folders(tmp_path, "rules") == {held}
+        assert (kept / "tools.yml").is_file()
+    assert folders(tmp_path, "rules") == {held}
+    with running(tmp_path, RULES_HOLDER, "0") as third:
+        assert third.wait(timeout=60) == 0
+    assert folders(tmp_path, "rules") == set()
+
+
+def test_the_home_a_killed_probe_left_is_swept_and_that_of_a_running_one_stays(tmp_path):
+    mark = tmp_path / "started"
+    install_stub(tmp_path / "bin", "ruff", "shell/tool.sh", {"touch": mark, "sleep": 60})
+    with running(tmp_path, ASKER, "ruff"):
+        deadline = time.monotonic() + 60
+        while not mark.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        [held] = folders(tmp_path, "needs")
+        install_stub(tmp_path / "bin", "ruff", "shell/tool.sh", {"stdout": "ruff 1.0\n"})
+        with running(tmp_path, ASKER, "ruff") as second:
+            assert second.stdout.readline() == "''\n"
+        assert folders(tmp_path, "needs") == {held}
+    with running(tmp_path, ASKER, "ruff") as third:
+        assert third.stdout.readline() == "''\n"
+        third.wait(timeout=60)
+    assert folders(tmp_path, "needs") == set()

@@ -1,5 +1,6 @@
 import ast
 from collections import Counter
+from functools import cached_property
 
 from quality.adapters.pinproofs import Frame, Proofs
 from quality.adapters.presenceflow import executed, write_targets
@@ -201,13 +202,20 @@ class Pinning(Analyzer):
 
     def __init__(self, program, setting: tuple, function):
         super().__init__(program, *setting)
-        self.literals = local_literals(function)
+        self.function = function
         self.proofs = Proofs(program)
-        self.frame = Frame(self.scope.module, (self.scope.module, self.scope.cls), bindings(function), {}, 0)
         self.written = {}
         self.users = {}
         self.pinning = False
         self.every = 0
+
+    @cached_property
+    def literals(self) -> dict:
+        return local_literals(self.function)
+
+    @cached_property
+    def frame(self) -> Frame:
+        return Frame(self.scope.module, (self.scope.module, self.scope.cls), bindings(self.function), {}, 0)
 
     def stmt_Assert(self, node):
         test = node.test

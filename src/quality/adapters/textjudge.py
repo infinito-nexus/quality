@@ -1,6 +1,7 @@
 import re
 
-from quality.adapters.builtfiles import built_groups, reads_built, within
+from quality.adapters.builtfiles import reads_built
+from quality.adapters.builthooks import built_groups, within
 from quality.adapters.textfacts import CANDIDATE, FACT, proven
 from quality.adapters.textpaths import Spelling
 from quality.gate import code_hit

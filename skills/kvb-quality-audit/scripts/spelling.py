@@ -2,12 +2,14 @@ import re
 
 DOCS = frozenset({".md", ".txt", ".rst", ".png", ".jpg", ".jpeg", ".gif", ".webp"})
 ENDS = frozenset(suffix[at:] for suffix in DOCS for at in range(len(suffix) + 1))
-MARKS = ("*", "?", "[", "{", "@(", "!(", "+(")
+MARKS = r"[*?[{]|[@!+]\("
 MARKED = re.compile(r"[*?[{]")
 UNREAD = re.compile("[\udc80-\udcff]")
-WORD = re.compile(r"[]A-Za-z0-9_./*?[!{},$^:-]+")
-CUTS = (re.compile(r"(?!)"), re.compile(r":|(?<!\[)\^"), re.compile(r"[:$^]"), re.compile(r"[{},:$^]"))
+WORD = re.compile(r"[]\w./*?[!{},$^:@-]+")
+CUTS = (re.compile(r"(?!)"), re.compile(r"[:@]|(?<!\[)\^"), re.compile(r"[:@$^]"), re.compile(r"[{},:@$^]"))
+ESCAPE = re.compile(r"\\(.)")
 EXTENDED = re.compile(r"[@!+*?]\([^()]*\)")
+SUFFIXED = re.compile(r"[]*?]\.(?:\$\w+|\$?\{[^{},]*\})$")
 NAMED_CLASS = re.compile(r"\[[^][]*(?:\[:\w+:\][^][]*)+\]")
 FIELD = re.compile(r"\$\w+|\$?\{[^{},]*\}")
 CHOICE = re.compile(r"\{([^{}]*)\}")
@@ -76,8 +78,7 @@ def starred(field: re.Match) -> str:
         `*` for a variable, a placeholder or a sequence such as `{1..3}`;
         the text itself for a count such as the `{40}` of a regex.
     """
-    held = field[0].strip("${}")
-    return field[0] if held.isdigit() else "*"
+    return field[0] if field[0].strip("{}").isdigit() else "*"
 
 
 def loosened(text: str) -> set[str]:
@@ -90,7 +91,8 @@ def loosened(text: str) -> set[str]:
         as `[^a]` or `[[:alpha:]]`, a variable and a sequence are loose, and
         what stands before the last `../` or is a leading variable names a
         folder nobody knows here; nothing for a text that is no glob without
-        its variables.
+        its variables, and one of nothing but wildcards only where a variable
+        is the suffix behind one, as in `*.$EXT`.
     """
     text = NAMED_CLASS.sub("*", text).replace("[^", "[!")
     if not WILD.search(FIELD.sub("", text)) and ".." not in text:
@@ -100,7 +102,7 @@ def loosened(text: str) -> set[str]:
     _, found, tail = loose.rpartition(ABOVE)
     if found:
         globs |= {tail, f"*/{tail}"}
-    return {glob for glob in globs if glob.strip(WITHOUT_NAME) and WILD.search(glob)}
+    return {glob for glob in globs if (glob.strip(WITHOUT_NAME) or SUFFIXED.search(text)) and WILD.search(glob)}
 
 
 def ends_like_a_document(text: str) -> bool:
@@ -133,6 +135,20 @@ def spelled(text: str, quoted: bool) -> set[str]:
     return {glob.removeprefix("./").removeprefix("/") for one in literal | loosened(pattern) for glob in chosen(one)}
 
 
+def plain(line: str) -> str:
+    """
+    Returns:
+        The line without the quotes and the backslash before a character,
+        each extended glob, up to MOST_CHOICES deep, as `*`.
+    """
+    line, count = ESCAPE.sub(r"\1", line), 1
+    for _ in range(MOST_CHOICES):
+        if not count:
+            break
+        line, count = EXTENDED.subn("*", line)
+    return line.translate(UNQUOTED)
+
+
 def globs_in(line: str) -> set[str]:
     """
     Args:
@@ -140,13 +156,12 @@ def globs_in(line: str) -> set[str]:
 
     Returns:
         Every glob spelled() finds in it: in what stands between two quotes
-        and in each word and what CUTS make of it, also with an extended
-        glob such as `@(md|txt)` as `*` and the quotes inside a word taken
-        out. A byte that is no UTF-8 counts as `?`.
+        and in each word and what CUTS make of it, also as plain() has the
+        line. A byte that is no UTF-8 counts as `?`.
     """
     line = UNREAD.sub("?", line)
     found = {glob for quote in QUOTES for piece in line.split(quote)[1:-1] for glob in spelled(piece, True)}
-    for text in {line, EXTENDED.sub("*", line).translate(UNQUOTED)}:
+    for text in {line, plain(line)}:
         for word in {part for word in WORD.findall(text) for cut in CUTS for part in cut.split(word)}:
             found |= spelled(word, False)
     return found

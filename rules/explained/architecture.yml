@@ -1,0 +1,6 @@
+architecture.layer:
+  wants: Each part of the program uses only the parts its own plan allows.
+  ends: Move the code to where the plan allows it, or let the owner of the plan change .quality/architecture.yml.
+architecture.cycle:
+  wants: Two parts of the program never need each other in a circle.
+  ends: Take what both need into a third part, so that the circle opens.

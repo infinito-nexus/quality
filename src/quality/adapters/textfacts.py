@@ -99,17 +99,35 @@ class Facts:
 
     def __init__(self, facts: dict, spelling):
         self.spelling = spelling
+        self.names = sorted((*fact.span, fact.text) for fact in facts.get("name", ()))
+        self.tests = outermost(sorted(fact.span for fact in facts.get("test", ())))
         self.spans = {kind: sorted(fact.span for fact in facts.get(kind, ())) for kind in ("read", "planted", "strange", "list", "path", CHANGED, COUNTED, ROOTED, *WANTED)}
-        self.spans["strange"] = sorted(self.spans["strange"] + own_calls(facts, CALLED))
+        self.spans["strange"] = sorted(self.spans["strange"] + self.own_calls(facts, CALLED))
+        self.stirred = bool(self.own_calls(facts, STIRRING))
         around = outermost(sorted(self.spans["file"] + self.spans["needle"]))
         self.spans["planted"] = [found for found in self.spans["planted"] if not surrounded(around, found[0])]
         self.words = sorted((*fact.span, fact.text.strip("'")) for fact in facts.get("word", ()))
-        self.names = sorted((*fact.span, fact.text) for fact in facts.get("name", ()))
-        self.tests = outermost(sorted(fact.span for fact in facts.get("test", ())))
         self.values = self.bound(facts.get("bound", ()))
         self.texts = {}
         self.lists = set()
         self.kinds = self.resolved()
+
+    def own_calls(self, facts: dict, kind: str) -> list:
+        """
+        Args:
+            facts: As Facts takes them.
+            kind: CALLED for all calls named like a path operation, STIRRING
+                for those that run before the tests.
+
+        Returns:
+            Start and end of each that calls a function of the project. A
+            name a test binds itself is that one and not the one the file
+            imports.
+        """
+        own = {(self.test_of(fact.span[0]), fact.text) for fact in facts.get(OWN, ())}
+        bound = {(self.test_of(start), name) for binding in facts.get("bound", ()) for start, _end, name in self.within(*binding.name)}
+        calls = [(fact.span, self.test_of(fact.span[0]), fact.text) for fact in facts.get(kind, ())]
+        return [span for span, test, name in calls if (test, name) in own or ((None, name) in own and (test, name) not in bound)]
 
     def bound(self, bindings) -> dict:
         """
@@ -335,20 +353,6 @@ def among(nodes: list, start: int, end: int) -> list:
     return nodes[bisect_left(nodes, (start,)) : bisect_left(nodes, (end,))]
 
 
-def own_calls(facts: dict, kind: str) -> list:
-    """
-    Args:
-        facts: As Facts takes them.
-        kind: CALLED for all calls named like a path operation, STIRRING for
-            those that run before the tests.
-
-    Returns:
-        Start and end of each that calls a function of the project.
-    """
-    own = {fact.text for fact in facts.get(OWN, ())}
-    return [fact.span for fact in facts.get(kind, ()) if fact.text in own]
-
-
 def proven(facts: dict, spelling) -> list:
     """
     Args:
@@ -360,8 +364,10 @@ def proven(facts: dict, spelling) -> list:
         and the repository holds, without a call no pattern knows; none
         where the file runs or builds something before its tests.
     """
-    if facts.get(ACTS) or own_calls(facts, STIRRING):
+    if facts.get(ACTS):
         return []
     traced = Facts(facts, spelling)
+    if traced.stirred:
+        return []
     known = [fact for fact in facts.get(CANDIDATE, ()) if not touches(traced.spans["strange"], *fact.span)]
     return [fact for fact in known if traced.proves_text(*fact.span)]

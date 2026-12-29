@@ -460,6 +460,14 @@ def test_a_git_that_lies_in_the_repository_is_refused(repo, planted, monkeypatch
     assert not planted.exists()
 
 
+def test_a_git_gets_no_folder_of_the_repository_on_its_path(repo, monkeypatch):
+    commit(repo, {"bin/env.sh": "one\n"})
+    before = os.environ["PATH"]
+    monkeypatch.setenv("PATH", f"{before}:{repo / 'bin'}:{repo}")
+    for start in (repo, repo / "bin"):
+        assert diff.resolved(start)[0] == before
+
+
 @pytest.mark.parametrize("path, said", [("", "missing tool: git"), (None, "environment is missing key 'PATH'")])
 def test_a_path_without_a_git_is_told(repo, monkeypatch, path, said):
     if path is None:

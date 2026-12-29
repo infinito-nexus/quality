@@ -119,10 +119,48 @@ class Outputs:
         """
         self.following = following
         self.written = {}
+        self.replaced = {}
         self.ends = {}
         self.sure = True
         self.sinks = frozenset()
         self.complete = True
+        self.waiting = False
+        self.named, self.pending, self.earlier = set(), set(), set()
+
+    @contextmanager
+    def late(self):
+        """
+        Returns:
+            A block whose commands run at a time nobody knows, or never. What
+            they write may come last, so nothing written behind them takes
+            its place.
+        """
+        outer, self.waiting = self.waiting, True
+        with self.only(False):
+            yield
+        self.waiting = outer
+
+    @contextmanager
+    def together(self):
+        """
+        Returns:
+            A block for the stages of a pipe, which run at the same time.
+        """
+        outer, self.earlier = self.earlier, set(self.earlier)
+        yield
+        self.earlier = outer
+
+    @contextmanager
+    def stage(self):
+        """
+        Returns:
+            A block for one stage. What it writes may come after all that the
+            stages behind it write.
+        """
+        outer, self.named = self.named, set()
+        yield
+        self.earlier |= self.named
+        self.named |= outer
 
     @contextmanager
     def only(self, sure: bool):
@@ -192,6 +230,7 @@ class Outputs:
         Args:
             names: Files of GitHub that lose what they hold.
         """
+        self.note(ANYTHING if names else None)
         self.written.update(perhaps_written({name: self.written[name] for name in names if name in self.written}))
 
     def write(self, text: str | None) -> None:
@@ -216,18 +255,19 @@ class Outputs:
         if sink in self.ends:
             self.between(known, line, sink)
         elif found is None:
+            self.note(ANYTHING)
             known[ANYTHING] = [""]
         elif found.group(2) == "=":
-            self.put(known, found.group(1), found.group(3))
+            self.put(sink, found.group(1), found.group(3))
             known.update({ANYTHING: [""]} if self.breaking(found.group(3)) else {})
         else:
             self.ends[sink] = found.group(3)
-            self.put(known, found.group(1), UNSURE if self.following else "")
+            self.put(sink, found.group(1), UNSURE if self.following else "")
 
     def between(self, known: dict, line: str | None, sink: str) -> None:
         """
         Args:
-            known: As in put().
+            known: What the script has written to the file.
             line: A line of a value that ends with a delimiter, as in add().
             sink: The name of the file.
         """
@@ -245,19 +285,45 @@ class Outputs:
         """
         return self.following and not one_line(text)
 
-    def put(self, known: dict, name: str, text: str) -> None:
+    def note(self, name: str | None) -> None:
         """
         Args:
-            known: What the script has written to a file of GitHub. Behind
-                ANYTHING stand the names it surely sets after that.
+            name: The name a command sets now, ANYTHING when nobody can tell
+                or when it empties the file, None for no name. It counts
+                while the job is followed for a commit.
+        """
+        found = {name} if name is not None and self.following else set()
+        self.named |= found
+        self.pending |= found if self.waiting else set()
+
+    def last(self, name: str) -> bool:
+        """
+        Args:
+            name: The name a command sets now.
+
+        Returns:
+            Whether its value surely takes the place of the older ones, and
+            nothing written late or beside it can come behind.
+        """
+        return self.sure and all({name, ANYTHING}.isdisjoint(names) for names in (self.pending, self.earlier))
+
+    def put(self, sink: str, name: str, text: str) -> None:
+        """
+        Args:
+            sink: The file of GitHub it writes to. In what is known of it
+                the names it surely sets after ANYTHING stand behind that.
             name: The name it sets.
             text: The value.
         """
+        known = self.written[sink]
         texts = known.setdefault(name, [UNWRITTEN])
-        if self.sure and (texts[0] == UNWRITTEN or self.following):
-            del texts[: None if self.following else 1]
+        self.note(name)
+        last = self.last(name)
+        if last:
+            self.replaced.setdefault((sink, name), {}).update(dict.fromkeys(texts))
+            del texts[: None if self.following else texts[0] == UNWRITTEN]
         texts.extend(unheeded((text,)))
-        if self.sure and self.following and ANYTHING in known:
+        if last and self.following and ANYTHING in known:
             known[ANYTHING] = [*known[ANYTHING], name]
 
     def doubt(self, written: dict) -> None:
@@ -265,6 +331,7 @@ class Outputs:
         Args:
             written: The unread_writes() of a program the script runs.
         """
+        self.note(ANYTHING if written.keys() - {FOREIGN} else None)
         for sink, names in written.items():
             self.written.setdefault(sink, {}).update(names)
 
@@ -293,3 +360,18 @@ class Outputs:
         if self.complete and ANYTHING not in outputs:
             outputs[REST] = [""]
         return written
+
+    def partly(self, written: dict) -> dict:
+        """
+        Args:
+            written: The result() or closed() of this script.
+
+        Returns:
+            The same for one that can end well behind each of its commands,
+            which leaves there what a later command replaces.
+        """
+        found = {}
+        for sink, names in written.items():
+            earlier = {name: self.replaced[sink, name] for name in names if (sink, name) in self.replaced}
+            found[sink] = {**names, **{name: [*texts, *names[name]] for name, texts in earlier.items()}, **({ANYTHING: [""]} if ANYTHING in names else {})}
+        return perhaps_written(found)

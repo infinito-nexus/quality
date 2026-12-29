@@ -11,6 +11,7 @@ WIDTH = 60
 FOLDS = 4
 CHAIN = 400
 NESTED = 400
+DEEP = 1200
 TESTS = 1500
 NAMES = 7500
 GROWTH = 3
@@ -62,9 +63,9 @@ def printed(folder, language: str, source: str) -> int:
         source: Source text.
 
     Returns:
-        The bytes ast-grep prints for the facts of the source.
+        The bytes ast-grep prints for the source and test.text-presence.
     """
-    documents = [found for found in astgrep.composed(RULES / "ast-grep", language, load(RULES).tool("ast-grep")) if astgrep.fact(found["id"])]
+    documents = [found for found in astgrep.composed(RULES / "ast-grep", language, load(RULES).tool("ast-grep")) if found["id"].startswith("test.text-presence/")]
     (folder / "rules.yml").write_text(yaml.safe_dump_all(documents), encoding="utf-8")
     (folder / "source").write_text(source, encoding="utf-8")
     (folder / "sgconfig.yml").write_text(yaml.safe_dump({"ruleDirs": [], "languageGlobs": {language: ["source"]}}), encoding="utf-8")
@@ -84,11 +85,33 @@ def printed(folder, language: str, source: str) -> int:
         ("javascript", "import { normalize } from './role';\nconst held = ", "normalize(\n", ")"),
         ("javascript", "const held = part", ".split('/')\n.join('/')\n", ";\n"),
         ("bash", "read", " \\\n  name", "\n"),
+        ("javascript", "", "go();\n", "\n"),
+        ("javascript", "", "await held;\n", "\n"),
+        ("javascript", "", "new Report();\n", "\n"),
+        ("javascript", "", "{ go(); }\n", "\n"),
+        ("javascript", "", "import './step.js';\n", "\n"),
+        ("javascript", "", "beforeAll(run);\n", "\n"),
+        ("javascript", "", "vi.mock('fs');\n", "\n"),
+        ("javascript", "describe('a', () => {\n", "go();\n", "});\n"),
+        ("javascript", "test('a', (", "held,\n", "last) => { go(); });\n"),
+        ("javascript", "test('a', ({", "held,\n", "last}) => { go(); });\n"),
+        ("typescript", "test('a', ({", "held = 1,\n", "last}: Held) => { go(); });\n"),
+        ("javascript", "test('a', () => {\n", "assert(text.includes('a'));\n", "});\n"),
+        ("javascript", "test('a', () => {\n", "readFileSync('role.yml');\n", "});\n"),
+        ("javascript", WEB, "test('a', () => { assert.ok(V0.includes('a')); });\n", "\n"),
+        ("typescript", WEB, "test('a', () => { assert.ok(V0.includes('a')); });\n", "\n"),
+        ("tsx", WEB, "test('a', () => { assert.ok(V0.includes('a')); });\n", "\n"),
+        ("javascript", "const all = [", "'a' + b + `c${d}`, ...rest,\n", "];\n"),
     ],
 )
 def test_the_facts_grow_with_the_file_not_with_its_square(tmp_path, language, start, part, end):
     small, large = (printed(tmp_path, language, start + part * size + (end * size if end == ")" else end)) for size in (CHAIN, 2 * CHAIN))
     assert 0 < large < GROWTH * small
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
+def test_calls_nested_twelve_hundred_deep_are_read_in_time(tmp_path, language):
+    assert printed(tmp_path, language, "const held = " + "path.resolve('/a',\n" * DEEP + ")" * DEEP)
 
 
 def test_folded_chained_and_nested_code_is_judged(target):

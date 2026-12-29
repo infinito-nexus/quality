@@ -1,5 +1,70 @@
 # Changelog
 
+## [1.11.0] - 2026-12-29
+
+Added:
+
+- Rules: *repo.skills.form* holds each skill against the open specification
+- Rules: *repo.skills.place* keeps the skills of a repository at one place
+- Rules: *repo.agents.push-rules* flags a right to push, merge or release
+- Skills: *kvb-quality-explain* explains a finding without the code
+- Skills: *kvb-quality-report* drafts the text on a scan for a customer
+- Audit: the attestation names each scanner that took part
+- Security: *security.py --json* names the linters that MEDUSA found
+
+Changed:
+
+- Database: trivy's come from *mirror.gcr.io* first, then from *ghcr.io*
+- Audit: a scan that went without MEDUSA or one of its linters is refused
+- Audit: it starts no scanner that lies in the repository it audits
+- Audit: only one *prepare* or *attest* works in an output folder at a time
+- Check: the three rules on tests take two thirds of the time
+- Check: a stopped licence scan keeps the answers of its finished parts
+- Hosted scan: the page of a finished scan shows its day
+- Bots: *repo.bots.merge-signature* passes more right forms of the check
+- Bots: it and *repo.bots.automerge-gate* see more ways past the check
+- Bots: the lines it shows repair the workflow in three more cases
+- Bots: the time it takes grows with the size of a workflow only
+- Check: a *planned* waiver waits only as long as it waives no file
+- Check: ruff reads lines as 320 wide for the order of imports alone
+- Check: a message in a *--sarif* file holds each brace twice, as SARIF asks
+
+Fixed:
+
+- Audit: a refused run leaves no accept command of an earlier one behind
+- Audit: a range that deletes or renames a document is audited
+- Audit: a glob binds documents from the folder of its own file too
+- Audit: it reads more spellings of a glob, and scripts marked as binary
+- Audit: many lines with a bracket no longer slow it down
+- Check, review, audit: git gets no folder of the repository on its *PATH*
+- Skills: *kvb-quality-python* starts without the caller's *PYTHONPATH*
+- Rules: *test.text-presence* sees more forms of work done before a test
+- Rules: it follows a constant imported under another name
+- Rules: it tells files of a build from committed ones in more forms
+- Rules: a sourced script that counts with a blank sets the name as well
+- Hosted scan: its fetch network leaves a range another role of core holds
+- Database: an update goes on when one place never answers
+
+Upgrade notes:
+
+- Audit: put bandit, gitleaks, hadolint, semgrep and shellcheck on *PATH*
+- Audit: remove an old attestation of the same tree and prepare again
+- A repository with skills names their prefix in *.quality/skills.yml*
+- Each folder in *skills* is a skill with a frontmatter that is valid YAML
+- A tracked skill below *.claude/skills* or *.agents/skills* is a finding
+- With *.quality/agents.yml* a missing *.claude/settings.json* is a finding
+- So is each push, merge or release that file lets an agent do unasked
+- A workflow that merges past the check of the signature can turn red
+- A catalogue for *--rules* needs the new keys of *rules/tools.yml*:
+  *line_lengths*, *part_files*, *place_timeout*, *db_repositories*
+  and *java_db_repositories*
+- MEDUSA and its linters no longer see the *PYTHONPATH* of the caller
+- The hosted scan takes this version, and goes back, with its Ansible role
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules, skills, audit
+
 ## [1.10.3] - 2026-12-29
 
 Fixed:
@@ -110,6 +175,7 @@ Upgrade notes:
 - Its finding shows the lines that repair it
 - Read an audit with carried judgements with this version or a later one
 - *quality check* refuses its default database folder inside the repository
+- The hosted scan takes this version, and goes back, with its Ansible role
 
 Contributors:
 

@@ -16,13 +16,14 @@ GIT_PATH = re.compile(
 GIT_WAY = ("verification", "verified")
 REST_WAY = ("commit", *GIT_WAY)
 GITHUB = "github.com"
+HOST, CONFIG = "GH_HOST", "GH_CONFIG_DIR"
 GRAPHQL = "graphql"
 GRAPHQL_WAY = ("data", "repository", "object", "signature", "isValid")
 QUERY = "query"
 SIGNATURE_QUERY = re.compile(
     r"(?:query ?\w* ?(?:\([^(){}#]*\))? ?)?\{ ?repository ?\([^(){}#]*\) ?\{"
     r" ?object ?\( ?(?:oid|expression) ?: ?(?:\$(\w+)|\"([^\"\\]+)\") ?\) ?\{"
-    r" ?\.\.\. ?on Commit ?\{ ?(?:\w+ )*signature ?\{ ?(?:\w+ )*isValid(?: \w+)* ?\}(?: ?\w+(?: \w+)*)? ?\} ?\} ?\} ?\}"
+    r" ?\.\.\. ?on Commit ?\{ ?(?:\w+ )*signature ?\{ ?((?:\w+ )*\w+) ?\}(?: ?\w+(?: \w+)*)? ?\} ?\} ?\} ?\}"
 )
 FILTERS, HEADERS = frozenset({"-q", "--jq"}), frozenset({"-H", "--header"})
 TEMPLATES, HOSTS = frozenset({"-t", "--template"}), frozenset({"--hostname"})
@@ -68,9 +69,9 @@ def commit_of_query(fields: list) -> str:
     """
     given = dict(field.partition("=")[::2] for field in fields)
     found = SIGNATURE_QUERY.fullmatch(" ".join(given.get(QUERY, "").split()))
-    if found is None or len(given) != len(fields):
+    if found is None or len(given) != len(fields) or GRAPHQL_WAY[-1] not in found.group(3).split():
         return ""
-    variable, literal = found.groups()
+    variable, literal, _fields = found.groups()
     return given.get(variable, "") if variable else literal
 
 
