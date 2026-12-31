@@ -303,6 +303,32 @@ def first_flags(shell, path: str, name: str) -> list:
     return line.removeprefix(FIRST_LINE).split()[1:] if counts else []
 
 
+def shell_of(name: str, front: list) -> str:
+    """
+    Args:
+        name: The program a command runs.
+        front: The words in front of a file.
+
+    Returns:
+        The program, when it is a shell that reads the file as its script.
+    """
+    return name if name in SHELLS and not any(map(RUNS_TEXT.fullmatch, front)) else ""
+
+
+def bent(scope: Scope, front: list, first: list) -> bool:
+    """
+    Args:
+        scope: The scope of the command.
+        front: The words in front of a file.
+        first: What first_flags() found in it.
+
+    Returns:
+        Whether bends() holds for one of them, while the job is followed for
+        a commit.
+    """
+    return bool(scope.unsigned) and (bends(front) or bends(["sh", *first]))
+
+
 def started(shell, node, name: str, words: list, read: list) -> int:
     """
     Args:
@@ -320,14 +346,13 @@ def started(shell, node, name: str, words: list, read: list) -> int:
     state = 0
     texts = alternatives(words + read)
     for path, place in shell.files.run_by(texts, shell.fed):
-        named = name if name in SHELLS and not any(map(RUNS_TEXT.fullmatch, texts[:place])) else ""
+        front = texts[:place]
+        named = shell_of(name, front)
         first = first_flags(shell, path, named)
-        bent = bool(shell.scope.unsigned) and (bends(texts[:place]) or bends(["sh", *first]))
-        sure = starts(texts[:place]) and len(texts) == len(words + read) and not bent
+        sure = starts(front) and len(texts) == len(words + read) and not bent(shell.scope, front, first)
         args = tuple(shell.scope.listed(node.words, words)[place + 1 :]) if sure and place < len(words) else None
-        flags = texts[:place] + first
-        scope = shell.scope.child(given(node, shell.scope), args, any(map(STRICT.fullmatch, flags)))
-        clear(scope, texts[:place])
+        scope = shell.scope.child(given(node, shell.scope), args, any(map(STRICT.fullmatch, front + first)))
+        clear(scope, front)
         shell.outputs.complete = shell.outputs.complete and sure
         with shell.outputs.only(sure):
             state |= followed(shell, path, named, scope) | (0 if sure else EITHER)

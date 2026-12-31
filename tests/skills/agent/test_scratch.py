@@ -122,6 +122,27 @@ def test_only_a_folder_made_on_this_machine_is_left(tmp_path, monkeypatch, made,
         assert left.is_dir() is stays
 
 
+@pytest.mark.parametrize(
+    ("answer", "code", "stays"),
+    [(b"start", 0, False), (b"later", 0, True), (b"start", -1, True)],
+    ids=["same start", "another start", "no answer"],
+)
+def test_a_system_without_the_files_tells_its_start_by_a_call(tmp_path, monkeypatch, answer, code, stays):
+    def call(_name, found, _size, _new, _new_size) -> int:
+        found.value = answer
+        return code
+
+    left = killed(tmp_path)
+    marker = left / MARKER
+    inode, _, _, name = marker.read_text(encoding="utf-8").split(" ")
+    marker.write_text(f"{inode} start  {name}", encoding="utf-8")
+    for source in ("BOOT", "MACHINE"):
+        monkeypatch.setattr(f"quality.agent.scratch.{source}", tmp_path / "missing")
+    monkeypatch.setattr("ctypes.CDLL", lambda _name: SimpleNamespace(sysctlbyname=call))
+    with Scratch(PREFIX, tmp_path):
+        assert left.is_dir() is stays
+
+
 def test_folder_is_gone_although_its_lock_fails_to_close(tmp_path):
     def fail() -> None:
         raise OSError("stale file handle")
