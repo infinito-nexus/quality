@@ -1,4 +1,5 @@
 import ast
+import re
 import sys
 from dataclasses import dataclass
 
@@ -52,16 +53,18 @@ from quality.adapters.pylabels import (
 
 FREE_NODES = 1_000_000
 REPEATS = 16
+KERNEL = re.compile(r"/(?:proc|sys|dev)(?:/|$)")
 
 
 def written(node) -> frozenset:
     """
     Returns:
         WRITTEN where a path or a file is opened from a string literal, as
-        `Path('roles')` or `open('setup.cfg')`.
+        `Path('roles')` or `open('setup.cfg')`; not for a path such as
+        `/proc`, below which the kernel shows the machine.
     """
     first = node.args[0] if node.args else None
-    literal = isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value
+    literal = isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value and not KERNEL.match(first.value)
     return WRITTEN_ONLY if literal and call_name(node.func) in PATH_MAKERS else EMPTY
 
 
