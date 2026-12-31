@@ -83,7 +83,7 @@ flowchart TD
 
 ### Docs
 
-- [x] README names the limits where it describes the settings files.
+- [x] `docs/use/settings.md` names the limits where it describes the settings files.
 
 ### Tests
 

@@ -29,7 +29,7 @@ install:
 	bash scripts/install.sh skills
 	bash scripts/install.sh python
 
-$(SERVICE_VENV)/bin/pytest: service/web/requirements.txt tests/service/requirements.txt
+$(SERVICE_VENV)/bin/pytest: service/web/requirements.txt tests/service/requirements.txt tests/service/pytest.txt
 	python3 -m venv --clear $(SERVICE_VENV)
 	env -u PYTHONPATH $(SERVICE_VENV)/bin/pip install --quiet --require-hashes --only-binary :all: -r service/web/requirements.txt -r tests/service/requirements.txt
 	touch $@

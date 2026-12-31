@@ -16,7 +16,8 @@ SECURITY = "security"
 VERSION = "version"
 COVERAGE_RULE = "repo.bots.dependabot-coverage"
 UPDATES = (SECURITY, VERSION)
-COOLDOWN_DAYS = range(1, 91)
+COOLDOWN_DAYS = range(91)
+INTERVALS = ("daily", "weekly", "monthly", "quarterly", "semiannually", "yearly")
 ROOT_DIRECTORY = "/"
 PARENT = ".."
 FILE_MODE = 0o666
@@ -59,7 +60,8 @@ def dependabot_text(spec: dict, manifests, paths, where: str) -> str:
     Args:
         spec: The dependabot export: `interval`, the `grouped_update_types`
             a version group takes, the `cooldown_days` every version update
-            waits after a release, the `updates` kind, and the `ecosystems`
+            waits after a release, 0 for none, since GitHub waits three
+            days where the file names no number, the `updates` kind, and the `ecosystems`
             that differ from it or from one directory per folder with a
             manifest.
         manifests: The package_manifests(), whose order is the output's.
@@ -73,7 +75,7 @@ def dependabot_text(spec: dict, manifests, paths, where: str) -> str:
         of its own, and only ecosystems the repository holds a manifest of.
 
     Raises:
-        QualityError: `cooldown_days` is no whole number from 1 to 90, the
+        QualityError: `cooldown_days` is no whole number from 0 to 90, the
             range GitHub accepts for `default-days`, or `ecosystems` is no
             mapping or names one the manifests do not know.
     """
@@ -81,7 +83,7 @@ def dependabot_text(spec: dict, manifests, paths, where: str) -> str:
     grouped = require(spec, "grouped_update_types", where)
     cooldown = require(spec, "cooldown_days", where)
     if type(cooldown) is not int or cooldown not in COOLDOWN_DAYS:
-        raise QualityError(f"{where}: cooldown_days must be a whole number from 1 to 90, not {printable(repr(cooldown))}")
+        raise QualityError(f"{where}: cooldown_days must be a whole number from 0 to 90, not {printable(repr(cooldown))}")
     apart = require(spec, "ecosystems", where)
     if not isinstance(apart, dict):
         raise QualityError(f"{where}: ecosystems must map an ecosystem of {COVERAGE_RULE} to its settings")
@@ -135,13 +137,39 @@ def drifted(text: str, data: bytes) -> bool:
 
     Returns:
         True when the two parse to different YAML; formatting and comments
-        alone are no drift, and a file that does not parse or repeats a key
-        drifts.
+        alone are no drift, nor an update that looks for versions more often,
+        and a file that does not parse or repeats a key drifts.
     """
     try:
-        return load_unique(data) != load_unique(text)
+        held, wanted = load_unique(data), load_unique(text)
     except yaml.YAMLError:
         return True
+    return held != wanted and slowed(held, wanted) != wanted
+
+
+def slowed(held, wanted):
+    """
+    Args:
+        held: A parsed file.
+        wanted: The parsed export.
+
+    Returns:
+        The file with the interval of the export in each of its updates that
+        names one of INTERVALS that is more frequent, unchanged where the two
+        are not both a mapping with as many updates.
+    """
+    lists = [document.get("updates") if isinstance(document, dict) else None for document in (held, wanted)]
+    if not all(isinstance(updates, list) for updates in lists) or len(lists[0]) != len(lists[1]):
+        return held
+    return {**held, "updates": [paced(*pair) for pair in zip(*lists, strict=True)]}
+
+
+def paced(update, wanted: dict):
+    schedule = update.get("schedule") if isinstance(update, dict) else None
+    often, asked = (found.get("interval") if isinstance(found, dict) else None for found in (schedule, wanted["schedule"]))
+    if often not in INTERVALS or INTERVALS.index(often) > INTERVALS.index(asked):
+        return update
+    return {**update, "schedule": {**schedule, "interval": asked}}
 
 
 def execute_export(name: str, write: bool, rules: str | None, cwd: str) -> int:

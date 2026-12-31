@@ -102,7 +102,7 @@ class Harness:
         for name in ("spool", "reports", "claimed"):
             (self.state / name).mkdir(parents=True)
         self.calls = tmp_path / "calls.jsonl"
-        self.behaviour = {"info": json.dumps({"runc": {}}) + "\n", "containers": [], "steps": {}}
+        self.behaviour = {"info": json.dumps({"runc": {}}) + "\n", "containers": [], "steps": {}, "states": [None, "exited 0"], "logs": ""}
         self.step(fetch=(0, "0123abc\n"), prepare=(0, ""), scan=(0, json.dumps(REPORT)), database=(0, ""))
         self.config = json.loads(DEV_CONFIG.read_text(encoding="utf-8"))
         behaviour = str(tmp_path / "behaviour.json")

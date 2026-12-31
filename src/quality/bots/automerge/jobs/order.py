@@ -29,6 +29,8 @@ class Outcome:
         closed: True when each output it does not write is empty for sure.
         unread: True for a script that nobody can follow.
         trail: What its commands start on the way to a merge.
+        left: What it wrote when it fails before its end, None where that is
+            no other than `written`.
     """
 
     merges: list
@@ -40,6 +42,7 @@ class Outcome:
     closed: bool = False
     unread: bool = False
     trail: Trail = field(default_factory=Trail)
+    left: dict | None = None
 
 
 NOT_RUN = Outcome([], True, {}, closed=True)
@@ -66,6 +69,22 @@ def lasts(condition: str, steps: list) -> bool:
     text = condition.lower()
     ids = {text_at(step, "id").lower() for step in steps}
     return CHANGING.search(text) is None and ids.isdisjoint(STEP_NAMED.findall(text))
+
+
+def remains(step, outcome: Outcome, failed: bool) -> dict:
+    """
+    Args:
+        step: The node of a step.
+        outcome: Its Outcome.
+        failed: True for a step behind it that also runs once it failed.
+
+    Returns:
+        What a later step finds of it that does not know whether it ran to
+        its end. One that may fail and let the job go on leaves there what
+        its last commands would have replaced.
+    """
+    stopped = outcome.left is not None and (failed or text_at(step, "continue-on-error") not in OFF)
+    return perhaps_written(outcome.left if stopped else outcome.written)
 
 
 def surely(steps: list, outcomes: list, before: int, place: int) -> bool:
@@ -136,7 +155,8 @@ def written_by(steps: list, outcomes: list, place: int) -> list:
     behind = [written for _before, written in [*writing, (0, {})][1:]]
     writing = [pair for pair, after in zip(writing, behind, strict=True) if not pair[1].keys() == after.keys() == {FOREIGN}]
     return [
-        (text_at(steps[before], "id"), written if surely(steps, outcomes, before, place) else perhaps_written(written)) for before, written in writing
+        (text_at(steps[before], "id"), written if surely(steps, outcomes, before, place) else remains(steps[before], outcomes[before], False))
+        for before, written in writing
     ]
 
 
@@ -178,7 +198,7 @@ class Behind:
         start, held, count = self.own[guard] if guard in self.own else (None, None, 0)
         start, held, count = (start, held, count) if start == alike[0] else (alike[0], self.usual[alike[0]], alike[0])
         for before in range(count, place):
-            held = self.behind(held, outcomes[before], before, before in alike or self.always(outcomes[before], before))
+            held = self.behind(held, before, self.usually(outcomes[before], before, alike))
         self.own[guard] = start, held, place
         return held
 
@@ -189,11 +209,24 @@ class Behind:
             before: The place of that step.
         """
         step, always = self.steps[before], self.always(outcome, before)
-        self.usual.append(self.behind(self.usual[-1], outcome, before, always))
-        self.unsure.append(self.behind(self.unsure[-1], outcome, before, False))
+        self.usual.append(self.behind(self.usual[-1], before, self.usually(outcome, before, [])))
+        self.unsure.append(self.behind(self.unsure[-1], before, remains(step, outcome, True)))
         self.places[text_at(step, "id").lower()] = before
         if outcome.written and not always and text_at(step, "continue-on-error") in OFF:
             self.alike.setdefault(normal(text_at(step, "if")), []).append(before)
+
+    def usually(self, outcome: Outcome, before: int, alike: list) -> dict:
+        """
+        Args:
+            outcome: The Outcome of a step.
+            before: The place of that step.
+            alike: The places of the steps that ran to a good end anyway.
+
+        Returns:
+            What a step behind it finds written when no step before failed.
+        """
+        sure = before in alike or self.always(outcome, before)
+        return outcome.written if sure else remains(self.steps[before], outcome, False)
 
     def always(self, outcome: Outcome, before: int) -> bool:
         """
@@ -204,10 +237,17 @@ class Behind:
         step = self.steps[before]
         return text_at(step, "continue-on-error") in OFF and (outcome.due or not normal(text_at(step, "if")))
 
-    def behind(self, held: Scope, outcome: Outcome, before: int, sure: bool) -> Scope:
-        if not outcome.written:
-            return held
-        return held.after(text_at(self.steps[before], "id"), outcome.written if sure else perhaps_written(outcome.written))
+    def behind(self, held: Scope, before: int, written: dict) -> Scope:
+        """
+        Args:
+            held: What the variables hold in front of a step.
+            before: The place of that step.
+            written: What it wrote.
+
+        Returns:
+            What they hold behind it.
+        """
+        return held.after(text_at(self.steps[before], "id"), written) if written else held
 
     def lasting(self, guard: str) -> list:
         """

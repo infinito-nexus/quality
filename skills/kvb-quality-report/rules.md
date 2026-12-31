@@ -31,7 +31,7 @@ An open finding of a private rule shows strangers a weakness, so only the people
 | `clean.parameters` | medium | no | A function asks its caller for only a few values. | Join values that belong together, or split the function. |
 | `clean.prefix-groups` | medium | no | Files that belong together lie in a folder of their own instead of sharing the start of their name. | Make a folder with that name and move the files into it. |
 | `clean.private-use-char` | medium | no | Texts hold only characters every device can show. | Replace the character with a common one or a picture. |
-| `clean.refused-waiver` | high | no | Some rules allow no exception. | Repair what the rule reports and delete the exception. |
+| `clean.refused-waiver` | high | yes | Some rules allow no exception. | Repair what the rule reports and delete the exception. |
 | `clean.self-path-reference` | low | no | A file does not repeat where it lies, since that turns wrong when it moves. | Delete the path, or let the program find it out. |
 | `clean.static-template` | low | no | Only a file that is filled in at setup counts as a template. | Move the file to the plain files and copy it as it is. |
 | `clean.todo-without-link` | low | no | A note about open work leads to the place where that work is tracked. | Do the work now, or add the link to its issue. |
@@ -87,6 +87,22 @@ An open finding of a private rule shows strangers a weakness, so only the people
 | `coding.workflow-runner-latest` | medium | no | Automatic runs use a fixed version of their machine, so that they do not change overnight. | Name the version of the machine. |
 | `coding.workflow-timeout` | low | no | An automatic run ends by its own limit before GitHub cuts it off. | Set a limit of at most 355 minutes. |
 | `convention.branch-name` | low | no | The name of a working copy says what kind of work it holds. | Rename it to a prefix the rule lists and a short topic. |
+| `convention.changelog-archive-list` | low | no | Every older release can be found from the list of changes. | Name each file of the archive once in the list at the end. |
+| `convention.changelog-details-link` | low | no | The page with all points of a release can be found from its entry. | Link the page in the entry. |
+| `convention.changelog-details-lost` | medium | no | Each link to a page with details leads somewhere. | Add the page or remove the link. |
+| `convention.changelog-group-doubled` | low | no | Each group stands once in a release. | Move the points into the first one. |
+| `convention.changelog-group-empty` | low | no | A group is named only where it has something to say. | Remove the line of the empty group. |
+| `convention.changelog-group-form` | low | no | The changes are sorted into the same groups in every release. | Write the line of the group as the finding shows. |
+| `convention.changelog-group-order` | low | no | What matters most stands first, and always in the same place. | Move the group to its place. |
+| `convention.changelog-jump` | low | no | A reader sees the old and the new version of each updated part. | Write the name, the old version and the new one. |
+| `convention.changelog-length` | low | no | The list of changes shows the newest releases and stays short. | Move the older releases into the archive. |
+| `convention.changelog-people` | low | no | Everybody who made a release is named. | End the entry with the people and what they did. |
+| `convention.changelog-person-link` | low | no | Each named person can be reached. | Write the name as a link to a website or an account. |
+| `convention.changelog-points` | low | no | A release can be read in a minute. | Keep the most important points and link a page with all of them. |
+| `convention.changelog-release-lost` | medium | no | No release disappears from the history. | Bring its entry or its file in the archive back. |
+| `convention.changelog-sentence` | low | no | One sentence says what a release means for its reader. | Start the entry with that sentence. |
+| `convention.changelog-start` | low | no | The project says from which release on its list of changes has the new form. | Write the version of the next release into the settings file. |
+| `convention.changelog-start-raised` | medium | no | A release that was judged once stays judged. | Set the version back and repair the entry instead. |
 | `convention.claude-settings-order` | low | no | The lists in the settings of the agent are sorted. | Sort the list. |
 | `convention.docs-only-documents` | low | no | The folder for documents holds only documents and their pictures. | Move the script to where scripts lie. |
 | `convention.env-comment-lines` | low | no | Each setting is explained in one line above it. | Keep one line per setting and move the rest to the top of the file. |
@@ -95,6 +111,25 @@ An open finding of a private rule shows strangers a weakness, so only the people
 | `convention.make-target-order` | low | no | The steps in a Makefile are sorted by name. | Move the step to its place. |
 | `convention.own-ruff` | medium | no | The code follows the settings the project chose for itself. | Follow the message for the code behind the finding. |
 | `convention.package-changelog` | low | no | All lists of changes name the same releases. | Add the missing release, or delete the one nobody published. |
+| `convention.readme-author` | low | no | A reader sees who made the project and how to reach them. | Write the name as a link to a website. |
+| `convention.readme-badge-count` | low | no | Only the few badges that matter stand at the top. | Keep licence, tests, release and package and remove the others. |
+| `convention.readme-badge-donation` | low | no | The top of the page is about the project, not about money. | Move the badge into a section of its own. |
+| `convention.readme-badge-missing` | low | no | What the project has, such as tests or a release, is shown at the top. | Add the badge the finding names. |
+| `convention.readme-diagram` | low | no | A diagram shows how the thing works. | Draw one in a mermaid block. |
+| `convention.readme-diagram-size` | low | no | The diagram on the start page can be taken in at a glance. | Join some boxes and move the full picture into the documents. |
+| `convention.readme-heading-emoji` | low | no | Each section is found quickly by its small picture. | Put a fitting emoji in front of the heading. |
+| `convention.readme-length` | low | no | The start page stays short enough to be read. | Move the details into the documents and link them. |
+| `convention.readme-licence-link` | low | no | The licence can be read with one click. | Link its name to the licence file. |
+| `convention.readme-licence-name` | medium | no | The start page and the licence file name the same licence. | Write the name the licence file starts with. |
+| `convention.readme-list` | low | no | Several things of one kind stand in a list or a table. | Turn the paragraph that names them into one. |
+| `convention.readme-paragraph` | low | no | Each paragraph is short enough to be read at once. | Split it or shorten it. |
+| `convention.readme-picture` | low | no | The start page of a project shows a picture, so a visitor sees at once what it is about. | Add a picture that lies in the project and describe it in a few words. |
+| `convention.readme-quick-start` | low | no | A visitor can try the project with a few commands. | Keep the shortest way and move the others into the documents. |
+| `convention.readme-quick-start-reason` | low | no | A project without a quick start says why it has none. | Write the reason behind the setting. |
+| `convention.readme-section-doubled` | low | no | Each question is answered in one place. | Join both sections below one heading. |
+| `convention.readme-section-missing` | low | no | Each start page answers the same questions, from what it is to its licence. | Add the section the finding names. |
+| `convention.readme-section-order` | low | no | The sections stand in the same order in every project. | Move the section to its place. |
+| `convention.readme-sentence` | low | no | One sentence below the name says what the project does for its reader. | Write that one sentence and move the rest into the first section. |
 | `convention.requirement-state` | low | no | A requirement shows what is done and what is open. | Add the section with a box for each criterion. |
 | `convention.test-file-location` | low | no | Tests lie where the test run looks for them. | Move the file into the folder for tests. |
 | `convention.test-file-prefix` | low | no | The name of a file shows whether it is a test or a helper of one. | Start the name with test_ or with an underscore. |
@@ -114,7 +149,7 @@ An open finding of a private rule shows strangers a weakness, so only the people
 | `repo.agents.guide` | medium | yes | Agents that work here read the same basic rules everywhere. | Let quality write the common part and save it. |
 | `repo.agents.labels` | low | yes | The labels of the work of agents say the same in every project. | A person with rights on GitHub adds the missing label. |
 | `repo.agents.open-secret` | high | yes | A secret is readable only where it is needed. | A person with rights on GitHub moves it into an environment, or names it with the reason. |
-| `repo.agents.push-rules` | high | yes | An agent asks before it publishes, takes over or releases something. | Put the command under the ones that need a question. |
+| `repo.agents.push-rules` | high | yes | An agent asks before it publishes, takes over or releases something, and in the cloud it can save its own work. | Put the command under the ones that need a question, or take the command that saves its work off that list. |
 | `repo.bots.automerge-gate` | high | yes | Nothing is taken over automatically without the yes of the operator. | Let the step check who gave the yes. An approval of somebody else is removed. |
 | `repo.bots.codeql-languages` | medium | yes | The security check of GitHub reads every language of the project. | List exactly the languages the project holds. |
 | `repo.bots.config-drift` | low | yes | The settings of a helper are the ones quality makes. | Let quality write the file again and save it. |

@@ -5,9 +5,11 @@ from pathlib import Path
 
 from quality import QualityError, db
 from quality.adapters import refuse_inside
+from quality.inside import leads_into
 from quality.process import run
 from quality.repo import PASSED_VARIABLES, Repo, hardened_env
 
+RUST_STACK = str(16 * 1024 * 1024)
 COMMAND_KEYS = r"^(filter|hook)\."
 SILENT = {
     "filter": {"clean": "", "smudge": "", "process": "", "required": "false"},
@@ -57,16 +59,7 @@ def outside(path_value: str, roots: list) -> list:
         nor a folder above them leads there by a link.
     """
     folders = [folder for folder in path_value.split(os.pathsep) if os.path.isabs(folder)]
-    return [folder for folder in folders if not any(place.is_relative_to(root) for place in places(folder) for root in roots)]
-
-
-def places(folder: str) -> set:
-    """
-    Returns:
-        Where folder and each folder above it lead.
-    """
-    path = Path(os.path.abspath(folder))
-    return {Path(os.path.realpath(place)) for place in (path, *path.parents)}
+    return [folder for folder in folders if not leads_into(folder, roots)]
 
 
 def from_outside(tool: str, repository: str, fetch: Callable) -> Callable:
@@ -97,7 +90,8 @@ def tool_environment(path_value: str, home: Path, bundle: db.Bundle | None) -> d
 
     Returns:
         The only environment tools see: Semgrep without metrics and version
-        check, osv-scanner on the bundle, no proxy.
+        check, osv-scanner on the bundle, ast-grep with the stack a file
+        nested as deep as its rules allow needs, no proxy.
     """
     env = {
         "PATH": path_value,
@@ -109,6 +103,7 @@ def tool_environment(path_value: str, home: Path, bundle: db.Bundle | None) -> d
         "PYTHONSAFEPATH": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
         "RUFF_NO_CACHE": "true",
+        "RUST_MIN_STACK": RUST_STACK,
         "SEMGREP_ENABLE_VERSION_CHECK": "0",
         "SEMGREP_SEND_METRICS": "off",
         "EIO_BACKEND": "posix",

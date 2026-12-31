@@ -227,3 +227,13 @@ def test_drift_reports_a_stale_config_until_it_is_exported_again(target):
     target.write(SCANNING, "tools:\n  codacy: {enabled: false, reason: Codacy is configured in its UI here}\n")
     target.commit()
     assert drift_paths(target) == []
+
+
+def test_base_check_reports_the_config_the_change_lets_drift_while_it_repairs_another(target):
+    export(target, "lizard", "--write")
+    target.write("ruff.toml", "line-length = 1\n")
+    target.start_feature("base")
+    export(target, "ruff", "--write")
+    target.write(".lizard", "-L 1\n")
+    target.advance("base")
+    assert findings_of_rule(target.judge("base", "--json"), DRIFT) == [(".lizard", None)]

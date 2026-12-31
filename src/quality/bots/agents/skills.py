@@ -195,6 +195,23 @@ def leads_home(snapshot, path: str) -> bool:
     return posixpath.normpath(posixpath.join(posixpath.dirname(path), target)).split("/")[0] == SOURCE
 
 
+def holds_skills(snapshot, path: str) -> bool:
+    """
+    Args:
+        snapshot: Snapshot of one side.
+        path: One of its links.
+
+    Returns:
+        Whether it stands for a folder above a place of INSTALLED and leads
+        to one with tracked skills that are not those of SOURCE.
+    """
+    if f"{path}/{SOURCE}" not in INSTALLED:
+        return False
+    target = snapshot.data(path).decode("utf-8", "replace")
+    skills = posixpath.normpath(posixpath.join(target, SOURCE))
+    return skills != SOURCE and any(tracked.startswith(f"{skills}/") for tracked in snapshot.tracked)
+
+
 def installed_faults(snapshot) -> list:
     """
     Args:
@@ -202,9 +219,11 @@ def installed_faults(snapshot) -> list:
 
     Returns:
         (path, None, what is wrong) per path at or below a place of INSTALLED
-        that is no link to the skills of the repository.
+        that is no link to the skills of the repository, and per folder above
+        one that is a link to other skills.
     """
     placed = sorted(path for path in snapshot.tracked if path in INSTALLED or path.startswith(tuple(f"{place}/" for place in INSTALLED)))
+    placed += sorted(path for path in snapshot.links if holds_skills(snapshot, path))
     return [(path, None, f"lies where skills are installed; keep it below {SOURCE}/ or link there") for path in placed if not leads_home(snapshot, path)]
 
 

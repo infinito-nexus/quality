@@ -16,6 +16,7 @@ WHEEL = "demo-1.0-py3-none-any.whl"
 SOURCE = "demo-1.0.tar.gz"
 WEB = "service/web/requirements.txt"
 TESTS = "tests/service/requirements.txt"
+PYTEST = "tests/service/pytest.txt"
 VENV = ".venv/service"
 
 
@@ -64,7 +65,7 @@ def run(command: list, tree, index):
 
 def makefile_install(tree, index, pins: str):
     demand("make")
-    for path, text in ((WEB, pins), (TESTS, "")):
+    for path, text in ((WEB, pins), (TESTS, ""), (PYTEST, "")):
         (tree / path).parent.mkdir(parents=True, exist_ok=True)
         (tree / path).write_text(text, encoding="utf-8")
     for path in ("Makefile", "service/web.env"):

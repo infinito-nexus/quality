@@ -4,6 +4,7 @@ import posixpath
 import re
 import threading
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path, PurePosixPath
@@ -100,15 +101,18 @@ class Snapshot:
     indent_cache: dict = field(default_factory=dict)
     automata: dict = field(default_factory=dict)
     markup_cache: dict = field(default_factory=dict)
+    document_cache: dict = field(default_factory=dict)
     settings_cache: dict = field(default_factory=dict)
     built_cache: dict = field(default_factory=dict)
     unparsed: set = field(default_factory=set)
+    deep: set = field(default_factory=set)
     suspects: dict = field(default_factory=dict)
     ran: dict = field(default_factory=dict)
     tools: set = field(default_factory=set)
     uncovered: dict = field(default_factory=dict)
     unjudged: set = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    before: Callable = tuple
 
     def paths(self) -> list:
         return sorted(self.files)

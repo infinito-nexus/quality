@@ -1,3 +1,5 @@
+import ast
+
 import pytest
 
 from quality.adapters.pymodules import Index
@@ -78,8 +80,21 @@ def chained_classes(size: int) -> str:
     return "class Test0:\n    pass\n" + "".join(f"class Test{number}(Test{number - 1}):\n    def test_a(self, page):\n        pass\n" for number in range(1, size))
 
 
+def unknown_methods(size: int) -> str:
+    return "class TestA:\n" + numbered(size, "    a# = b.c\n") + "    def test_a(self):\n" + numbered(size, "        self.z#()\n")
+
+
+def imported_fixture(size: int) -> dict:
+    held = f"@pytest.fixture(params=[{', '.join(['1'] * size)}])\ndef page():\n    return 1\n"
+    return {"tests/pages.py": held, PATH: "from tests.pages import page\n\n\n" + numbered(size, "def test_#(page):\n    assert 'a' in page\n")}
+
+
 def judge(kind, text: str):
-    program = kind(Index(Files({PATH: text})))
+    return judge_files(kind, {PATH: text})
+
+
+def judge_files(kind, files: dict):
+    program = kind(Index(Files(files)))
     program.index.module(PATH)
     return lambda: program.flagged(PATH)
 
@@ -88,9 +103,43 @@ GIVEN = (values_of_a_module_mark, values_of_a_class_mark, marks_of_a_class, para
 
 
 @pytest.mark.parametrize("kind", [Tests, Pins])
-@pytest.mark.parametrize("build", [none_comparisons, sentinels_and_refills, helpers_under_test, fixtures, class_attributes, one_large_constant, *GIVEN])
+@pytest.mark.parametrize("build", [none_comparisons, sentinels_and_refills, helpers_under_test, fixtures, class_attributes, one_large_constant, unknown_methods, *GIVEN])
 def test_four_times_the_test_module_costs_less_than_eight_times_the_work(kind, build):
     assert lines_run(judge(kind, build(4 * SIZE))) < GROWTH_LIMIT * lines_run(judge(kind, build(SIZE)))
+
+
+@pytest.mark.parametrize("kind", [Tests, Pins])
+def test_an_imported_fixture_is_read_once_for_all_its_tests(kind, monkeypatch):
+    read = []
+    unparse = ast.unparse
+    monkeypatch.setattr(ast, "unparse", lambda node: read.append(node) or unparse(node))
+    judge_files(kind, imported_fixture(SIZE))()
+    few = len(read)
+    judge_files(kind, imported_fixture(4 * SIZE))()
+    assert len(read) == 2 * few > 0
+
+
+def kept_fixtures(size: int) -> int:
+    text = "class Test0:\n    pass\n" + "".join(f"class Test{number}(Test{number - 1}):\n    @pytest.fixture\n    def f{number}(self):\n        pass\n    def test_a(self, page):\n        pass\n" for number in range(1, size))
+    program = Tests(Index(Files({PATH: text})))
+    program.flagged(PATH)
+    return sum(map(len, program.own_fixtures.values()))
+
+
+def kept_modules(depth: int) -> int:
+    path = f"tests/{'d/' * depth}test_a.py"
+    text = numbered(SIZE, "import absent#\n") + "def test_a():\n" + numbered(SIZE, "    absent#.Case.go()\n")
+    program = Tests(Index(Files({path: text})))
+    program.flagged(path)
+    return len(program.index.parsed)
+
+
+def test_a_module_that_is_not_there_leaves_nothing_behind_in_any_folder():
+    assert kept_modules(4 * SIZE) == kept_modules(1)
+
+
+def test_a_chain_of_classes_keeps_each_fixture_once():
+    assert 0 < kept_fixtures(4 * SIZE) < GROWTH_LIMIT * kept_fixtures(SIZE)
 
 
 @pytest.mark.parametrize("build", [comprehensions, methods_of_a_class, nested_functions])
@@ -112,6 +161,15 @@ def test_a_name_bound_inside_hides_the_one_around_it_only_there(body, hit):
     text = f"{READ}\n\ndef test_a():\n{body}\n\ndef test_b():\n    assert 'b' in TEXT\n"
     lines = flagged_by(Tests, PATH, {PATH: text})
     assert len(lines) == 1 + hit
+
+
+def test_a_test_takes_the_fixture_of_the_nearest_class_above_it():
+    fixture = "    @pytest.fixture\n    def text(self):\n        return {}\n"
+    read = "Path('a.txt').read_text()"
+    chain = "import pytest\nfrom pathlib import Path\n\n\nclass Far:\n{}\n\nclass Near(Far):\n{}\n\nclass TestA(Near):\n    def test_a(self, text):\n        assert 'a' in text\n"
+    assert len(flagged_by(Tests, PATH, {PATH: chain.format(fixture.format("1"), fixture.format(read))})) == 1
+    assert flagged_by(Tests, PATH, {PATH: chain.format(fixture.format(read), fixture.format("1"))}) == []
+    assert len(flagged_by(Tests, PATH, {PATH: chain.format(fixture.format(read), "    pass\n")})) == 1
 
 
 def test_the_fixture_nearest_to_the_test_is_the_one_it_takes():

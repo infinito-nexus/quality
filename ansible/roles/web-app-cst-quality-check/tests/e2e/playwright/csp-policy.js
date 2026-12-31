@@ -1,3 +1,4 @@
+const CONSENT_SCRIPT = "/_shared/js/consent.js";
 const SCRIPT_DIRECTIVES = ["script-src", "script-src-elem", "script-src-attr"];
 
 function originOf(token) {
@@ -30,4 +31,17 @@ function openScriptSources(directives, cdnOrigin) {
   ];
 }
 
-module.exports = { openScriptSources };
+/**
+ * Args:
+ *   url: address of a request the page sends.
+ *   baseUrl: address of the service, without a slash at its end.
+ *   cdnOrigin: origin of core's CDN, whose consent script core puts into the pages of every role.
+ *
+ * Returns:
+ *   Whether the request leaves the service for anything but that one script.
+ */
+function isForeign(url, baseUrl, cdnOrigin) {
+  return !url.startsWith(`${baseUrl}/`) && url !== `${cdnOrigin}${CONSENT_SCRIPT}`;
+}
+
+module.exports = { isForeign, openScriptSources };

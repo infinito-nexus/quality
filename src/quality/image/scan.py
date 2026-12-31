@@ -8,7 +8,12 @@ from pathlib import Path
 from quality import QualityError, db, dbhome, printable, ruledata
 from quality.adapters.trivy import offline_flags
 from quality.agent.scratch import Scratch
-from quality.environment import tool_environment, validated_path
+from quality.environment import (
+    enclosing_roots,
+    from_outside,
+    tool_environment,
+    validated_path,
+)
 from quality.image import engines
 from quality.image.layout import packed
 from quality.process import run
@@ -293,7 +298,8 @@ def scan(targets: list, rules_option: str | None, db_option: str | None, update_
         rules_option: The --rules value, or None.
         db_option: The --db value, or None.
         update_missing: True runs the database update once when the bundle is
-            missing; False refuses (--no-db-update).
+            missing; False refuses (--no-db-update). The update starts no
+            trivy of the repository it runs in.
         as_json: Print JSON instead of text.
 
     Returns:
@@ -302,7 +308,8 @@ def scan(targets: list, rules_option: str | None, db_option: str | None, update_
     from quality.modes import update_database
 
     data = ruledata.load(ruledata.locate(rules_option))
-    heal = (lambda: update_database(db_option, rules_option)) if update_missing else None
+    here = str(enclosing_roots(os.getcwd())[-1])
+    heal = from_outside("trivy", here, lambda: update_database(db_option, rules_option)) if update_missing else None
     root = dbhome.bundle_root(db_option, os.environ)
     bundle = dbhome.open_healed(root, data.limit("db_max_age_days"), dbhome.utc_now, heal)
     path_value = validated_path(os.environ)

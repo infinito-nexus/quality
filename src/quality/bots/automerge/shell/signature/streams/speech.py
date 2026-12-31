@@ -162,16 +162,17 @@ def by_words(words: list, given: tuple, scope) -> tuple:
         scope: The scope it runs in.
 
     Returns:
-        Every text it may print, all of them readable(), else none.
+        Every text it may print, all of them readable(), else none. Behind
+        a `timeout` or `command` stands a program, never a function.
     """
-    words = started(words, scope)
     name = words[0] if words else ""
     if name in scope.functions:
         scope.followed[SAID] += 1
         bodies = scope.functions[name] if scope.followed[SAID] <= SAYING_LIMIT else []
         texts = told(Group(bodies[0], False, ()), replace(fed(scope, given), args=tuple(words[1:]))) if len(bodies) == 1 else ()
     else:
-        texts = SPEAKERS[name](words, given, scope) if name in SPEAKERS else ()
+        plain = unwrapped(words)
+        texts = SPEAKERS[plain[0]](plain, given, scope) if plain and plain[0] in SPEAKERS else ()
     return texts if all(map(readable, texts)) else ()
 
 

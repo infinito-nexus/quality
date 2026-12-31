@@ -190,6 +190,16 @@ class Analyzer(Expressions):
     def record(self, check) -> None:
         self.checks.append(frozenset(check))
 
+    def rests_on(self, summary) -> None:
+        """
+        Args:
+            summary: Summary of a function this body asked for; what is
+                unfinished about it is unfinished about this body too.
+        """
+        self.cut = self.cut or summary.cut
+        self.height = max(self.height, summary.height + 1)
+        self.open |= summary.open
+
     def implicit(self) -> frozenset:
         """
         Returns:

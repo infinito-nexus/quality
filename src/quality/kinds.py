@@ -5,6 +5,10 @@ from array import array
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+import pathspec
+
+from quality import QualityError
+
 VERSION_SUFFIX = "0123456789."
 CODE_KIND = "code"
 JINJA_KIND = "jinja"
@@ -21,6 +25,29 @@ DELIMITER = 2
 OFFSET = "q"
 FAILED = -1
 LINE_CONTENT = re.compile(r"[^\r\n]")
+
+
+def require(mapping: dict, key: str, where: str):
+    if not isinstance(mapping, dict) or key not in mapping:
+        raise QualityError(f"rule data: {where} is missing key {key!r}")
+    return mapping[key]
+
+
+def gitignore_spec(patterns: list):
+    return pathspec.GitIgnoreSpec.from_lines(flat_patterns(patterns))
+
+
+def flat_patterns(patterns: list) -> list:
+    """
+    Args:
+        patterns: Pattern strings or nested lists of them, as a YAML alias of a shared list yields.
+
+    Returns:
+        Every pattern string in order; anything but a list unchanged, so pathspec rejects a scalar.
+    """
+    if not isinstance(patterns, list):
+        return patterns
+    return [pattern for item in patterns for pattern in (flat_patterns(item) if isinstance(item, list) else [item])]
 
 
 class Reach:
@@ -284,3 +311,29 @@ class KindMap:
 
 def lower_suffix(path: str) -> str:
     return PurePosixPath(path).suffix.lower()
+
+
+def lowered(listing: dict) -> dict:
+    return {key: [value.lower() for value in values] for key, values in listing.items()}
+
+
+def load_kinds(raw: dict) -> KindMap:
+    known = lowered(require(raw, "known_suffixes", "kinds.yml"))
+    require(known, CODE_KIND, "kinds.yml known_suffixes")
+    require(known, TEMPLATE_KIND, "kinds.yml known_suffixes")
+    return KindMap(
+        extensions={
+            suffix.lower(): kind for suffix, kind in require(raw, "extensions", "kinds.yml").items()
+        },
+        shebangs=require(raw, "shebangs", "kinds.yml"),
+        globs={
+            kind: gitignore_spec(patterns)
+            for kind, patterns in lowered(require(raw, "globs", "kinds.yml")).items()
+        },
+        names=lowered(require(raw, "names", "kinds.yml")),
+        known=known,
+        binary_names=[name.lower() for name in require(raw, "binary_names", "kinds.yml")],
+        code=tuple(require(raw, "code", "kinds.yml")),
+        markers=require(raw, "comment_markers", "kinds.yml"),
+        templates=tuple(require(raw, "templates", "kinds.yml")),
+    )

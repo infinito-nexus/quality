@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from quality import QualityError
-from quality.adapters import selector
+from quality.adapters.binding import selector
 from quality.ruledata import load, rule_bindings
 from quality.version import checks
 from quality.version.literal import named_versions

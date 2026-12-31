@@ -8,6 +8,8 @@ BESIDE = ("<(", ">(")
 PATTERN = re.compile(r"[*?\[]|\{(?!(?:\w+\.\.\w+|[\w./-]+(?:,[\w./-]+)+)\})")
 FILLED_IN = frozenset({VARIABLE, COMMANDS})
 MARK = re.compile(r"\0\d+\0")
+EXPRESSION = "${{ }}"
+SHORT = re.compile(r"\w+|\W")
 CONTINUED = re.compile(r"\\\r?\n|(\\.)")
 ASSIGNED = re.compile(r"([A-Za-z_]\w*)(?:(\[[^\]]*\]=|\+=)|=)")
 
@@ -42,6 +44,29 @@ def plain(word) -> str | None:
     if any(part.kind != TEXT or part.quoted for part in word):
         return None
     return "".join(part.text for part in word)
+
+
+def sign_of(part: Part) -> str:
+    """
+    Returns:
+        How a script writes the part, with `%s` for its text. An expression
+        of GitHub stands for itself.
+    """
+    if MARK.fullmatch(part.text):
+        return "\0%s\0"
+    if part.kind == VARIABLE:
+        return "$%s" if SHORT.fullmatch(part.text) else "${%s}"
+    return "$(%s)" if part.kind == COMMANDS and not beside(part) else "%s"
+
+
+def written(word: tuple) -> str:
+    """
+    Returns:
+        The word as the script writes it, without its quotes: a variable and
+        an expression of GitHub by their sign, never by what they hold.
+    """
+    texts = [sign_of(part) % part.text.strip("\0") for part in word]
+    return " ".join(MARK.sub(EXPRESSION, "".join(texts)).split("\0"))
 
 
 def one_word(word) -> bool:

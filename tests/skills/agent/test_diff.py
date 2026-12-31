@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from quality import QualityError
+from quality import QualityError, process
 from quality.agent import diff
 from quality.environment import open_repository
 from tests.skills.gitcase import submodule
+from tests.unit.needs import CONFIG_HOOKS
 from tests.unit.stubs import install_stub
 
 PAST_A_PIPE = 100_000
@@ -261,6 +262,7 @@ def quiet_past_the_hook(repo: Path, mark: Path) -> None:
     assert mark.exists()
 
 
+@pytest.mark.needs(CONFIG_HOOKS)
 @pytest.mark.parametrize("name", [b"x", b"a.B=c", b"", b"\xff"])
 def test_no_hook_the_config_names_runs_when_a_diff_meets_a_stale_index(repo, tmp_path, name):
     mark = tmp_path / "ran"
@@ -280,7 +282,9 @@ def test_a_streamed_git_answers_what_it_is_asked_and_a_failed_one_is_named(repo,
     asked = tmp_path / "asked"
     asked.write_text(f"{head}\n", encoding="utf-8")
     with asked.open("rb") as names, diff.streamed(repo, ("cat-file", "--batch-check=%(objecttype)"), diff.own_env(), names) as printed:
+        assert [running.stdout for running in process.RUNNING] == [printed]
         assert printed.read() == b"commit\n"
+    assert not process.RUNNING
     with asked.open("rb") as names, pytest.raises(diff.DiffError, match="git cat-file: error: unknown option"), diff.streamed(repo, ("cat-file", "--unknown"), diff.own_env(), names) as printed:
         assert printed.read() == b""
 
@@ -312,7 +316,7 @@ def test_the_files_of_a_tree_are_never_taken_for_a_git_directory(repo, read):
     carried = repo / "carried"
     git(carried, "config", "core.bare", "false")
     git(carried, "config", "core.worktree", str(carried))
-    assert git(carried, "diff", "--name-only", "HEAD") == "a.txt"
+    assert git(carried, "diff", "--name-only", "HEAD", "--") == "a.txt"
     with pytest.raises(diff.DiffError):
         read(carried)
 

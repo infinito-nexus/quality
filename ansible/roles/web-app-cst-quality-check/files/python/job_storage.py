@@ -5,9 +5,15 @@ import os
 import stat
 import subprocess
 import sys
+import time
 
 LABEL = "quality-check.job"
 CLEAN_ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+BUNDLE_DIR, STAMP = "/db/bundle", ".updated"
+FIRST_DOWNLOAD = "quality-check-first-database"
+POLL_SECONDS = 5
+TIMEOUT_EXIT = 124
+SAID_LINES, SAID_CHARS = 10, 600
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
@@ -168,3 +174,100 @@ class JobStorage:
             return False
         usage = os.statvfs(self.mountpoint)
         return usage.f_bavail * usage.f_frsize < 1024 * 1024 or usage.f_favail < 16
+
+
+def said(output):
+    """
+    Args:
+        output: What a container printed.
+
+    Returns:
+        Its last lines in one, at most SAID_CHARS of them and without control characters.
+    """
+    lines = [" ".join("".join(char if char.isprintable() else " " for char in line).split()) for line in output.splitlines()]
+    return " | ".join([line for line in lines if line][-SAID_LINES:])[-SAID_CHARS:]
+
+
+class Database:
+    def __init__(self, launcher):
+        self.launcher, self.config, self.seconds = launcher, launcher.config["database"], launcher.limits["timeouts"]
+
+    def age(self):
+        modified = regular_mtime(os.path.join(self.config["dir"], STAMP))
+        return None if modified is None else time.time() - modified
+
+    def refusal(self):
+        """
+        Returns:
+            Why no job can be scanned with it, else None.
+        """
+        age = self.age()
+        if self.config["update_hours"] is None or (age is not None and age <= self.config["max_age_hours"] * 3600):
+            return None
+        return "no database yet" if age is None else "database too old"
+
+    def update(self):
+        """
+        Returns:
+            False when a download failed. A first one that runs out of time or still runs counts as none: the next run goes on with it.
+        """
+        age = self.age()
+        if self.config["update_hours"] is None or (age is not None and age < self.config["update_hours"] * 3600):
+            return True
+        if age is None:
+            return self.first()
+        name = "quality-check-database"
+        result = subprocess.run([*self.launcher.sandbox(name, self.launcher.config["fetch"]["network"]), *self.command("database")], env=CLEAN_ENV, capture_output=True, text=True, errors="replace", check=False)
+        return self.ended(result.returncode, result.stdout + result.stderr)
+
+    def command(self, limit):
+        fetch = self.launcher.config["fetch"]
+        mounts = [f"--env=https_proxy={fetch['proxy']}", f"--mount=type=bind,source={self.config['dir']},target=/db"]
+        return [*mounts, self.launcher.config["images"]["scan"], "timeout", str(self.seconds[limit]), "quality", "db", "update", "--db", BUNDLE_DIR]
+
+    def ended(self, code, output):
+        if code == 0:
+            return touch_beneath(self.config["dir"], STAMP)
+        print(f"launcher: the database download ended with exit {code}, check that the egress proxy runs and lets it through; the next run tries again. It said: {said(output)}", file=sys.stderr)
+        return False
+
+    def first(self):
+        """
+        Returns:
+            As update(). The first download runs in a container of its own, which outlives this run for as long as its limit allows. The run that starts it waits for it no longer than for a later update, and answers new jobs meanwhile.
+        """
+        running = self.state()
+        if running is None:
+            started = self.launcher.cli("run", "--detach", *self.launcher.confinement(FIRST_DOWNLOAD, self.launcher.config["fetch"]["network"]), *self.command("first_database"), timeout=120)
+            if started.returncode != 0:
+                self.launcher.remove(FIRST_DOWNLOAD)
+                return self.ended(started.returncode, started.stderr)
+            running = self.waited(time.monotonic() + self.seconds["database"])
+        if running[0] in ("created", "running"):
+            print(f"launcher: no database yet, its first download goes on; read how far it is with `container logs {FIRST_DOWNLOAD}`", file=sys.stderr)
+            return True
+        return self.first_ended(int(running[1]))
+
+    def waited(self, deadline):
+        while True:
+            running = self.state()
+            if running is None:
+                return ("removed", "1")
+            if running[0] not in ("created", "running") or time.monotonic() >= deadline:
+                return running
+            if self.launcher.waiting():
+                self.launcher.serve()
+            time.sleep(POLL_SECONDS)
+
+    def state(self):
+        shown = self.launcher.cli("inspect", "--type", "container", "--format", "{{.State.Status}} {{.State.ExitCode}}", FIRST_DOWNLOAD, timeout=60)
+        return tuple(shown.stdout.split()) if shown.returncode == 0 else None
+
+    def first_ended(self, code):
+        printed = self.launcher.cli("logs", "--tail", str(SAID_LINES), FIRST_DOWNLOAD, timeout=60)
+        self.launcher.remove(FIRST_DOWNLOAD)
+        if self.ended(code, printed.stdout + printed.stderr):
+            return True
+        if code == TIMEOUT_EXIT:
+            print(f"launcher: no database yet, its first download ran out of its {self.seconds['first_database']} s; set a higher limits.timeouts.first_database when that happens again", file=sys.stderr)
+        return code == TIMEOUT_EXIT

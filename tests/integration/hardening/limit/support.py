@@ -71,12 +71,20 @@ def pids(pidfile: Path) -> list:
     return [int(pid) for pid in found]
 
 
+def processes() -> dict:
+    """
+    Returns:
+        The id of each process to that of its parent and its state, read with
+        `ps`, which Linux and macOS both have.
+    """
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid=,stat="], capture_output=True, encoding="utf-8", timeout=START_SECONDS, check=True).stdout
+    rows = [line.split() for line in listed.splitlines()]
+    return {int(pid): (int(parent), state) for pid, parent, state in rows}
+
+
 def runs(pid: int) -> bool:
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-    except (FileNotFoundError, ProcessLookupError):
-        return False
-    return stat.rpartition(")")[2].split()[0] != "Z"
+    known = processes()
+    return pid in known and not known[pid][1].startswith("Z")
 
 
 def left(found: list, seconds: float) -> list:

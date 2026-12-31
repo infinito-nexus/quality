@@ -1,5 +1,5 @@
 const { test, expect } = require("@playwright/test");
-const { openScriptSources } = require("./csp-policy");
+const { isForeign, openScriptSources } = require("./csp-policy");
 const { resolveTimeout } = require("./timeouts");
 const {
   assertCspResponseHeader,
@@ -26,6 +26,7 @@ const REPORT_TIMEOUT_MS = 180_000;
 const URL_REPORT_TIMEOUT_MS = 900_000;
 const LAUNCHER_PERIOD_MS = 30_000;
 const CAPTCHA_TIMEOUT_MS = 60_000;
+const SUBMISSION_TIMEOUT_MS = 90_000;
 const LOGIN_TIMEOUT_MS = 60_000;
 const CLEANUP_TIMEOUT_MS = 30_000;
 const SUBMISSION_BUDGET_MS = 5_000;
@@ -85,7 +86,7 @@ async function submitAnonymously(page, fill) {
   const foreign = [];
   const workers = [];
   page.on("request", (request) => {
-    if (!request.url().startsWith(`${baseUrl}/`)) {
+    if (isForeign(request.url(), baseUrl, cdnOrigin)) {
       foreign.push(request.url());
     }
   });
@@ -98,6 +99,7 @@ async function submitAnonymously(page, fill) {
   await expectNoCspViolations(page, diagnostics, "start page");
   const report = page.waitForResponse(
     (response) => REPORT_PATH.test(response.url()) && response.request().resourceType() === "document",
+    { timeout: resolveTimeout(SUBMISSION_TIMEOUT_MS) },
   );
   await page.getByRole("button", { name: "Check" }).click();
   assertClosedCsp(await report, "report page");
@@ -120,7 +122,7 @@ async function awaitReport(page, timeoutMs) {
 }
 
 function anonymousBudget(reportMs) {
-  return resolveTimeout(CAPTCHA_TIMEOUT_MS + 3 * LAUNCHER_PERIOD_MS + reportMs + PAGE_MARGIN_MS);
+  return resolveTimeout(CAPTCHA_TIMEOUT_MS + SUBMISSION_TIMEOUT_MS + 3 * LAUNCHER_PERIOD_MS + reportMs + PAGE_MARGIN_MS);
 }
 
 async function submitAtAccount(page, fill) {

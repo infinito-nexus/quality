@@ -21,6 +21,7 @@ from tests.integration.support import (
     rule_ids,
     write_every_kind,
 )
+from tests.unit.needs import CONFIG_HOOKS
 
 GITLEAKS_WITHOUT_RULES = 'title = "planted"\n'
 HADOLINT_IGNORING = "ignored:\n  - DL3006\n"
@@ -259,6 +260,7 @@ def fired(canaries) -> list:
     return sorted(path.name for path in canaries.glob("fired-*"))
 
 
+@pytest.mark.needs(CONFIG_HOOKS)
 def test_git_config_not_executed(target, tmp_path):
     canaries = tmp_path / "canaries"
     canaries.mkdir()

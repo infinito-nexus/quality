@@ -441,7 +441,7 @@
   enforcer: agents-branch-lock
 - id: repo.agents.push-rules
   severity: high
-  summary: The settings of Claude Code let an agent push to the default branch, force a push, set a version tag, merge or release without a question
+  summary: The settings of Claude Code let an agent push to the default branch, force a push, set a version tag, merge or release without a question, or keep an agent in the cloud from a commit
   enforcer: agents-push-rules
 - id: repo.agents.open-secret
   severity: high

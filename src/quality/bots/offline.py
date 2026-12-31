@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from quality.bots.agents.guide import common_part, faults
-from quality.bots.agents.rights import open_rights, push_rules
+from quality.bots.agents.rights import cloud_rights, open_rights, push_rules, stopped_rights
 from quality.bots.agents.skills import form_faults, place_faults, skill_limits
 from quality.bots.agents.switch import PATH, switch_of
 from quality.bots.automerge.offline import (
@@ -172,7 +172,7 @@ def snapshot_hits(data, rules_dir: Path, snapshot, visibility: str | None, head_
     catalogue = load_catalogue(rules_dir)
     records, uncovered = offline_results(catalogue, snapshot.data, set(snapshot.files), scanning, visibility)
     hits = [
-        Hit(rules[record.check], record.path, None, record.bot, "", None, record.bot, None, False, frozenset(), ())
+        Hit(rules[record.check], record.path, None, record.bot, record.bot, None, record.bot, None, False, frozenset(), ())
         for record in records
         if rules[record.check] is not None
     ]
@@ -197,8 +197,16 @@ def open_notes(rules: dict, uncovered: list, unjudged: set) -> list:
     return [not_covered(*entry) for entry in left]
 
 
+def wrong(reason: str) -> str:
+    """
+    Args:
+        reason: What is wrong, then what to do about it behind a `;`.
+    """
+    return reason.partition(";")[0]
+
+
 def guide_faults(files, read, part: bytes) -> list:
-    return [(*fault, "") for fault in faults(files, read, part)]
+    return [(path, reason, wrong(reason)) for path, reason in faults(files, read, part)]
 
 
 def agent_hits(data, rules_dir: Path, snapshot, touched) -> list:
@@ -216,7 +224,7 @@ def agent_hits(data, rules_dir: Path, snapshot, touched) -> list:
     if PATH not in snapshot.files and PATH not in touched:
         return []
     hits = []
-    for check, faults_of, source in ((AGENT_GUIDE, guide_faults, common_part), (AGENT_RIGHTS, open_rights, push_rules)):
+    for check, faults_of, source in ((AGENT_GUIDE, guide_faults, common_part), (AGENT_RIGHTS, open_rights, push_rules), (AGENT_RIGHTS, stopped_rights, cloud_rights)):
         rule = rule_of(data, check)
         if rule is not None:
             with BOARD.rule(rule.id):
@@ -259,7 +267,7 @@ def fault_hit(rule, snapshot, path: str, line: int | None, reason: str) -> Hit:
         reason: What is wrong, then what to do about it.
     """
     if line is None:
-        return file_hit(rule, path, reason, f"{path}: {reason.partition(';')[0]}")
+        return file_hit(rule, path, reason, f"{path}: {wrong(reason)}")
     return line_hit(rule, path, line, reason, snapshot)
 
 

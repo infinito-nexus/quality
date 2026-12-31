@@ -60,6 +60,7 @@ def judged(check: str, files: dict) -> set:
         f"{FILED}\negrep -q sha answer.json\ndiff answer.json other.json || true\njq -e {FIELD} answer.json",
         f'{FILED}\ngh pr comment "$URL" --body "asked GitHub"\njq -e {FIELD} answer.json',
         f"{KEPT}\nmake\njq -e {FIELD} <<<\"$answer\"",
+        f'gh() {{ command gh "$@"; }}\n{KEPT}\njq -e {FIELD} <<<"$answer"',
     ],
 )
 def test_answer_kept_as_json_and_read_by_jq_later_is_followed(check: str):
@@ -115,6 +116,10 @@ def test_answer_kept_as_json_and_read_by_jq_later_is_followed(check: str):
         f"write() {{ echo '{FORGED}' > answer.json; }}\nwrite | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
         f"echo $(echo '{FORGED}' > answer.json) | {CALL} | tee answer.json\njq -r {FIELD} answer.json | grep -qx true",
         f'ask() {{ {CALL}; }}\necho() {{ command echo true; }}\n{KEPT}\necho "$answer" | grep -qx true',
+        f'cat() {{ {CALL}; }}\n[ "$(command cat other.json | jq -r {FIELD})" = true ]',
+        f'cat() {{ {CALL}; }}\n[ "$(timeout 5 cat other.json | jq -r {FIELD})" = true ]',
+        f'jq() {{ {CALL} --jq {FIELD}; }}\n[ "$(command jq -r {FIELD} other.json)" = true ]',
+        f"eval -- 'set +e'\n{KEPT}\njq -e {FIELD} <<<\"$answer\"\necho checked",
         f"{KEPT}\n{{ jq -e {FIELD}; }} < other.json",
         f"{CALL} | {{ jq -e {FIELD}; }} < other.json",
         "gh api repos/o/r/commits/main > answer.json\n" + f"jq -e {FIELD} answer.json",

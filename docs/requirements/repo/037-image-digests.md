@@ -73,7 +73,7 @@ flowchart TD
 
 ### Documentation
 
-- [x] The README says in at most four sentences how an image and a package are updated by hand and what Dependabot updates.
+- [x] `docs/service/hosted.md` says in at most four sentences how an image and a package are updated by hand and what Dependabot updates.
 
 ### Tests
 

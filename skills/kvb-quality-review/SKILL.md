@@ -30,7 +30,7 @@ ${CLAUDE_SKILL_DIR}/scripts/review.py --repo <root> \
 | `quality-deep` | `quality check`, deep tier | only with `--db`, never with `--staged` |
 | `legal` | `quality check`, rules with a legal weight | with `quality` |
 | `architecture` | `quality check`, rules with an architecture weight | with `quality` |
-| `ux` | `quality check`, rules with a UX weight, and your judgement | when the change touches a page or a line that speaks to a person |
+| `ux` | `quality check`, rules with a UX weight, and your judgement | when the change touches a page, a line that speaks to a person or a text somebody acts on |
 | `security` | `kvb-quality-security` `security.py --json` | needs a base commit and the change in the working tree |
 | `performance` | `kvb-quality-performance` `measure.py --json` | only with `--measure` |
 

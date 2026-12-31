@@ -62,9 +62,13 @@
     hcl: *decodes
 - id: coding.parse-incomplete
   severity: high
-  summary: Changed file the parser cannot read in full, so structural rules miss part of it; waive a grammar gap per path
+  summary: Changed file the parser cannot read in full, or that nests too deep for it, so structural rules miss part of it; waive a grammar gap per path
   changed_only: true
   enforcer:
+    python: {tool: ast-grep, language: python, depth_only: true}
+    shell: {tool: ast-grep, language: bash, depth_only: true}
+    yaml: {tool: ast-grep, language: yaml, depth_only: true}
+    json: {tool: ast-grep, language: json, depth_only: true}
     javascript: {tool: ast-grep, language: javascript}
     typescript: {tool: ast-grep, language: typescript}
     tsx: {tool: ast-grep, language: tsx}

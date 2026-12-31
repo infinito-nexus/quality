@@ -1,9 +1,12 @@
 import json
 import re
 
+import pytest
+
 from quality.adapters import Collector
 from quality.modes import ALL_TIERS, tier_of
 from quality.ruledata import BUILTIN, load
+from quality.sarif import worded
 from quality.snapshot import Snapshot
 from tests.integration.repository.test_bots import (
     APPROVED,
@@ -133,6 +136,21 @@ def shown(message: dict) -> str:
     assert "arguments" not in message
     assert re.search(r"(?<!\{)(?:\{\{)*\{(?!\{)|(?<!\})(?:\}\})*\}(?!\})", message["text"]) is None
     return message["text"].replace("{{", "{").replace("}}", "}")
+
+
+@pytest.mark.parametrize(
+    ("said", "written"),
+    [
+        ("see [the page](https://example.org)", "see \\[the page\\](https://example.org)"),
+        ("a[0](1) and [b][c](d)", "a\\[0\\](1) and [b]\\[c\\](d)"),
+        ("a list [a, b] and (c)", "a list [a, b] and (c)"),
+        ("[a [b] c](d)", "[a [b] c\\](d)"),
+        ("[a \\[b\\] c](d)", "[a \\[b\\] c\\](d)"),
+        ("[a\\](d)", "\\[a\\\\\\](d)"),
+    ],
+)
+def test_a_text_that_would_show_a_link_in_the_upload_keeps_its_brackets(said, written):
+    assert worded(said) == {"text": written}
 
 
 def test_braces_of_a_finding_reach_the_reader_of_the_upload(target, tmp_path):

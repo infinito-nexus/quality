@@ -105,6 +105,8 @@ class Tests(Program):
         self.own_fixtures = {}
         self.marked = {}
         self.fixture_owners = {}
+        self.known_fixtures = {}
+        self.class_names = set()
 
     def owners(self, module: Module) -> list:
         """
@@ -140,17 +142,36 @@ class Tests(Program):
             cls: A class.
 
         Returns:
-            The scope and the node of each of its fixtures(), its own before
-            those of a class above it, read once.
+            The scope and the node of each of its fixtures(), without those
+            of a class above it, read once.
         """
         if cls not in self.own_fixtures:
-            self.own_fixtures[cls] = {}
-            found = {}
-            for holder, base in reversed(self.index.bases(module, cls)):
-                found.update(self.class_fixtures(holder, base))
-            found.update({name: (Scope(module, cls, 1), node) for name, node in fixtures(methods(cls)).items()})
-            self.own_fixtures[cls] = found
+            self.own_fixtures[cls] = {name: (Scope(module, cls, 1), node) for name, node in fixtures(methods(cls)).items()}
         return self.own_fixtures[cls]
+
+    def may_hold(self, module: Module, cls, name: str) -> bool:
+        """
+        Args:
+            module: The module of the class.
+            cls: A class.
+            name: A parameter of one of its tests.
+
+        Returns:
+            Whether any class read so far, this one and those above it among
+            them, has a fixture of that name. Each class is read once.
+        """
+        waiting = [(module, cls)]
+        while waiting:
+            holder, owner = waiting.pop()
+            if owner not in self.own_fixtures:
+                self.class_names.update(self.class_fixtures(holder, owner))
+                waiting += self.index.bases(holder, owner)
+        return name in self.class_names
+
+    def is_fixture(self, node) -> bool:
+        if node not in self.known_fixtures:
+            self.known_fixtures[node] = fixture(node)
+        return self.known_fixtures[node]
 
     def fixture_of(self, module: Module, cls, name: str) -> tuple | None:
         """
@@ -164,15 +185,24 @@ class Tests(Program):
             fixture: of the class or one above it, of the module, which may
             import it, or of a conftest.py; None without one.
         """
-        if cls is not None and name in self.class_fixtures(module, cls):
-            return self.class_fixtures(module, cls)[name]
+        for holder, base in self.index.lineage(module, cls) if cls is not None and self.may_hold(module, cls, name) else ():
+            if name in self.class_fixtures(holder, base):
+                return self.class_fixtures(holder, base)[name]
         for owner in self.owners(module):
-            if name in self.held_fixtures(owner):
-                return self.held_fixtures(owner)[name]
-            found = self.index.lookup(owner, name, 0) if name in owner.imports else None
-            if found is not None and found[0] == "function" and fixture(found[2]):
-                return Scope(found[1], None, 1), found[2]
+            found = self.held_fixtures(owner).get(name) or self.imported_fixture(owner, name)
+            if found is not None:
+                return found
         return None
+
+    def imported_fixture(self, module: Module, name: str) -> tuple | None:
+        """
+        Returns:
+            As fixture_of() for a fixture the module imports by that name.
+        """
+        found = self.index.lookup(module, name, 0) if name in module.imports else None
+        if found is None or found[0] != "function" or not self.is_fixture(found[2]):
+            return None
+        return Scope(found[1], None, 1), found[2]
 
     def parametrize_taints(self, module: Module, decorators: list) -> dict:
         """

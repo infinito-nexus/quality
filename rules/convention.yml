@@ -138,3 +138,436 @@
       files: *env-files
       documented: ["/env/*.env", "/.env"]
       width: 140
+- id: convention.readme-picture
+  severity: low
+  summary: README shows no picture; add one with an alt text whose file lies in this repository, a badge does not count
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: readme-picture
+      whole_tree: true
+      size_guard: false
+      files: &readme ["/README.md"]
+      update: &update {project: infinito-nexus/quality, since: 2.0.0}
+      badge: &badge '(?i)^https?://(?:[^/]+\.)?(?:shields\.io|badgen\.net|badge\.fury\.io)/|/badges?(?:[/.?]|$)|badge\.svg'
+      addresses: &addresses ["https://raw.githubusercontent.com/{owner}/{name}/", "https://github.com/{owner}/{name}/raw/", "https://github.com/{owner}/{name}/blob/"]
+- id: convention.readme-sentence
+  severity: low
+  summary: README does not say in exactly one sentence below its name what it does for the reader; write that sentence and move the rest into the first section
+  enforcer:
+    markdown:
+      builtin: readme-sentence
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      separators: '[|·•]'
+      button_words: 2
+      abbreviations: &abbreviations [approx., bzw., ca., cf., dr., etc., evtl., inc., incl., inkl., jr., ltd., max., min., mr., mrs., ms., no., nr., prof., resp., st., usw., vgl., vs.]
+- id: convention.readme-diagram
+  severity: low
+  summary: README shows no diagram of how the thing works; draw one in a code block of the language mermaid
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: readme-diagram
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+- id: convention.readme-diagram-size
+  severity: low
+  summary: Diagram of the README has more than 10 boxes, the value; join some of them and move the full picture into docs/
+  enforcer:
+    markdown:
+      builtin: readme-diagram-size
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      boxes: 10
+- id: convention.readme-heading-emoji
+  severity: low
+  summary: Section heading of the README does not start with an emoji; put one that fits the section in front of the words
+  enforcer:
+    markdown:
+      builtin: readme-heading-emoji
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+- id: convention.readme-section-missing
+  severity: low
+  summary: README lacks the section the value names; add a heading of the second level that starts with that emoji, the words are free
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: readme-section-missing
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      sections: &sections [👋 what it is, 🚀 quick start, ⚙️ how it works, 📚 more, 👥 author, 📄 licence]
+      optional: 🚀
+- id: convention.readme-section-doubled
+  severity: low
+  summary: README has the section the value names twice; join both below one heading
+  enforcer:
+    markdown:
+      builtin: readme-section-doubled
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      sections: *sections
+- id: convention.readme-section-order
+  severity: low
+  summary: "Section of the README stands in the wrong place; keep the order 👋 what it is, 🚀 quick start, ⚙️ how it works, 📚 more, 👥 author, 📄 licence"
+  enforcer:
+    markdown:
+      builtin: readme-section-order
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      sections: *sections
+- id: convention.readme-quick-start
+  severity: low
+  summary: Quick start of the README takes more than 3 commands, the value; keep the shortest way and move the others into docs/
+  enforcer:
+    markdown:
+      builtin: readme-quick-start
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      section: 🚀
+      commands: 3
+      shells: [bash, bat, cmd, console, fish, powershell, ps1, pwsh, sh, shell, shell-session, terminal, zsh]
+- id: convention.readme-quick-start-reason
+  severity: low
+  summary: "Setting quick_start in .quality/readme.yml leaves out the quick start without saying why; write the reason behind it, such as quick_start: a library that other programs load"
+  enforcer:
+    yaml:
+      builtin: readme-quick-start-reason
+      whole_tree: true
+      size_guard: false
+      files: ["/.quality/readme.yml"]
+      update: *update
+- id: convention.readme-licence-link
+  severity: low
+  summary: "Licence section of the README does not lead to the licence file; link its name to that file, such as [MIT](LICENSE)"
+  enforcer:
+    markdown:
+      builtin: readme-licence-link
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      section: 📄
+      licence_file: &licence-file '(?i)(?:licen[cs]e|copying|unlicense)(?:-[\w.+-]+|\.(?:md|txt|rst|html))?|licen[cs]es/[^/]+'
+      addresses: *addresses
+- id: convention.readme-licence-name
+  severity: medium
+  summary: Licence section of the README names another licence than the licence file holds; write the name the file starts with
+  enforcer:
+    markdown:
+      builtin: readme-licence-name
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      section: 📄
+      licence_file: *licence-file
+      version: '(?i)(?:gpl|apache|mpl|eupl|bsd|licen[cs]e(?=[\s,-]{1,3}v))[\s,-]{0,3}(?:v(?:ersion)?\.?\s?)?(\d(?:\.\d)?)(?!\.?\d)'
+      head: 200
+      licences:
+        MIT: '\bMIT\b'
+        Apache-2.0: '(?i)\bapache\b'
+        GPL: '(?i)(?<![al])gpl|(?<!lesser )(?<!library )(?<!affero )general public licen[cs]e'
+        LGPL: '(?i)lgpl|(?:lesser|library) general public licen[cs]e'
+        AGPL: '(?i)agpl|affero general public licen[cs]e'
+        MPL: '(?i)\bmpl\b|mozilla public licen[cs]e'
+        BSD: '(?i)\bbsd\b'
+        ISC: '\bISC\b'
+        EUPL: '(?i)\beupl\b|european union public licen[cs]e'
+        Unlicense: '(?i)\bunlicense\b'
+        CC: '(?i)\bcc[- ](?:by|0)|creative commons'
+        Infinito.Nexus Community: '(?i)infinito\.nexus community'
+- id: convention.readme-author
+  severity: low
+  summary: "Author section of the README names nobody with a link to a website; write the name as a link, such as [Ada Lovelace](https://ada.example.org)"
+  enforcer:
+    markdown:
+      builtin: readme-author
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      section: 👥
+- id: convention.readme-length
+  severity: low
+  summary: README is longer than 150 lines or 8000 characters, as the value says; move the details into docs/ and link them from the section 📚
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: readme-length
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      lines: 150
+      characters: 8000
+- id: convention.readme-paragraph
+  severity: low
+  summary: Paragraph or list item of the README shows more than 400 characters, the value; split it or shorten it, link addresses and code are not counted
+  enforcer:
+    markdown:
+      builtin: readme-paragraph
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      characters: 400
+- id: convention.readme-list
+  severity: low
+  summary: README has neither a table nor a list; turn the paragraph that names several things into one
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: readme-list
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+- id: convention.readme-badge-count
+  severity: low
+  summary: README shows more than 4 badges above its first section, the value; keep licence, tests, release and package there and remove the others
+  enforcer:
+    markdown:
+      builtin: readme-badge-count
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      badge: *badge
+      badges: 4
+- id: convention.readme-badge-donation
+  severity: low
+  summary: Badge for donations stands above the first section of the README; move it into a section of its own
+  enforcer:
+    markdown:
+      builtin: readme-badge-donation
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      badge: *badge
+      donation: '(?i)\bdonat|sponsor|patreon|paypal|buy.?me.?a.?coffee|ko-?fi\b|liberapay|open-?collective|\bflattr\b'
+- id: convention.readme-badge-missing
+  severity: low
+  summary: README lacks the badge the value names although the repository has that thing; add the badge below the sentence that follows the name
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: readme-badge-missing
+      whole_tree: true
+      size_guard: false
+      files: *readme
+      update: *update
+      badge: *badge
+      default_branches: [main, master, trunk]
+      needed:
+        📄 licence: {shown: '(?i)licen[cs]e', held: [{path: *licence-file}]}
+        🧪 state of the tests: {tests: '(?i)(?<![a-z])(?:py|unit)?tests?(?![a-z])'}
+        🏷️ newest release: {shown: '(?i)/github/(?:v/)?(?:release|tag)|/releases?(?:[/?]|$)', held: [{path: 'CHANGELOG\.md', text: '(?m)^##? \[?v?\d'}]}
+        📦 package: {shown: '(?i)pypi|npm|crates|packagist|gem|nuget|maven|\baur\b|repology', held: [{path: '\.github/workflows/[^/]+\.ya?ml', text: '(?im)^[^#\n]*(?:gh-action-pypi-publish|\btwine upload\b|\bnpm publish\b|\bcargo publish\b|\bgem push\b)'}, {path: MIRRORS, text: '//pypi\.org/project/'}]}
+- id: convention.changelog-start
+  severity: low
+  summary: Changelog does not say which release is the first in the new form; write the line the value shows into .quality/changelog.yml, with the version of your next release
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: changelog-start
+      whole_tree: true
+      size_guard: false
+      files: &changelog ["/CHANGELOG.md"]
+      update: *update
+- id: convention.changelog-start-raised
+  severity: medium
+  summary: Setting from in .quality/changelog.yml passes over the release the value names, which was judged before; set it back and repair that entry instead
+  enforcer:
+    markdown:
+      builtin: changelog-start-raised
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      archive: &archive docs/changelog
+- id: convention.changelog-sentence
+  severity: low
+  summary: Entry of the release in the value does not start with exactly one sentence; say in one sentence what the release means for the reader
+  enforcer:
+    markdown:
+      builtin: changelog-sentence
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: &groups [⚠️ Breaking, ✨ Added, 🔧 Changed, 🐛 Fixed, 🔒 Security, 🗑️ Removed, 📦 Version jumps, ⬆️ Upgrade notes, 👥 Contributors]
+      abbreviations: *abbreviations
+- id: convention.changelog-group-form
+  severity: low
+  summary: "Line of a changelog group is not in the known form or names no known group; write it as a plain line with its emoji and a colon, such as ✨ Added:"
+  enforcer:
+    markdown:
+      builtin: changelog-group-form
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+- id: convention.changelog-group-doubled
+  severity: low
+  summary: Changelog entry has the group in the value twice; move its points into the first one
+  enforcer:
+    markdown:
+      builtin: changelog-group-doubled
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+- id: convention.changelog-group-empty
+  severity: low
+  summary: Changelog group in the value holds no point; remove its line
+  enforcer:
+    markdown:
+      builtin: changelog-group-empty
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+- id: convention.changelog-group-order
+  severity: low
+  summary: "Changelog group stands behind one it belongs in front of; keep the order Breaking, Added, Changed, Fixed, Security, Removed, Version jumps, Upgrade notes, Contributors"
+  enforcer:
+    markdown:
+      builtin: changelog-group-order
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+- id: convention.changelog-points
+  severity: low
+  summary: Changelog entry has more than 25 points, the value; keep the most important ones and move all of them to docs/changelog/details/<version>.md, which the entry then links
+  enforcer:
+    markdown:
+      builtin: changelog-points
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+      points: 25
+      uncounted: [Version jumps, Contributors]
+- id: convention.changelog-jump
+  severity: low
+  summary: "Line below the version jumps does not name a role with its old and its new version; write it as - Nextcloud: 31.0.2 → 32.0.1"
+  enforcer:
+    markdown:
+      builtin: changelog-jump
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+      jumps: Version jumps
+      arrow: '→|->|=>|(?<=\s)to(?=\s)'
+      version: '(?i)\d|^(?:latest|stable|edge|nightly|main|master|lts|release|develop|alpine)\W*$'
+- id: convention.changelog-details-link
+  severity: low
+  summary: Changelog entry does not link the page in the value, which holds all its points; add its full https address at the tag of the release, or the address of docs/changelog and the name of the file
+  enforcer:
+    markdown:
+      builtin: changelog-details-link
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+      archive: *archive
+      details: &details docs/changelog/details
+- id: convention.changelog-details-lost
+  severity: medium
+  summary: Changelog entry links a page below docs/changelog/details/ that does not exist, the value; add the page or remove the link
+  enforcer:
+    markdown:
+      builtin: changelog-details-lost
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+      details: *details
+- id: convention.changelog-people
+  severity: low
+  summary: "Changelog entry of the release in the value names nobody who made it; end it with the line 👥 Contributors: and one point per person"
+  enforcer:
+    markdown:
+      builtin: changelog-people
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+      people: &people Contributors
+- id: convention.changelog-person-link
+  severity: low
+  summary: "Contributor in the changelog has no link to a website or account; write the name as a link, such as [Ada Lovelace](https://ada.example.org)"
+  enforcer:
+    markdown:
+      builtin: changelog-person-link
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      groups: *groups
+      people: *people
+- id: convention.changelog-length
+  severity: low
+  summary: CHANGELOG.md holds more than 7 releases, the value; move each older one to docs/changelog/<version>-<date>.md with pkgmgr release, which does it where that folder exists
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: changelog-length
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      releases: 7
+- id: convention.changelog-release-lost
+  severity: medium
+  summary: Release in the value stands neither in CHANGELOG.md nor in docs/changelog/ any more; bring back its entry or its file
+  file_level: true
+  enforcer:
+    markdown:
+      builtin: changelog-release-lost
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      archive: *archive
+- id: convention.changelog-archive-list
+  severity: low
+  summary: CHANGELOG.md does not end with a list that names each file of docs/changelog/ once; add the file in the value to that list, or the whole list below a last heading, and name no file twice
+  enforcer:
+    markdown:
+      builtin: changelog-archive-list
+      whole_tree: true
+      size_guard: false
+      files: *changelog
+      update: *update
+      archive: *archive

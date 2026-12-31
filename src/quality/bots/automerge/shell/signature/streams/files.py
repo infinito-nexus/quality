@@ -4,6 +4,7 @@ from posixpath import basename, normpath
 from quality.bots.automerge.shell.texts import BRACES, UNSURE
 
 FILE, END = "\0file\0", "\0"
+EVERY = "\0every\0"
 FIRM = ("/", "$", "~")
 OWN_FILE = re.compile(r"\$(\(mktemp\b[^()]*\)|\{GITHUB_(?:OUTPUT|ENV|PATH|STATE|STEP_SUMMARY|EVENT_PATH|SHA|RUN_\w+)\})")
 PATTERN = re.compile(rf"[*?\[]|{BRACES.pattern}")
@@ -94,7 +95,7 @@ def keep(scope, path: str, texts: tuple) -> None:
     scope.writes[place] += 1
     if scope.writes[place] == 1:
         alike = alike_to(scope, place)
-        scope.loose.update([place, *alike] if alike else [])
+        scope.loose.update([place, *alike] if alike or EVERY in scope.loose else [])
     scope.texts.update(dict.fromkeys(scope.loose, (UNSURE,)) if place in scope.loose else {place: texts})
 
 
@@ -123,6 +124,18 @@ def scattered(scope) -> None:
     """
     for place in scope.writes:
         keep(scope, place.removeprefix(FILE), (UNSURE,))
+
+
+def linked(scope) -> None:
+    """
+    Args:
+        scope: As in keep(), behind a command that gives a file or a folder
+            another name. From here on a write to one file may change any
+            other, which counts while the job is followed for a commit.
+    """
+    if scope.unsigned:
+        scope.loose.update([EVERY, *scope.writes])
+        scope.texts.update(dict.fromkeys(scope.writes, (UNSURE,)))
 
 
 def renamed(scope, names: list) -> None:

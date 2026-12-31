@@ -1,0 +1,49 @@
+![A wide row of brass wheels](https://raw.githubusercontent.com/ada/engine/main/docs/look/engine.png)
+
+# Engine
+
+[![Licence][licence]](LICENSE) [![Tests](https://github.com/ada/engine/actions/workflows/tests.yml/badge.svg)](https://github.com/ada/engine/actions)
+[![Release](https://img.shields.io/github/v/release/ada/engine)](CHANGELOG.md) [![Package](https://badge.fury.io/py/engine.svg)](https://pypi.org/project/engine/)
+
+**Die Maschine rechnet für dich, z. B. die Summen, die du sonst um 3.30 Uhr noch prüfst!**
+
+## 👋 Was ist die Maschine?
+
+Sie nimmt eine Tabelle und gibt die Summen zurück.
+
+| Du bringst | Du bekommst |
+| --- | --- |
+| Zahlen | Summen |
+
+## 🚀 Los geht es
+
+```console
+$ pip install engine
+Successfully installed engine
+$ engine sum table.txt \
+    --exact
+42
+```
+
+## ⚙️ Wie arbeitet sie?
+
+```mermaid
+sequenceDiagram
+    Tabelle->>Mühle: Zeile
+    Mühle-->>Tabelle: Summe
+```
+
+## 📚 Mehr
+
+* [Karten](docs/cards.md)
+
+## 👥 Urheberin
+
+**[Ada Lovelace][ada]**
+
+## 📄 Lizenz
+
+[MIT](https://github.com/ada/engine/blob/main/LICENSE)
+
+[ada]: https://ada.example.org
+[licence]: https://img.shields.io/badge/licence-MIT-blue

@@ -79,5 +79,5 @@ flowchart TD
 
 ### Docs
 
-- [x] README says when a bundle of an older release is copied and how `--staged` reads its licence index.
-- [x] README says which answers of scancode are kept, where, for how long and how to go without them.
+- [x] `docs/setup/database.md` says when a bundle of an older release is copied and how `--staged` reads its licence index.
+- [x] `docs/setup/database.md` says which answers of scancode are kept, where, for how long and how to go without them.

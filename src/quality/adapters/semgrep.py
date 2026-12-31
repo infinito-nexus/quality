@@ -51,7 +51,8 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         this repository's rules. The
         environment turns metrics and the version check off, and HOME is a
         scratch directory. --jobs carries the run's thread cap, --timeout the
-        seconds a rule may take on one file.
+        seconds a rule may take on one file. Only with --verbose the report
+        lists the files whose analysis failed.
     """
     rules_dir = require(settings, "rules_dir", "runtime")
     file_timeout = require(settings, "file_timeout", "tools.yml semgrep")
@@ -73,7 +74,7 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
             "--no-rewrite-rule-ids",
             "--max-target-bytes=0",
             "--json",
-            "--quiet",
+            "--verbose",
             "--",
         ]
         result.append(Command(prefix, files, bound))
@@ -131,6 +132,21 @@ def read_errors(errors: list, snapshot) -> tuple:
     return unread, partial
 
 
+def left_out(paths: dict, command: Command, snapshot) -> set:
+    """
+    Args:
+        paths: The `paths` of Semgrep's JSON report.
+        command: The command that produced it.
+        snapshot: Snapshot the files came from.
+
+    Returns:
+        The files of the command it did not scan or lists as skipped.
+    """
+    scanned = {reported_path(path, snapshot) for path in paths.get("scanned", [])}
+    skipped = {os.path.normpath(item["path"]) for item in paths.get("skipped") or ()}
+    return {path for path in command.files if path not in scanned or path in skipped}
+
+
 def parse(stdout: bytes, command: Command, snapshot) -> list:
     """
     Args:
@@ -141,7 +157,8 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
     Returns:
         One finding per match, plus one per file Semgrep could not parse at all.
         A file it read only in part, gave up on within its time limit per file,
-        or did not scan, gets one file-level security.partial-scan finding.
+        did not scan or lists as skipped, gets one file-level
+        security.partial-scan finding, also when no error names it.
 
     Raises:
         QualityError: Semgrep reported an error other than such a file, such as
@@ -150,8 +167,7 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
     document = json.loads(stdout)
     rule = (checked_rules(command) or [command.bound[0].binding.rule])[0]  # nocheck: clean.default-value -- the bound rule when no checked rule ran
     unread, partial = read_errors(document["errors"], snapshot)
-    scanned = {reported_path(path, snapshot) for path in document["paths"].get("scanned", [])}
-    partial |= {path for path in command.files if path not in scanned}
+    partial |= left_out(document["paths"], command, snapshot) - unread
     hits = [
         code_hit(rule, reported_path(item["path"], snapshot), item["start"]["line"], item["check_id"], snapshot)
         for item in document["results"]

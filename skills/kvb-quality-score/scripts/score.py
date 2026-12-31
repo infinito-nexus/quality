@@ -20,8 +20,8 @@ Args:
     --ux: UX in percent, 0 to 100, from the `ux.*` rules and the `ux` lens of
         kvb-quality-review; `~<n>` when it includes lens findings; left out it
         shows `–` and the score is unchanged; under 100 the gate asks.
-    --branch, --history: awareness in percent, 0 to 100, from `aware.py score` of
-        kvb-git-merge-fix; left out each shows `–`; under 80 the gate asks.
+    --branch, --history: awareness in percent, 0 to 100, from a caller that
+        compares branches; left out each shows `–`; under 80 the gate asks.
     --branch-match <branch>:<path>, --history-match "<sha> <why>": with its value,
         the match behind it, named in the note and the gate line.
     --note <metric>=<text>: a note on one metric key of ../labels.json, at most one

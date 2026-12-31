@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from scope import PRIVATE, Usage, held, owned, put_at
-
-from quality.environment import validated_path
+from seeding import searched
 
 UPSTREAM = Path(__file__).resolve().parents[1] / "upstream"
 VERDICTS = ("confirmed", "needs_validation", "rejected")
@@ -160,9 +159,10 @@ def started(folder: Path, plan: dict) -> None:
             put_at(directory, run, MARKER, json.dumps(binding(plan), indent=2, sort_keys=True))
 
 
-def validated(run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, list]:
+def validated(root: Path, run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, list]:
     """
     Args:
+        root: The audited repository, from which node never comes.
         run: The audit's output directory.
         files: The bytes of its findings and coverage ledger.
         plan: The derived plan.
@@ -174,14 +174,14 @@ def validated(run: Path, files: dict[str, bytes], plan: dict) -> tuple[list, lis
         its own and keeps the profile's waves: the validators accept an
         empty ledger, which would attest an audit that read nothing.
     """
-    node = shutil.which("node", path=validated_path(os.environ))
+    node = shutil.which("node", path=searched(root))
     if node is None:
         raise Usage("missing tool: node, which runs the upstream validators")
     with tempfile.TemporaryDirectory() as scratch:
         for name, validator in VALIDATORS.items():
             copy = Path(scratch) / name
             copy.write_bytes(files[name])
-            result = subprocess.run([node, str(UPSTREAM / validator), str(copy)], capture_output=True, text=True, check=False)
+            result = subprocess.run([node, str(UPSTREAM / validator), str(copy)], env=os.environ | {"PATH": searched(root)}, capture_output=True, text=True, check=False)
             if result.returncode != 0:
                 raise Usage(f"{validator} refused {run / name}: {result.stderr.strip()[:REASON_CHARS]}")
     ledger = json.loads(files[LEDGER])
@@ -384,9 +384,10 @@ def roots(run: Path) -> set[str]:
         os.close(directory)
 
 
-def judged(plan: dict, folder: Path) -> Run:
+def judged(root: Path, plan: dict, folder: Path) -> Run:
     """
     Args:
+        root: The audited repository.
         plan: The derived plan.
         folder: The output directory holding run-<tree>.
 
@@ -404,7 +405,7 @@ def judged(plan: dict, folder: Path) -> Run:
         marker = None
     if marker != binding(plan):
         raise Usage(f"{run} holds no binding of {plan['range']} at tree {plan['tree']}: only the run prepare started for this request attests")
-    own, ledger = validated(run, files, plan)
+    own, ledger = validated(root, run, files, plan)
     units, records = inherited(plan, "units", "coverage_id", ledger), inherited(plan, "records", "fingerprint", own)
     findings = [*own, *records]
     finished(plan, own, records, ledger)

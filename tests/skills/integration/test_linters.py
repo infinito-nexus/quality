@@ -11,6 +11,7 @@ from unittest import mock
 from tests.integration.hard.support import SECRET_LINE
 from tests.skills.security import support
 from tests.unit.needs import demand
+from tests.unit.stubs import install_stub
 
 RUNS_CODE = '!!python/object/apply:os.system ["touch {mark}"]\n'
 RULE = """rules:
@@ -78,6 +79,7 @@ class TestLinters(support.SecurityCase):
         self.rule = self.base / "rule.yml"
         self.rule.write_text(RULE, encoding="utf-8")
         self.mark = self.base / "ran"
+        install_stub(self.bin, "semgrep", "shell/local-rules.sh", {"real": shutil.which("semgrep"), "rules": self.rule})
         subprocess.run(["git", "init", "-q", str(self.base)], env=self.env, check=True)
         self.env["PATH"] = os.pathsep.join([self.env["PATH"], *(str(Path(shutil.which(name)).parent) for name in (*CASES, "uname"))])
 

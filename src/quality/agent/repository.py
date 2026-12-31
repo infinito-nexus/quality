@@ -8,10 +8,12 @@ from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 
 from quality.agent import diff
+from quality.environment import enclosing_roots
 
 HOPS = 8
 FILE_URL = "file://"
 GIT_FOLDER = ".git"
+WORK_TREE = "worktree "
 HELPER = re.compile(r"[\w+.-]+::")
 SCP = re.compile(r"(?P<host>[^:/\[]*(?:\[[^\]]*\])?):(?P<path>.*)")
 
@@ -95,6 +97,29 @@ def shared_folder(folder: Path) -> Path:
         named = "."
     common = (folder / named).resolve()
     return common.parent if common.name == GIT_FOLDER else common
+
+
+def linked_trees(folder: Path) -> list[Path]:
+    """
+    Returns:
+        Every work tree git knows of the repository at folder, none for one
+        git cannot read.
+    """
+    try:
+        listed = diff.origin_git(folder, "worktree", "list", "--porcelain", "-z")
+    except (OSError, diff.DiffError):
+        return []
+    return [Path(line.removeprefix(WORK_TREE)).resolve() for line in listed.split("\0") if line.startswith(WORK_TREE)]
+
+
+def own_roots(folder: Path) -> list[Path]:
+    """
+    Returns:
+        The folders that belong to the repository at folder, from which no
+        program is started that examines it: folder with the work tree
+        around it, what its work trees share and each other one.
+    """
+    return [*enclosing_roots(str(folder)), shared_folder(folder), *linked_trees(folder)]
 
 
 def origin_of(top: Path) -> str:

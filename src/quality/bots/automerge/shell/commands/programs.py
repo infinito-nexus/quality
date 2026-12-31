@@ -16,39 +16,47 @@ from quality.bots.automerge.shell.commands.builtins import (
 )
 from quality.bots.automerge.shell.commands.names import (
     CALLERS,
+    NO_MORE_OPTIONS,
     OWN_FILE,
     TRAP,
     own_name,
 )
-from quality.bots.automerge.shell.ends import EITHER, FALSE, LEFT, TRUE
+from quality.bots.automerge.shell.commands.traps import (
+    note_trap,
+    perhaps,
+    quoting,
+    shown_of,
+    trap,
+)
+from quality.bots.automerge.shell.ends import EITHER, FALSE, TRUE
 from quality.bots.automerge.shell.outputs import unread_writes
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.results import settable
-from quality.bots.automerge.shell.signature.streams.files import loosen, scattered
+from quality.bots.automerge.shell.signature.streams.files import linked, scattered
 from quality.bots.automerge.shell.signature.streams.log import watched
 from quality.bots.automerge.shell.syntax.names import LOOKING, PRINTERS, TEE
 from quality.bots.automerge.shell.syntax.parts import ASSIGNED, plain
 from quality.bots.automerge.shell.syntax.words import HERE, READING
 from quality.bots.automerge.shell.texts import (
     ANY_OF,
-    FAILURE,
-    STATUS,
-    UNSURE,
     alternatives,
     changes,
     printed,
 )
 
-TRAP_WORD = re.compile(r"[\w-]+")
-TRAP_SHOWN = 60
-SIGNALS = frozenset({"0", "1", "2", "3", "15", "EXIT", "ERR", *(f"{start}{name}" for start in ("", "SIG") for name in ("HUP", "INT", "QUIT", "TERM"))})
-ENDING = frozenset({"0", "EXIT", "SIGEXIT"})
-UNSENT = ENDING | {"ERR"}
 KILLERS = frozenset({"kill", "pkill", "killall"})
 CLEARING = frozenset({"env", "sudo"})
+LINKING, COPYING = frozenset({"ln", "link", "mount"}), frozenset({"cp"})
+LINKS = re.compile(r"-(?=[A-Za-z]*[ls])[A-Za-z]+|--link|--symbolic-link")
+STARTED_FIRST = ("BASH_ENV", "BASHOPTS", "SHELLOPTS")
 BASH_ONLY = re.compile(r"&>|\[\[|\[ (?:(?!\[ )[^\]\n])* == |\becho\b(?:(?!\becho\b)[^\n])*?\\|\blocal[ \t]+\w+[ \t]*(?:[;&|\n]|$)")
 PLAIN_SHELL = re.compile(r"(?:^|[/\s])(?:da)?sh\b")
 STRICT = re.compile(r"-\w*e\w*")
+RUNS_ALL = re.compile(r"-[acefhlpuvxET]*|--(?:noprofile|norc|login|verbose)?")
+NAMES_ONE = re.compile(r"-[acefhlpuvxET]*o")
+OPTION_NAMES = frozenset({"errexit", "nounset", "pipefail", "verbose", "xtrace"})
+RUNS_TEXT = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+FIRST_LINE = "#!"
 
 
 def external(shell, node, words: list) -> int:
@@ -71,8 +79,9 @@ def external(shell, node, words: list) -> int:
     shell.killing = shell.killing or known in KILLERS
     if OWN_FILE.fullmatch(known) and shell.scope.unsigned:
         forget(shell, [known, known[1:-1]])
+    note_links(shell.scope, known, words)
     note_writes(shell, node, known, words[start_of(words) + 1 :], read)
-    left = run_later(shell, known, words)
+    left = run_later(shell, node, known, words)
     state = started(shell, node, name, words, read)
     if state:
         return state
@@ -80,10 +89,23 @@ def external(shell, node, words: list) -> int:
     return without_file(shell, node, known, words + read) | left
 
 
-def run_later(shell, name: str, words: list) -> int:
+def note_links(scope: Scope, name: str, words: list) -> None:
+    """
+    Args:
+        scope: The scope of the script. Behind a program that gives a file a
+            second name every file may be the one a command writes.
+        name: The program the script runs.
+        words: The words of the command.
+    """
+    if name in LINKING or (name in COPYING and any(map(LINKS.fullmatch, words))):
+        linked(scope)
+
+
+def run_later(shell, node, name: str, words: list) -> int:
     """
     Args:
         shell: The Shell that runs the command.
+        node: The command.
         name: The program it runs.
         words: Its words.
 
@@ -91,15 +113,17 @@ def run_later(shell, name: str, words: list) -> int:
         How the commands handed() to it can leave the script, which counts
         while the job is followed for a commit. Those of a `trap` cannot.
     """
-    bodies, behind = handed(shell, name, words), words[start_of(words) + 1 :]
-    if name == TRAP:
-        for body in bodies:
-            trap(shell, body, behind)
-        note_trap(shell, behind)
-        return 0
+    start = start_of(words) + 1
+    behind = words[start + (name in CALLERS and words[start : start + 1] == [NO_MORE_OPTIONS]) :]
+    bodies = handed(shell, name, words[:start] + behind)
+    shown = shown_of(shell, node)
     left = 0
-    for body in bodies:
-        left |= perhaps(shell, body, None)
+    with quoting(shell, shown):
+        for body in bodies:
+            shell.answering = body if name == TRAP and shell.scope.unsigned else shell.answering
+            left |= trap(shell, body, behind, shown) if name == TRAP else perhaps(shell, body, None)
+    if name == TRAP:
+        note_trap(shell, behind)
     return left & ~EITHER if shell.scope.unsigned else 0
 
 
@@ -197,127 +221,6 @@ def script_of(shell, name: str, given: list) -> str:
     return " ".join(given[:1] if name == TRAP and shell.scope.unsigned else given)
 
 
-def perhaps(shell, body: tuple, later: dict | None) -> int:
-    """
-    Args:
-        shell: The Shell that runs it.
-        body: The commands that may run or not.
-        later: The variables known when it runs at a time nobody knows, None
-            when it runs now, with all of them.
-
-    Returns:
-        How the commands can end.
-    """
-    start = shell.scope
-    shell.scope = start.copy()
-    if later is not None:
-        shell.scope.doubt(shell.scope.texts)
-        shell.scope.texts.update(later)
-    before = shell.scope.copy()
-    with shell.outputs.only(False) if later is None else shell.outputs.late():
-        ended = shell.call(body, None, True)
-    for name in before.texts.keys() | shell.scope.texts.keys():
-        if before.held(name) != shell.scope.held(name):
-            start.either(name, shell.scope.held(name))
-    start.strict = start.strict and (shell.scope.strict or not start.unsigned)
-    shell.scope = start
-    return ended
-
-
-def note_trap(shell, given: list) -> None:
-    """
-    Args:
-        shell: The Shell that runs a `trap`. It notes each word that can name
-            a function, which may be defined later.
-        given: As in trap().
-    """
-    if shell.scope.unsigned:
-        shell.trapped.update({word: [word, *given[1:]] for word in TRAP_WORD.findall(" ".join(given))})
-
-
-def trap(shell, body: tuple, given: list) -> None:
-    """
-    Args:
-        shell: The Shell that runs the `trap`. It is told when the commands
-            can turn the failure of a check into a good end.
-        body: The commands of the `trap`, or of a function it names that is
-            defined behind it.
-        given: What the `trap` runs and its signals. After a failure each of
-            SIGNALS leaves the status of it, which is not 0. Another command
-            can send any signal but those of ENDING at any time, so what the
-            `trap` sets or writes then may change unseen, and the status may be a good
-            one, but for UNSENT, which no command sends.
-    """
-    told = shell.scope.unsigned and given[1:] and SIGNALS.issuperset(given[1:])
-    outer, shell.trapping, shell.changed = (shell.trapping, shell.changed), bool(told), set()
-    strict, writes = shell.scope.strict, dict(shell.scope.writes)
-    ends = perhaps(shell, body, {STATUS: (FAILURE,)} if told else {})
-    hides = bool(shell.scope.unsigned and ends & LEFT)
-    firm = hides and not told and not leaves(shell, body, (FAILURE,))
-    shell.trapping, changed = outer[0], shell.changed
-    shell.changed = outer[1] | changed
-    shown = " ".join(" ".join(given[:1]).split())[:TRAP_SHOWN]
-    if ENDING.issuperset(given[1:]):
-        shell.scope.strict = strict
-    elif shell.scope.unsigned:
-        shell.bent |= changed
-        shell.scope.doubt(changed)
-        loosen(shell.scope, writes)
-        note_sent(shell, body, given[1:], shown)
-    if hides:
-        hide(shell, shown, firm)
-
-
-def note_sent(shell, body: tuple, signals: list, shown: str) -> None:
-    """
-    Args:
-        shell: As in trap(). It notes the first one that can end it well
-            when another command sends its signal.
-        body: As in trap().
-        signals: What it runs for.
-        shown: As in hide().
-    """
-    if not shell.signalled and not UNSENT.issuperset(signals) and leaves(shell, body, (UNSURE,)):
-        shell.signalled = shown
-
-
-def leaves(shell, body: tuple, status: tuple) -> bool:
-    """
-    Args:
-        shell: The Shell that runs a `trap`.
-        body: What the `trap` runs.
-        status: Every text the status of the last command may be there.
-
-    Returns:
-        Whether it can end the script well.
-    """
-    return bool(perhaps(shell, body, {STATUS: status}) & LEFT)
-
-
-def hide(shell, shown: str, sent: bool) -> None:
-    """
-    Args:
-        shell: The Shell that runs a `trap` that can end a failed check well.
-        shown: What it runs, as the finding shows it.
-        sent: True when it can do so for its signals alone, and not when it
-            runs for UNSENT.
-    """
-    if shell.scope.hiding is not None:
-        shell.hides = True
-        shell.scope.hiding.add((shown, sent))
-
-
-def note_signals(shell) -> None:
-    """
-    Args:
-        shell: The Shell of a script, or of one inside it, behind its last
-            command. A `trap` that can end it well at any time counts when it
-            sends signals.
-    """
-    if shell.killing and shell.signalled:
-        hide(shell, shell.signalled, True)
-
-
 def given(node, scope: Scope) -> dict:
     """
     Args:
@@ -345,7 +248,23 @@ def starts(words: list) -> bool:
         Whether they surely start it: a shell and its options, or nothing but
         what may stand before any program.
     """
-    return all(word in PREFIXES | SHELLS or word[:1] == "-" or ASSIGNED.match(word) for word in words)
+    named = [word in OPTION_NAMES and NAMES_ONE.fullmatch(before) for before, word in zip(["", *words], words, strict=False)]
+    return all(known or word in PREFIXES | SHELLS or word[:1] == "-" or ASSIGNED.match(word) for known, word in zip(named, words, strict=True))
+
+
+def bends(words: list) -> bool:
+    """
+    Args:
+        words: The words in front of a file.
+
+    Returns:
+        Whether a shell among them has an option under which it may not run
+        all of the file as it is written.
+    """
+    behind = max((place + 1 for place, word in enumerate(words) if word.rpartition("/")[2] in SHELLS), default=len(words))
+    followed_by = zip(words[behind:], [*words[behind + 1 :], ""], strict=False)
+    named = [(word, NAMES_ONE.fullmatch(word) is not None and after in OPTION_NAMES) for word, after in followed_by]
+    return any(word[:1] == "-" and not known and RUNS_ALL.fullmatch(word) is None for word, known in named)
 
 
 def split_by(program: str | None, code: str, scope: Scope) -> bool:
@@ -356,10 +275,15 @@ def split_by(program: str | None, code: str, scope: Scope) -> bool:
         scope: The scope it runs in.
 
     Returns:
-        Whether something in it means another thing there than in bash, while
-        the job is followed for a commit.
+        Whether something in it means another thing there than in bash, or
+        bash starts with a file or with options that STARTED_FIRST names,
+        while the job is followed for a commit.
     """
-    return bool(scope.unsigned) and BASH_ONLY.search(code) is not None and PLAIN_SHELL.search(program or "") is not None
+    if not scope.unsigned:
+        return False
+    if PLAIN_SHELL.search(program or "") is not None:
+        return BASH_ONLY.search(code) is not None
+    return any(name in scope.texts and scope.texts[name] != ("",) for name in STARTED_FIRST)
 
 
 def first_flags(shell, path: str, name: str) -> list:
@@ -370,11 +294,13 @@ def first_flags(shell, path: str, name: str) -> list:
         name: The program that is named in front of it.
 
     Returns:
-        What stands behind the program in its first line. It counts while the
-        job is followed for a commit, and when no shell is named.
+        What stands behind the program in its first line, nothing when that
+        line names none. It counts while the job is followed for a commit, and
+        when no shell is named.
     """
-    counts = shell.scope.unsigned and name not in SHELLS
-    return shell.files.text(path).partition("\n")[0].split()[1:] if counts else []
+    line = shell.files.text(path).partition("\n")[0]
+    counts = shell.scope.unsigned and name not in SHELLS and line.startswith(FIRST_LINE)
+    return line.removeprefix(FIRST_LINE).split()[1:] if counts else []
 
 
 def started(shell, node, name: str, words: list, read: list) -> int:
@@ -394,14 +320,17 @@ def started(shell, node, name: str, words: list, read: list) -> int:
     state = 0
     texts = alternatives(words + read)
     for path, place in shell.files.run_by(texts, shell.fed):
-        sure = starts(texts[:place]) and len(texts) == len(words + read)
+        named = name if name in SHELLS and not any(map(RUNS_TEXT.fullmatch, texts[:place])) else ""
+        first = first_flags(shell, path, named)
+        bent = bool(shell.scope.unsigned) and (bends(texts[:place]) or bends(["sh", *first]))
+        sure = starts(texts[:place]) and len(texts) == len(words + read) and not bent
         args = tuple(shell.scope.listed(node.words, words)[place + 1 :]) if sure and place < len(words) else None
-        flags = texts[:place] + first_flags(shell, path, name)
+        flags = texts[:place] + first
         scope = shell.scope.child(given(node, shell.scope), args, any(map(STRICT.fullmatch, flags)))
         clear(scope, texts[:place])
         shell.outputs.complete = shell.outputs.complete and sure
         with shell.outputs.only(sure):
-            state |= followed(shell, path, name if name in SHELLS else "", scope) | (0 if sure else EITHER)
+            state |= followed(shell, path, named, scope) | (0 if sure else EITHER)
     return state
 
 
@@ -467,3 +396,15 @@ def followed(shell, path: str, named: str, scope: Scope) -> int:
                 shell.returns = returns
                 shell.active.discard(path)
     return shell.known[key]
+
+
+def lend(shell, node) -> None:
+    """
+    Args:
+        shell: The run of the script.
+        node: A command that calls a function or a sourced file. The
+            variables set in front of it may stay set behind it.
+    """
+    for variable, texts in given(node, shell.scope).items() if shell.scope.unsigned else ():
+        shell.changed.add(variable)
+        shell.scope.either(variable, texts)

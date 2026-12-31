@@ -14,8 +14,9 @@ below; without them a number is a guess.
 
 A change whose files nothing builds, deploys, or runs (documentation and
 comments only, or tests that ran green with it) has no consumers outside
-itself. Name the files (`git diff --cached --name-only`), report break risk
-under 1%, and skip the method. Any other file takes the full method.
+itself. Name the files (`git --no-pager -c core.fsmonitor=false diff
+--no-ext-diff --cached --name-only`), report break risk under 1%, and skip
+the method. Any other file takes the full method.
 
 ## The method
 

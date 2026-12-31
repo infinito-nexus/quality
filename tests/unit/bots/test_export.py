@@ -125,13 +125,42 @@ def test_a_version_update_waits_the_cooldown_days_and_a_security_update_none(tmp
     assert cooldowns == {"gomod": None, "github-actions": {"default-days": 3}}
 
 
-@pytest.mark.parametrize("value", ["0", "91", "'7'", "true", "2.5"], ids=["zero", "over-90", "string", "bool", "float"])
+@pytest.mark.parametrize("value", ["-1", "91", "'7'", "true", "2.5"], ids=["below-0", "over-90", "string", "bool", "float"])
 def test_a_cooldown_github_would_refuse_is_an_error_before_anything_is_written(tmp_path, value):
     rules = synthetic_rules(tmp_path)
     bots = rules / "bots.yml"
     bots.write_text(bots.read_text(encoding="utf-8").replace("cooldown_days: 3", f"cooldown_days: {value}"), encoding="utf-8")
-    with pytest.raises(QualityError, match="cooldown_days must be a whole number from 1 to 90"):
+    with pytest.raises(QualityError, match="cooldown_days must be a whole number from 0 to 90"):
         render(load_catalogue(rules), "update-config", [".github/workflows/ci.yml"])
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "drifts"),
+    [
+        ('interval: "weekly"', "interval: daily", False),
+        ('interval: "weekly"', "interval: monthly", True),
+        ('interval: "weekly"', "interval: cron\n      cronjob: '0 1 * * *'", True),
+        ('interval: "weekly"', "interval: [daily]", True),
+        ('interval: "weekly"', "interval: daily\n      timezone: UTC", True),
+        ("default-days: 0", "default-days: 1", True),
+        ("    cooldown:\n      default-days: 0\n", "", True),
+        ('directories:\n      - "/"', 'directories:\n      - "/a"', True),
+        ('update-types: ["minor", "patch"]', "update-types: [patch]", True),
+        ("version: 2", "version: 2\nmulti-ecosystem-groups: {all: {schedule: {interval: daily}}}", True),
+        ("version: 2", "version: 1", True),
+    ],
+    ids=["daily", "monthly", "cron", "list", "timezone", "waits", "waits-unnamed", "folder", "types", "groups", "version"],
+)
+def test_only_a_more_frequent_update_is_no_drift(before, after, drifts):
+    text = render(catalogue(), "dependabot", ["pyproject.toml", ".github/workflows/ci.yml"])[1]
+    assert before in text
+    assert drifted(text, text.replace(before, after).encode("utf-8")) == drifts
+
+
+@pytest.mark.parametrize("held", ["[]", "updates: 3", "updates: [3]", "version: 2\nupdates: []", "3"])
+def test_a_file_of_another_shape_is_drift(held):
+    text = render(catalogue(), "dependabot", ["pyproject.toml"])[1]
+    assert drifted(text, held.encode("utf-8"))
 
 
 def test_drift_compares_parsed_yaml():

@@ -94,8 +94,8 @@ flowchart TD
 
 ### Docs
 
-- [x] README lists the bot catalogue, `.quality/scanning.yml` and the operator steps, with the check date of each `free_for_public` value.
-- [x] README lists the auto-merge rules of decisions 8 to 11, the label `operator-approved` and why code-owner review is not required.
+- [x] `docs/ci/bots.md` lists the bot catalogue, `.quality/scanning.yml` and the operator steps, with the check date of each `free_for_public` value.
+- [x] `docs/ci/bots.md` lists the auto-merge rules of decisions 8 to 11, the label `operator-approved` and why code-owner review is not required.
 
 ### Tests
 

@@ -8,6 +8,7 @@ import unittest.mock
 import pytest
 
 from tests.skills.gitcase import committed, submodule
+from tests.unit.needs import CONFIG_HOOKS
 
 from . import support
 
@@ -252,6 +253,7 @@ class TestCoverage(support.SecurityCase):
         (self.repo / "other.py").replace(self.repo / "app.py")
         self.assertEqual(json.loads(self.scan("--json", env=self.env).stdout)["files"], 1)
 
+    @pytest.mark.needs(CONFIG_HOOKS)
     def test_no_hook_the_config_names_runs_while_the_changed_files_are_listed(self):
         mark = self.base / "ran"
         self.git("config", "hook.x.command", f": >{mark} #")

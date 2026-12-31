@@ -1,0 +1,67 @@
+<p align="center">
+  <img src="docs/look/engine.png" alt="The engine, a brass machine with many wheels" width="280">
+</p>
+
+<h1 align="center">Engine</h1>
+
+<p align="center"><b>Your sums are done before you have sharpened the pencil.</b></p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ada/engine" alt="Licence"></a>
+  <a href="https://github.com/ada/engine/actions"><img src="https://github.com/ada/engine/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/github/v/release/ada/engine" alt="Release"></a>
+  <a href="https://pypi.org/project/engine/"><img src="https://img.shields.io/pypi/v/engine" alt="Package"></a>
+</p>
+
+<p align="center">
+  <a href="docs/guide.md">🛠️ Build one</a> ·
+  <a href="docs/help.md">🩺 Help</a>
+</p>
+
+---
+
+## 👋 What is the engine?
+
+The engine takes a table of numbers and hands back the sums. It writes down each step.
+
+- 🧮 **Exact**: no digit is rounded.
+- 📜 **Open**: each step can be read again.
+
+## 🚀 Quick start
+
+```bash
+pip install engine
+# The table holds one number per line
+engine sum table.txt
+```
+
+## ⚙️ How does it work?
+
+```mermaid
+flowchart LR
+    subgraph IN["What you bring"]
+        A["📄 Table"]
+    end
+    A -- "one row" --> B{"🧮 Mill"}
+    B -->|"sum"| C[("📜 Store")]
+```
+
+The mill takes each row from the store and puts the sum back.
+
+## 🎛️ Cards
+
+A card tells the mill what to do, see [the cards](docs/cards.md).
+
+## 📚 More
+
+| Topic | Page |
+| --- | --- |
+| Cards | [Cards](docs/cards.md) |
+
+## 👥 Author
+
+[Ada Lovelace](https://ada.example.org)
+
+## 📄 Licence
+
+The engine is free under the [MIT licence](LICENSE).

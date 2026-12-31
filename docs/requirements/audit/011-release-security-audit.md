@@ -90,7 +90,7 @@ flowchart TD
 
 ### Docs
 
-- [x] The skill's SKILL.md names the command, every option, the attestation schema and the exit codes; README lists the skill.
+- [x] The skill's SKILL.md names the command, every option, the attestation schema and the exit codes; `docs/setup/skills.md` lists the skill.
 
 ### Tests
 

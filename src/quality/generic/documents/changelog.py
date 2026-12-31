@@ -72,8 +72,21 @@ def archived(paths: list, folder: str) -> set:
     Returns:
         The versions those file names start with.
     """
+    return set(archive_files(paths, folder).values())
+
+
+def archive_files(paths: list, folder: str) -> dict:
+    """
+    Args:
+        paths: Every file of the repository.
+        folder: The folder with one file per older release.
+
+    Returns:
+        Name of each file right below the folder to the version it starts
+        with.
+    """
     names = [ARCHIVED.fullmatch(path[len(folder) + 1 :]) for path in paths if path.startswith(f"{folder}/")]
-    return {plain(name[1]) for name in names if name}
+    return {name[0]: plain(name[1]) for name in names if name}
 
 
 def entry_version(line: str, rpm: bool) -> str | None:

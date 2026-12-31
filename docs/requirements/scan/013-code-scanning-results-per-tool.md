@@ -72,7 +72,7 @@ flowchart TD
 
 ### Docs
 
-- [x] README documents `--sarif`, the limits, the opt-out and the ruleset order of decision 8.
+- [x] `docs/ci/scanning.md` documents `--sarif`, the limits, the opt-out and the ruleset order of decision 8.
 
 ### Tests
 

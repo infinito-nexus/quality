@@ -14,6 +14,9 @@ come from its source.
   medusa could start. It finds `bandit`, `gitleaks`, `hadolint`, `semgrep`
   and `shellcheck` only, none inside the repository; its other rules need no
   linter. semgrep loads its rules from the network, without metrics.
+- `did not report a file with a known fault`: before the scan each linter gets
+  a small file of `faults/`. One that reports nothing there, such as semgrep
+  without a way to its rules, counts as missing and does not run.
 - MEDUSA drops findings by the words in the path it scans. The copy lies
   below `TMPDIR`, so keep words such as `test` or `docs` out of that path.
 - `run incomplete`: a scanner passed `--timeout` or the run `--deadline`,

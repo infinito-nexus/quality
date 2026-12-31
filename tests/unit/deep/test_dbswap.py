@@ -156,3 +156,13 @@ def test_open_bundle_keeps_update_from_swapping_it(pair):
     bundle.handle.close()
     dbswap.replace_bundle(work, root)
     assert dates(root) == [NOW]
+
+
+def test_a_bundle_on_a_file_system_without_locks_fails_closed(tmp_path, monkeypatch):
+    def unlocked(_handle, _operation):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    root = bundle_at(tmp_path / "b", NOW)
+    monkeypatch.setattr(db.fcntl, "flock", unlocked)
+    with pytest.raises(QualityError, match=f"cannot lock the vulnerability database at .*: {os.strerror(errno.ENOLCK)}"):
+        db.open_bundle(root, 7, NOW)

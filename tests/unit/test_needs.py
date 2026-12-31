@@ -90,6 +90,16 @@ def test_nix_has_to_write_into_its_store_and_gpg_into_a_home_of_its_own(programs
     assert "--quick-gen-key" in (tmp_path / "gpg").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    ("behaviour", "why"),
+    [({}, "the one on PATH runs none, git 2.56 does"), ({"stderr": "git: 'hook' is not a git command\n", "exit": 1}, "git exits 1: git: 'hook' is not a git command")],
+    ids=["runs-none", "too-old"],
+)
+def test_a_git_that_runs_no_hook_of_its_config_is_named(programs, behaviour, why):
+    install_stub(programs, "git", "shell/tool.sh", behaviour)
+    assert needs.configured_hooks() == why
+
+
 def test_an_account_that_no_file_mode_binds_is_named(monkeypatch):
     def refused(_path):
         raise PermissionError

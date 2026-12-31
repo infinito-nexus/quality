@@ -1,25 +1,25 @@
 languages:
-  bash: {comments: [comment], root: program, empty: [heredoc_body, heredoc_content]}
-  c: {comments: [comment], root: translation_unit, empty: []}
-  cpp: {comments: [comment], root: translation_unit, empty: []}
-  csharp: {comments: [comment], root: compilation_unit, empty: []}
-  css: {comments: [comment], root: stylesheet, empty: []}
-  go: {comments: [comment], root: source_file, empty: [raw_string_literal_content]}
-  hcl: {comments: [comment], root: config_file, empty: []}
-  html: {comments: [comment], root: document, empty: [raw_text]}
-  java: {comments: [line_comment, block_comment], root: program, empty: []}
-  javascript: {comments: [comment], root: program, empty: []}
-  json: {comments: [comment], root: document, empty: []}
-  kotlin: {comments: [line_comment, multiline_comment], root: source_file, empty: []}
-  lua: {comments: [comment], root: chunk, empty: [string_content]}
-  nix: {comments: [comment], root: source_code, empty: []}
-  php: {comments: [comment], root: program, empty: []}
-  python: {comments: [comment], root: module, empty: []}
-  ruby: {comments: [comment], root: program, empty: []}
-  rust: {comments: [line_comment, block_comment], root: source_file, empty: [string_content]}
-  tsx: {comments: [comment], root: program, empty: []}
-  typescript: {comments: [comment], root: program, empty: []}
-  yaml: {comments: [comment], root: stream, empty: []}
+  bash: {comments: [comment], root: program, levels: 1000, empty: [heredoc_body, heredoc_content]}
+  c: {comments: [comment], root: translation_unit, levels: 3000, empty: []}
+  cpp: {comments: [comment], root: translation_unit, levels: 3000, empty: []}
+  csharp: {comments: [comment], root: compilation_unit, levels: 3000, empty: []}
+  css: {comments: [comment], root: stylesheet, levels: 3000, empty: []}
+  go: {comments: [comment], root: source_file, levels: 3000, empty: [raw_string_literal_content]}
+  hcl: {comments: [comment], root: config_file, levels: 3000, empty: []}
+  html: {comments: [comment], root: document, levels: 3000, empty: [raw_text]}
+  java: {comments: [line_comment, block_comment], root: program, levels: 3000, empty: []}
+  javascript: {comments: [comment], root: program, levels: 3000, empty: []}
+  json: {comments: [comment], root: document, levels: 3000, empty: []}
+  kotlin: {comments: [line_comment, multiline_comment], root: source_file, levels: 3000, empty: []}
+  lua: {comments: [comment], root: chunk, levels: 3000, empty: [string_content]}
+  nix: {comments: [comment], root: source_code, levels: 3000, empty: []}
+  php: {comments: [comment], root: program, levels: 3000, empty: []}
+  python: {comments: [comment], root: module, levels: 3000, empty: []}
+  ruby: {comments: [comment], root: program, levels: 3000, empty: []}
+  rust: {comments: [line_comment, block_comment], root: source_file, levels: 3000, empty: [string_content]}
+  tsx: {comments: [comment], root: program, levels: 3000, empty: []}
+  typescript: {comments: [comment], root: program, levels: 3000, empty: []}
+  yaml: {comments: [comment], root: stream, levels: 3000, empty: []}
 documents:
   - id: coding.parse-incomplete/error
     severity: warning

@@ -25,8 +25,11 @@ from urllib.parse import urlsplit
 import job_storage
 import reports
 from job_storage import (
+    BUNDLE_DIR,
     CLEAN_ENV,
     LABEL,
+    TIMEOUT_EXIT,
+    Database,
     JobStorage,
     discard,
     make_entry,
@@ -53,7 +56,6 @@ ANONYMOUS = str(TIERS.index("anonymous"))
 EXTENSIONS = {"python": "py", "javascript": "js", "typescript": "ts", "shell": "sh", "php": "php", "go": "go", "rust": "rs", "java": "java", "ruby": "rb", "yaml": "yml"}
 LANGUAGES = {**{name: f"snippet.{ext}" for name, ext in EXTENSIONS.items()}, "dockerfile": "Dockerfile"}
 STEP_USER = "65534:65534"
-TIMEOUT_EXIT = 124
 TOO_LARGE_EXIT = 3
 STOP_GRACE_SECONDS = 15
 REPORT_SECONDS = 30
@@ -68,7 +70,6 @@ FETCH_SCRIPT = (
 )
 PREPARE_SCRIPT = 'git init -q /src/repo && cat > "/src/repo/$1" && git -C /src/repo add -- "$1"'
 SCAN_COMMAND = ("sh", "-c", 'cd "$1" && exec quality check --all --json --db "$2" --no-db-update --no-scan-store --threads "$3" --check-seconds "$4"', "sh")
-BUNDLE_DIR, STAMP = "/db/bundle", ".updated"
 FETCH_ENVIRONMENT = ("--env=GIT_ALLOW_PROTOCOL=https", "--env=GIT_TERMINAL_PROMPT=0", "--env=LC_ALL=C")
 FETCH_ENVIRONMENT += ("--env=GIT_CONFIG_NOSYSTEM=1", "--env=GIT_CONFIG_GLOBAL=/dev/null")
 
@@ -163,7 +164,7 @@ def feed(process, stdin):
 class Launcher:
     def __init__(self, config):
         self.config, self.limits = config, config["limits"]
-        self.state, self.database = config["state_dir"], config["database"]
+        self.state, self.database = config["state_dir"], Database(self)
         self.unstored = self.stopping = False
         self.writer = threading.Lock()
         reserve = start_reserve(self.limits["timeouts"])
@@ -334,7 +335,8 @@ class Launcher:
         try:
             job = parse_job(self.read_claimed(name), self.limits["upload_bytes"])
             make_entry(self.path("claimed"), name)
-            self.require_fresh_database()
+            if self.database.refusal() is not None:
+                raise JobFailed(self.database.refusal())
             with JobStorage(self, job_id_of(name), TIERS[int(name[0])]) as storage:
                 commit = self.fetch(storage, job) if job["kind"] == "url" else self.prepare(storage, job)
                 return self.scan(storage, job, commit)
@@ -343,24 +345,19 @@ class Launcher:
         except (ValueError, RecursionError):
             return failed("invalid job")
 
-    def database_age(self):
-        modified = job_storage.regular_mtime(os.path.join(self.database["dir"], STAMP))
-        return None if modified is None else time.time() - modified
-
-    def require_fresh_database(self):
-        age = self.database_age()
-        if self.database["update_hours"] is not None and (age is None or age > self.database["max_age_hours"] * 3600):
-            raise JobFailed("database too old")
-
-    def sandbox(self, name, network):
+    def confinement(self, name, network):
         step = self.limits["step"]
         return [
-            *self.config["container"], "run", "--rm", "--interactive", f"--name={name}",
-            f"--label={LABEL}={name}", "--read-only", f"--user={STEP_USER}", "--cap-drop=ALL",
+            f"--name={name}", "--read-only", f"--user={STEP_USER}", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", f"--pids-limit={step['pids']}",
             f"--memory={step['memory']}", f"--memory-swap={step['memory']}", f"--cpus={step['cpus']}",
             f"--tmpfs=/tmp:size={step['tmp_bytes']}", f"--runtime={self.config['runtime']}",
-            f"--network={network}", "--env=HOME=/tmp", "--env=XDG_CACHE_HOME=/tmp", "--log-driver=none",  # nocheck: logging-driver (a step's output is submitted code and its report, which the privacy page promises never reach the journal); nocheck: clean.comment -- the marker before this one is core's lint directive
+            f"--network={network}", "--env=HOME=/tmp", "--env=XDG_CACHE_HOME=/tmp",
+        ]
+
+    def sandbox(self, name, network):
+        return [
+            *self.config["container"], "run", "--rm", "--interactive", f"--label={LABEL}={name}", *self.confinement(name, network), "--log-driver=none",  # nocheck: logging-driver (a step's output is submitted code and its report, which the privacy page promises never reach the journal); nocheck: clean.comment -- the marker before this one is core's lint directive
         ]
 
     def step(self, storage, step_name, command, stdin=None):
@@ -372,7 +369,7 @@ class Launcher:
             argv += [f"--env=https_proxy={self.config['fetch']['proxy']}", *FETCH_ENVIRONMENT]
         argv.append(storage.mount_flag(step_name == "scan"))
         if step_name == "scan":
-            argv.append(f"--mount=type=bind,source={self.database['dir']},target=/db,readonly")
+            argv.append(f"--mount=type=bind,source={self.config['database']['dir']},target=/db,readonly")
         argv += ["--workdir=/src", self.config["images"]["scan"], "timeout", str(seconds), *command]
         return self.bounded(argv, container, stdin, seconds)
 
@@ -433,7 +430,8 @@ class Launcher:
         return {**report, "result": reports.cut(document, self.limits["report_text_chars"]), "finished": int(time.time())}
 
     def database_header(self):
-        raw = job_storage.read_beneath(self.database["dir"], (os.path.basename(BUNDLE_DIR), "manifest.json"), self.database["manifest_bytes"])
+        place = self.config["database"]
+        raw = job_storage.read_beneath(place["dir"], (os.path.basename(BUNDLE_DIR), "manifest.json"), place["manifest_bytes"])
         if raw is None:
             return None
         with contextlib.suppress(ValueError, RecursionError):
@@ -469,16 +467,11 @@ class Launcher:
         finally:
             discard(*os.path.split(temporary))
 
-    def update_database(self):
-        age = self.database_age()
-        if self.database["update_hours"] is None or (age is not None and age < self.database["update_hours"] * 3600):
-            return True
-        argv = self.sandbox("quality-check-database", self.config["fetch"]["network"])
-        argv += [f"--env=https_proxy={self.config['fetch']['proxy']}", f"--mount=type=bind,source={self.database['dir']},target=/db"]
-        argv += [self.config["images"]["scan"], "timeout", str(self.limits["timeouts"]["database"]), "quality", "db", "update", "--db", BUNDLE_DIR]
-        if subprocess.run(argv, env=CLEAN_ENV, capture_output=True, check=False).returncode != 0:
-            return False
-        return touch_beneath(self.database["dir"], STAMP)
+    def serve(self):
+        names = self.claim()
+        with concurrent.futures.ThreadPoolExecutor(self.limits["concurrency"]) as pool:
+            list(pool.map(self.run_job, names))
+        return names
 
 
 def main(argv):
@@ -487,11 +480,9 @@ def main(argv):
     signal.signal(signal.SIGTERM, launcher.stop)
     for startup in (launcher.expire, launcher.reap, launcher.adopt_ledger, launcher.recover, launcher.require_runtime):
         startup()
-    names = launcher.claim()
-    with concurrent.futures.ThreadPoolExecutor(launcher.limits["concurrency"]) as pool:
-        list(pool.map(launcher.run_job, names))
+    names = launcher.serve()
     print(f"launcher: {len(names)} job(s)", file=sys.stderr)
-    return 0 if launcher.update_database() and not launcher.unstored else 1
+    return 0 if launcher.database.update() and not launcher.unstored else 1
 
 
 if __name__ == "__main__":

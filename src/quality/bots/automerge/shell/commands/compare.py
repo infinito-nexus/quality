@@ -3,6 +3,7 @@ from functools import reduce
 from itertools import product
 from operator import eq, ge, gt, le, lt, ne, or_
 
+from quality.bots.automerge.owners import OWNER_FILE
 from quality.bots.automerge.shell.ends import EITHER, FALSE, TRUE, swapped
 from quality.bots.automerge.shell.signature.verdict import (
     BARE,
@@ -32,6 +33,8 @@ SIGNS = {"<": "-lt", "<=": "-le", ">": "-gt", ">=": "-ge", "==": "-eq", "!=": "-
 TEST_LENGTH = 3
 OCTAL = re.compile("0[0-9]+")
 GLOB = re.compile(r"[*?\[(|]")
+COMMAND = "$("
+UNKNOWN = re.compile(r"\$\(|\$\{\{")
 
 
 def may_break(words: list) -> bool:
@@ -222,16 +225,30 @@ class Comparisons:
             pattern: True when the right one is a pattern.
 
         Returns:
-            Whether they differ because one names who set the label and the
-            other one the operator, or as denied() tells while the job is
-            followed for a commit that is not verified.
+            Whether they differ because one names only who set the label and
+            the other one only the operator, or as denied() tells while the
+            job is followed for a commit that is not verified.
         """
         if self.unsigned:
             return denied(left, right, self.unsigned)
-        if not self.stranger or (pattern and not right.startswith("$(") and GLOB.search(right)):
+        if not self.stranger or (pattern and not right.startswith(COMMAND) and GLOB.search(right)):
             return False
-        named = self.operator.search
-        return bool((ACTOR_TEXT.search(left) and named(right)) or (ACTOR_TEXT.search(right) and named(left)))
+        return {self.named(left), self.named(right)} == {(True, False), (False, True)}
+
+    def named(self, text: str) -> tuple:
+        """
+        Args:
+            text: One operand of a comparison.
+
+        Returns:
+            Whether it names who set the label, and whether the operator.
+            What a command prints or an expression gives that nobody worked
+            out is unknown, so a login in it does not count, only the
+            CODEOWNERS file the operator alone owns.
+        """
+        written, *unknown = UNKNOWN.split(text, maxsplit=1)
+        owners = any(hit.group() == OWNER_FILE for part in unknown for hit in self.operator.finditer(part))
+        return ACTOR_TEXT.search(text) is not None, owners or self.operator.search(written) is not None
 
     def both(self, text: str) -> bool:
         """

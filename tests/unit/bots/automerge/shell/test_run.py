@@ -148,7 +148,7 @@ def followed(script: str, stranger: bool) -> tuple:
     """
     tree = parsed(MERGE.sub(merge_command, script))
     scope = Scope(re.compile(OPERATOR), texts={"ACTOR": (ACTOR,), "HEAD": (HEAD,)})
-    found, passes, written = ran(Files(Side({})), tree, scope, stranger)
+    found, passes, written, _left = ran(Files(Side({})), tree, scope, stranger)
     numbers = numbered(tree)
     merges = {}
     for key, merge in found:
@@ -235,5 +235,5 @@ def test_function_that_calls_itself_ends():
 
 def test_script_that_takes_too_long_to_follow_proves_nothing():
     scope = Scope(re.compile(OPERATOR))
-    assert ran(Files(Side({})), parsed(":\n" * COMMAND_LIMIT), scope, True) == ([], True, {})
+    assert ran(Files(Side({})), parsed(":\n" * COMMAND_LIMIT), scope, True) == ([], True, {}, {})
     assert ran(Files(Side({})), parsed(":\n" * (COMMAND_LIMIT + 1)), scope, True) is None

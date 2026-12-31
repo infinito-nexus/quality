@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 from quality import QualityError
-from quality.agent.repository import shared_folder
-from quality.environment import enclosing_roots, outside, validated_path
+from quality.agent.repository import own_roots
+from quality.environment import outside, validated_path
 from quality.process import run
 
 from .document import Result, failed, skipped
@@ -68,7 +68,7 @@ def reviewed_roots(change: Change) -> list:
         The folders of the reviewed repository, whose programs and modules
         start no tool.
     """
-    return [*enclosing_roots(change.repo.root), shared_folder(Path(change.repo.root))]
+    return own_roots(Path(change.repo.root))
 
 
 def launched(argv: list, change: Change, seconds: int):

@@ -2,7 +2,7 @@ import json
 import random
 import re
 import sys
-from functools import reduce
+from functools import partial, reduce
 
 import pytest
 
@@ -10,6 +10,8 @@ from quality.bots.automerge.files import composed
 from quality.bots.automerge.jobs import steps as steps_module
 from quality.bots.automerge.jobs.order import Behind, Outcome, written_by
 from quality.bots.automerge.offline import workflows_of
+from quality.bots.automerge.shell.commands.builtins import IN_VARIABLE
+from quality.bots.automerge.shell.commands.programs import LINKS
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.question import (
     commit_of_query,
@@ -140,6 +142,7 @@ def test_action_past_the_limit_counts_as_one_that_may_merge_when_it_names_a_merg
     ("last", "files", "holds"),
     [
         ({"shell": "bash", "run": "echo a"}, {}, True),
+        ({"shell": "bash", "run": "act=merge\ngh pr \"$act\" 1"}, {}, False),
         ({"uses": "pascalgn/automerge-action@v0"}, {}, False),
         ({"uses": "./node"}, {"node/action.yml": "runs: {using: node24, main: index.js}\n", "node/index.js": "github.rest.pulls.merge({owner, repo})\n"}, False),
         ({"uses": "./node"}, {"node/action.yml": "runs: {using: node24, main: index.js}\n", "node/index.js": "github.rest.pulls.get({owner, repo})\n"}, True),
@@ -199,3 +202,16 @@ def test_function_of_several_bodies_that_calls_itself_is_followed_through_each_o
     assert clean(script(f"{VERIFIED} && {PLAIN_MERGE}", f"{VERIFIED} || go"), files={})
     assert not clean(script(f"{VERIFIED} && {PLAIN_MERGE}", f"{VERIFIED} || true; {PLAIN_MERGE}; go"), files={})
     assert not clean(script("[ -n \"$done\" ] && " + PLAIN_MERGE, "done=1; go"), files={})
+
+
+@pytest.mark.parametrize(
+    ("read", "build"),
+    [
+        (LINKS.fullmatch, lambda size: f"-{'l' * size}1"),
+        (partial(IN_VARIABLE.sub, ""), lambda size: f"-{'${' * size}"),
+    ],
+    ids=["copy", "set"],
+)
+def test_a_long_option_is_read_in_linear_time(read, build):
+    found = slowdowns(read, 1000, build)
+    assert found[-1] < SLOWDOWN_LIMIT, found

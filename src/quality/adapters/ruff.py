@@ -16,14 +16,30 @@ SOURCE_ROOTS = ("", "src/")
 PACKAGE_MARKERS = ("__init__.py", "__init__.pyi")
 UNUSED_IMPORT = "F401"
 UNPARSED = "invalid-syntax"
+FIRST_PARTY = "first_party"
 OTHER_FORMATS = ("Pipfile", "poetry.lock")
+
+
+def declared(settings: dict, snapshot) -> dict:
+    """
+    Args:
+        settings: The tool's entry in tools.yml.
+        snapshot: Snapshot of one side.
+
+    Returns:
+        The settings with FIRST_PARTY, the packages an import of which counts
+        as one of the repository itself: those of Infinito.Nexus core, where
+        the repository holds roles for it, and none elsewhere.
+    """
+    roles, packages = (require(settings, key, "tools.yml ruff") for key in ("core_roles", "core_packages"))
+    return {**settings, FIRST_PARTY: [] if snapshot.file_under(roles) is None else packages}
 
 
 def commands(bound: list, settings: dict, _empty_file) -> list:
     """
     Args:
         bound: Rules with their files.
-        settings: The tool's entry in tools.yml.
+        settings: What declared() makes of the tool's entry in tools.yml.
         _empty_file: Unused.
 
     Returns:
@@ -44,6 +60,8 @@ def commands(bound: list, settings: dict, _empty_file) -> list:
         "json",
         "--target-version",
         require(settings, "target_version", "tools.yml ruff"),
+        "--config",
+        f"lint.isort.known-first-party={json.dumps(settings[FIRST_PARTY])}",
     ]
     plain = [code for code in codes if code not in widths]
     first = [Command([*prefix, "--select", ",".join(plain), "--"], all_files(bound), bound)] if plain else []

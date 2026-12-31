@@ -46,8 +46,8 @@ flowchart TD
 ### Move
 
 - [x] `ls skills` lists exactly the nine `kvb-quality-*` folders of decisions 1 and 9 and requirement 011.
-- [ ] `grep -rnE 'kvb-(org|code|git|skill|think|agent|match|coach|dream|release)-' skills src` prints nothing: no moved file loads, runs or names a skill of the skills repository. Open: six lines name four skills, and all four still exist under that name. Two of them are real dependencies and break decision 8: step 2 of `kvb-quality-audit` takes its models from `kvb-org-perform` and runs `queue.py hold` of `kvb-org-queue`. The other four are names in a text: `kvb-git-merge-fix` as the source of the optional branch and history values (`SKILL.md` and `score.py` of kvb-quality-score), `kvb-release-cut` as the caller (`SKILL.md` and `audit.py` of kvb-quality-audit).
-- [ ] `grep -c 'def open_below' src/quality/agent/nofollow.py` prints 1, and the skills repository defines it nowhere (skills 022). Open: the first half holds; the skills repository still defines it in `skills/kvb-org-organize/scripts/nofollow.py` (`9db7fd6`).
+- [x] `grep -rnE 'kvb-(org|code|git|skill|think|agent|match|coach|dream|release)-' skills src` prints nothing: no moved file loads, runs or names a skill of the skills repository. `test_no_skill_and_no_module_names_a_skill_of_another_repository` in `tests/skills/test_calls.py`.
+- [ ] `grep -c 'def open_below' src/quality/agent/nofollow.py` prints 1, and the skills repository defines it nowhere (skills 022). Open: the first half holds; the skills repository still defines it in `skills/kvb-org-organize/scripts/nofollow.py` (`db63aad`).
 - [x] `tests/bench/test_recall.py` passes with `RECALL = 1.0` on core, then reads its reference from a committed hit list, and `QUALITY_DEFAULTS_SCRIPT` is gone from the `Makefile`.
 - [x] Every `SKILL.md` frontmatter `name` equals its folder name.
 - [x] The first commit of the move names the skills commit the files came from. Amended 2026-11-26 (operator): the move landed as `6861dd6`, whose body does not name it; its source is skills `ff9bbc19c2`.

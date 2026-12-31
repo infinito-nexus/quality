@@ -82,7 +82,7 @@ def test_a_node_in_the_repository_never_checks_an_audit(target, monkeypatch):
     (target.repo / ".git" / "info" / "exclude").write_text("/node\n/node.stub/\n", encoding="utf-8")
     install_stub(target.repo, "node", "shell/tool.sh", {"touch": mark})
     monkeypatch.chdir(target.repo)
-    target.env["PATH"] = f".:{target.env['PATH']}"
+    target.env["PATH"] = f".:{target.repo}:{target.env['PATH']}"
     result = audited(target, [record("confirmed", "audit:echo", "low")], ledger(["app.py"]))
     assert (result.returncode, mark.exists()) == (0, False), result.stderr
 
@@ -229,6 +229,16 @@ def docs(monkeypatch):
         yield loaded("audit_docscope", SCRIPTS / "docscope.py")
 
 
+def test_a_file_the_search_cannot_read_ends_the_audit_as_a_usage_error(docs, target):
+    target.commit({"a.txt": "reads docs/a.md\n"})
+    assert docs.mentioning(target.repo, "HEAD", "docs/b.md") == ["a.txt"]
+    held = target.git("rev-parse", "HEAD:a.txt").strip()
+    (target.repo / ".git" / "objects" / held[:2] / held[2:]).unlink()
+    docs.mentioning.cache_clear()
+    with pytest.raises(docs.Usage, match="unable to read"):
+        docs.mentioning(target.repo, "HEAD", "docs/b.md")
+
+
 @pytest.mark.parametrize(
     ("line", "doc"),
     [
@@ -340,8 +350,9 @@ def test_two_paths_that_end_alike_after_a_line_break_hide_no_glob(target):
         ("src/icons/build.py", "Path(__file__).parent.rglob('icon-*.png')\n", "src/icons/small/icon-1.png"),
         ("docs/b\nc/build.sh", "cat chapter-*.md\n", "docs/b\nc/chapter-1.md"),
         ("Docs/build.sh", "cat [!A-Z]hapter-*.md\n", "Docs/chapter-1.md"),
+        ("docs/[slug]/build.sh", "cat chapter-*.md\n", "docs/[slug]/chapter-1.md"),
     ],
-    ids=["shell", "python", "folders-below", "folder-with-a-line-break", "class-that-tells-the-case"],
+    ids=["shell", "python", "folders-below", "folder-with-a-line-break", "class-that-tells-the-case", "folder-with-brackets"],
 )
 def test_a_glob_reaches_a_document_from_the_folder_of_its_own_file(target, reader, text, doc):
     target.commit({reader: text, doc: "one\n"})

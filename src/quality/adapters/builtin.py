@@ -241,9 +241,20 @@ def changed_folders(paths: list) -> list:
 
 
 def folder_items(rule, children: dict, folders: list) -> list:
+    """
+    Args:
+        rule: The rule, its metric the `limit`, the name patterns `exempt` in
+            every folder and the folders `archives`, which another rule fills
+            with one file per release.
+        children: Folder to its entries, each with whether it is a file.
+        folders: The folders to judge.
+
+    Returns:
+        One hit per folder with more items than the limit.
+    """
     limit = rule.metric["limit"]
-    exempt = require(rule.metric, "exempt", f"metric of {rule.id}")
-    sizes = {folder: counted_items(children.get(folder, {}), exempt) for folder in folders}
+    exempt, archives = (require(rule.metric, key, f"metric of {rule.id}") for key in ("exempt", "archives"))
+    sizes = {folder: counted_items(children.get(folder, {}), exempt) for folder in folders if folder not in archives}
     return [metric_hit(rule, folder, None, size, "") for folder, size in sizes.items() if size > limit]
 
 

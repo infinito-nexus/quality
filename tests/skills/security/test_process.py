@@ -129,7 +129,7 @@ class TestLinters(support.SecurityCase):
             The file it creates once it runs.
         """
         mark = self.base / f"ran-{folder.name}-{name}"
-        install_stub(folder, name, "shell/tool.sh", {"touch": mark, "stdout": f"{folder.name}\n"})
+        install_stub(folder, name, "shell/tool.sh", {"touch": mark, **({"stdout": support.ANSWERS[name]} if name in support.ANSWERS else {})})
         return mark
 
     def test_no_configuration_in_or_above_the_change_switches_a_rule_off(self):
@@ -155,6 +155,24 @@ class TestLinters(support.SecurityCase):
         self.assertIn("security: linters bandit, shellcheck\n", result.stderr)
         found = {"bandit": True, "gitleaks": False, "hadolint": False, "semgrep": False, "shellcheck": True}
         self.assertEqual(json.loads(self.scan("--json", env=env).stdout)["linters"], found)
+
+    def test_a_linter_that_reports_no_known_fault_counts_as_missing_and_never_scans(self):
+        tools = self.base / "tools"
+        asked, scanned = self.base / "asked", self.base / "scanned"
+        for name in support.ANSWERS:
+            install_stub(tools, name, "shell/tool.sh", {"stdout": support.ANSWERS[name]})
+        for behaviour in ({"exit": 2}, {"exit": 0, "stdout": '{"results": [], "errors": []}\n'}):
+            with self.subTest(behaviour=behaviour):
+                install_stub(tools, "semgrep", "shell/tool.sh", {"touch": asked, "log": scanned, "log_format": "args", **behaviour})
+                env = {**self.env, "PATH": f"{self.env['PATH']}:{tools}", "MEDUSA_FAKE_LINTERS": '[["semgrep", "tree"]]'}
+                result = self.scan("--json", env=env)
+                self.assertTrue(asked.exists())
+                self.assertNotIn("tree", scanned.read_text(encoding="utf-8").splitlines())
+                self.assertEqual(json.loads(result.stdout)["linters"], {name: name != "semgrep" for name in support.ANSWERS})
+                self.assertIn(
+                    "security: semgrep did not report a file with a known fault, so the scan goes without\n"
+                    "security: linters bandit, gitleaks, hadolint, shellcheck\n", result.stderr,
+                )
 
     def test_a_linter_inside_the_repository_never_runs_and_hides_no_other(self):
         outside, inside = self.base / "tools", self.repo / "bin"

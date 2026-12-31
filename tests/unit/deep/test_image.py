@@ -1,8 +1,10 @@
 import pytest
 
+from quality import QualityError
 from quality.image import engines
 from quality.image.report import image_row, split_ref
-from quality.image.scan import first_line, merged
+from quality.image.scan import first_line, merged, scan
+from tests.unit.stubs import install_stub
 
 OSV_STDERR = (
     b'Scanning local image tarball "/x/a.tar"\n'
@@ -10,6 +12,18 @@ OSV_STDERR = (
     b"could not load db for Alpine ecosystem: unable to fetch OSV database\n"
     b"Error during extraction: (extracting as vulnmatch/osvlocal) unable to fetch OSV database\n"
 )
+
+
+def test_the_database_update_starts_no_trivy_of_the_repository_it_runs_in(tmp_path, monkeypatch):
+    repo, inner = tmp_path / "repo", tmp_path / "repo" / "docs"
+    (repo / ".git").mkdir(parents=True)
+    inner.mkdir()
+    install_stub(repo / "tools", "trivy", "shell/tool.sh", {"touch": tmp_path / "ran"})
+    monkeypatch.chdir(inner)
+    monkeypatch.setenv("PATH", str(repo / "tools"))
+    with pytest.raises(QualityError, match="tool trivy resolves inside the target repository"):
+        scan(["a.tar"], None, str(tmp_path / "db"), True, False)
+    assert not (tmp_path / "ran").exists()
 
 
 def test_first_line_skips_progress_lines():

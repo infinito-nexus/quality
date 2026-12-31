@@ -52,6 +52,20 @@ def journal_path() -> Path:
     return helper(STATE, lambda state: state.root() / state.JOURNAL)
 
 
+def searched(repo: Path | str) -> str:
+    """Args:
+        repo: a directory of a work tree.
+
+    Returns:
+        PATH without its relative entries and without those that lead into
+        that work tree, whose own programs are never started.
+    """
+    here = Path(repo).resolve()
+    top = next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
+    folders = filter(os.path.isabs, os.get_exec_path())
+    return os.pathsep.join(folder for folder in folders if not Path(folder).resolve().is_relative_to(top))
+
+
 def git(repo: Path | str, *args: str) -> str:
     """Args:
         repo: the directory git runs in.
@@ -59,10 +73,10 @@ def git(repo: Path | str, *args: str) -> str:
 
     Returns:
         The stripped stdout, bytes outside UTF-8 replaced; LookupError naming
-        the command and git's stderr on one line when no absolute entry of
-        PATH holds git, the directory is gone or git fails.
+        the command and git's stderr on one line when searched() holds no
+        git, the directory is gone or git fails.
     """
-    path = os.pathsep.join(filter(os.path.isabs, os.get_exec_path()))
+    path = searched(repo)
     program = shutil.which("git", path=path)
     if program is None:
         raise LookupError(f"git {args[0]} in {repo}: missing tool: git")

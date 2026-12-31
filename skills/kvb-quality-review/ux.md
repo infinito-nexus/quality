@@ -6,7 +6,7 @@ rule sees. Judge only when `review.py` lists `ux-judgement` under `skipped`.
 ## Steps
 
 1. Read each changed page and each changed help, error or prompt as the person
-   who meets it. Its `ux.*` findings are already in the JSON: do not repeat them.
+   who meets it, and each changed text somebody acts on as its reader. Its `ux.*` findings are already in the JSON: do not repeat them.
 2. Write a JSON list to a file outside the repository, `[]` when nothing is
    wrong. Each finding has exactly these keys:
 
@@ -56,3 +56,17 @@ tag" for `<img>`.
 | `owner.tooltip-explains` | The explanation appears on hover and focus | A sentence under every field |
 | `owner.one-control-height` | Button, field and list in one row share a height | The button is taller than the field beside it |
 | `owner.little-text` | "3 findings" | "The check has finished and has found a total of 3 findings" |
+
+## Texts somebody acts on
+
+`SKILL.md`, `README.md` and every other `.md` guide, except requirements,
+changelogs, licences, test data and generated files. The reader is the one the
+text names: a person for a help skill, a guide or a README, an agent for the
+other skills. Ask these three questions of the changed lines alone. For an agent
+the third one asks only for names the text invents.
+
+| Rule | Severity | Good | Bad |
+| --- | --- | --- | --- |
+| `owner.next-step` | `high` | Every step says what comes next, also for a reader who is not sure | The step fails, and nothing says where to go on |
+| `owner.one-question` | `low` | "Which system do you use?" | "Which system do you use, and is it new?" |
+| `owner.words-explained` | `low` | "the staging index, the files the next commit takes" | "rebase it onto the merge base" in a guide for beginners |
