@@ -1,4 +1,5 @@
 import re
+from itertools import takewhile
 
 from quality.bots.automerge.calls import (
     PREFIXES,
@@ -16,6 +17,7 @@ from quality.bots.automerge.shell.commands.builtins import (
 )
 from quality.bots.automerge.shell.commands.names import (
     CALLERS,
+    EXEC,
     NO_MORE_OPTIONS,
     OWN_FILE,
     TRAP,
@@ -46,16 +48,17 @@ from quality.bots.automerge.shell.texts import (
 
 KILLERS = frozenset({"kill", "pkill", "killall"})
 CLEARING = frozenset({"env", "sudo"})
+KEEPING, OPENING = frozenset({"-l", NO_MORE_OPTIONS}), ("-", "{", "$")
 LINKING, COPYING = frozenset({"ln", "link", "mount"}), frozenset({"cp"})
 LINKS = re.compile(r"-(?=[A-Za-z]*[ls])[A-Za-z]+|--link|--symbolic-link")
 STARTED_FIRST = ("BASH_ENV", "BASHOPTS", "SHELLOPTS")
 BASH_ONLY = re.compile(r"&>|\[\[|\[ (?:(?!\[ )[^\]\n])* == |\becho\b(?:(?!\becho\b)[^\n])*?\\|\blocal[ \t]+\w+[ \t]*(?:[;&|\n]|$)")
 PLAIN_SHELL = re.compile(r"(?:^|[/\s])(?:da)?sh\b")
-STRICT = re.compile(r"-\w*e\w*")
+STRICT = re.compile(r"-(?=\w*e)\w+")
 RUNS_ALL = re.compile(r"-[acefhlpuvxET]*|--(?:noprofile|norc|login|verbose)?")
 NAMES_ONE = re.compile(r"-[acefhlpuvxET]*o")
 OPTION_NAMES = frozenset({"errexit", "nounset", "pipefail", "verbose", "xtrace"})
-RUNS_TEXT = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+RUNS_TEXT = re.compile(r"-(?=[A-Za-z]*c)[A-Za-z]+")
 FIRST_LINE = "#!"
 
 
@@ -363,11 +366,15 @@ def clear(scope: Scope, words: list) -> None:
     """
     Args:
         scope: The scope a file starts with. The variables in it may be gone
-            behind one of CLEARING, while the job is followed for a commit.
+            behind one of CLEARING, or behind EXEC with an option that is
+            none of KEEPING, while the job is followed for a commit.
         words: The words in front of the file.
     """
-    cleared = scope.unsigned and not CLEARING.isdisjoint(word.rpartition("/")[2] for word in words)
-    scope.doubt(settable(scope, {}, True) if cleared else ())
+    named = [word.rpartition("/")[2] for word in words]
+    behind = words[named.index(EXEC) + 1 :] if EXEC in named else []
+    emptied = not KEEPING.issuperset(takewhile(lambda word: word.startswith(OPENING), behind))
+    cleared = emptied or not CLEARING.isdisjoint(named)
+    scope.doubt(settable(scope, {}, True) if scope.unsigned and cleared else ())
 
 
 def unread(shell, path: str, scope: Scope, known: bool) -> None:

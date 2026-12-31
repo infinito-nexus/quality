@@ -60,7 +60,7 @@ ONE_LINE = re.compile(
 )
 OPEN_TEXT = re.compile(r"[$\0\\]")
 SET_LINE = re.compile(r"([A-Za-z_][\w-]*)(=|<<)(.*)")
-TEE_APPENDS = re.compile(r"-\w*a\w*|--append")
+TEE_APPENDS = re.compile(r"-(?=\w*a)\w+|--append")
 
 
 def unread_writes(text: str) -> dict:

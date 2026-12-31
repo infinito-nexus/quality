@@ -6,16 +6,24 @@ from functools import partial, reduce
 
 import pytest
 
+from quality.bots.automerge.calls import INVERTED
 from quality.bots.automerge.files import composed
 from quality.bots.automerge.jobs import steps as steps_module
 from quality.bots.automerge.jobs.order import Behind, Outcome, written_by
 from quality.bots.automerge.offline import workflows_of
 from quality.bots.automerge.shell.commands.builtins import IN_VARIABLE
-from quality.bots.automerge.shell.commands.programs import LINKS
+from quality.bots.automerge.shell.commands.programs import (
+    LINKS,
+    RUNS_TEXT,
+    STRICT,
+)
+from quality.bots.automerge.shell.outputs import TEE_APPENDS
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.question import (
     commit_of_query,
 )
+from quality.bots.automerge.shell.signature.results import ZERO
+from quality.bots.automerge.shell.signature.streams.log import GREP_QUIET
 from quality.bots.automerge.shell.texts import ENV_FILE, OUTPUT_FILE
 from quality.embedded.workflow import mapping_value, sequence_items
 from tests.unit.bots.automerge.shell.test_signature_linear import (
@@ -209,8 +217,14 @@ def test_function_of_several_bodies_that_calls_itself_is_followed_through_each_o
     [
         (LINKS.fullmatch, lambda size: f"-{'l' * size}1"),
         (partial(IN_VARIABLE.sub, ""), lambda size: f"-{'${' * size}"),
+        (STRICT.fullmatch, lambda size: f"-{'e' * size}!"),
+        (RUNS_TEXT.fullmatch, lambda size: f"-{'c' * size}1"),
+        (ZERO.fullmatch, lambda size: f"{' ' * size}}}"),
+        (INVERTED.fullmatch, lambda size: f"-{'v' * size}!"),
+        (GREP_QUIET.fullmatch, lambda size: f"-{'q' * size}!"),
+        (TEE_APPENDS.fullmatch, lambda size: f"-{'a' * size}!"),
     ],
-    ids=["copy", "set"],
+    ids=["copy", "set", "strict", "text", "zero", "inverted", "quiet", "tee"],
 )
 def test_a_long_option_is_read_in_linear_time(read, build):
     found = slowdowns(read, 1000, build)
