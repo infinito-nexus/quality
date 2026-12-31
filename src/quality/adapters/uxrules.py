@@ -2,7 +2,9 @@ import ast
 import bisect
 import html
 import re
+from collections import deque
 
+from quality.adapters.pyprogram import parameters
 from quality.gate import code_hit
 from quality.generic.python import parsed
 
@@ -41,6 +43,8 @@ NEXT_STEP = re.compile(
     re.IGNORECASE,
 )
 ERROR_CALLS = frozenset({"error", "exit", "SystemExit"})
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+LABEL = re.compile(r"[\w.-]+: ")
 
 
 def rows_of(text: str, offsets: list) -> list:
@@ -288,7 +292,41 @@ def vague_messages(text: str) -> list:
         `SystemExit` or a print to `sys.stderr` that names no next step.
     """
     tree = parsed(text)
-    return [] if tree is None else [message_line(node) for node in ast.walk(tree) if vague(node)]
+    return [] if tree is None else [message_line(node) for node, names in placed(tree) if vague(node, names)]
+
+
+def placed(tree):
+    """
+    Args:
+        tree: A parsed file.
+
+    Returns:
+        Each node of it, level by level, with the parameters of the
+        innermost function around it.
+    """
+    waiting = deque([(tree, frozenset())])
+    while waiting:
+        node, names = waiting.popleft()
+        yield node, names
+        inner = frozenset(parameters(node)) if isinstance(node, FUNCTIONS) else names
+        waiting.extend((child, inner) for child in ast.iter_child_nodes(node))
+
+
+def handed_on(node, names) -> bool:
+    """
+    Args:
+        node: An argument of a print.
+        names: Parameters of the function around it.
+
+    Returns:
+        True where it is an f-string of a label such as `tool: ` and one of
+        the parameters, a message the caller wrote.
+    """
+    if not isinstance(node, ast.JoinedStr) or len(node.values) != 2:
+        return False
+    label, message = node.values
+    value = getattr(message, "value", None)
+    return isinstance(label, ast.Constant) and bool(LABEL.fullmatch(label.value)) and isinstance(value, ast.Name) and value.id in names
 
 
 def message_line(node) -> int:
@@ -305,10 +343,11 @@ def message_line(node) -> int:
     return (node.args[-1] if name == "print" else node.args[0]).lineno
 
 
-def vague(node) -> bool:
+def vague(node, names) -> bool:
     """
     Args:
         node: Any syntax node.
+        names: Parameters of the function around it.
 
     Returns:
         True where it is an error call whose literal message names no next
@@ -320,23 +359,25 @@ def vague(node) -> bool:
     name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
     if name not in ERROR_CALLS and not (name == "print" and to_stderr(node)):
         return False
-    message = call_message(node, name)
+    message = call_message(node, name, names)
     return message is not None and not NEXT_STEP.search(message)
 
 
-def call_message(node, name: str):
+def call_message(node, name: str, names):
     """
     Args:
         node: An error call with at least one argument.
         name: The called function's name.
+        names: Parameters of the function around it.
 
     Returns:
         Its literal message: for `print` the text of all arguments joined,
-        otherwise the first argument; None when a part is no literal.
+        otherwise the first argument; None when a part is no literal, or a
+        message of the caller that handed_on() finds.
     """
     if name != "print":
         return message_text(node.args[0])
-    parts = [message_text(arg) for arg in node.args]
+    parts = [None if handed_on(arg, names) else message_text(arg) for arg in node.args]
     return None if None in parts else " ".join(parts)
 
 

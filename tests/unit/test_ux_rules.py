@@ -99,6 +99,10 @@ EDGES = {
     "a multiline error call reports the message line": ("ux.cli-message", "def main(parser):\n    parser.error(\n        'bad input'\n    )\n", [3]),
     "a multiline print reports its last argument": ("ux.cli-message", "import sys\nprint(\n    'Invalid configuration.',\n    'Stopped.',\n    file=sys.stderr,\n)\n", [4]),
     "a print whose later argument names the step": ("ux.cli-message", "import sys\nprint('Invalid configuration.', 'Run tool --init.', file=sys.stderr)\n", []),
+    "a helper that prints the message of its caller": ("ux.cli-message", "import sys\ndef fail(text):\n    print(f'tool: {text}', file=sys.stderr)\n", []),
+    "a label before a name of the module": ("ux.cli-message", "import sys\ntext = 'x'\nprint(f'tool: {text}', file=sys.stderr)\n", [3]),
+    "a sentence around a parameter": ("ux.cli-message", "import sys\ndef fail(text):\n    print(f'cannot load {text}', file=sys.stderr)\n", [3]),
+    "a helper that prints a literal": ("ux.cli-message", "import sys\ndef fail(text):\n    print('tool: stopped', file=sys.stderr)\n", [3]),
     "a print of two vague parts": ("ux.cli-message", "import sys\nprint('Invalid configuration.', 'Stopped.', file=sys.stderr)\n", [2]),
 }
 

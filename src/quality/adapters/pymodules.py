@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cached_property
 
+from quality.adapters.pylabels import call_name
 from quality.generic.python import parsed
 
 SOURCE_ROOTS = ("", "src/")
@@ -60,6 +61,19 @@ def package_of(path: str) -> str:
         if root and folder.startswith(root):
             folder = folder[len(root) :]
     return folder.replace("/", ".")
+
+
+def folders_above(path: str) -> list:
+    """
+    Args:
+        path: Snapshot path of a file.
+
+    Returns:
+        Its folder and each one above it below the root, the nearest first,
+        each with a slash at its end.
+    """
+    parts = path.split("/")[:-1]
+    return ["/".join(parts[:count]) + "/" for count in range(len(parts), 0, -1)]
 
 
 def absolute(package: str, node: ast.ImportFrom) -> str:
@@ -162,9 +176,21 @@ class Index:
         collect(module, tree.body)
         return module
 
-    def find(self, dotted: str) -> Module | None:
+    def roots(self, importer: Module) -> tuple:
+        return SOURCE_ROOTS
+
+    def find(self, dotted: str, importer: Module) -> Module | None:
+        """
+        Args:
+            dotted: Dotted name of a module.
+            importer: Module that imports it.
+
+        Returns:
+            The module of the snapshot it means, below one of the roots();
+            None for anything outside the snapshot.
+        """
         relative = dotted.replace(".", "/")
-        for root in SOURCE_ROOTS:
+        for root in self.roots(importer):
             for candidate in (f"{root}{relative}.py", f"{root}{relative}/__init__.py"):
                 module = self.module(candidate) if relative else None
                 if module is not None:
@@ -188,22 +214,105 @@ class Index:
         if name in module.classes:
             return ("class", module, module.classes[name])
         if name in module.imports and depth < LOOKUP_DEPTH:
-            return self.imported(*module.imports[name], depth)
+            return self.imported(module, *module.imports[name], depth)
         if name in module.assigned:
             return ("constant", module, name)
         return None
 
-    def imported(self, dotted: str, name: str | None, depth: int) -> tuple | None:
-        target = self.find(dotted)
+    def imported(self, importer: Module, dotted: str, name: str | None, depth: int) -> tuple | None:
+        target = self.find(dotted, importer)
         if name is None:
             return None if target is None else ("module", target)
         found = None if target is None else self.lookup(target, name, depth + 1)
         if found is None:
-            submodule = self.find(f"{dotted}.{name}")
+            submodule = self.find(f"{dotted}.{name}", importer)
             return None if submodule is None else ("module", submodule)
         return found
+
+    def dotted(self, module: Module, node) -> tuple | None:
+        """
+        Args:
+            module: Module the expression stands in.
+            node: An expression.
+
+        Returns:
+            What lookup() gives for a name, also behind the modules in front
+            of it, as in `kit.Case`; None for any other expression.
+        """
+        names = spelled_out(node)
+        found = ("module", module) if names else None
+        for name in names:
+            found = self.lookup(found[1], name, 0) if found is not None and found[0] == "module" else None
+        return found
+
+    def bases(self, module: Module, cls) -> list:
+        targets = [self.lookup(module, call_name(base), 0) for base in cls.bases]
+        return [target[1:] for target in targets if target is not None and target[0] == "class" and target[2] is not cls]
+
+    def lineage(self, module: Module, cls) -> list:
+        """
+        Args:
+            module: Module of the class.
+            cls: Class definition.
+
+        Returns:
+            (module, class) of the class and of each class above it, a base
+            before the next one beside it, each once, also in a circle.
+        """
+        found, waiting = {}, [(module, cls)]
+        while waiting:
+            holder, owner = waiting.pop()
+            if id(owner) not in found:
+                found[id(owner)] = (holder, owner)
+                waiting += reversed(self.bases(holder, owner))
+        return list(found.values())
+
+
+class Beside(Index):
+    """
+    Args:
+        index: Index whose parsed modules it shares; this one also finds what
+            a test module imports beside itself or in a folder above it,
+            where a test runner or the test puts the search path.
+    """
+
+    def __init__(self, index: Index):
+        super().__init__(index.snapshot)
+        self.parsed = index.parsed
+
+    def roots(self, importer: Module) -> tuple:
+        return (*SOURCE_ROOTS, *folders_above(importer.path)) if importer.test else SOURCE_ROOTS
 
 
 def assigned_names(node) -> set:
     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
     return {name.id for target in targets for name in ast.walk(target) if isinstance(name, ast.Name)}
+
+
+def borrowed(cls) -> dict:
+    """
+    Args:
+        cls: Class definition.
+
+    Returns:
+        Each name its body assigns a dotted name to, as `drive = Case.drive`
+        does, to that dotted name.
+    """
+    statements = [node for node in cls.body if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Attribute)]
+    return {name: node.value for node in statements for name in assigned_names(node)}
+
+
+def spelled_out(node) -> list:
+    """
+    Args:
+        node: An expression.
+
+    Returns:
+        The names of a dotted name in order, `kit`, `Case` and `drive` for
+        `kit.Case.drive`; none for any other expression.
+    """
+    names = []
+    while isinstance(node, ast.Attribute):
+        names.append(node.attr)
+        node = node.value
+    return [node.id, *reversed(names)] if isinstance(node, ast.Name) else []

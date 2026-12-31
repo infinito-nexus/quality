@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.11.1] - 2026-12-31
+
+Fixed:
+
+- Rules: the rules on tests follow a method of a support module's class that
+  starts a program, and no longer take its output for a repository text
+- Rules: *test.value-pinning* no longer takes */proc*, */sys* or */dev* for
+  a file of the repository
+- Rules: *ux.cli-message* leaves alone a function that prints its caller's
+  message behind a label
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): rules
+
 ## [1.11.0] - 2026-12-29
 
 Added:

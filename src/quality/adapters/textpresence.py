@@ -146,7 +146,7 @@ class Tests(Program):
         if cls not in self.own_fixtures:
             self.own_fixtures[cls] = {}
             found = {}
-            for holder, base in reversed(self.bases(module, cls)):
+            for holder, base in reversed(self.index.bases(module, cls)):
                 found.update(self.class_fixtures(holder, base))
             found.update({name: (Scope(module, cls, 1), node) for name, node in fixtures(methods(cls)).items()})
             self.own_fixtures[cls] = found

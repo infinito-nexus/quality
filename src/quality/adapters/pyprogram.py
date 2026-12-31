@@ -29,7 +29,7 @@ from quality.adapters.pylabels import (
     consumed,
     texts,
 )
-from quality.adapters.pymodules import Index, Module
+from quality.adapters.pymodules import Beside, Index, Module, borrowed, spelled_out
 from quality.adapters.pyrings import Rings, Trail
 from quality.adapters.pytaint import Names
 
@@ -59,6 +59,18 @@ def parameters(function) -> list:
     arguments = function.args
     names = [item.arg for item in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]]
     return names + [item.arg for item in (arguments.vararg, arguments.kwarg) if item is not None]
+
+
+def meant(analyzer, func):
+    """
+    Returns:
+        What the class body gives a `self.name`, else the called expression;
+        None where it starts with no name, or with a local one.
+    """
+    names, cls = spelled_out(func), analyzer.scope.cls
+    if len(names) == 2 and names[0] in SELF and cls is not None:
+        return borrowed(cls).get(names[1])
+    return func if names and names[0] not in analyzer.env else None
 
 
 def substitute(taint, actual: dict, site: str) -> frozenset:
@@ -198,6 +210,7 @@ class Program(Rings):
     def __init__(self, index: Index):
         super().__init__()
         self.index = index
+        self.beside = Beside(index)
         self.summaries = {}
         self.methods = {}
         self.named = {}
@@ -268,7 +281,7 @@ class Program(Rings):
 
     def collect_attrs(self, module: Module, cls) -> dict:
         attrs = {}
-        for base_module, base in self.bases(module, cls):
+        for base_module, base in self.index.bases(module, cls):
             attrs.update(self.class_attrs(base_module, base))
         scope = Scope(module, cls, 0)
         body = Analyzer(self, scope, Names(self.module_env(module)), attrs)
@@ -290,41 +303,33 @@ class Program(Rings):
         if decorators & set(PROPERTIES):
             attrs[node.name] = attrs.get(node.name, frozenset()) | analyzer.ret
 
-    def bases(self, module: Module, cls) -> list:
-        found = []
-        for base in cls.bases:
-            name = base.id if isinstance(base, ast.Name) else call_name(base)
-            target = self.index.lookup(module, name, 0) if name else None
-            if target is not None and target[0] == "class" and target[2] is not cls:
-                found.append((target[1], target[2]))
-        return found
-
-    def lineage(self, module: Module, cls) -> list:
-        """
-        Args:
-            module: Module of the class.
-            cls: Class definition.
-
-        Returns:
-            (module, class) of the class and of each class above it, a base
-            before the next one beside it, each once, also in a circle.
-        """
-        found, waiting = {}, [(module, cls)]
-        while waiting:
-            holder, owner = waiting.pop()
-            if id(owner) not in found:
-                found[id(owner)] = (holder, owner)
-                waiting += reversed(self.bases(holder, owner))
-        return list(found.values())
-
     def method(self, module: Module, cls, name: str, depth: int) -> tuple | None:
-        for holder, owner in self.lineage(module, cls):
+        for holder, owner in self.index.lineage(module, cls):
             if id(owner) not in self.methods:
                 defined = [node for node in owner.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
                 self.methods[id(owner)] = {node.name: node for node in reversed(defined)}
             if name in self.methods[id(owner)]:
                 return (Scope(holder, owner, depth + 1), self.methods[id(owner)][name], True)
         return None
+
+    def starter(self, analyzer, func) -> tuple | None:
+        """
+        Args:
+            analyzer: Analyzer of the calling body.
+            func: What the call calls, which nothing else resolves.
+
+        Returns:
+            The method of another class it names, as resolve() gives it,
+            where that method runs something: `kit.Case.drive`, or
+            `self.drive` where the class body holds `drive = kit.Case.drive`;
+            None for any other, whose call stays an unknown one.
+        """
+        scope, named = analyzer.scope, meant(analyzer, func)
+        owner = self.beside.dotted(scope.module, named.value) if isinstance(named, ast.Attribute) else None
+        if owner is None or owner[0] != "class":
+            return None
+        found = self.method(owner[1], owner[2], named.attr, scope.depth)
+        return found if found is not None and self.summary(found[0], found[1], ()).acts else None
 
     def resolve(self, analyzer, call) -> tuple | None:
         """
@@ -340,8 +345,8 @@ class Program(Rings):
         if isinstance(func, ast.Name):
             return self.target(self.index.lookup(scope.module, func.id, 0), scope.depth)
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-            return self.attribute_target(analyzer, func.value.id, func.attr)
-        return None
+            return self.attribute_target(analyzer, func.value.id, func.attr) or self.starter(analyzer, func)
+        return self.starter(analyzer, func)
 
     def attribute_target(self, analyzer, owner: str, attr: str) -> tuple | None:
         scope = analyzer.scope
