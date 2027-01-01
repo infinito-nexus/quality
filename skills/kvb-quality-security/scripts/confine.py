@@ -266,6 +266,18 @@ def proven(found: dict[str, str], folder: Path, work: Path, env: dict[str, str])
     return {name: program for name, program in found.items() if told[name]}
 
 
+def passed(found: dict[str, str]) -> str:
+    """
+    Args:
+        found: what linters() returned.
+
+    Returns:
+        which linters PATH holds that linters() left out, empty without any.
+    """
+    names = [name for name in LINTERS if name not in found and shutil.which(name, path=validated_path(os.environ))]
+    return f"security: {', '.join(names)} on PATH belongs to the repository or does not start, so the scan goes without" if names else ""
+
+
 def silent(found: dict[str, str], told: dict[str, str]) -> str:
     """
     Args:

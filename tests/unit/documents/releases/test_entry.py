@@ -61,14 +61,22 @@ def test_an_entry_starts_with_one_sentence(tmp_path, opening, line):
         ("### ✨ Added", "✨ Added:"),
         ("### Added", "✨ Added:"),
         ("✨ added:", "✨ Added:"),
-        ("🎁 Gifts:", "🎁 Gifts"),
-        ("Gifts:", "Gifts"),
-        ("### Gifts", "Gifts"),
     ],
 )
 def test_a_group_has_a_known_name_its_emoji_and_a_colon(tmp_path, label, value):
     entry = ENTRY.replace("✨ Added:", label)
     assert entry_hits(tmp_path, "group-form", entry) == ([] if value is None else [(row_of(entry, label), value)])
+
+
+@pytest.mark.parametrize("label", ["🎁 Gifts:", "Gifts:", "### Gifts"])
+def test_an_unknown_group_is_reported_without_its_words(tmp_path, label):
+    entry = ENTRY.replace("✨ Added:", label)
+    assert entry_hits(tmp_path, "group-form", entry) == [(row_of(entry, label), None)]
+
+
+def test_an_empty_unknown_group_is_reported_without_its_words(tmp_path):
+    entry = ENTRY.replace("⚠️ Breaking:", "### Gifts").replace("- Cards of the old size are refused\n\n", "")
+    assert entry_hits(tmp_path, "group-empty", entry) == [(row_of(entry, "### Gifts"), None)]
 
 
 @pytest.mark.parametrize("label", ["✨ Added", "**Added**", "Added"])
@@ -101,7 +109,7 @@ def test_a_doubled_group_is_reported_at_the_second_one(tmp_path):
 def test_an_empty_group_is_reported(tmp_path):
     entry = ENTRY.replace("- Cards of the old size are refused\n\n", "")
     assert entry_hits(tmp_path, "group-empty", ENTRY) == []
-    assert entry_hits(tmp_path, "group-empty", entry) == [(row_of(entry, "⚠️ Breaking:"), "⚠️ Breaking")]
+    assert entry_hits(tmp_path, "group-empty", entry) == [(row_of(entry, "⚠️ Breaking:"), "Breaking")]
 
 
 def test_a_group_out_of_order_is_reported(tmp_path):

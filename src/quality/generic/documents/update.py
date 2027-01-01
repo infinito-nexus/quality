@@ -225,8 +225,9 @@ def hit_of(rule, snapshot, found: Found):
 
     Returns:
         The Hit. Its key holds letters for digits, which the comparison of
-        two sides would take for the same number.
+        two sides would take for the same number, and stands beside the
+        source line, which all findings of a line share.
     """
     key = found.key.translate(KEYED)
     hit = code_hit(rule, found.path, found.row, key, snapshot)
-    return replace(hit, value=found.value, source=f"{hit.source} {key}")
+    return replace(hit, value=found.value, source=(hit.source, key))

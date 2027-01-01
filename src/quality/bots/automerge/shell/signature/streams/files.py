@@ -122,8 +122,8 @@ def scattered(scope) -> None:
     Args:
         scope: As in keep(), behind a program that may write any file.
     """
-    for place in scope.writes:
-        keep(scope, place.removeprefix(FILE), (UNSURE,))
+    scope.writes.update(list(scope.writes))
+    scope.texts.update(dict.fromkeys(scope.writes, (UNSURE,)))
 
 
 def linked(scope) -> None:

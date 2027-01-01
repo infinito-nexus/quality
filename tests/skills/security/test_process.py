@@ -271,6 +271,7 @@ class TestLinters(support.SecurityCase):
         self.write("app.py", "x = 1  # MARK-HIGH\n")
         result = self.scan(env={**self.env, "PATH": f"{main / 'bin'}:{self.env['PATH']}", "MEDUSA_FAKE_LINTERS": '[["bandit"]]'})
         self.assertEqual((result.returncode, mark.exists()), (3, False))
+        self.assertIn("security: bandit on PATH belongs to the repository or does not start", result.stderr)
 
     def test_a_kept_scan_never_answers_once_another_linter_is_found(self):
         tools = self.base / "tools"

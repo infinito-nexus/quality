@@ -29,7 +29,7 @@ def sentenceless(entry: Entry, setting, snapshot) -> list:
 def unknown_groups(entry: Entry, setting, _snapshot) -> list:
     names = group_names(setting)
     return [
-        Found(NAME, group.row, group.label if group.name is None else f"{names[group.name]} {group.name}{COLON}")
+        Found(NAME, group.row, None if group.name is None else f"{names[group.name]} {group.name}{COLON}")
         for group in entry.groups
         if not group.proper
     ]
@@ -43,7 +43,7 @@ def doubled_groups(entry: Entry, _setting, _snapshot) -> list:
 
 @per_entry
 def empty_groups(entry: Entry, _setting, _snapshot) -> list:
-    return [Found(NAME, group.row, group.label) for group in entry.groups if not group.points and not group.rest]
+    return [Found(NAME, group.row, group.name) for group in entry.groups if not group.points and not group.rest]
 
 
 @per_entry

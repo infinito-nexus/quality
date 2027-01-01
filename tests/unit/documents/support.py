@@ -29,14 +29,26 @@ def side_of(root, files: dict, before: tuple = ()):
     return side
 
 
-def judged(rule: str, side) -> list:
+def hits_of(rule: str, side) -> list:
     """
     Args:
         rule: Id of a rule that judges the README or the changelog.
         side: A side_of().
 
     Returns:
-        (path, line, value) per finding, the line None for the whole file.
+        The Hits of the rule.
     """
     item = Bound(binding(rule, "builtin"), side.paths(), {path: frozenset() for path in side.paths()})
-    return [(hit.path, hit.line, hit.value) for hit in run_builtin(item, side, {})]
+    return run_builtin(item, side, {})
+
+
+def judged(rule: str, side) -> list:
+    """
+    Args:
+        rule: As in hits_of().
+        side: A side_of().
+
+    Returns:
+        (path, line, value) per finding, the line None for the whole file.
+    """
+    return [(hit.path, hit.line, hit.value) for hit in hits_of(rule, side)]

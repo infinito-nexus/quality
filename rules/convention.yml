@@ -440,7 +440,7 @@
       groups: *groups
 - id: convention.changelog-group-empty
   severity: low
-  summary: Changelog group in the value holds no point; remove its line
+  summary: Changelog group holds no point; remove its line
   enforcer:
     markdown:
       builtin: changelog-group-empty

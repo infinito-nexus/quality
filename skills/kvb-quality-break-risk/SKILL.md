@@ -14,17 +14,20 @@ below; without them a number is a guess.
 
 A change whose files nothing builds, deploys, or runs (documentation and
 comments only, or tests that ran green with it) has no consumers outside
-itself. Name the files (`git --no-pager -c core.fsmonitor=false diff
---no-ext-diff --cached --name-only`), report break risk under 1%, and skip
-the method. Any other file takes the full method.
+itself. Name the files (`env GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none git
+--no-pager -c core.fsmonitor=false diff --no-ext-diff --cached --name-only`),
+report break risk under 1%, and skip the method. Any other file takes the full
+method.
 
 ## The method
 
 1. **Consumers**: enumerate every consumer of everything the change alters, in
-   the committed state (`git grep <symbol> HEAD`) and of its output; say the
-   count. A caveat never licenses a low number; an enumeration does. Query
-   the codebase-memory-mcp graph first where it is set up (`detect_changes`,
-   `trace_path`, `search_graph`), grep and read after.
+   the committed state (`env GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none git
+   --no-pager -c core.fsmonitor=false grep --no-recurse-submodules <symbol>
+   HEAD`) and of its output; say the count. A caveat never licenses a low
+   number; an enumeration does. Query the codebase-memory-mcp graph first
+   where it is set up (`detect_changes`, `trace_path`, `search_graph`), grep
+   and read after.
 2. **Delta**: run the old and the new code on today's inputs and compare at
    the surface where the difference shows (rendered output, emitted config,
    returned set, wire bytes), not as the source reads.

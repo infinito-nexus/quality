@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +14,7 @@ from quality.environment import enclosing_roots
 HOPS = 8
 FILE_URL = "file://"
 GIT_FOLDER = ".git"
+GIT_LINK = "gitdir: "
 WORK_TREE = "worktree "
 HELPER = re.compile(r"[\w+.-]+::")
 SCP = re.compile(r"(?P<host>[^:/\[]*(?:\[[^\]]*\])?):(?P<path>.*)")
@@ -91,25 +93,55 @@ def shared_folder(folder: Path) -> Path:
         one that holds its .git, or a bare repository itself; folder for one
         git cannot read.
     """
+    common = common_folder(folder)
+    return common.parent if common.name == GIT_FOLDER else common
+
+
+def common_folder(folder: Path) -> Path:
+    """
+    Returns:
+        The git folder every work tree of the repository at folder shares,
+        folder for one git cannot read.
+    """
     try:
         named = diff.origin_git(folder, "rev-parse", "--git-common-dir").removesuffix("\n")
     except (OSError, diff.DiffError):
         named = "."
-    common = (folder / named).resolve()
-    return common.parent if common.name == GIT_FOLDER else common
+    return (folder / named).resolve()
+
+
+def leads_back(tree: Path, common: Path) -> bool:
+    """
+    Args:
+        tree: A folder the repository names as its work tree.
+        common: The common_folder() of the repository.
+
+    Returns:
+        Whether the .git file of tree names a folder in common. A repository
+        may name any folder, such as that of a scanner.
+    """
+    link = tree / GIT_FOLDER
+    try:
+        text = link.read_text(encoding="utf-8") if link.is_file() else ""
+        named = os.path.realpath(tree / text.removeprefix(GIT_LINK).removesuffix("\n"))
+    except (OSError, ValueError):
+        return False
+    return text.startswith(GIT_LINK) and Path(named).is_relative_to(common)
 
 
 def linked_trees(folder: Path) -> list[Path]:
     """
     Returns:
-        Every work tree git knows of the repository at folder, none for one
-        git cannot read.
+        Every work tree git knows of the repository at folder that leads
+        back to it, none for one git cannot read.
     """
     try:
         listed = diff.origin_git(folder, "worktree", "list", "--porcelain", "-z")
     except (OSError, diff.DiffError):
         return []
-    return [Path(line.removeprefix(WORK_TREE)).resolve() for line in listed.split("\0") if line.startswith(WORK_TREE)]
+    common = common_folder(folder)
+    trees = [Path(os.path.realpath(line.removeprefix(WORK_TREE))) for line in listed.split("\0") if line.startswith(WORK_TREE)]
+    return [tree for tree in trees if leads_back(tree, common)]
 
 
 def own_roots(folder: Path) -> list[Path]:

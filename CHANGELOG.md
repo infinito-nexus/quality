@@ -8,7 +8,7 @@ quality now tells you whether your README and your changelog help their readers,
 
 - README: 19 new rules judge the one at the root, from its picture to its licence
 - Changelog: 16 new rules judge each entry from the release you name in *from*
-- Bots: a workflow that names the operator only as a fallback, such as `${{ vars.OPERATOR || 'login' }}`, is reported
+- Bots: an `if:`, `case` or `[ ]` that names the operator only as a fallback, such as `${{ vars.OPERATOR || 'login' }}`, is reported
 - Agents: a *.claude/settings.json* that keeps a cloud agent from *git add* or *git commit* is reported
 - Not ready yet: keep your workflow at the commit of v1.11.1, then nothing changes
 
@@ -36,7 +36,7 @@ quality now tells you whether your README and your changelog help their readers,
 - Skills: they start no program that lies in the repository they examine
 - Skills: the security scan leaves out a linter that misses a known fault, and says so
 - Bots: a step that can fail halfway is followed to its end
-- Bots: a signature check counts only in a shell that runs all of its script
+- Bots: a signature check no longer counts behind shell options that skip a part of the script
 
 ⬆️ Upgrade notes:
 

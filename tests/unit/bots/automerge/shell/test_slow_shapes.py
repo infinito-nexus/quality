@@ -23,8 +23,14 @@ from quality.bots.automerge.shell.signature.question import (
     commit_of_query,
 )
 from quality.bots.automerge.shell.signature.results import ZERO
+from quality.bots.automerge.shell.signature.streams.files import (
+    filed,
+    keep,
+    linked,
+    scattered,
+)
 from quality.bots.automerge.shell.signature.streams.log import GREP_QUIET
-from quality.bots.automerge.shell.texts import ENV_FILE, OUTPUT_FILE
+from quality.bots.automerge.shell.texts import ENV_FILE, OUTPUT_FILE, UNSURE
 from quality.embedded.workflow import mapping_value, sequence_items
 from tests.unit.bots.automerge.shell.test_signature_linear import (
     CHECK,
@@ -229,3 +235,28 @@ def test_function_of_several_bodies_that_calls_itself_is_followed_through_each_o
 def test_a_long_option_is_read_in_linear_time(read, build):
     found = slowdowns(read, 1000, build)
     assert found[-1] < SLOWDOWN_LIMIT, found
+
+
+def test_a_program_behind_a_link_doubts_the_written_files_in_linear_time():
+    def build(size: int) -> Scope:
+        scope = Scope(re.compile("operator"), unsigned="commit")
+        for place in range(size):
+            keep(scope, f"f{place}", ("a",))
+        linked(scope)
+        return scope
+
+    found = slowdowns(scattered, 1000, build)
+    assert found[-1] < SLOWDOWN_LIMIT, found
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_a_program_nobody_knows_may_have_written_every_file(link: bool):
+    scope = Scope(re.compile("operator"), unsigned="commit")
+    for name in ("one", "two"):
+        keep(scope, name, ("a",))
+    before = dict(scope.writes)
+    if link:
+        linked(scope)
+    scattered(scope)
+    assert [filed(scope, name) for name in ("one", "two", "three")] == [(UNSURE,), (UNSURE,), ()]
+    assert all(scope.writes[place] > count for place, count in before.items())

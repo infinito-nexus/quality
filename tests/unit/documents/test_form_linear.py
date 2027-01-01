@@ -4,7 +4,7 @@ from quality.generic.documents.readme import BUILTINS as README_RULES
 from quality.generic.documents.releases import BUILTINS as CHANGELOG_RULES
 from quality.generic.documents.update import calls_of
 from tests.unit.documents.releases.support import ARCHIVE, ENTRY, START, changelog
-from tests.unit.documents.support import judged, side_of
+from tests.unit.documents.support import hits_of, judged, side_of
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 SIZE = 400
@@ -75,6 +75,14 @@ def slowdown(root, rules: dict, path: str, text_of) -> float:
 )
 def test_the_rules_read_a_document_in_linear_time(tmp_path, piece, path, form, rules):
     assert slowdown(tmp_path, rules, path, lambda size: form.format(piece * size)) < SLOWDOWN_LIMIT
+
+
+def test_the_findings_of_one_line_hold_its_text_once(tmp_path):
+    side = side_of(tmp_path, {"README.md": f"# Engine\n\n{'<h2>a</h2>' * SIZE}\n"})
+    found = hits_of("convention.readme-heading-emoji", side)
+    texts = {id(part): len(part) for hit in found for part in hit.source}
+    assert len(found) == SIZE
+    assert sum(texts.values()) < 2 * SIZE * len("<h2>a</h2>")
 
 
 def listed(size: int) -> str:

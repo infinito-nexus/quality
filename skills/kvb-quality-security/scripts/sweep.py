@@ -10,6 +10,7 @@ from confine import (
     lead,
     linters,
     named,
+    passed,
     proven,
     room,
     silent,
@@ -209,7 +210,7 @@ def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) 
         there = linters(active / "bin", roots, own)
         env = {**surroundings(work, active, roots), KNOB: str(budget.timeout)}
         found = proven(there, active / "bin", work, env)
-        print("\n".join(filter(None, [silent(there, found), named(found)])), file=sys.stderr)
+        print("\n".join(filter(None, [passed(there), silent(there, found), named(found)])), file=sys.stderr)
         start = started(tool, own, work, env)
         names, sizes, missed = prepared(names, unread, tree, rules(start.package))
         key = keyed([tool.medusa, *found.values()], tree, names, missed, env)
