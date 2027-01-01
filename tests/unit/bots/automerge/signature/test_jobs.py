@@ -329,7 +329,29 @@ def test_condition_compares_as_github_does(condition: str, holds: bool):
     assert (signatures({**job, "env": {**ENV, "go": "no", "GO": "yes"}}, files={}) == []) is holds
 
 
-@pytest.mark.parametrize(("start", "holds"), [("ci/merge.sh", True), ("sudo ci/merge.sh", False), ("env -u MODE ci/merge.sh", False), ("timeout 60 env MODE=loose ci/merge.sh", False)])
+@pytest.mark.parametrize(
+    ("start", "holds"),
+    [
+        ("ci/merge.sh", True),
+        ("sudo ci/merge.sh", False),
+        ("env -u MODE ci/merge.sh", False),
+        ("timeout 60 env MODE=loose ci/merge.sh", False),
+        ("exec ci/merge.sh", True),
+        ("exec -l bash -e ci/merge.sh", True),
+        ("exec -- ci/merge.sh", True),
+        ("bash -c ci/merge.sh", True),
+        ("exec -c ci/merge.sh", False),
+        ("exec -c bash ci/merge.sh", False),
+        ("exec -lc ci/merge.sh", False),
+        ("exec -l -c ci/merge.sh", False),
+        ("exec -caname ci/merge.sh", False),
+        ("exec -a bash -c ci/merge.sh", False),
+        ("exec -{c,l} ci/merge.sh", False),
+        ("exec $(echo -c) ci/merge.sh", False),
+        ("exec $UNSET -c ci/merge.sh", False),
+        ("command exec -c ci/merge.sh", False),
+    ],
+)
 def test_variable_is_known_in_a_script_only_when_it_surely_gets_it(start: str, holds: bool):
     files = {"ci/merge.sh": f'#!/bin/bash\nif [ "$MODE" = strict ]; then {VERIFIED} || exit 1; fi\n{MERGE}\n'}
     assert clean({"env": {"MODE": "strict"}, "run": start}, files=files) is holds

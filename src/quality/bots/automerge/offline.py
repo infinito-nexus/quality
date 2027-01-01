@@ -4,7 +4,12 @@ from dataclasses import dataclass, replace
 from quality.bots.agents.switch import Agents
 from quality.bots.automerge.files import Files, composed
 from quality.bots.automerge.jobs.workflows import merging_steps
-from quality.bots.automerge.owners import owned, owner_rules, sole_owner
+from quality.bots.automerge.owners import (
+    OWNER_FILE,
+    owned,
+    owner_rules,
+    sole_owner,
+)
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.triggers import assumptions
 from quality.bots.catalogue import (
@@ -22,7 +27,6 @@ OFFLINE_CHECKS = (*MERGE_CHECKS, WORKFLOW_OWNER)
 WORKFLOW_DIR = ".github/workflows/"
 WORKFLOW_SUFFIXES = (".yml", ".yaml")
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
-OWNER_FILE = "CODEOWNERS"
 NO_OWNER = "no rule gives the workflows to the operator"
 OTHER_OWNER = "the last CODEOWNERS rule for it does not name the operator"
 
@@ -144,8 +148,8 @@ def owner_hits(rule, config: dict, snapshot) -> list:
     rules = [] if path is None else owner_rules(snapshot.data(path))
     foreign = [name for name in files if not owned(rules, name, config["operator"])]
     if files and len(foreign) == len(files):
-        return [file_hit(rule, path or OWNER_FILES[0], NO_OWNER, "")]
-    return [file_hit(rule, name, OTHER_OWNER, "") for name in foreign]
+        return [file_hit(rule, path or OWNER_FILES[0], NO_OWNER, NO_OWNER)]
+    return [file_hit(rule, name, OTHER_OWNER, OTHER_OWNER) for name in foreign]
 
 
 def file_hit(rule, path: str, reason: str, source: str) -> Hit:

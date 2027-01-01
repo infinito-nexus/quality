@@ -179,6 +179,15 @@ class TestPrinciples(GitCase, unittest.TestCase):
         self.assertEqual(jscpd_args[8:], ["--absolute", "--silent", str(self.repo)])
 
     @pytest.mark.needs("jscpd")
+    def test_a_staged_copy_of_a_tracked_file_counts_whatever_gitignore_says(self):
+        (self.bin / "jscpd").symlink_to(shutil.which("jscpd"))
+        self.commit({"app.py": OTHER, "lib.py": ""})
+        self.write({"lib.py": OTHER + LINES, ".gitignore": "app.py\n"})
+        self.git("add", "lib.py", ".gitignore")
+        clones = [hit for hit in self._hits("--staged", "--min-tokens", "20")[1] if hit[2] == "jscpd"]
+        self.assertEqual(clones, [("lib.py:1", "DRY", "jscpd", "clone")])
+
+    @pytest.mark.needs("jscpd")
     def test_a_jscpd_config_of_the_repository_starts_no_program_and_opens_no_link(self):
         jscpd, mark, outside = shutil.which("jscpd"), self.tmp / "ran", self.tmp / "outside"
         (self.bin / "jscpd").symlink_to(jscpd)
@@ -213,6 +222,23 @@ class TestPrinciples(GitCase, unittest.TestCase):
         result = subprocess.run([sys.executable, str(SCRIPT), "--repo", ".", *LIMITS], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
         self.assertIn(result.returncode, (0, 1), result.stderr)
         self.assertFalse(mark.exists())
+
+    def test_a_folder_of_the_repository_on_path_counts_only_when_named(self):
+        self.commit({"app.py": SWALLOW})
+        self.write({"app.py": ADDED})
+        own, mark = self.repo / ".venv" / "bin", self.tmp / "ran"
+        self.git("worktree", "add", "-q", "--detach", str(self.tmp / "linked"))
+        for folder in (own, self.tmp / "linked"):
+            install_stub(folder, "ruff", "shell/tool.sh", {"touch": mark, "stdout": "[]"})
+            self.env["PATH"] = f"{folder}:{self.env['PATH']}"
+        result = self._run("--repo", str(self.repo), *LIMITS)
+        self.assertEqual((result.returncode, mark.exists()), (0, False), result.stderr)
+        self.assertIn("skip: ruff missing", result.stderr)
+        result = self._run("--repo", str(self.repo), *LIMITS, "--tools", str(own))
+        self.assertEqual((result.returncode, mark.exists()), (0, True), result.stderr)
+        self.assertNotIn("skip: ruff missing", result.stderr)
+        result = self._run("--repo", str(self.repo), *LIMITS, "--tools", str(self.tmp / "none"))
+        self.assertEqual((result.returncode, "is not a directory" in result.stderr), (2, True))
 
     def test_missing_tools_are_skipped(self):
         self.commit({"app.py": SWALLOW})

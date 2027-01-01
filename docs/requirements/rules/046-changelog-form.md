@@ -63,33 +63,35 @@ flowchart TD
 
 ## Acceptance Criteria
 
+Each rule stands with an example in [docs/rules/changelog-form.md](../../rules/changelog-form.md).
+
 ### Entry
 
-- [ ] An entry whose first text is not exactly one sentence is reported.
-- [ ] A group that is unknown, without its emoji, doubled, empty or out of order is reported at its line.
-- [ ] An entry with 26 points is reported, one with 25 is not; the lines below 📦 and 👥 do not count.
-- [ ] A line below 📦 that does not name a role, its old and its new version is reported.
-- [ ] An entry whose release has a page below `docs/changelog/details/` links to it by its full address, or to the folder and names the file; a link to such a page that does not exist in the checkout is reported.
+- [x] An entry whose first text is not exactly one sentence is reported.
+- [x] A group that is unknown, without its emoji, doubled, empty or out of order is reported at its line.
+- [x] An entry with 26 points is reported, one with 25 is not; the lines below 📦 and 👥 do not count.
+- [x] A line below 📦 that does not name a role, its old and its new version is reported.
+- [x] An entry whose release has a page below `docs/changelog/details/` links to it by its full address, or to the folder and names the file; a link to such a page that does not exist in the checkout is reported.
 
 ### People
 
-- [ ] An entry without 👥 Contributors is reported.
-- [ ] A person or project there without a link to an `https://` address is reported at its line.
+- [x] An entry without 👥 Contributors is reported.
+- [x] A person or project there without a link to an `https://` address is reported at its line.
 
 ### Archive
 
-- [ ] An eighth release in `CHANGELOG.md` is reported, with the command that moves it.
-- [ ] A release that stands neither in `CHANGELOG.md` nor in the archive although its file was there before the change is reported.
-- [ ] `CHANGELOG.md` ends with a list of the archived releases that names each file once.
-- [ ] A page below `docs/changelog/details/` does not count as an archived release, neither here nor in `convention.package-changelog`.
+- [x] An eighth release in `CHANGELOG.md` is reported, with the command that moves it.
+- [x] A release that stands neither in `CHANGELOG.md` nor in the archive although it stood in one of them before the change is reported. So an entry cut from `CHANGELOG.md` without a file in the archive counts as lost (decision of an agent, 2026-12-30).
+- [x] `CHANGELOG.md` ends with a list of the archived releases that names each file once.
+- [x] A page below `docs/changelog/details/` does not count as an archived release, neither here nor in `convention.package-changelog`.
 
 ### Update
 
-- [ ] Entries older than `from` get no finding, and `--staged`, `--base` and `--all` agree on that.
-- [ ] A repository with a changelog, quality 2.0.0 and no `.quality/changelog.yml` gets one finding that shows the line to add. One without a changelog hears nothing.
-- [ ] A repository whose workflow calls an older release gets none of these findings from a newer quality on the same machine.
-- [ ] A change that raises `from` past a release that was judged before is a finding.
-- [ ] The numbers 25 and 7 and the groups lie in `rules/convention.yml`.
+- [x] Entries older than `from` get no finding, and `--staged`, `--base` and `--all` agree on that.
+- [x] A repository with a changelog, quality 2.0.0 and no `.quality/changelog.yml` gets one finding that shows the line to add. One without a changelog hears nothing.
+- [x] A repository whose workflow calls an older release gets none of these findings from a newer quality on the same machine.
+- [x] A change that raises `from` past a release that was judged before is a finding.
+- [x] The numbers 25 and 7 and the groups lie in `rules/convention.yml`.
 
 ### Release tools
 

@@ -66,40 +66,42 @@ flowchart TD
 
 ## Acceptance Criteria
 
+Each rule stands with an example in [docs/rules/readme-form.md](../../rules/readme-form.md).
+
 ### Welcome
 
-- [ ] A README without a picture is reported. A badge, a picture without alt text, one from another host and one whose file is missing do not count.
-- [ ] A picture through the full `https://` address of the same repository counts, because PyPI shows no relative one.
-- [ ] A README is reported whose name is not followed by exactly one sentence before the first section; pictures, badges and link buttons may stand around it.
-- [ ] A README without a Mermaid diagram is reported, and so is a diagram with more than ten boxes.
+- [x] A README without a picture is reported. A badge, a picture without alt text, one from another host and one whose file is missing do not count.
+- [x] A picture through the full `https://` address of the same repository counts, because PyPI shows no relative one.
+- [x] A README is reported whose name is not followed by exactly one sentence before the first section; pictures, badges and link buttons may stand around it.
+- [x] A README without a Mermaid diagram is reported, and so is a diagram with more than ten boxes.
 
 ### Sections
 
-- [ ] A heading of the second level without an emoji at its start is reported at its line.
-- [ ] Each of the sections 👋 🚀 ⚙️ 📚 👥 📄 that is missing, doubled or out of order is reported. An own section with its own emoji between 👋 and 👥 is not.
-- [ ] A quick start with more than three commands is reported. `quick_start` in `.quality/readme.yml` switches the section off with a reason; an empty reason is reported.
-- [ ] A licence section without a link to the licence file is reported, and so is one that names another licence than the file.
-- [ ] An author section without a name that links to an `https://` address is reported.
+- [x] A heading of the second level without an emoji at its start is reported at its line.
+- [x] Each of the sections 👋 🚀 ⚙️ 📚 👥 📄 that is missing, doubled or out of order is reported. An own section with its own emoji between 👋 and 👥 is not.
+- [x] A quick start with more than three commands is reported. `quick_start` in `.quality/readme.yml` switches the section off with a reason; an empty reason is reported.
+- [x] A licence section without a link to the licence file is reported, and so is one that names another licence than the file.
+- [x] An author section without a name that links to an `https://` address is reported.
 
 ### Calm
 
-- [ ] A README of 151 lines or of 8,001 characters is reported, one of 150 lines and 8,000 characters is not.
-- [ ] A paragraph or list item of 401 visible characters is reported. The address of a link, code and tables do not count.
-- [ ] A README without any table or list is reported.
-- [ ] Five badges on top are reported, and so is a donation badge there.
-- [ ] Each badge of decision 8 that is missing although the repository has the thing is reported by its name; a repository without that thing hears nothing.
+- [x] A README of 151 lines or of 8,001 characters is reported, one of 150 lines and 8,000 characters is not.
+- [x] A paragraph or list item of 401 visible characters is reported. The address of a link, code and tables do not count.
+- [x] A README without any table or list is reported.
+- [x] Five badges on top are reported, and so is a donation badge there.
+- [x] Each badge of decision 8 that is missing although the repository has the thing is reported by its name; a repository without that thing hears nothing.
 
 ### Update
 
-- [ ] A repository whose workflow calls 2.0.0 or newer gets every open point as a finding, and a change that leaves the README alone gets them too, as soon as it raises that call.
-- [ ] A repository whose workflow calls an older release gets none of these findings from a newer quality on the same machine; one without such a workflow gets them.
-- [ ] A README in any folder below the root gets no finding of this requirement.
+- [x] A repository whose workflow calls 2.0.0 or newer gets every open point as a finding, and a change that leaves the README alone gets them too, as soon as it raises that call.
+- [x] A repository whose workflow calls an older release gets none of these findings from a newer quality on the same machine; one without such a workflow gets them.
+- [x] A README in any folder below the root gets no finding of this requirement.
 - [ ] The changelog of 2.0.0 names these rules under ⚠️ Breaking and says how to keep the older release pinned.
-- [ ] Every number of this requirement lies in `rules/convention.yml`, and the documentation names each rule with one example.
+- [x] Every number of this requirement lies in `rules/convention.yml`, and the documentation names each rule with one example.
 
 ### Rollout
 
-- [ ] The README of quality keeps both limits, its present 500 lines are found in `docs/`, and a second reader names nothing that got lost.
+- [ ] The README of quality keeps both limits, its present 500 lines are found in `docs/`, and a second reader names nothing that got lost. Open: the README has 113 lines and about 5,000 characters, and a comparison of both texts finds each old line in `docs/` but the title, the address of the project and the mail address of the author; the second reader is missing.
 - [ ] The overview of all roles leaves the README of core and stands as an `.rst` page in its documentation, at the place Design gives it.
 - [ ] Every public repository that quality checks calls 2.0.0 with a rebuilt README, or has an open issue that says what it lacks, such as a picture.
 

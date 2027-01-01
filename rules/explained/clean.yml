@@ -13,6 +13,7 @@ clean.unused-nocheck:
 clean.refused-waiver:
   wants: Some rules allow no exception.
   ends: Repair what the rule reports and delete the exception.
+  private: true
 clean.inline-script:
   wants: A longer script lies in a file of its own, not inside a page.
   ends: Move the script into its own file and load it from the page.

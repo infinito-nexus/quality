@@ -17,6 +17,10 @@ def test_an_archived_release_is_read_from_its_file_name():
     assert archived(paths, "docs/changelog") == {"0.10.0", "1.2.3"}
 
 
+def test_a_page_with_the_details_of_a_release_is_no_archived_release():
+    assert archived(["docs/changelog/1.2.3.md", "docs/changelog/details/3.0.0.md"], "docs/changelog") == {"1.2.3"}
+
+
 @pytest.mark.parametrize(
     ("text", "entries", "older"),
     [

@@ -56,7 +56,7 @@ NETWORK_VARIABLES = (
 ERROR_TAIL_LINES = 20
 CREDENTIAL_PATTERNS = (
     (re.compile(r"(?i)\b(bearer|basic)\s+[^\s,;\"']+"), r"\1 ***"),
-    (re.compile(r"(?i)([\w-]*(?:token|password|passwd|secret|api[_-]?key)[\w-]*\s*[=:]\s*)[^\s&,;\"']+"), r"\1***"),
+    (re.compile(r"(?i)(?<![\w-])(?=[\w-]*?(?:token|password|passwd|secret|api[_-]?key))([\w-]++\s*[=:]\s*)[^\s&,;\"']+"), r"\1***"),
     (re.compile(r"://[^/\s@]+@"), "://***@"),
 )
 
@@ -119,8 +119,9 @@ def locked_manifest(root: Path):
         The manifest file, open and shared-locked, still the one at root.
 
     Raises:
-        QualityError: The manifest is missing, unreadable, or was replaced
-            between opening and locking it.
+        QualityError: The manifest is missing, unreadable, on a file system
+            that locks no file, or was replaced between opening and locking
+            it.
     """
     path = root / MANIFEST
     try:
@@ -129,7 +130,11 @@ def locked_manifest(root: Path):
         raise MissingBundle(f"no vulnerability database at {root}: {UPDATE_HINT}") from None
     except OSError:
         raise unreadable(root) from None
-    fcntl.flock(handle, fcntl.LOCK_SH)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+    except OSError as error:
+        handle.close()
+        raise QualityError(f"cannot lock the vulnerability database at {root}: {error.strerror}") from None
     opened = os.fstat(handle.fileno())
     try:
         current = path.stat()

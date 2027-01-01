@@ -164,3 +164,35 @@ def test_a_judgement_needs_a_change(target, tmp_path):
     changed(target, ("Files", "All files"))
     result = review(target, tmp_path, "--all", "--json", "--ux-judgement", "answer.json")
     assert (result.returncode, result.stdout) == (2, "")
+
+
+def staged(target, path: str, text: str) -> None:
+    target.write("tool.py", "VALUE = 1\n")
+    target.commit()
+    target.write(path, text)
+    target.stage()
+
+
+def test_a_changed_guide_asks_the_questions_and_takes_their_answer(target, tmp_path):
+    step = {"rule": "owner.next-step", "severity": "high", "path": "docs/install.md", "line": 3, "message": "Nothing says what to do when the download fails"}
+    staged(target, step["path"], "# Install\n\nLoad the file.\n")
+    assert "ux-judgement" in skipped(parsed(review(target, tmp_path, "--staged", "--json")))
+    document = parsed(answered(target, tmp_path, [step]))
+    assert (document["scores"]["ux"], rows(document, "ux")) == ("~75", [(step["rule"], step["path"])])
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("docs/requirements/scan/001-load.md", "# 001 - Load\n\nThe user can load a file.\n"),
+        ("CHANGELOG.md", "# Changelog\n\n## [1.0.0] - 2026-01-01\n\nLoads a file.\n"),
+        ("skills/own-a/rules.md", "# Rules\n\nMade by `make rules`, so a change made here is lost.\n"),
+        ("tool.py", "VALUE = 2\n"),
+    ],
+    ids=["requirement", "changelog", "generated", "code"],
+)
+def test_a_change_of_no_guide_asks_nothing(target, tmp_path, path, text):
+    staged(target, path, text)
+    document = parsed(review(target, tmp_path, "--staged", "--json"))
+    assert document["scores"]["ux"] is None
+    assert "ux-judgement" not in skipped(document)

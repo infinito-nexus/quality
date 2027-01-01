@@ -2,7 +2,7 @@ from dataclasses import replace
 from functools import partial
 from itertools import dropwhile, takewhile
 
-from quality.bots.automerge.calls import PREFIXES, start_of
+from quality.bots.automerge.calls import start_of
 from quality.bots.automerge.conditions import Unreadable
 from quality.bots.automerge.shell.commands.builtins import BUILTINS, built_in, told
 from quality.bots.automerge.shell.commands.compare import Comparisons
@@ -19,16 +19,17 @@ from quality.bots.automerge.shell.commands.flow import (
     source,
 )
 from quality.bots.automerge.shell.commands.names import (
-    IN_FRONT,
+    defines,
+    doubtful,
+    in_front,
     may_replace,
     own_name,
 )
 from quality.bots.automerge.shell.commands.programs import (
     external,
-    given,
-    note_signals,
-    trap,
+    lend,
 )
+from quality.bots.automerge.shell.commands.traps import note_signals, trap
 from quality.bots.automerge.shell.ends import (
     EITHER,
     FAILED,
@@ -43,7 +44,6 @@ from quality.bots.automerge.shell.outputs import Outputs
 from quality.bots.automerge.shell.scope import (
     Scope,
 )
-from quality.bots.automerge.shell.signature.arguments import MORE
 from quality.bots.automerge.shell.signature.streams.files import loosen, lose
 from quality.bots.automerge.shell.signature.streams.speech import (
     fails,
@@ -78,21 +78,11 @@ from quality.bots.automerge.shell.texts import (
     FAILURE,
     STATUS,
     SUCCESS,
-    UNSURE,
 )
 
 COMMAND_LIMIT = 10000
 NAMES_PER_COMMAND = 100
-OUTSIDE = PREFIXES - {"time"}
 STATUS_TEXTS = {TRUE: (SUCCESS,), FALSE: (FAILURE,)}
-
-
-def in_front(word: tuple) -> bool:
-    return assigned(word) is not None or plain(word) in IN_FRONT
-
-
-def doubtful(words: list) -> bool:
-    return any(UNSURE in word or MORE in word for word in words)
 
 
 class Shell:
@@ -125,7 +115,9 @@ class Shell:
         self.active = set()
         self.known = {}
         self.trapped = {}
+        self.quoted = None
         self.trapping = False
+        self.answering = None
         self.bent = set()
         self.hides = False
         self.killing = False
@@ -259,7 +251,7 @@ class Shell:
     def function(self, node: Function, _tested: bool) -> int:
         self.scope.functions[node.name] = (node.body,)
         if node.name in self.trapped:
-            trap(self, node.body, self.trapped[node.name])
+            trap(self, node.body, self.trapped[node.name], self.quoted or node.name)
         return TRUE
 
     def simple(self, node: Simple, tested: bool) -> int:
@@ -360,9 +352,9 @@ class Shell:
             return state
         start = start_of(words)
         name = own_name(words, self.scope)
-        if self.defines(name, words[:start]):
+        if defines(self, name, words[:start]):
             args = tuple(self.scope.listed(node.words, words)[start + 1 :])
-            self.lend(node)
+            lend(self, node)
             return called(self, self.scope.functions[name], args, tested)
         reckoned = self.compare.numbers(words[0], self.scope)
         if reckoned:
@@ -370,33 +362,11 @@ class Shell:
         if name in BUILTINS:
             return built_in(self, name, (self.scope.listed(node.words, words) if name == "set" else words)[start:])
         if name in (SOURCE, "."):
-            self.lend(node)
+            lend(self, node)
             return source(self, self.scope.listed(node.words, words)[start:], tested)
         if name == "eval":
             self.scope.doubt(self.scope.texts)
         return external(self, node, words)
-
-    def defines(self, name: str, before: list) -> bool:
-        """
-        Args:
-            name: The program a command names.
-            before: The words in front of it.
-
-        Returns:
-            Whether it is a function of the script. While the job is followed
-            for a commit, none is called behind a word like `command`.
-        """
-        return name in self.scope.functions and not (self.scope.unsigned and OUTSIDE.intersection(before))
-
-    def lend(self, node: Simple) -> None:
-        """
-        Args:
-            node: A command that calls a function or a sourced file. The
-                variables set in front of it may stay set behind it.
-        """
-        for variable, texts in given(node, self.scope).items() if self.scope.unsigned else ():
-            self.changed.add(variable)
-            self.scope.either(variable, texts)
 
     def assigned(self, node: Simple, ends: bool) -> None:
         """
@@ -456,13 +426,14 @@ def ran(files, tree: tuple, scope: Scope, stranger: bool) -> tuple | None:
         stranger: As in Shell.
 
     Returns:
-        (merges, passes, written): (key, Merge) per merge it can reach, the
+        (merges, passes, written, left): (key, Merge) per merge it can reach, the
         key being the same for the same command in every run; whether it can
         end with success; and per file of GitHub it writes to the texts of
         each name it sets there, ANYTHING among the names when one of them
         cannot be told. One with a `trap` that can end a failed check well
-        does so, and may leave out what it writes. None for a script that
-        takes too long to follow.
+        does so, and may leave out what it writes. Last comes what it wrote
+        when it ends before its last command, in the same form. None for a
+        script that takes too long to follow.
     """
     shell = Shell(files, scope, stranger)
     try:
@@ -471,4 +442,5 @@ def ran(files, tree: tuple, scope: Scope, stranger: bool) -> tuple | None:
         return None
     note_signals(shell)
     written = shell.outputs.closed() if scope.unsigned else shell.outputs.result()
-    return shell.merges, shell.hides or bool(state & SUCCEEDS), shell.outputs.partly(written) if shell.hides else written
+    left = shell.outputs.partly(written) if scope.unsigned or shell.hides else written
+    return shell.merges, shell.hides or bool(state & SUCCEEDS), left if shell.hides else written, left

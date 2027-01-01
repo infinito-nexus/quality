@@ -98,8 +98,8 @@ repo.agents.branch-lock:
   wants: Only named accounts change a branch or a released version.
   ends: A person with rights on GitHub locks it, or the exception is named with a reason.
 repo.agents.push-rules:
-  wants: An agent asks before it publishes, takes over or releases something.
-  ends: Put the command under the ones that need a question.
+  wants: An agent asks before it publishes, takes over or releases something, and in the cloud it can save its own work.
+  ends: Put the command under the ones that need a question, or take the command that saves its work off that list.
 repo.agents.open-secret:
   wants: A secret is readable only where it is needed.
   ends: A person with rights on GitHub moves it into an environment, or names it with the reason.

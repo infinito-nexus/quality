@@ -13,26 +13,26 @@ PLAN = {"tree": "a" * 40, "range": "v1.0.0..HEAD", "upstream": "b" * 40, "profil
 
 
 @pytest.fixture
-def scope():
-    return loaded("audit_scope", SCRIPTS / "scope.py")
+def scope(monkeypatch):
+    module = loaded("audit_scope", SCRIPTS / "scope.py")
+    monkeypatch.setitem(sys.modules, "scope", module)
+    return module
 
 
 @pytest.fixture
 def docs(scope, monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
-    monkeypatch.setitem(sys.modules, "scope", scope)
     return loaded("audit_docscope", SCRIPTS / "docscope.py")
 
 
 @pytest.fixture
-def objects(scope, monkeypatch):
-    monkeypatch.setitem(sys.modules, "scope", scope)
+def objects(scope):
     return loaded("audit_objects", SCRIPTS / "objects.py")
 
 
 @pytest.fixture
 def rundir(scope, monkeypatch):
-    monkeypatch.setitem(sys.modules, "scope", scope)
+    monkeypatch.setitem(sys.modules, "seeding", loaded("audit_seeding", SCRIPTS / "seeding.py"))
     return loaded("audit_rundir", SCRIPTS / "rundir.py")
 
 

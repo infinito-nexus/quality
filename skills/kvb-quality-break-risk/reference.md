@@ -9,8 +9,10 @@ number. A written caveat never licenses a low number; an enumeration does.
 
 - Search the **committed** state, not just the working tree. A symbol that looks
   unused in your branch may still be called from a file you have not opened
-  (`git grep <symbol> HEAD`). Removing a function with zero external callers is
-  a different risk class from removing one with nine.
+  (`env GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none git --no-pager -c
+  core.fsmonitor=false grep --no-recurse-submodules <symbol> HEAD`). Removing
+  a function with zero external callers is a different risk class from
+  removing one with nine.
 - Enumerate consumers of the **output**, not only of the code: who reads the
   variable, renders the template, parses the emitted block, imports the
   constant.

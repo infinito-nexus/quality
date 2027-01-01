@@ -370,7 +370,7 @@ def test_pull_requests_and_main_run_the_suite():
     workflow = load("tests.yml")
     assert {"pull_request", "push"} <= triggers(workflow).keys()
     assert not any("permissions" in job for job in workflow["jobs"].values())
-    [job] = [job for name, job in workflow["jobs"].items() if name not in versioned(workflow["jobs"])]
+    [job] = [job for name, job in workflow["jobs"].items() if name not in versioned(workflow["jobs"]) and not job["runs-on"].startswith("macos")]
     suites = started_suites(job)
     assert set(suites) == {*words(SUITE)[4:], "test-distribution"}
     assert all(sorted(found) == [(index, len(found)) for index in range(1, len(found) + 1)] for found in suites.values())

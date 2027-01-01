@@ -210,6 +210,27 @@ def test_a_link_out_of_the_repository_on_path_counts_as_inside(tmp_path):
     assert environment.outside(os.pathsep.join(entries), [root]) == [str(own)]
 
 
+def test_a_link_before_two_dots_on_path_is_followed_as_the_system_does(tmp_path):
+    root, own = tmp_path / "repo", tmp_path / "own"
+    for folder in (root / "tools/x", root / "tools/bin", root / "a/b", root / "team/bin", own):
+        folder.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(root / "tools/x")
+    (root / "scripts").symlink_to("a/b")
+    entries = [f"{tmp_path}/link/../bin", f"{root}/scripts/../../team/bin", f"{root}/../own", str(own)]
+    assert environment.outside(os.pathsep.join(entries), [root]) == entries[2:]
+
+
+def test_a_git_behind_a_linked_folder_of_the_repository_is_refused(target, tmp_path):
+    target.write("a.py", "import os\n")
+    target.commit()
+    (target.path / "bin").mkdir()
+    (target.path / "bin/git").symlink_to("/bin/sh")
+    linked = tmp_path / "dotfiles"
+    linked.symlink_to(target.path)
+    result = quality(target.path, "check", "--all", path_value=path_with(linked / "bin"))
+    assert (result.returncode, "tool git resolves inside the target repository" in result.stderr) == (2, True)
+
+
 def test_git_inside_target_refused(target, tmp_path):
     target.write("sub/a.py", "import os\n")
     target.commit()

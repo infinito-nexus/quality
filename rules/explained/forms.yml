@@ -1,0 +1,105 @@
+convention.readme-picture:
+  wants: The start page of a project shows a picture, so a visitor sees at once what it is about.
+  ends: Add a picture that lies in the project and describe it in a few words.
+convention.readme-sentence:
+  wants: One sentence below the name says what the project does for its reader.
+  ends: Write that one sentence and move the rest into the first section.
+convention.readme-diagram:
+  wants: A diagram shows how the thing works.
+  ends: Draw one in a mermaid block.
+convention.readme-diagram-size:
+  wants: The diagram on the start page can be taken in at a glance.
+  ends: Join some boxes and move the full picture into the documents.
+convention.readme-heading-emoji:
+  wants: Each section is found quickly by its small picture.
+  ends: Put a fitting emoji in front of the heading.
+convention.readme-section-missing:
+  wants: Each start page answers the same questions, from what it is to its licence.
+  ends: Add the section the finding names.
+convention.readme-section-doubled:
+  wants: Each question is answered in one place.
+  ends: Join both sections below one heading.
+convention.readme-section-order:
+  wants: The sections stand in the same order in every project.
+  ends: Move the section to its place.
+convention.readme-quick-start:
+  wants: A visitor can try the project with a few commands.
+  ends: Keep the shortest way and move the others into the documents.
+convention.readme-quick-start-reason:
+  wants: A project without a quick start says why it has none.
+  ends: Write the reason behind the setting.
+convention.readme-licence-link:
+  wants: The licence can be read with one click.
+  ends: Link its name to the licence file.
+convention.readme-licence-name:
+  wants: The start page and the licence file name the same licence.
+  ends: Write the name the licence file starts with.
+convention.readme-author:
+  wants: A reader sees who made the project and how to reach them.
+  ends: Write the name as a link to a website.
+convention.readme-length:
+  wants: The start page stays short enough to be read.
+  ends: Move the details into the documents and link them.
+convention.readme-paragraph:
+  wants: Each paragraph is short enough to be read at once.
+  ends: Split it or shorten it.
+convention.readme-list:
+  wants: Several things of one kind stand in a list or a table.
+  ends: Turn the paragraph that names them into one.
+convention.readme-badge-count:
+  wants: Only the few badges that matter stand at the top.
+  ends: Keep licence, tests, release and package and remove the others.
+convention.readme-badge-donation:
+  wants: The top of the page is about the project, not about money.
+  ends: Move the badge into a section of its own.
+convention.readme-badge-missing:
+  wants: What the project has, such as tests or a release, is shown at the top.
+  ends: Add the badge the finding names.
+convention.changelog-start:
+  wants: The project says from which release on its list of changes has the new form.
+  ends: Write the version of the next release into the settings file.
+convention.changelog-start-raised:
+  wants: A release that was judged once stays judged.
+  ends: Set the version back and repair the entry instead.
+convention.changelog-sentence:
+  wants: One sentence says what a release means for its reader.
+  ends: Start the entry with that sentence.
+convention.changelog-group-form:
+  wants: The changes are sorted into the same groups in every release.
+  ends: Write the line of the group as the finding shows.
+convention.changelog-group-doubled:
+  wants: Each group stands once in a release.
+  ends: Move the points into the first one.
+convention.changelog-group-empty:
+  wants: A group is named only where it has something to say.
+  ends: Remove the line of the empty group.
+convention.changelog-group-order:
+  wants: What matters most stands first, and always in the same place.
+  ends: Move the group to its place.
+convention.changelog-points:
+  wants: A release can be read in a minute.
+  ends: Keep the most important points and link a page with all of them.
+convention.changelog-jump:
+  wants: A reader sees the old and the new version of each updated part.
+  ends: Write the name, the old version and the new one.
+convention.changelog-details-link:
+  wants: The page with all points of a release can be found from its entry.
+  ends: Link the page in the entry.
+convention.changelog-details-lost:
+  wants: Each link to a page with details leads somewhere.
+  ends: Add the page or remove the link.
+convention.changelog-people:
+  wants: Everybody who made a release is named.
+  ends: End the entry with the people and what they did.
+convention.changelog-person-link:
+  wants: Each named person can be reached.
+  ends: Write the name as a link to a website or an account.
+convention.changelog-length:
+  wants: The list of changes shows the newest releases and stays short.
+  ends: Move the older releases into the archive.
+convention.changelog-release-lost:
+  wants: No release disappears from the history.
+  ends: Bring its entry or its file in the archive back.
+convention.changelog-archive-list:
+  wants: Every older release can be found from the list of changes.
+  ends: Name each file of the archive once in the list at the end.

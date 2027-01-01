@@ -29,7 +29,7 @@ GH_QUIET = {
     *(("label", verb) for verb in ("create", "edit")),
     ("workflow", "run"),
 }
-GREP_QUIET = re.compile(r"-\w*q\w*|--quiet")
+GREP_QUIET = re.compile(r"-(?=\w*q)\w+|--quiet")
 OLD_OUTPUT = "::set-output"
 UNKNOWN_TEXT = re.compile(r"[$\0]")
 

@@ -25,6 +25,7 @@ PRINT_CALL = {"python": {"tool": "ruff", "codes": ["T201"]}}
 LIMIT_LEAK = re.compile(r"500|(?<!\.)MAX_")
 CORE_COUPLING = re.compile(r"utils\.cache|PROJECT_ROOT")
 AST_GREP = RULES / "ast-grep"
+LONG = 1000
 CENSUS = {
     "python": ("a.py", "x = 1\n"),
     "yaml": ("a.yml", "a: 1\n"),
@@ -261,6 +262,15 @@ def test_ast_grep_rule_files_match_the_catalogue():
         composed = astgrep.composed(AST_GREP, language, settings)
         assert bound <= prefixes(composed), language
         assert '"@' not in json.dumps(composed), language
+
+
+def test_no_document_stands_in_two_languages_of_one_folder():
+    places = {}
+    for path in AST_GREP.glob("*/*.yml"):
+        for document in ast_grep_documents(path.stem) if path.name != astgrep.SHARED_FILE else ():
+            text = json.dumps({key: value for key, value in document.items() if key not in {"id", "language"}}, sort_keys=True)
+            places.setdefault((path.parent.name, *prefixes([document]), text), []).append(path.stem)
+    assert {rule: sorted(stems) for (_folder, rule, text), stems in places.items() if len(stems) > 1 and len(text) > LONG} == {}
 
 
 def folder_shares() -> list:

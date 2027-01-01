@@ -5,7 +5,8 @@ from dataclasses import replace
 from quality import QualityError
 from quality.declared.dependabot import CONFIGS, Folders, updates
 from quality.gate import code_hit
-from quality.ruledata import BUILTIN, flat_patterns, gitignore_spec, require
+from quality.kinds import flat_patterns, gitignore_spec, require
+from quality.ruledata import BUILTIN
 
 COVERAGE = "dependabot-coverage"
 

@@ -55,7 +55,7 @@ def test_semgrep_reads_scripts_but_never_shell_without_metrics(tmp_path):
     assert script.prefix[script.prefix.index("--config") + 1] == str(RULES / "semgrep" / "javascript.yml")
     assert script.files == ["a.js", "b.js", "c.ts"]
     assert script.prefix.count("--config") == 1
-    assert {"--metrics=off", "--disable-version-check", "--disable-nosem"} <= set(script.prefix)
+    assert {"--metrics=off", "--disable-version-check", "--disable-nosem", "--verbose"} <= set(script.prefix)
     assert "--scan-unknown-extensions" in script.prefix
     hostile = [bound_of(STATIC, "semgrep", {os.fsdecode(b"caf\xe9.js"): "javascript"})]
     with pytest.raises(QualityError, match="not UTF-8"):
@@ -298,6 +298,10 @@ def test_semgrep_finds_unparsed_partly_read_and_unscanned_files(tmp_path):
     placed = {"results": [], "errors": [{"type": "Timeout", "path": "c.js"}], "paths": {"scanned": list(kinds)}}
     with pytest.raises(QualityError, match="could not read all of c.js"):
         semgrep.parse(json.dumps(placed).encode(), unbound, snapshot)
+    skipped = [{"path": "c.js", "reason": "analysis_failed_parser_or_internal_error"}]
+    silent = {"results": [], "errors": [], "paths": {"scanned": list(kinds), "skipped": skipped}}
+    found = semgrep.parse(json.dumps(silent).encode(), command, snapshot)
+    assert [(hit.rule.id, hit.path, hit.line) for hit in found] == [(PARTIAL_SCAN, "c.js", None)]
     fatal = {"results": [], "errors": [{"type": "Fatal error", "path": "c.js"}], "paths": {"scanned": list(kinds)}}
     with pytest.raises(QualityError, match="^semgrep reported Fatal error in c.js, so a file stays unchecked$"):
         semgrep.parse(json.dumps(fatal).encode(), command, snapshot)

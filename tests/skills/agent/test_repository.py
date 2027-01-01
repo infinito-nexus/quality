@@ -6,7 +6,14 @@ from pathlib import Path
 import pytest
 
 from quality.agent import ledger
-from quality.agent.repository import Repository, holds, identity, place, shallow
+from quality.agent.repository import (
+    Repository,
+    holds,
+    identity,
+    linked_trees,
+    place,
+    shallow,
+)
 from tests.skills.gitcase import committed
 
 HOME = "https://example.org/team/app.git"
@@ -116,6 +123,20 @@ def test_a_repository_without_a_remote_is_its_folder_in_every_work_tree_and_clon
     rows = [row("a.py", recorded(alone))]
     assert held(rows, str(tree)) == held(rows, clone) == ["a.py"]
     assert held(rows, fork) == []
+
+
+@pytest.mark.parametrize("link", [None, "gitdir: /nowhere\n", "gitdir: \0\n", "\udcff"])
+def test_a_folder_the_repository_only_names_is_none_of_its_work_trees(tmp_path, link):
+    alone = committed(tmp_path / "alone", "one")
+    tree, tools = tmp_path / "tree", tmp_path / "tools"
+    git(alone, "worktree", "add", "-q", "--detach", str(tree))
+    tools.mkdir()
+    if link is not None:
+        (tools / ".git").write_text(link, encoding="utf-8", errors="surrogateescape")
+    assert linked_trees(Path(alone)) == [tree]
+    git(alone, "worktree", "add", "-q", "--detach", str(tmp_path / "planted"))
+    (Path(alone) / ".git/worktrees/planted/gitdir").write_text(f"{tools / '.git'}\n", encoding="utf-8")
+    assert linked_trees(Path(alone)) == [tree]
 
 
 def test_an_old_row_whose_folder_is_gone_keeps_holding_by_its_roots(home, tmp_path):

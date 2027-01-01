@@ -4,10 +4,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from quality import QualityError, db, dbhome, environment
-from quality.adapters import REGISTRY, Collector, Runtime, reads_by_name
+from quality.adapters import REGISTRY, Collector, Runtime
 from quality.adapters.base import thread_environment
+from quality.adapters.binding import reads_by_name
 from quality.adapters.builtin import (
-    changed_folders,
     folder_items,
     prefix_groups,
     tree_children,
@@ -15,7 +15,14 @@ from quality.adapters.builtin import (
 from quality.adapters.memory import sized
 from quality.adapters.unbundled import reads_worktree, uncovered_notes, worktree_tools
 from quality.agent.scratch import Scratch
-from quality.baseside import comparing
+from quality.baseside import (
+    comparing,
+    earlier,
+    named_paths,
+    plan_baseline,
+    plan_folders,
+    touched_paths,
+)
 from quality.bots.offline import bot_hits
 from quality.changedlines import changed_lines
 from quality.declared import limits, refuse_unfit
@@ -27,7 +34,7 @@ from quality.environment import (
     validated_path,
 )
 from quality.fixturecopy import fixture_copies
-from quality.gate import baseline_of, code_hit, merge_baselines, new_hits
+from quality.gate import code_hit, new_hits
 from quality.history import finding_key, history_hits
 from quality.ignorefile import audit_lines, planned_notes, refuse_stale, stale_names
 from quality.legal import answers, index, registry
@@ -73,7 +80,6 @@ from quality.waivers import (
     hard_waivers,
     side_entries,
     suppressed,
-    unwaived,
 )
 
 FAST = "fast"
@@ -319,32 +325,6 @@ def update_database(option: str | None, rules: str | None, repositories: list | 
     return bundle, skipped
 
 
-def parent_baseline(session: Session, plan: Plan, parent: str, index: int):
-    snapshot = session.snapshot(session.repo.tree_entries(parent), f"base-{index}")
-    renames_back = {change.path: change.old_path for change in plan.diff(parent) if change.status == "renamed"}
-    wanted = {
-        renames_back.get(change.path, change.path)  # nocheck: clean.default-value -- a path that was not renamed keeps its name
-        for change in plan.changes
-        if change.status != "deleted"
-    }
-    wanted |= {change.old_path for change in plan.changes if change.old_path}
-    paths = sorted(path for path in wanted if path in snapshot.files)
-    hits = session.collect(snapshot, paths, None, True)
-    hits += session.structure(snapshot, plan_folders(plan), wanted) + bot_hits(session, snapshot, False, ())
-    renames = {old: new for new, old in renames_back.items()}
-    kept, notes = unwaived(session.data, snapshot, paths, hits, (plan.soft_entries, plan.hard_entries, renames))
-    session.notes.extend(notes)
-    return baseline_of(kept, renames)
-
-
-def named_paths(plan: Plan) -> set:
-    return {path for change in plan.changes for path in (change.path, change.old_path) if path}
-
-
-def plan_folders(plan: Plan) -> list:
-    return changed_folders(named_paths(plan))
-
-
 def ungated(hit) -> bool:
     return hit.rule.hard or hit.absolute
 
@@ -362,6 +342,7 @@ def judged(session: Session, plan: Plan, notes: list) -> Outcome:
         findings, and the files the UX score covers; unchecked legal
         findings become notes.
     """
+    plan.head.before = earlier(session, plan.parents)
     changed = {change.path for change in plan.changes}
     notes = notes + control_notes(plan.head, plan.changes)
     oversize = [path for path in plan.head.unchecked if path in changed]
@@ -397,20 +378,6 @@ def added_lines(session: Session, plan: Plan, hits: list) -> dict:
         counting as added on every line.
     """
     return changed_lines(plan.changes, plan.added, hits, session.data.limit("argv_max_bytes"))
-
-
-def touched_paths(plan: Plan) -> list:
-    return sorted(
-        change.path
-        for change in plan.changes
-        if change.status != "deleted" and change.path in plan.head.files
-    )
-
-
-def plan_baseline(session: Session, plan: Plan):
-    return merge_baselines(
-        [parent_baseline(session, plan, parent, index) for index, parent in enumerate(plan.parents)]
-    )
 
 
 def check_all(session: Session, options: Options) -> Outcome:

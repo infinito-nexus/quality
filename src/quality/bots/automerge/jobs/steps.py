@@ -24,6 +24,7 @@ from quality.bots.automerge.jobs.order import (
     blocked,
     lost,
     may_end_well,
+    remains,
     text_at,
     values_at,
     written_by,
@@ -64,6 +65,8 @@ CODE_INPUT = re.compile(r"command|script|args|\brun\b|\bcmd\b", re.IGNORECASE)
 CUSTOM_SHELL, ANY_SHELL = "{0}", "${{"
 OPTIONS_BESIDE = r"(?: --noprofile| --norc| --login| -[lux]+| -o pipefail)*"
 STOPPING = re.compile(rf"(?:/(?:usr/)?bin/)?(?:ba|da)?sh{OPTIONS_BESIDE} -[lux]*e(?:[lux]*o pipefail|[lux]*){OPTIONS_BESIDE} \{{0\}}")
+FOLLOWED = "(?:errexit|nounset|pipefail|verbose|xtrace)"
+RUNNING = re.compile(rf"(?:\S*/)?(?:ba|da)?sh(?: (?:[-+][aefhlpuvxET]+(?:o {FOLLOWED})?|[-+]o {FOLLOWED}|[-+]O inherit_errexit|--(?:noprofile|norc|login|verbose)))* \{{0\}}(?: .*)?")
 OLD_WAY = "ACTIONS_ALLOW_UNSECURE_COMMANDS"
 STARTING = re.compile(r"\bexec|\bspawn|child_process")
 GITHUBS_OWN = "actions/"
@@ -248,9 +251,10 @@ class Steps:
             The Outcome with what the job makes of it.
         """
         traps = frozenset(scope.hiding if scope.hiding else ())
-        written = {**outcome.written, FOREIGN: UNKNOWN} if scope.unsigned and OLD_WAY in scope.texts else outcome.written
+        foreign = {FOREIGN: UNKNOWN} if scope.unsigned and OLD_WAY in scope.texts else {}
+        written, left = {**outcome.written, **foreign}, None if outcome.left is None else {**outcome.left, **foreign}
         passes = outcome.passes or text_at(step, "continue-on-error") not in OFF
-        return replace(outcome, written=written, passes=passes, fails=not outcome.passes, traps=traps)
+        return replace(outcome, written=written, left=left, passes=passes, fails=not outcome.passes, traps=traps)
 
     def outcome(self, step, scope: Scope, actions: tuple) -> Outcome:
         uses = text_at(step, "uses")
@@ -262,7 +266,7 @@ class Steps:
             return self.javascript(*scope.numbered(text_at(mapping_value(step, "with"), "script")))
         outcome = self.script(step, scope)
         foreign = {} if uses.startswith(GITHUBS_OWN) or not scope.unsigned else {FOREIGN: UNKNOWN}
-        return replace(outcome, passes=True, written={**perhaps_written(outcome.written), **foreign}, closed=False) if uses else outcome
+        return replace(outcome, passes=True, written={**perhaps_written(outcome.written), **foreign}, left=None, closed=False) if uses else outcome
 
     def javascript(self, code: str, scope: Scope) -> Outcome:
         paths = self.files.required(code)
@@ -274,13 +278,14 @@ class Steps:
     def script(self, step, scope: Scope) -> Outcome:
         code, inside = scope.numbered(code_of(step))
         shell = step_shell(step, self.shells)
-        tree = self.files.commands(code) if shell in POSIX_SHELLS and not split_by(shell, code, scope) else None
+        followed = shell in POSIX_SHELLS and not split_by(shell, code, scope) and self.starts_script(step, scope)
+        tree = self.files.commands(code) if followed else None
         found = None if tree is None else ran(self.files, tree, replace(inside, strict=self.strict(step, scope)), self.stranger)
         if found is not None:
-            reached, passes, written = found
+            reached, passes, written, left = found
             closed = OUTPUT_FILE in written and REST in written[OUTPUT_FILE]
             scope.trail.read.update([code] if reached else [])
-            return Outcome(reached, passes, without_rest(written), closed=closed, trail=scope.trail)
+            return Outcome(reached, passes, without_rest(written), closed=closed, trail=scope.trail, left=without_rest(left))
         return replace(self.unread(code, (), bool(scope.unsigned)), unread=shell in POSIX_SHELLS)
 
     def unread(self, code: str, paths, foreign: bool) -> Outcome:
@@ -297,6 +302,24 @@ class Steps:
         writes = unread_writes("\n".join([code, *map(self.files.text, sorted(paths))]))
         return Outcome(merges, True, {**writes, **({FOREIGN: UNKNOWN} if foreign else {})}, unread=True, trail=Trail(unread={code}))
 
+    def shell_of(self, step) -> str:
+        """
+        Returns:
+            The whole text of the shell that runs a step, empty for the one
+            of the runner.
+        """
+        return next(filter(None, (text_at(step, "shell"), *self.shells)), "")
+
+    def starts_script(self, step, scope: Scope) -> bool:
+        """
+        Returns:
+            Whether the shell of a step runs its script and no other. One in
+            words of its own may only check it, or take another file for it,
+            which is read only while the job is followed for a commit.
+        """
+        shell = self.shell_of(step)
+        return not scope.unsigned or CUSTOM_SHELL not in shell or ANY_SHELL in shell or RUNNING.fullmatch(shell) is not None
+
     def strict(self, step, scope: Scope) -> bool:
         """
         Returns:
@@ -305,10 +328,9 @@ class Steps:
             action starts may not do. These are read only while the job is
             followed for a commit.
         """
-        shells = [shell for shell in (text_at(step, "shell"), *self.shells) if shell]
+        shell = self.shell_of(step)
         if not scope.unsigned:
-            return not shells or CUSTOM_SHELL not in shells[0]
-        shell = shells[0] if shells else ""
+            return CUSTOM_SHELL not in shell
         plain = ANY_SHELL not in shell and not text_at(step, "uses")
         return plain and (CUSTOM_SHELL not in shell or STOPPING.fullmatch(shell) is not None)
 
@@ -355,15 +377,17 @@ class Steps:
             scope: As in action().
 
         Returns:
-            Its Outcome, with a merge when anything it can lead to makes one
-            or a script it is given.
+            Its Outcome, with a merge when anything it can lead to has a
+            word for one or a script it is given makes one.
         """
         name = f"{LOCAL}{folder}"
         if folder not in self.merging:
             self.merging[folder] = self.hides_merge(step, scope)
-        found = self.unread(name, self.files.reached(name), bool(scope.unsigned))
+        reached = self.files.reached(name)
+        found = self.unread(name, reached, bool(scope.unsigned))
         given = any(map(MERGE_TEXT.search, values_at(step, "with").values()))
-        return replace(found, merges=[(name, UNREAD)] if given or self.merging[folder] else found.merges)
+        merges = given or self.merging[folder] or any(map(self.files.hints_at_merge, reached))
+        return replace(found, merges=[(name, UNREAD)] if merges else found.merges)
 
     def hides_merge(self, step, scope: Scope) -> bool:
         """
@@ -396,11 +420,16 @@ class Steps:
         programs = self.programs(actions[-1], runs, inside)
         reached = [outcome for place, outcome in enumerate(outcomes) if not blocked(steps, outcomes, place)]
         merges = [found for outcome in reached + programs for found in outcome.merges]
-        writes = written_by([*steps, None], outcomes, len(steps))
-        written = variables_of([*(given for _id, given in writes), *(outcome.written for outcome in programs)])
-        behind = reduce(lambda held, given: held.after(*given), writes, inside)
-        behind = replace(behind, contexts={**behind.contexts, **rests_of(steps, outcomes)})
-        answers = answers_of(root, behind)
+        rests = rests_of(steps, outcomes)
+
+        def put_out(writes: list) -> dict:
+            written = variables_of([*(given for _id, given in writes), *(outcome.written for outcome in programs)])
+            behind = reduce(lambda held, given: held.after(*given), writes, inside)
+            answers = answers_of(root, replace(behind, contexts={**behind.contexts, **rests}))
+            return {**written, OUTPUT_FILE: answers} if answers else written
+
+        written = put_out(written_by([*steps, None], outcomes, len(steps)))
+        stopped = [(text_at(step, "id"), remains(step, outcome, True)) for step, outcome in zip(steps, outcomes, strict=True) if outcome.written]
+        left = put_out(stopped) if any(outcome.left is not None for outcome in outcomes) else None
         trail = Trail.together([outcome.trail for outcome in reached])
-        written = {**written, OUTPUT_FILE: answers} if answers else written
-        return Outcome(merges, may_end_well(steps, outcomes), written, unread=any(map(lost, reached)), trail=trail)
+        return Outcome(merges, may_end_well(steps, outcomes), written, unread=any(map(lost, reached)), trail=trail, left=left)

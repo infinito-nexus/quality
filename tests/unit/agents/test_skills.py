@@ -49,8 +49,9 @@ def place_of(root, files: dict, links: dict | None = None) -> list:
         ({"skills/own-a/SKILL.md": GOOD.replace("---\n\n", "\n")}, [("own-a/SKILL.md", None)]),
         ({"skills/own-a/SKILL.md": f"\n{GOOD}"}, [("own-a/SKILL.md", None)]),
         ({"skills/own-a/SKILL.md": ""}, [("own-a/SKILL.md", None)]),
+        ({"skills/own-a/SKILL.md": "---\n- own-a\n---\n"}, [("own-a/SKILL.md", None)]),
     ],
-    ids=["good", "windows-lines", "no-page", "page-too-deep", "file-beside", "no-front", "open-front", "late-front", "empty"],
+    ids=["good", "windows-lines", "no-page", "page-too-deep", "file-beside", "no-front", "open-front", "late-front", "empty", "list"],
 )
 def test_a_skill_folder_holds_a_page_with_a_closed_frontmatter(tmp_path, files, expected):
     assert form_of(tmp_path, files) == expected
@@ -140,6 +141,17 @@ def test_a_file_where_skills_are_installed_is_reported_and_a_link_to_the_source_
     assert place_of(tmp_path / "folder", files, {place: "../skills"}) == []
     away = {f"{place}/a": "../../../skills/own-a", f"{place}/b": "/skills/own-a", f"{place}/c": "../../skills-old/a"}
     assert place_of(tmp_path / "away", files, away) == sorted(away)
+
+
+@pytest.mark.parametrize("place", INSTALLED)
+def test_a_link_in_place_of_the_folder_above_is_reported_unless_it_leads_to_the_source(tmp_path, place):
+    above = place.partition("/")[0]
+    files = {**PREFIXED, "skills/own-a/SKILL.md": GOOD}
+    held = {**files, "shared/agents/skills/own-b/SKILL.md": GOOD}
+    assert place_of(tmp_path / "held", held, {above: "shared/agents"}) == [above]
+    assert place_of(tmp_path / "source", held, {above: "."}) == []
+    assert place_of(tmp_path / "empty", files, {above: "shared/agents"}) == []
+    assert place_of(tmp_path / "other", held, {"notes": "shared/agents"}) == []
 
 
 @pytest.mark.parametrize("files", [{}, {"a.py": "x = 1\n"}, {"skills/a.py": "x = 1\n"}, {"skills/tool/run.py": "x = 1\n"}, PREFIXED], ids=["empty", "other", "module", "folder", "prefix-only"])

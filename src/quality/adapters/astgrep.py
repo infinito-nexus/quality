@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from quality import QualityError
-from quality.adapters import phpmode
+from quality.adapters import nesting, phpmode
 from quality.adapters.base import Command, all_files, thread_args
 from quality.adapters.textfacts import CANDIDATE, FACT, fact_of, traceable
 from quality.adapters.textjudge import over_built, prepared, proven_hits, suspected
@@ -40,6 +40,7 @@ CONFIG_NAME = "sgconfig.yml"
 SHARED_FILE = "shared.yml"
 RULE_SEPARATOR = "/"
 INCOMPLETE = "coding.parse-incomplete"
+DEEP = f"{INCOMPLETE}/deep"
 NOCHECK_ABOVE = "nocheck_above"
 IGNORE_SOURCES = ("hidden", "dot", "exclude", "global", "parent", "vcs")
 FLAGS = [
@@ -69,6 +70,9 @@ class Scan(Command):
 
     directives: Directives = field(kw_only=True)
 
+    def kept(self, path: str, data: bytes, snapshot) -> bytes:
+        return b"" if path in snapshot.deep else data
+
 
 def language_of(item) -> str:
     return require(item.binding.settings, "language", f"enforcer of {item.binding.rule.id}")
@@ -84,8 +88,9 @@ def commands(bound: list, settings: dict, empty_file: Path) -> list:
             composed rule file is written beside it.
 
     Returns:
-        One command per language, run in a work directory that `operands`
-        fills.
+        Two commands per language, run in a work directory that `operands`
+        fills. The first names the files nested too deep, which the second
+        leaves out.
     """
     rule_dir = Path(require(settings, RULE_DIR, "tools.yml ast-grep"))
     per_language = {}
@@ -101,6 +106,9 @@ def commands(bound: list, settings: dict, empty_file: Path) -> list:
         comments = require(settings, COMMENTS, "tools.yml ast-grep")
         positional = language_patterns(comments, require(settings, NOCHECK_NAMES, "tools.yml ast-grep"), language)[POSITIONAL]
         directives = Directives(positional, comments)
+        nested = require(require(read_yaml(rule_dir / SHARED_FILE), "languages", SHARED_FILE), language, f"{SHARED_FILE} languages")
+        depth = arguments([nesting.document(DEEP, language, nested)], empty_file.with_name(f"ast-grep-{language}-depth.yml"), flags)
+        found.append(nesting.Depth(depth, all_files(items), items, levels=nested["levels"]))
         found.append(Scan(argv, all_files(items), items, regexes=settings.get(REGEXES, ()), directives=directives, second=facts))
     return found
 
@@ -244,20 +252,31 @@ def operands(command: Command, snapshot, work: Path) -> list:
         The copies ast-grep scans, named by their index in the chunk. The
         configuration maps every name to the language. A language
         ast-grep parses without its host, PHP without its HTML, gets its
-        host blanked first.
+        host blanked first. A file nested too deep is empty, and so is one
+        too short for that where only the depth counts.
     """
     language = language_of(command.bound[0])
     (work / CONFIG_NAME).write_text(json.dumps({"languageGlobs": {language: ["*"]}}), encoding="utf-8")
     copies = [str(index) for index in range(len(command.files))]
     for copy, path in zip(copies, command.files):
-        data = prepared(snapshot.data(path))
+        data = command.kept(path, prepared(snapshot.data(path)), snapshot)
         (work / copy).write_bytes(HOSTS[language](data) if language in HOSTS else data)
     return copies
 
 
 def owners(items: list) -> dict:
+    """
+    Args:
+        items: The bindings of one command.
+
+    Returns:
+        Per rule its catalogue entry with its files, less a binding that only
+        looks at the depth, whose language another tool reads for mistakes.
+    """
     found = {}
     for item in items:
+        if item.binding.settings.get("depth_only"):
+            continue
         found.setdefault(item.binding.rule.id, (item.binding.rule, set()))[1].update(item.files)
     return found
 
@@ -384,8 +403,12 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
         could not read in full, or that is no UTF-8, is recorded in the
         snapshot's `unparsed` for every language; it is a finding only where
         coding.parse-incomplete binds the language. A candidate test is no
-        finding yet: the facts of a second run over its file decide.
+        finding yet: the facts of a second run over its file decide. The run
+        that looks for files nested too deep records them in the snapshot's
+        `deep`.
     """
+    if isinstance(command, nesting.Depth):
+        return nesting.refused(stdout, command, INCOMPLETE, snapshot)
     rules = owners(command.bound)
     hits = []
     facts = {}
@@ -399,8 +422,22 @@ def parse(stdout: bytes, command: Command, snapshot) -> list:
             hits += hits_of(match, command, snapshot, path, rules.get(rule))
     snapshot.unparsed.update(path for path in command.files if not decodes(snapshot.data(path)))
     bound = [(*rules[name], path, found) for (name, path), found in facts.items()]
+    return hits + decided([(rule, path, found) for rule, paths, path, found in bound if path in paths], command, snapshot, hits)
+
+
+def decided(candidates: list, command: Command, snapshot, hits: list) -> list:
+    """
+    Args:
+        candidates: Rule, path and facts of each test that may be none.
+        command: The chunk that ran.
+        snapshot: Snapshot holding the files.
+        hits: The findings of the other rules.
+
+    Returns:
+        The findings the facts prove, or only note in the first run.
+    """
     judge = proven_hits if command.rescan else suspected
-    return hits + [hit for rule, paths, path, found in bound if path in paths for hit in judge(rule, path, found, snapshot, hits)]
+    return [hit for rule, path, found in candidates for hit in judge(rule, path, found, snapshot, hits)]
 
 
 def hits_of(match: dict, command: Command, snapshot, path: str, owner: tuple | None) -> list:
@@ -434,7 +471,7 @@ def rescan(command: Command, snapshot) -> list:
     Returns:
         The files whose facts decide such a test.
     """
-    return [path for path in command.files if snapshot.suspects.get(path) and traceable(snapshot.data(path))]
+    return [path for path in command.files if not isinstance(command, nesting.Depth) and snapshot.suspects.get(path) and traceable(snapshot.data(path))]
 
 
 def waivable_rows(match: dict, rows: list, snapshot, path: str, rule_id: str) -> list:

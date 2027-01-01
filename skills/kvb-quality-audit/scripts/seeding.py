@@ -14,8 +14,8 @@ from scope import OBJECTS, STORE, UNSCANNED, Usage, blob, moved, pointers
 from quality import printable
 from quality.agent import ledger as shared
 from quality.agent.diff import DiffError, isolated_git
-from quality.agent.repository import shared_folder
-from quality.environment import enclosing_roots, outside, validated_path
+from quality.agent.repository import own_roots
+from quality.environment import outside, validated_path
 
 SECURITY = Path(__file__).resolve().parents[2] / "kvb-quality-security" / "scripts" / "security.py"
 SEED = "medusa:{rule}:{place}"
@@ -82,8 +82,7 @@ def searched(root: Path) -> str:
         PATH without the folders inside the repository at root: security.py
         gets the copy range_end() makes and leaves out only those inside it.
     """
-    roots = [*enclosing_roots(str(root)), shared_folder(root)]
-    return os.pathsep.join(outside(validated_path(os.environ), roots))
+    return os.pathsep.join(outside(validated_path(os.environ), own_roots(root)))
 
 
 def scanned(root: Path, start: str, end: str, pin: dict) -> dict:

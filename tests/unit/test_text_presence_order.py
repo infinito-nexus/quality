@@ -65,6 +65,17 @@ def test_a_set_up_that_calls_a_derived_class_is_judged_alike_in_both_orders():
     assert in_both_orders(files) == [{ONE: [12], TWO: [8]}] * 2
 
 
+def test_support_methods_that_call_each_other_are_judged_alike_in_both_orders():
+    view = "from pathlib import Path\n\nimport ka\nimport kb\n\nVIEW = (Path(__file__).parent / 'view.js').read_text()\n\n\n"
+    files = {
+        ONE: f"{view}def test_it():\n    assert 'x' in ka.A.go(None, VIEW)\n",
+        TWO: f"{view}def test_it():\n    assert 'x' in kb.B.go(None, VIEW)\n",
+        "tests/ka.py": "import subprocess\n\nimport kb\n\n\nclass A:\n    def go(self, x):\n        kb.B.go(self, x)\n        subprocess.run(['true'])\n        return x\n",
+        "tests/kb.py": "import ka\n\n\nclass B:\n    def go(self, x):\n        return ka.A.go(self, x)\n",
+    }
+    assert in_both_orders(files) == [dict.fromkeys(files, [])] * 2
+
+
 def test_a_value_that_takes_itself_back_is_judged_alike_in_both_orders():
     files = {
         ONE: f"from pathlib import Path\n\nfrom tests.test_two import SAME\n\nA = {READ}\nB = A + SAME\n\n\ndef test_it():\n    assert B\n",

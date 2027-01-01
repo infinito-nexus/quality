@@ -29,7 +29,7 @@ from quality.adapters.pylabels import (
     consumed,
     texts,
 )
-from quality.adapters.pymodules import Beside, Index, Module, borrowed, spelled_out
+from quality.adapters.pymodules import Beside, Index, Module, spelled_out
 from quality.adapters.pyrings import Rings, Trail
 from quality.adapters.pytaint import Names
 
@@ -69,7 +69,7 @@ def meant(analyzer, func):
     """
     names, cls = spelled_out(func), analyzer.scope.cls
     if len(names) == 2 and names[0] in SELF and cls is not None:
-        return borrowed(cls).get(names[1])
+        return analyzer.program.index.borrowed(cls).get(names[1])
     return func if names and names[0] not in analyzer.env else None
 
 
@@ -329,7 +329,11 @@ class Program(Rings):
         if owner is None or owner[0] != "class":
             return None
         found = self.method(owner[1], owner[2], named.attr, scope.depth)
-        return found if found is not None and self.summary(found[0], found[1], ()).acts else None
+        if found is None:
+            return None
+        summary = self.summary(found[0], found[1], ())
+        analyzer.rests_on(summary)
+        return found if summary.acts else None
 
     def resolve(self, analyzer, call) -> tuple | None:
         """
@@ -395,9 +399,7 @@ class Program(Rings):
         self.work.spend(scope.module.path, function, len(summary.checks))
         first = ast.unparse(call.args[0]) if call.args else ""
         label = f"{TEXT}{scope.module.path}:{function.name}({first})"
-        analyzer.cut = analyzer.cut or summary.cut
-        analyzer.height = max(analyzer.height, summary.height + 1)
-        analyzer.open |= summary.open
+        analyzer.rests_on(summary)
         if summary.test:
             analyzer.checks += [substitute(check, actual, label) for check in summary.checks]
         analyzer.acts = analyzer.acts or acted(summary, statement)

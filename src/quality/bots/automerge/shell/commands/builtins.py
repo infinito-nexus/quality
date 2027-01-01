@@ -27,6 +27,9 @@ VARIABLE_NAME = re.compile(r"[A-Za-z_]\w*")
 INTO_VARIABLE, INTO_PROCESS = "-v", "-p"
 FILLED = ("REPLY", "MAPFILE", "OPTARG", "OPTIND")
 UNFOLLOWED = ("expand_aliases", "lastpipe")
+BENDING_FLAGS = frozenset("Cknt")
+BENDING_NAMES = frozenset({"keyword", "noclobber", "noexec", "onecmd"})
+IN_VARIABLE = re.compile(r"\$(?:\{[^{}]*\}|\w+|.)")
 SWITCHING = re.compile(r"(?=.*o)[oq]*s[osq]*")
 
 
@@ -39,6 +42,10 @@ def leave(shell, words: list) -> int:
     Returns:
         How the script or function can end by it. A `return` with nothing to
         return from ends a script of `sh` and only fails in one of `bash`.
+
+    Raises:
+        Unreadable: For a `return` of a `trap` itself that can hide a failed
+            command from the function the `trap` interrupts.
     """
     name, *rest = words
     ends = ended_with("".join(rest[:1]), shell.last)
@@ -46,6 +53,8 @@ def leave(shell, words: list) -> int:
         return told(FALSE if shell.trapping and not rest else ends, LEFT, FAILED)
     if not shell.returns:
         return told(ends, LEFT, FAILED) | FALSE
+    if ends & TRUE and shell.returns is shell.answering:
+        raise Unreadable
     shell.exits.append((inf, shell.scope.copy()))
     return told(ends, RETURNED, REFUSED)
 
@@ -104,18 +113,33 @@ def switch(scope, flags: str, name: str) -> None:
         flags: Options of `set` with the sign in front.
         name: The word behind an `o` among them, empty without one. One that
             is no plain name may be any name, which counts only as a reason
-            to take the shell for one that goes on behind a failure.
+            to take the shell for one that goes on behind a failure. So do
+            flags behind a `+` with a variable in them.
 
     Raises:
-        Unreadable: For the option under which the shell refuses to write a
-            file that is there, while the job is followed for a commit.
+        Unreadable: For an option under which the shell refuses to write a
+            file that is there, runs no or only one further command, or takes
+            words of a command for variables, while the job is followed for a
+            commit.
     """
     turned_on = flags[0] == "-"
-    if scope.unsigned and turned_on and ("C" in flags or name == "noclobber"):
+    if scope.unsigned and turned_on and (name in BENDING_NAMES or not BENDING_FLAGS.isdisjoint(IN_VARIABLE.sub("", flags))):
         raise Unreadable
-    unsure = name != "" and VARIABLE_NAME.fullmatch(name) is None
-    if "e" in flags or name == "errexit" or (unsure and not turned_on):
+    if "e" in flags or name == "errexit" or (not turned_on and any_option(scope, flags, name)):
         scope.strict = turned_on
+
+
+def any_option(scope, flags: str, name: str) -> bool:
+    """
+    Args:
+        scope: As for switch().
+        flags: As for switch().
+        name: As for switch().
+
+    Returns:
+        Whether nobody can tell which options these are.
+    """
+    return (name != "" and VARIABLE_NAME.fullmatch(name) is None) or (bool(scope.unsigned) and "$" in flags)
 
 
 def options(shell, words: list) -> int:
@@ -199,6 +223,15 @@ def behave(shell, words: list) -> int:
     return EITHER
 
 
+def rename(_shell, _words: list) -> int:
+    """
+    Raises:
+        Unreadable: Always, since a name can stand for another command from
+            here on.
+    """
+    raise Unreadable
+
+
 def turning(words: list) -> str:
     """
     Args:
@@ -257,6 +290,7 @@ def built_in(shell, name: str, words: list) -> int:
 
 FOLDING = frozenset({"set", "shopt", "unset"})
 BUILTINS = {
+    "alias": rename,
     "exit": leave,
     "return": leave,
     "break": jump,

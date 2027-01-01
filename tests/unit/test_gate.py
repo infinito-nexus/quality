@@ -16,6 +16,7 @@ from quality.gate import (
 from quality.modes import added_lines
 from quality.patch import parse_added_lines
 from quality.ruledata import Rule
+from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
 
 
 def make_rule(rule_id: str, metric: dict | None) -> Rule:
@@ -51,6 +52,12 @@ def test_normalise_message_replaces_digits_and_paths():
     assert normalise_message("File `pkg/sub/mod.py` line 12") == "File `<path>` line 0"
     assert normalise_message("/srv/x/head/a.py:3") == "<path>"
     assert normalise_message("Undefined name `foo`") == "Undefined name `foo`"
+    assert normalise_message("a 'b/c'd \"/\" e/f`g") == "a '<path>'d \"<path>\" <path>`g"
+
+
+def test_normalise_message_reads_a_long_word_in_linear_time():
+    found = slowdowns(normalise_message, 4000, lambda size: "a" * size)
+    assert found[-1] < SLOWDOWN_LIMIT, found
 
 
 def test_gate_requires_every_count_to_rise():

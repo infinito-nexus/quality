@@ -6,7 +6,7 @@ from pathlib import Path
 from quality.ruledata import BOTS_FILE, read_yaml, require
 
 SETTINGS = ".claude/settings.json"
-PUSH_RULES = "push_rules"
+PUSH_RULES, CLOUD_RIGHTS = "push_rules", "cloud_rights"
 PERMISSIONS = "permissions"
 STOPPING = ("deny", "ask")
 SANDBOX, ON, ALONE = "sandbox", "enabled", "autoAllowBashIfSandboxed"
@@ -15,6 +15,7 @@ CONNECTOR = "mcp__"
 ENTRY = re.compile(r"([^()]+)(?:\((.*)\))?", re.DOTALL)
 ANY, OLD_TAIL, TAIL = "*", ":*", " *"
 NAME_IT = f"name each under `{PERMISSIONS}.{STOPPING[0]}` or `{STOPPING[1]}`"
+NARROW_IT = f"narrow the entry of `{PERMISSIONS}.{STOPPING[0]}` or `{STOPPING[1]}` that matches"
 
 
 def push_rules(rules_dir: Path) -> list:
@@ -27,6 +28,18 @@ def push_rules(rules_dir: Path) -> list:
         command or the name of a tool of a connector.
     """
     return require(read_yaml(rules_dir / BOTS_FILE), PUSH_RULES, BOTS_FILE)
+
+
+def cloud_rights(rules_dir: Path) -> list:
+    """
+    Args:
+        rules_dir: As for push_rules().
+
+    Returns:
+        Each `right` an agent needs where nobody answers a question, with the
+        `calls` that use it.
+    """
+    return require(read_yaml(rules_dir / BOTS_FILE), CLOUD_RIGHTS, BOTS_FILE)
 
 
 @dataclass(frozen=True)
@@ -190,4 +203,26 @@ def open_rights(files, read, rules: list) -> list:
     if found is None:
         return [(SETTINGS, f"holds no `{PERMISSIONS}` that can be read, so nothing stops {rules[0]['right']}; {NAME_IT}", "")]
     passing = [(rule["right"], [call for call in rule["calls"] if not found.stop(call)]) for rule in rules]
-    return [(SETTINGS, f"lets {right} pass: {', '.join(f'`{call}`' for call in calls)}; {NAME_IT}", right) for right, calls in passing if calls]
+    return [(SETTINGS, f"lets {right} pass: {listed(calls)}; {NAME_IT}", right) for right, calls in passing if calls]
+
+
+def stopped_rights(files, read, rules: list) -> list:
+    """
+    Args:
+        files: As for open_rights().
+        read: As for open_rights().
+        rules: The cloud_rights().
+
+    Returns:
+        (path, reason, right) per right the settings of the side keep from an
+        agent nobody answers. A file that stops nothing keeps none from it.
+    """
+    found = stops_of(read(SETTINGS)) if SETTINGS in files else None
+    if found is None:
+        return []
+    kept = [(rule["right"], [call for call in rule["calls"] if found.stop(call)]) for rule in rules]
+    return [(SETTINGS, f"stops {right}, where nobody in the cloud answers: {listed(calls)}; {NARROW_IT}", right) for right, calls in kept if calls]
+
+
+def listed(calls: list) -> str:
+    return ", ".join(f"`{call}`" for call in calls)

@@ -174,15 +174,33 @@ def test_settings_that_let_an_agent_push_or_merge_are_reported_where_agents_work
     target.write(".quality/agents.yml", "")
     target.commit()
     assert reported("--all") == [settings] * 5
-    target.write(settings, '{"permissions": {"deny": ["Bash", "mcp__*"]}}')
+    target.write(settings, '{"permissions": {"deny": ["Bash(git push*)", "Bash(git -*)", "Bash(gh *)", "Bash(pkgmgr *)", "mcp__*"]}}')
     target.commit()
     assert reported("--all") == []
+    target.write(settings, '{"permissions": {"deny": ["Bash", "mcp__*"]}}')
+    target.commit()
+    assert reported("--all") == [settings]
     target.write(settings, '{"permissions": {"deny": ["Bash"]}}')
     target.stage()
     assert reported("--staged") == [settings] * 2
     shown = target.check("--staged", "--rule", PUSH_RULES).stdout
     assert "lets a merge of a pull request pass: `mcp__github__merge_pull_request`" in shown
     assert "`mcp__github__push_files`" in shown
+
+
+def test_settings_under_which_no_agent_in_the_cloud_can_commit_are_reported_where_agents_work(target):
+    def shown(*asked: str) -> str:
+        target.write(".claude/settings.json", json.dumps({"permissions": {"deny": ["Bash(git push*)"], "ask": [*asked]}}))
+        target.commit()
+        return target.check("--all", "--rule", PUSH_RULES).stdout
+
+    told = "stops a commit on a branch of its own, where nobody in the cloud answers: "
+    assert told not in shown("Bash(git commit *)")
+    target.write(".quality/agents.yml", "")
+    assert told + '`git commit -m topic`, `git commit -m "let the push wait"`' in shown("Bash(git commit *)")
+    assert told + '`git commit -m "let the push wait"`' in shown("Bash(git *push*)")
+    assert told + "`git add file.txt`" in shown("Bash(git add *)")
+    assert told not in shown("Bash(git commit *--amend*)")
 
 
 def test_a_right_that_opens_counts_though_another_one_is_closed(target):
@@ -377,3 +395,35 @@ def test_a_malformed_prefix_stops_the_check_and_a_branch_repairs_it(target):
 def test_the_skills_of_this_repository_are_clean_under_both_rules():
     result = quality(ROOT, "check", "--all", "--json", *SKILL_RULES)
     assert report(result)["findings"] == [], result.stderr
+
+
+def test_base_check_reports_a_bot_file_the_change_takes_while_it_adds_another(target):
+    on_github(target)
+    target.write("CODEOWNERS", OWNERS)
+    target.start_feature("base")
+    target.git("rm", "-q", "CODEOWNERS")
+    target.write(".github/dependabot.yml", exported(target, "dependabot"))
+    target.advance("base")
+    assert bot_findings(target.judge("base", "--json")) == [(MISSING, ".github/CODEOWNERS")]
+
+
+def test_base_check_reports_the_workflow_rule_the_change_takes_from_the_operator(target):
+    on_github(target)
+    target.write("CODEOWNERS", "* @kevinveenbirkenbach\n/.github/workflows/a.yml @other\n")
+    for name in ("a.yml", "b.yml"):
+        target.write(f".github/workflows/{name}", "on: push\n")
+    target.start_feature("base")
+    target.write("CODEOWNERS", "* @other\n")
+    target.advance("base")
+    assert (OWNER, "CODEOWNERS") in bot_findings(target.judge("base", "--json"))
+
+
+def test_base_check_reports_another_fault_of_the_guide_than_the_one_the_change_repairs(target):
+    target.write(".quality/agents.yml", "")
+    target.write("AGENTS.md", exported(target, "agents"))
+    target.write("CLAUDE.md", "# Rules\n\nRun the tests.\n")
+    target.start_feature("base")
+    target.write("CLAUDE.md", "See [AGENTS.md](AGENTS.md).\n")
+    target.write("AGENTS.md", "# Rules\n")
+    target.advance("base")
+    assert findings_of_rule(target.judge("base", "--json"), "repo.agents.guide") == [("AGENTS.md", None)]

@@ -23,7 +23,7 @@ from quality.environment import (
     validated_path,
     with_overrides,
 )
-from quality.process import started
+from quality.process import started, tracked
 from quality.repo import hardened_env
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -163,7 +163,7 @@ def streamed(repo: Path, args: tuple, env: dict, asked: IO[bytes]) -> Iterator[I
             running = started([program, *args], str(repo), {**env, "PATH": path}, (asked, subprocess.PIPE, reason))
         except QualityError as error:
             raise DiffError(str(error)) from None
-        with running:
+        with tracked(running, "git"), running:
             yield running.stdout
         if running.returncode != 0:
             reason.seek(0)

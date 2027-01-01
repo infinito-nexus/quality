@@ -31,7 +31,11 @@ PRINCIPLES = (
     "owner.tooltip-explains",
     "owner.one-control-height",
     "owner.little-text",
+    "owner.next-step",
+    "owner.one-question",
+    "owner.words-explained",
 )
+FIXED = {"owner.next-step": "high", "owner.one-question": "low", "owner.words-explained": "low"}
 
 
 def without_repeat(pairs: list) -> dict:
@@ -72,7 +76,7 @@ def fault_of(item, scope: frozenset) -> str | None:
     """
     Args:
         item: One finding of the answer.
-        scope: The reviewed files inside the scope of the UX score.
+        scope: The reviewed files inside the scope of ux.md.
 
     Returns:
         Why the finding is refused and what it must be instead, its line
@@ -84,8 +88,10 @@ def fault_of(item, scope: frozenset) -> str | None:
         return f"rule must be one of {', '.join(PRINCIPLES)}"
     if not isinstance(item["severity"], str) or item["severity"] not in WEIGHTS:
         return f"severity must be one of {', '.join(WEIGHTS)}"
+    if item["rule"] in FIXED and item["severity"] != FIXED[item["rule"]]:
+        return f"severity of {item['rule']} must be {FIXED[item['rule']]}"
     if not isinstance(item["path"], str) or item["path"] not in scope:
-        return "path must be a file this change touches inside the scope of the UX score"
+        return "path must be a file this change touches inside the scope of ux.md"
     return message_fault(item["message"])
 
 
@@ -119,7 +125,7 @@ def read(source: str | None, change: Change, scope: frozenset) -> list:
     Args:
         source: The file holding the answer of the judging agent, or None.
         change: The reviewed change.
-        scope: The reviewed files inside the scope of the UX score.
+        scope: The reviewed files inside the scope of ux.md.
 
     Returns:
         A review finding of the lens ux per finding of the answer.

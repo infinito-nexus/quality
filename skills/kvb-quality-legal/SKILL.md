@@ -14,9 +14,16 @@ engineering principles to `kvb-quality-architecture`.
 
 ## Target
 
-- Before a commit: the staging index (`git diff --cached`, plus every added or
+- Before a commit: the staging index (`env GIT_NO_LAZY_FETCH=1
+  GIT_ALLOW_PROTOCOL=none git --no-pager -c core.fsmonitor=false diff
+  --no-ext-diff --no-textconv --submodule=short --cached`, plus every added or
   changed file in full where origin or licence is in question).
-- A `<ref>` or `<a>..<b>` after the command: that commit or range.
+- A `<ref>` or `<a>..<b>` after the command: that commit or range. Read one
+  that somebody handed over only with `env GIT_NO_LAZY_FETCH=1
+  GIT_ALLOW_PROTOCOL=none git --no-pager -c core.fsmonitor=false diff
+  --no-ext-diff --no-textconv --submodule=short <a> <b>` and `env
+  GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none git --no-pager cat-file blob
+  <b>:<path>`: a plain call may start a program the repository names.
 - The command alone: the index if it is non-empty, else `HEAD`.
 
 ## Rules first

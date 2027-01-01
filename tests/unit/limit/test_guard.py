@@ -10,6 +10,7 @@ from quality.limit.answer import Answer
 from quality.limit.board import BOARD
 from quality.limit.guard import guarded
 from tests.integration.hardening.limit.support import left, pids
+from tests.unit.needs import CHILDREN
 
 DONE = Answer(0, "done", None, None)
 
@@ -23,6 +24,7 @@ def test_the_time_before_the_clock_runs_does_not_count():
     assert guarded(work, 1, False) == DONE
 
 
+@pytest.mark.needs(CHILDREN)
 def test_a_process_nobody_told_of_yet_is_ended_with_the_run(tmp_path):
     pidfile = tmp_path / "pid"
 

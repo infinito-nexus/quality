@@ -4,13 +4,17 @@ import pytest
 
 from quality.bots.agents.rights import (
     SETTINGS,
+    cloud_rights,
     open_rights,
     push_rules,
+    stopped_rights,
     stops,
 )
 from tests.unit.bots.support import RULES
 
 PLAYED = push_rules(RULES)
+(CLOUD,) = cloud_rights(RULES)
+COMMIT, COMMITS = CLOUD["right"], CLOUD["calls"]
 MAIN, FORCED, TAGS, MERGES, RELEASES = (rule["right"] for rule in PLAYED)
 PUSHES = ["Bash(git push*)", "Bash(git -*)", "Bash(gh api *)", "Bash(pkgmgr push*)", "mcp__github__*_file*", "Bash(gh repo sync *)"]
 HUB = ["Bash(gh pr *)", "Bash(gh -*)", "Bash(gh release *)", "Bash(pkgmgr *)", "mcp__*__merge_pull_request", "mcp__github__enable_pr_auto_merge"]
@@ -143,6 +147,54 @@ def test_a_missing_file_gets_one_finding_and_an_entry_that_is_no_text_stops_noth
     ((path, reason, _right),) = open_rights([], None, PLAYED)
     assert path == SETTINGS and reason.startswith("is missing, so nothing stops")
     assert len(judged(deny=[1, None, ["Bash"]])) == len(judged()) == len(PLAYED)
+
+
+def stopped(text: str) -> list:
+    """
+    Args:
+        text: Content of a settings file.
+
+    Returns:
+        (path, right, calls) per right the settings keep from an agent in the
+        cloud, the calls as the finding names them.
+    """
+    found = stopped_rights([SETTINGS], lambda _path: text.encode(), cloud_rights(RULES))
+    return [(path, right, reason.partition(": ")[2].partition("; narrow the entry")[0].strip("`").split("`, `")) for path, reason, right in found]
+
+
+@pytest.mark.parametrize("name", ["deny", "ask"])
+@pytest.mark.parametrize(
+    ("entry", "begin"),
+    [("Bash(git commit*)", "git commit"), ("Bash(git commit:*)", "git commit"), ("Bash(git add *)", "git add"), ("Bash(git *)", "git"), ("Bash", "git"), ("*", "git")],
+)
+def test_a_list_under_which_an_agent_in_the_cloud_cannot_commit_is_reported(name: str, entry: str, begin: str):
+    ((path, right, calls),) = stopped(json.dumps({"permissions": {name: [entry]}}))
+    assert (path, right) == (SETTINGS, COMMIT)
+    assert calls == [call for call in COMMITS if call.startswith(f"{begin} ")] != []
+
+
+@pytest.mark.parametrize("name", ["deny", "ask"])
+def test_a_list_that_stops_only_a_commit_whose_message_holds_the_word_push_is_reported(name: str):
+    ((path, right, calls),) = stopped(json.dumps({"permissions": {name: ["Bash(git *push*)"]}}))
+    assert (path, right) == (SETTINGS, COMMIT)
+    assert calls == [call for call in COMMITS if "push" in call] != COMMITS
+
+
+def test_a_list_that_leaves_a_commit_alone_gets_no_finding():
+    assert stopped(json.dumps({"permissions": {"deny": [*PUSHES, *HUB, "Bash(git commit *--amend*)"], "allow": ["Bash(git commit*)"]}})) == []
+    assert stopped(json.dumps({"permissions": {"ask": PUSHES + HUB}})) == []
+
+
+@pytest.mark.parametrize(
+    ("lists", "found"),
+    [({"ask": ["Bash"]}, 0), ({"deny": ["Bash"]}, 1), ({"ask": ["Bash(git commit*)"]}, 1)],
+)
+def test_a_question_before_every_command_keeps_no_commit_where_a_sandbox_answers_it(lists: dict, found: int):
+    assert len(stopped(json.dumps({"permissions": lists, "sandbox": {"enabled": True}}))) == found
+
+
+def test_a_missing_or_unreadable_file_is_reported_for_what_passes_alone():
+    assert stopped_rights([], None, cloud_rights(RULES)) == stopped("{") == []
 
 
 def test_an_entry_full_of_wildcards_is_compared_in_no_time():

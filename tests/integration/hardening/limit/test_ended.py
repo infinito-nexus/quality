@@ -14,6 +14,7 @@ from tests.integration.hardening.limit.support import (
     held_argv,
     left,
     pids,
+    processes,
 )
 from tests.integration.support import launcher_argv, path_with
 
@@ -42,8 +43,8 @@ def held_by_a_tool(target, folder: Path) -> tuple:
 
 
 def child_of(pid: int) -> int:
-    [child] = Path(f"/proc/{pid}/task/{pid}/children").read_text(encoding="ascii").split()
-    return int(child)
+    [child] = [number for number, (parent, _state) in processes().items() if parent == pid]
+    return child
 
 
 def ended(check: subprocess.Popen, send, signum: int, pidfile) -> tuple:

@@ -20,6 +20,7 @@
   architecture: 25
   metric:
     limit: 12
+    archives: [docs/changelog, docs/changelog/details]
     exempt:
       - AGENTS.md
       - ansible.cfg

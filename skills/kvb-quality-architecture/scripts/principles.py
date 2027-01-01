@@ -3,7 +3,8 @@
 Args:
     --repo: a directory inside the git work tree to scan.
     --staged: scan only the staged changes (git diff --cached); the tools
-        read a snapshot of the index. Without it: every change against HEAD,
+        read a snapshot of the index, every tracked file whatever a
+        .gitignore says. Without it: every change against HEAD,
         staged and unstaged, in the working tree.
     --file: count every line of this file as changed; repeatable, relative
         to --repo or absolute. Untracked files are in no diff.
@@ -14,6 +15,9 @@ Args:
     --params: a function above this many parameters is a hit (ruff PLR0913,
         lizard).
     --min-tokens: a clone of at least this many tokens is a hit (jscpd).
+    --tools: a folder that is searched for a tool first, also one inside the
+        repository, such as the bin folder of its virtual environment;
+        repeatable.
     --json: print the hits as a JSON list instead of tab-separated lines.
 
 Outputs:
@@ -24,7 +28,8 @@ Outputs:
     clone when either side does. ruff reads Python files, lizard the
     languages it has a reader for, jscpd the whole tree for clone partners.
     A tool missing from PATH writes `skip: <tool> missing` to stderr instead
-    of hits. The changed lines come from quality.agent.diff.
+    of hits; a folder of PATH inside the repository or one of its work trees
+    counts for none, unless --tools names it. The changed lines come from quality.agent.diff.
 
 Exit codes:
     0 no hits, 1 hits, 2 usage error, git failure, a failed tool or
@@ -47,7 +52,8 @@ from pathlib import Path
 from quality import QualityError
 from quality.agent.diff import DiffError, added_lines, own_env, quiet, toplevel
 from quality.agent.nofollow import plain_file
-from quality.environment import enclosing_roots, outside, validated_path
+from quality.agent.repository import own_roots
+from quality.environment import outside, validated_path
 from quality.repo import OFFLINE
 from quality.snapshot import safe_path
 
@@ -225,7 +231,8 @@ def jscpd(scan: Scan) -> list[Hit]:
     result = run(
         [
             "jscpd", "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
-            "--config", str(config), "--absolute", "--silent", str(scan.base), *extra,
+            "--config", str(config), "--absolute", "--silent", *(["--no-gitignore"] if scan.limits.staged else []),
+            str(scan.base), *extra,
         ],
         scan.base,
     )
@@ -309,6 +316,22 @@ def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespa
         return sorted(hit for probe in (ruff, lizard, jscpd) for hit in probe(scan))
 
 
+def searched(repo: str, named: list[str]) -> str:
+    """
+    Args:
+        repo: the --repo.
+        named: each --tools.
+
+    Returns:
+        the PATH the tools are started from.
+    """
+    folders = [Path(name).resolve() for name in named]
+    for folder in folders:
+        if not folder.is_dir():
+            raise ScanError(f"{folder} is not a directory")
+    return os.pathsep.join([*map(str, folders), *outside(validated_path(os.environ), own_roots(Path(repo)))])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--repo", required=True)
@@ -318,10 +341,11 @@ def main() -> int:
     parser.add_argument("--nloc", type=int, required=True)
     parser.add_argument("--params", type=int, required=True)
     parser.add_argument("--min-tokens", type=int, required=True)
+    parser.add_argument("--tools", action="append", default=[])
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        os.environ.update(OFFLINE, PATH=os.pathsep.join(outside(validated_path(os.environ), enclosing_roots(args.repo))))
+        os.environ.update(OFFLINE, PATH=searched(args.repo, args.tools))
         hits = collect(Path(args.repo), args.staged, args.file, args)
     except (ScanError, DiffError, QualityError) as error:
         print(f"principles: {error}", file=sys.stderr)

@@ -43,7 +43,7 @@ SHELLS = frozenset({"bash", "sh", "dash", "zsh", "ksh"})
 INTERPRETERS = SHELLS | {"source", "python", "python3", "node"}
 FEEDERS = INTERPRETERS | {".", "xargs", "parallel"}
 AWKS = frozenset({"awk", "gawk", "mawk"})
-INVERTED = re.compile(r"-\w*v\w*|--invert-match")
+INVERTED = re.compile(r"-(?=\w*v)\w+|--invert-match")
 READERS = GREPS.union(
     AWKS,
     ("echo", "printf", "cat", "tee", "head", "tail", "jq", "yq", "sed", "git", "diff", "cp", "mv", "rm", "ls", "chmod", "mkdir", "tar"),

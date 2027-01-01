@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from quality.ruledata import Rule
 
-PATH_TOKEN = re.compile(r"[^\s`'\"]*/[^\s`'\"]*")
+PATH_TOKEN = re.compile(r"(?<![^\s`'\"])[^\s`'\"]*/[^\s`'\"]*")
 DIGITS = re.compile(r"\d+")
 PATH_PLACEHOLDER = "<path>"
 PEP_503_SEPARATORS = re.compile(r"[-_.]+")
@@ -37,10 +37,11 @@ def code_hit(rule: Rule, path: str, row: int | None, message: str, snapshot) -> 
         snapshot: Snapshot holding the source line of the fingerprint.
 
     Returns:
-        The finding.
+        The finding. One without a line has no source line, so its message
+        without paths and numbers tells it from another one of the rule.
     """
     line = None if rule.file_level or row is None else row
-    source = "" if line is None else snapshot.source_key(path, line)
+    source = "".join(normalise_message(message).split()) if line is None else snapshot.source_key(path, line)
     return Hit(rule, path, line, message, source, None, "", None, False, frozenset(), ())
 
 

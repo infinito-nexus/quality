@@ -26,6 +26,24 @@ jobs:
       - name: Stop when an image version names other sources than in another release
         run: python3 .github/release/image_versions.py .
 
+  limit-on-macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - name: Check out the change
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the tests of the time limit, a missing need is a failure
+        env:
+          PYTHON_VERSION: ${{ matrix.python }}
+        run: bash .github/macos/limit.sh
+
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60

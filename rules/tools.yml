@@ -5,6 +5,8 @@ ruff:
   target_version: py314
   line_lengths:
     I001: 320
+  core_roles: ansible/roles
+  core_packages: [plugins, utils]
   loads:
     - pyproject.toml
     - ruff.toml
@@ -121,7 +123,7 @@ trivy:
     - mirror.gcr.io/aquasec/trivy-java-db:1
     - ghcr.io/aquasecurity/trivy-java-db:1
   place_timeout: 300
-  update_timeout: 1800
+  update_timeout: 5400
   loads:
     - trivy.yaml
     - .trivyignore

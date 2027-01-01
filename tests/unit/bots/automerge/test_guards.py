@@ -21,6 +21,7 @@ MERGE = "ci/merge.sh"
 OTHERS = {"CODEOWNERS": "* @kevinveenbirkenbach @someone-else\n"}
 OTHER_HEAD = "gh pr view 5 --json headRefOid --jq .headRefOid"
 OWN = 'gh pr merge 5 --match-head-commit "$HEAD"'
+AUTHOR = "$(gh api repos/kevinveenbirkenbach/demo/pulls/5 --jq .user.login)"
 READS_OWNERS = 'grep -qx "* @$ACTOR" .github/CODEOWNERS'
 
 
@@ -51,6 +52,7 @@ def proven(*steps: dict, files: dict) -> bool:
         'case "$ACTOR" in kevinveenbirkenbach) ;; *) exit 1 ;; esac',
         'who=$(jq -r .sender.login "$GITHUB_EVENT_PATH")\n[[ $who == kevinveenbirkenbach ]]',
         READS_OWNERS,
+        '[ "* @$ACTOR" = "$(head -n 1 .github/CODEOWNERS)" ]',
         'grep -qx kevinveenbirkenbach <<< "$ACTOR"',
         'awk -v who="$ACTOR" \'BEGIN { exit who != "kevinveenbirkenbach" }\'',
         f"{COMPARED} || exit -1",
@@ -93,6 +95,13 @@ def test_earlier_step_that_fails_for_anyone_else_proves_the_operator(run: str):
         'grep -qvx kevinveenbirkenbach <<< "$ACTOR" || exit 1',
         'awk -v who="$ACTOR" \'$1 == who\' <<< kevinveenbirkenbach',
         'curl -d "$ACTOR kevinveenbirkenbach" https://example.org',
+        '[ "$ACTOR kevinveenbirkenbach" = "$ACTOR kevinveenbirkenbach" ]',
+        "[ \"$ACTOR\" = \"${{ github.actor || 'kevinveenbirkenbach' }}\" ]",
+        "[ \"$ACTOR\" = \"${{ github.event.pull_request.user.login || 'kevinveenbirkenbach' }}\" ]",
+        f'[ "$ACTOR" = "{AUTHOR}" ]',
+        f'[[ "$ACTOR" == "{AUTHOR}" ]]',
+        f'author="{AUTHOR}"\n[ "$author" = "$ACTOR" ] || exit 1',
+        f'case "$ACTOR" in "{AUTHOR}") ;; *) exit 1 ;; esac',
     ],
 )
 def test_step_that_lets_anyone_pass_proves_nothing(run: str):

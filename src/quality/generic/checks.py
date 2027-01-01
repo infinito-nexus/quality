@@ -6,6 +6,8 @@ from quality.gate import code_hit, row_hits
 from quality.generic import markdown, python, shell
 from quality.generic.delivery.checks import BUILTINS as DELIVERY_BUILTINS
 from quality.generic.documents import anchors, changelog, credits, requirements
+from quality.generic.documents.readme import BUILTINS as README_BUILTINS
+from quality.generic.documents.releases import BUILTINS as RELEASE_BUILTINS
 from quality.generic.naming import BUILTINS as NAMING_BUILTINS
 from quality.generic.python.encoding import misread
 from quality.generic.source import (
@@ -168,6 +170,8 @@ BUILTINS = {
     **NAMING_BUILTINS,
     **DELIVERY_BUILTINS,
     **DEFAULT_BUILTINS,
+    **README_BUILTINS,
+    **RELEASE_BUILTINS,
     "name-pattern": name_pattern,
     "markdown-broken-link": broken_markdown_links,
     "credit-mismatch": credits.credit_mismatches,

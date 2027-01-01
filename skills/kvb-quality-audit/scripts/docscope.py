@@ -5,6 +5,7 @@ import json
 import posixpath
 import re
 from collections.abc import Iterator
+from glob import escape
 from pathlib import Path
 from typing import NamedTuple
 
@@ -214,8 +215,13 @@ def listed(path: Path, folders: set) -> bool:
 
 
 def grepped(root: Path, ref: str, options: list[str], paths: list[str]) -> bytes:
+    """
+    Raises:
+        Usage: git fails, or names a file it cannot read, which it leaves out
+            of its answer without an error at the end.
+    """
     result = ran(root, "grep", "-z", "--no-line-number", "--no-column", "--no-color", *options, ref, "--", *paths)
-    if result.returncode not in {0, NO_MATCH}:
+    if result.returncode not in {0, NO_MATCH} or result.stderr:
         raise Usage(f"git grep in {ref} exited {result.returncode}: {read(result.stderr).strip()}")
     return result.stdout
 
@@ -302,10 +308,10 @@ def beside(name: str, found: set[str]) -> set[str]:
     Returns:
         Each of them, and those that start with a name also below the folder
         of the file, where a program that runs or searches there finds its
-        matches. For the rest of a path that holds a line break that is
-        any folder.
+        matches; a bracket in the name of that folder is no wildcard. For
+        the rest of a path that holds a line break that is any folder.
     """
-    file = "*/" if name.endswith("\n") else name
+    file = "*/" if name.endswith("\n") else escape(name)
     below = {place for glob in found if not glob.startswith("*") for place in (glob, f"*/{glob}")}
     return found | {joined(file, place) for place in below}
 

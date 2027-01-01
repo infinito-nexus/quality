@@ -3,6 +3,7 @@ import math
 import pytest
 
 from quality.adapters.uxrules import raw_values, vague_messages
+from quality.db import masked_tail
 from quality.generic.markdown import unlinked_paths
 from quality.generic.source.make.guide import spanned
 from tests.unit.timing import SLOWDOWN_LIMIT, slowdowns
@@ -36,8 +37,9 @@ def test_a_command_in_a_span_knows_its_line():
         (named, 20_000, growing_runs),
         (commands, 500, lambda size: "`make a`\n" * size),
         (raw_values, 500, lambda size: ".a{color:#fff}\n" * size),
+        (masked_tail, 20, lambda size: b"token" * size),
     ],
-    ids=["backticks", "commands", "style-sheet"],
+    ids=["backticks", "commands", "style-sheet", "tool-output"],
 )
 def test_a_text_is_read_in_linear_time(read, size, build):
     assert min(slowdowns(read, size, build)) < SLOWDOWN_LIMIT

@@ -1,0 +1,39 @@
+# Engine
+
+![Three brass wheels](docs/look/engine.png)
+
+Adds up what stands in a table
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Tests](https://github.com/ada/engine/actions/workflows/tests.yml/badge.svg)](https://github.com/ada/engine/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/release/ada/engine.svg)](https://github.com/ada/engine/releases)
+[![PyPI](https://img.shields.io/pypi/v/engine)](https://pypi.org/project/engine/)
+
+## 👋 What it is
+
+1. It reads a table.
+2. It writes the sums.
+
+## 🚀 Quick start
+
+```sh
+pip install engine && engine sum table.txt
+```
+
+## ⚙️ How it works
+
+```mermaid
+graph TD; Table-->Mill; Mill-->Sums;
+```
+
+## 📚 More
+
+See [the cards](docs/cards.md).
+
+## 👥 Author
+
+[Ada Lovelace](https://ada.example.org)
+
+## 📄 Licence
+
+[MIT](LICENSE)

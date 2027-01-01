@@ -129,3 +129,67 @@ def test_any_other_answer_of_a_failed_scan_stays_not_checked(harness, printed):
     harness.submit(1, TEXT_JOB)
     harness.run()
     assert harness.report(1)["reason"] == "not checked"
+
+
+def without_database(harness, monkeypatch, states):
+    harness.config["database"].update(update_hours=24, max_age_hours=168)
+    (harness.root / "db").mkdir()
+    harness.behaviour.update(states=states, logs="Downloading\n\x1b[31mFATAL no route\x07 to host\n")
+    monkeypatch.setattr(launcher.job_storage, "POLL_SECONDS", 0)
+
+
+def test_a_first_download_runs_in_a_container_of_its_own_with_a_time_of_its_own(harness, monkeypatch):
+    without_database(harness, monkeypatch, [None, "running 0", "exited 0"])
+    assert harness.run() == 0
+    [started] = [call["argv"] for call in harness.runs()]
+    assert {"--detach", "--name=quality-check-first-database", "--read-only", "--cap-drop=ALL"} <= set(started)
+    assert not any(flag.startswith("--label=") or flag == "--rm" for flag in started)
+    assert started[started.index("timeout") + 1] == str(harness.config["limits"]["timeouts"]["first_database"])
+    assert (harness.root / "db" / ".updated").is_file()
+    assert ["rm", "-f", "quality-check-first-database"] in [call["argv"] for call in harness.calls_made()]
+
+
+def test_a_first_download_that_is_slow_fails_no_run_and_holds_up_no_job(harness, monkeypatch, capsys):
+    without_database(harness, monkeypatch, [None, "running 0"])
+    harness.config["limits"]["timeouts"]["database"] = 1
+    harness.submit(1, TEXT_JOB)
+    waiting = launcher.Launcher.waiting
+
+    def another(self):
+        if harness.report(1) is not None and harness.report(2) is None:
+            harness.submit(2, TEXT_JOB)
+        return waiting(self)
+
+    monkeypatch.setattr(launcher.Launcher, "waiting", another)
+    assert harness.run() == 0
+    assert [harness.report(number)["reason"] for number in (1, 2)] == ["no database yet"] * 2
+    assert "no database yet, its first download goes on" in capsys.readouterr().err
+    assert harness.run() == 0
+    assert len(harness.runs()) == 1
+
+
+@pytest.mark.parametrize(("code", "exit_code"), [(124, 0), (1, 1)], ids=["out-of-time", "failed"])
+def test_a_first_download_that_ended_says_why_and_starts_anew(harness, monkeypatch, capsys, code, exit_code):
+    without_database(harness, monkeypatch, [f"exited {code}", None, "running 0"])
+    harness.config["limits"]["timeouts"]["database"] = 0
+    assert harness.run() == exit_code
+    shown = capsys.readouterr().err
+    assert f"the database download ended with exit {code}, " in shown
+    assert "It said: Downloading | [31mFATAL no route to host\n" in shown
+    assert ("limits.timeouts.first_database" in shown) == (code == 124)
+    assert harness.runs() == []
+    assert harness.run() == 0
+    assert len(harness.runs()) == 1
+
+
+def test_a_first_download_that_never_starts_ends_the_run_with_its_reason(harness, monkeypatch, capsys):
+    without_database(harness, monkeypatch, [None])
+    harness.step(database=(125, ""))
+    assert harness.run() == 1
+    assert "the database download ended with exit 125" in capsys.readouterr().err
+
+
+def test_what_a_download_said_is_cut_to_its_last_lines_and_a_fixed_length():
+    said = launcher.job_storage.said
+    assert said("\n".join(map(str, range(30)))) == " | ".join(map(str, range(20, 30)))
+    assert len(said("x" * 10_000)) == launcher.job_storage.SAID_CHARS

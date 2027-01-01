@@ -5,7 +5,17 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from confine import LINTERS, lead, linters, named, room, surroundings
+from confine import (
+    LINTERS,
+    lead,
+    linters,
+    named,
+    passed,
+    proven,
+    room,
+    silent,
+    surroundings,
+)
 from launch import (
     KNOB,
     MEDUSA,
@@ -22,8 +32,7 @@ from staging import changed, copy, oversized, relocated, sized
 from verdict import Uncovered, Unreadable, cut, findings, shown, uncovered
 
 from quality import QualityError
-from quality.agent.repository import shared_folder
-from quality.environment import enclosing_roots
+from quality.agent.repository import own_roots
 
 DECORATION = " \t!⚠️"
 ENTRY = ("-E", "-m", "medusa")
@@ -61,7 +70,7 @@ class Scanned(NamedTuple):
         missed: the repository paths of the changed files that could not be
             read or that medusa never takes up.
         unfollowed: the changed links, submodules and nested repositories.
-        linters: each of LINTERS to whether medusa could start it; empty when
+        linters: each of LINTERS to whether it found a known fault; empty when
             the change holds no file for medusa.
     """
 
@@ -196,11 +205,12 @@ def scan(tool: Tool, root: Path, base: str, cache: Path | None, budget: Budget) 
             raise Uncovered(f"none of its files could be read, not covered: {shown(unread)}")
         if not names:
             return Scanned(0, [], [], unfollowed, {})
-        roots = [*enclosing_roots(str(root)), shared_folder(root)]
+        roots = own_roots(root)
         own = led(tool, roots)
-        found = linters(active / "bin", roots, own)
-        print(named(found), file=sys.stderr)
+        there = linters(active / "bin", roots, own)
         env = {**surroundings(work, active, roots), KNOB: str(budget.timeout)}
+        found = proven(there, active / "bin", work, env)
+        print("\n".join(filter(None, [passed(there), silent(there, found), named(found)])), file=sys.stderr)
         start = started(tool, own, work, env)
         names, sizes, missed = prepared(names, unread, tree, rules(start.package))
         key = keyed([tool.medusa, *found.values()], tree, names, missed, env)

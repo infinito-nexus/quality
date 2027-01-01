@@ -60,6 +60,8 @@ flowchart TD
 
 - [x] A need whose program is on `PATH` but does not work counts as missing, and the reason quotes what the program said: nix without its daemon, gpg that cannot make a key, a tool that ends with an error. For docker it names no address, since that of the daemon may be private.
   Evidence: `test_a_need_is_met_only_by_a_program_that_does_its_work`, `test_nix_has_to_write_into_its_store_and_gpg_into_a_home_of_its_own` and `test_docker_without_its_daemon_is_named_without_the_address_of_the_daemon` in `tests/unit/test_needs.py`.
+- [x] A test that keeps git from running a hook its config names needs a git that runs one. Git 2.43 of Ubuntu 24.04 runs none, 2.56 does, and the skip says so.
+  Evidence: `test_a_git_that_runs_no_hook_of_its_config_is_named` in `tests/unit/test_needs.py`.
 - [x] Each need is worked out once per run, also when several xdist workers ask for it.
   Evidence: `test_a_missing_need_is_worked_out_once_and_skips_every_test_that_has_it` in `tests/unit/test_needs.py`, in one process and with two workers.
 - [x] A need the helper does not know stops the test with its name; it never counts as met or as missing.

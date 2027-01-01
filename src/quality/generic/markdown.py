@@ -17,16 +17,19 @@ SKIPPED = ("http://", "https://", "//", "mailto:", "tel:", "ftp://", "ssh://")
 PLACEHOLDER = frozenset("<>{}*$|")
 
 
-def prose_lines(text: str) -> list:
+def prose_and_code(text: str) -> tuple:
     """
     Args:
         text: A Markdown document.
 
     Returns:
         (line number, line) of every line outside a fenced code block, the
-        fence lines left out. A block in a quote ends with the quote.
+        fence lines left out, and per block the line number of its fence, the
+        words behind that fence and its own lines. A block in a quote ends
+        with the quote.
     """
-    found = []
+    prose = []
+    blocks = []
     fence = None
     margin = BLANKS
     for number, line in enumerate(LINE_BREAK.split(text), start=1):
@@ -34,12 +37,41 @@ def prose_lines(text: str) -> list:
             fence, margin = None, BLANKS
         if fence is not None:
             mark = line.lstrip(margin).rstrip()
-            fence = None if mark.startswith(fence) and not mark.strip(fence[0]) else fence
+            if mark.startswith(fence) and not mark.strip(fence[0]):
+                fence = None
+            else:
+                blocks[-1][2].append(line)
         elif opening := FENCE.match(line, CONTAINER.match(line).end()):
             fence, margin = opening[0], QUOTE_MARKS if ">" in line[: opening.start()] else BLANKS
+            blocks.append((number, line[opening.end() :].strip(), []))
         else:
-            found.append((number, line))
-    return found
+            prose.append((number, line))
+    return prose, blocks
+
+
+def prose_lines(text: str) -> list:
+    """
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        The prose of prose_and_code().
+    """
+    return prose_and_code(text)[0]
+
+
+def text_lines(text: str) -> str:
+    """
+    Args:
+        text: A Markdown document.
+
+    Returns:
+        It with each line of its fenced code empty.
+    """
+    lines = [""] * (text.count("\n") + 1)
+    for number, line in prose_lines(text):
+        lines[number - 1] = line
+    return "\n".join(lines)
 
 
 def linked_lines(text: str) -> list:
@@ -51,10 +83,7 @@ def linked_lines(text: str) -> list:
         (line number, line) of every line, its code and its comments blanked.
         A code span may run over the lines of its paragraph.
     """
-    lines = [""] * (text.count("\n") + 1)
-    for number, line in prose_lines(text):
-        lines[number - 1] = line
-    prose = "\n".join(lines)
+    prose = text_lines(text)
     return list(enumerate(blank_spans(prose, Hidden(prose).ranges()).split("\n"), start=1))
 
 

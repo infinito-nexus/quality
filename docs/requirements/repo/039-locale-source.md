@@ -64,7 +64,7 @@ flowchart TD
 
 ### Documentation
 
-- [x] The README says in three sentences how a text is added and translated.
+- [x] `docs/service/hosted.md` says in three sentences how a text is added and translated.
 
 ### Later, not part of this change
 

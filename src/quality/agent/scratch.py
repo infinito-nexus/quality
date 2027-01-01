@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import os
 import shutil
 import stat
@@ -14,6 +15,8 @@ MARKER = ".quality-scratch"
 MARKER_MODE = 0o600
 CONTENT = "work"
 BOOT = Path("/proc/sys/kernel/random/boot_id")
+SESSION = b"kern.bootsessionuuid"
+SESSION_BYTES = 64
 MACHINE = Path("/etc/machine-id")
 UNTOLD = {"", "uninitialized"}
 
@@ -87,7 +90,21 @@ def identity(name: str, folder: int) -> list[str]:
         this start of the system, that of this machine, which no other one
         may share, and the folder's name. An id nobody tells is in UNTOLD.
     """
-    return [str(os.fstat(folder).st_ino), *(told(path) for path in (BOOT, MACHINE)), name]
+    return [str(os.fstat(folder).st_ino), told(BOOT) or session(), told(MACHINE), name]
+
+
+def session() -> str:
+    """
+    Returns:
+        The id macOS gives each start of the system, empty on a system
+        without that call or that name.
+    """
+    call = getattr(ctypes.CDLL(None), "sysctlbyname", None)
+    found = ctypes.create_string_buffer(SESSION_BYTES)
+    size = ctypes.c_size_t(SESSION_BYTES)
+    if call is None or call(SESSION, found, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+        return ""
+    return found.value.decode("ascii")
 
 
 def told(path: Path) -> str:

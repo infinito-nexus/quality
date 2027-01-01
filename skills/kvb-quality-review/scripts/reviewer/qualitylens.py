@@ -13,6 +13,7 @@ from quality.ruledata import RuleData
 
 from . import judgement, ledger
 from .document import Result, failed, skipped
+from .guides import guides
 from .options import ALL, BASE, RANGE, STAGED, Request
 from .target import HEAD, Change, PinnedRepo, blob_text, finding_blobs
 
@@ -30,7 +31,7 @@ NOT_COVERED = "not_covered: "
 UNCHECKED_MARK = "~"
 DIGEST_LENGTH = 16
 STAGED_DEEP = "quality check --staged runs the fast tier only"
-OUTSIDE_UX = "the change touches no page and no line that speaks to a person"
+OUTSIDE_UX = "the change touches no page, no line that speaks to a person and no text somebody acts on"
 NOT_JUDGED = "a judgement, not a measurement: judge by ux.md beside SKILL.md and pass the answer with --ux-judgement"
 NO_DATABASE = "the deep tier needs a vulnerability database: pass --db <dir>"
 
@@ -293,7 +294,7 @@ def ux_results(request: Request, change: Change, outcome, pairs: list, version: 
 
     Returns:
         The result of the UX lens, skipped for a change outside the scope of
-        the UX score. An answer to ux.md joins its findings and marks the
+        the UX score that touches none of its guides() either. An answer to ux.md joins its findings and marks the
         value, past the ledger: a judged rule is a category, so an accepted
         row would hide another fault of the same line. An answer that is
         refused is a tool error of this lens, and a missing one is named.
@@ -301,7 +302,7 @@ def ux_results(request: Request, change: Change, outcome, pairs: list, version: 
     found = [item for _hit, item in pairs if item["lens"] == UX]
     if outcome.interface is None:
         return [Result(UX, version, found, {UX: None}, None, None)]
-    scope = frozenset(filter(request.covers, outcome.interface))
+    scope = frozenset(filter(request.covers, outcome.interface | guides(change)))
     try:
         judged = judgement.read(request.judgement, change, scope)
     except QualityError as error:

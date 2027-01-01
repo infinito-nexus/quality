@@ -151,6 +151,7 @@ class Index:
     def __init__(self, snapshot):
         self.snapshot = snapshot
         self.parsed = {}
+        self.lent = {}
 
     def module(self, path: str) -> Module | None:
         """
@@ -161,13 +162,13 @@ class Index:
             Its parsed module, or None when the file is absent, no text or
             no valid Python.
         """
+        if path not in self.snapshot.files:
+            return None
         if path not in self.parsed:
             self.parsed[path] = self.parse(path)
         return self.parsed[path]
 
     def parse(self, path: str) -> Module | None:
-        if path not in self.snapshot.files:
-            return None
         data = self.snapshot.text(path) or b""
         tree = parsed(data) or parsed_alone(data)
         if tree is None:
@@ -267,6 +268,20 @@ class Index:
                 waiting += reversed(self.bases(holder, owner))
         return list(found.values())
 
+    def borrowed(self, cls) -> dict:
+        """
+        Args:
+            cls: Class definition.
+
+        Returns:
+            Each name its body assigns a dotted name to, as `drive =
+            Case.drive` does, to that dotted name, read once.
+        """
+        if cls not in self.lent:
+            statements = [node for node in cls.body if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Attribute)]
+            self.lent[cls] = {name: node.value for node in statements for name in assigned_names(node)}
+        return self.lent[cls]
+
 
 class Beside(Index):
     """
@@ -287,19 +302,6 @@ class Beside(Index):
 def assigned_names(node) -> set:
     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
     return {name.id for target in targets for name in ast.walk(target) if isinstance(name, ast.Name)}
-
-
-def borrowed(cls) -> dict:
-    """
-    Args:
-        cls: Class definition.
-
-    Returns:
-        Each name its body assigns a dotted name to, as `drive = Case.drive`
-        does, to that dotted name.
-    """
-    statements = [node for node in cls.body if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Attribute)]
-    return {name: node.value for node in statements for name in assigned_names(node)}
 
 
 def spelled_out(node) -> list:

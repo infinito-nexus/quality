@@ -10,7 +10,7 @@ updates:
     schedule:
       interval: "weekly"
     cooldown:
-      default-days: 7
+      default-days: 0
     groups:
       pip:
         applies-to: version-updates
@@ -23,7 +23,7 @@ updates:
     schedule:
       interval: "weekly"
     cooldown:
-      default-days: 7
+      default-days: 0
     groups:
       github-actions:
         applies-to: version-updates
@@ -36,7 +36,7 @@ updates:
     schedule:
       interval: "weekly"
     cooldown:
-      default-days: 7
+      default-days: 0
     groups:
       docker:
         applies-to: version-updates
@@ -52,7 +52,7 @@ updates:
     schedule:
       interval: "weekly"
     cooldown:
-      default-days: 7
+      default-days: 0
     groups:
       docker-compose:
         applies-to: version-updates

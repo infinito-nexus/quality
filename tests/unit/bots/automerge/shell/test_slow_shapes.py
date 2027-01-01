@@ -2,19 +2,35 @@ import json
 import random
 import re
 import sys
-from functools import reduce
+from functools import partial, reduce
 
 import pytest
 
+from quality.bots.automerge.calls import INVERTED
 from quality.bots.automerge.files import composed
 from quality.bots.automerge.jobs import steps as steps_module
 from quality.bots.automerge.jobs.order import Behind, Outcome, written_by
 from quality.bots.automerge.offline import workflows_of
+from quality.bots.automerge.shell.commands.builtins import IN_VARIABLE
+from quality.bots.automerge.shell.commands.programs import (
+    LINKS,
+    RUNS_TEXT,
+    STRICT,
+)
+from quality.bots.automerge.shell.outputs import TEE_APPENDS
 from quality.bots.automerge.shell.scope import Scope
 from quality.bots.automerge.shell.signature.question import (
     commit_of_query,
 )
-from quality.bots.automerge.shell.texts import ENV_FILE, OUTPUT_FILE
+from quality.bots.automerge.shell.signature.results import ZERO
+from quality.bots.automerge.shell.signature.streams.files import (
+    filed,
+    keep,
+    linked,
+    scattered,
+)
+from quality.bots.automerge.shell.signature.streams.log import GREP_QUIET
+from quality.bots.automerge.shell.texts import ENV_FILE, OUTPUT_FILE, UNSURE
 from quality.embedded.workflow import mapping_value, sequence_items
 from tests.unit.bots.automerge.shell.test_signature_linear import (
     CHECK,
@@ -140,6 +156,7 @@ def test_action_past_the_limit_counts_as_one_that_may_merge_when_it_names_a_merg
     ("last", "files", "holds"),
     [
         ({"shell": "bash", "run": "echo a"}, {}, True),
+        ({"shell": "bash", "run": "act=merge\ngh pr \"$act\" 1"}, {}, False),
         ({"uses": "pascalgn/automerge-action@v0"}, {}, False),
         ({"uses": "./node"}, {"node/action.yml": "runs: {using: node24, main: index.js}\n", "node/index.js": "github.rest.pulls.merge({owner, repo})\n"}, False),
         ({"uses": "./node"}, {"node/action.yml": "runs: {using: node24, main: index.js}\n", "node/index.js": "github.rest.pulls.get({owner, repo})\n"}, True),
@@ -199,3 +216,47 @@ def test_function_of_several_bodies_that_calls_itself_is_followed_through_each_o
     assert clean(script(f"{VERIFIED} && {PLAIN_MERGE}", f"{VERIFIED} || go"), files={})
     assert not clean(script(f"{VERIFIED} && {PLAIN_MERGE}", f"{VERIFIED} || true; {PLAIN_MERGE}; go"), files={})
     assert not clean(script("[ -n \"$done\" ] && " + PLAIN_MERGE, "done=1; go"), files={})
+
+
+@pytest.mark.parametrize(
+    ("read", "build"),
+    [
+        (LINKS.fullmatch, lambda size: f"-{'l' * size}1"),
+        (partial(IN_VARIABLE.sub, ""), lambda size: f"-{'${' * size}"),
+        (STRICT.fullmatch, lambda size: f"-{'e' * size}!"),
+        (RUNS_TEXT.fullmatch, lambda size: f"-{'c' * size}1"),
+        (ZERO.fullmatch, lambda size: f"{' ' * size}}}"),
+        (INVERTED.fullmatch, lambda size: f"-{'v' * size}!"),
+        (GREP_QUIET.fullmatch, lambda size: f"-{'q' * size}!"),
+        (TEE_APPENDS.fullmatch, lambda size: f"-{'a' * size}!"),
+    ],
+    ids=["copy", "set", "strict", "text", "zero", "inverted", "quiet", "tee"],
+)
+def test_a_long_option_is_read_in_linear_time(read, build):
+    found = slowdowns(read, 1000, build)
+    assert found[-1] < SLOWDOWN_LIMIT, found
+
+
+def test_a_program_behind_a_link_doubts_the_written_files_in_linear_time():
+    def build(size: int) -> Scope:
+        scope = Scope(re.compile("operator"), unsigned="commit")
+        for place in range(size):
+            keep(scope, f"f{place}", ("a",))
+        linked(scope)
+        return scope
+
+    found = slowdowns(scattered, 1000, build)
+    assert found[-1] < SLOWDOWN_LIMIT, found
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_a_program_nobody_knows_may_have_written_every_file(link: bool):
+    scope = Scope(re.compile("operator"), unsigned="commit")
+    for name in ("one", "two"):
+        keep(scope, name, ("a",))
+    before = dict(scope.writes)
+    if link:
+        linked(scope)
+    scattered(scope)
+    assert [filed(scope, name) for name in ("one", "two", "three")] == [(UNSURE,), (UNSURE,), ()]
+    assert all(scope.writes[place] > count for place, count in before.items())

@@ -326,7 +326,7 @@ def through(shell, nodes: tuple, args: tuple | None, tested: bool) -> int:
     """
     mark = len(shell.exits)
     outer, shell.scope.args = shell.scope.args, args
-    returns, shell.returns = shell.returns, True
+    returns, shell.returns = shell.returns, nodes
     with shell.trail.into(nodes):
         state = shell.body(nodes, tested)
     shell.after(([shell.scope] if state & EITHER else []) + [scope for levels, scope in shell.exits[mark:] if levels == inf])

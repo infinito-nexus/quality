@@ -26,7 +26,7 @@ WORD_NAMED = re.compile(r"'([^']*)'")
 PAIRS_LIMIT = 10000
 KEPT_WORDS = frozenset({HOST, CONFIG, "GH_REPO", "GITHUB_REPOSITORY", "GITHUB_API_URL", ENV_FILE, OUTPUT_FILE})
 NOTHING_NAMED = re.compile(r"\bnull\b", re.IGNORECASE)
-ZERO = re.compile(r"\s*(?:[-+]?(?:0x)?[0.]+(?:e\d+)?)?\s*", re.IGNORECASE)
+ZERO = re.compile(r"\s*+(?:[-+]?(?:0x)?[0.]+(?:e\d+)?)?\s*", re.IGNORECASE)
 OTHER_TEXT = re.compile(r"[-+]?[0-9.][0-9a-fxo_.+-]*|\.inf|\.nan", re.IGNORECASE)
 COUNT = re.compile(r"0|-?[1-9][0-9]{0,14}")
 

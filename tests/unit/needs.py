@@ -31,6 +31,8 @@ LOCKED_INPUTS = (
 KEY = ("--batch", "--passphrase", "", "--quick-gen-key", "Needs <needs@example.org>", "ed25519", "sign", "never")
 QUIET = {"LC_ALL": "C.UTF-8", "SEMGREP_ENABLE_VERSION_CHECK": "0", "SEMGREP_SEND_METRICS": "off", "EIO_BACKEND": "posix"}
 OTHER_TOOLS = ("ansible-playbook", "bandit", "make", "node", "prospector")
+CHILDREN = "a system that lists the children of a process below /proc"
+CONFIG_HOOKS = "git that runs a hook its config names"
 STOPPED = 2
 LIVE_STACK = "the live stack"
 FREE_HOUR = "a free hour of the live stack"
@@ -47,6 +49,7 @@ OUTSIDE_CI = {
     FREE_HOUR: "the live stack counts the submissions of everybody per hour",
     STEADY_YEAR: "no licence answer is kept on 31 December and 1 January",
     "the internet inside a container": "the egress tests that ask it run beside the stack of `make up`",
+    CHILDREN: "macOS lists none, so there a run at its limit ends the groups it knows of only",
     "a quiet host": "nobody but the provider decides how busy a shared runner is, and a budget holds on a quiet one only",
     "an adapter for every rule": "a pending rule has none yet",
     "medusa": "quality does not bundle it, and the tests of the skill bring a stand-in",
@@ -164,6 +167,25 @@ def bound_by_modes() -> str:
         return f"user {os.geteuid()} writes into a folder of mode 0500, as root does"
 
 
+def configured_hooks() -> str:
+    """
+    Returns:
+        Why git runs no hook its config names here. Git learned that long
+        after 2.43, so a test that keeps such a hook from running proves
+        nothing with an older one.
+    """
+    with own_scratch() as scratch:
+        env, folder, ran = {**QUIET, "PATH": CALLER["PATH"], "HOME": str(scratch)}, scratch / "bare", scratch / "ran"
+        hook = ("-c", f"hook.needs.command=touch {ran}", "-c", "hook.needs.event=pre-commit")
+        why = broken(("git", "init", "--quiet", "--bare", str(folder)), env)
+        why = why or broken(("git", f"--git-dir={folder}", *hook, "hook", "run", "--ignore-missing", "pre-commit"), env)
+        return why if why or ran.exists() else "the one on PATH runs none, git 2.56 does"
+
+
+def listed_children() -> str:
+    return "" if Path(f"/proc/{os.getpid()}/task/{os.getpid()}/children").is_file() else "there is no such list, as on macOS"
+
+
 def ssh_key() -> str:
     with own_scratch() as scratch:
         return broken(("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(scratch / "key")), CALLER)
@@ -249,7 +271,7 @@ def checks() -> dict:
         empty text; any host stands behind NETWORK as well.
     """
     found = {name: functools.partial(version_of, name) for name in (*programs(), *OTHER_TOOLS, "medusa")}
-    found.update({"nix": nix_store, "docker": docker_daemon, "gpg": gpg_key, "ssh-keygen": ssh_key, "a user bound by file modes": bound_by_modes, FLAKE_INPUTS: flake_inputs})
+    found.update({"nix": nix_store, "docker": docker_daemon, "gpg": gpg_key, "ssh-keygen": ssh_key, "a user bound by file modes": bound_by_modes, CONFIG_HOOKS: configured_hooks, CHILDREN: listed_children, FLAKE_INPUTS: flake_inputs})
     return found
 
 

@@ -190,9 +190,11 @@ class TestScoreJournal(JournalCase):
     def test_a_git_in_the_repository_never_reads_it(self):
         repo, mark = self.repo(), self.tmp / "ran"
         install_stub(repo, "git", "shell/tool.sh", {"touch": mark})
-        self.env["PATH"] = f".:{self.env['PATH']}"
-        done = self.score(*values({}), "--commit-table", str(repo), cwd=self.tmp)
-        self.assertEqual((done.returncode, mark.exists()), (0, False), done.stderr)
+        before = self.env["PATH"]
+        for folder in (".", repo):
+            self.env["PATH"] = f"{folder}:{before}"
+            done = self.score(*values({}), "--commit-table", str(repo), cwd=self.tmp)
+            self.assertEqual((done.returncode, mark.exists()), (0, False), done.stderr)
 
     def test_the_commit_table_never_fetches_a_file_a_partial_clone_left_out(self):
         repo, env, mark = self.repo(), git_env(self.tmp), self.tmp / "ran"

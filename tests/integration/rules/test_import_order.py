@@ -52,3 +52,13 @@ def test_a_file_that_does_not_parse_is_named_once(target):
     target.commit()
     found = target.check("--all", "--json")
     assert findings_of_rule(found, rule_for("invalid-syntax")) == [("broken.py", 3)]
+
+
+@pytest.mark.parametrize(("role", "expected"), [(True, [("joined.py", 1)]), (False, [("apart.py", 1)])], ids=["roles-of-core", "no-roles"])
+def test_the_packages_of_core_are_first_party_where_roles_of_core_lie(target, role, expected):
+    if role:
+        target.write("ansible/roles/web-app-x/meta/main.yml", "---\n")
+    for name, gap in (("apart", "\n"), ("joined", "")):
+        target.write(f"{name}.py", f"import pytest\n{gap}from plugins.lookup.config import config\nfrom utils.cache.files import read_text\n\nprint(pytest, config, read_text)\n")
+    target.commit()
+    assert findings_of_rule(target.check("--all", "--rule", RULE, "--json"), RULE) == expected

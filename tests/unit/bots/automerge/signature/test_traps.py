@@ -25,6 +25,7 @@ SAVED = 'cleanup() {\n  status=$?\n  rm -f answer\n  exit "$status"\n}'
         f"{SAVED}\ntrap cleanup ERR\n{VERIFIED}",
         f"trap 'code=$?; rm -f answer; exit $code' EXIT\n{VERIFIED}",
         f"trap 'exit $?' EXIT\n{VERIFIED}",
+        f"trap -- 'exit $?' EXIT\n{VERIFIED}",
         f"trap 'rm -f answer; exit 1' ERR\n{VERIFIED}",
         f"leave() {{ local code=$?; if [ \"$code\" -ne 0 ]; then echo no; fi; exit \"$code\"; }}\ntrap leave EXIT\n{VERIFIED}",
         f"leave() {{ local code=$?; rm -f answer; return \"$code\"; }}\ntrap leave EXIT\n{VERIFIED}",
@@ -47,6 +48,9 @@ def test_trap_that_ends_with_the_status_it_started_with_hides_no_failure(script:
         ('leave() { status=$?; if [ -f x ]; then exit 0; fi; exit "$status"; }\ntrap leave EXIT', "leave"),
         ("trap 'exit 0' ERR", "exit 0"),
         ("trap 'exec rm -f answer' EXIT", "exec rm -f answer"),
+        ("trap -- 'exit 0' EXIT", "exit 0"),
+        ("trap -- 'exit 0' ERR", "exit 0"),
+        ("trap -- leave EXIT\nleave() { rm -f answer; exit 0; }", "leave"),
     ],
 )
 def test_trap_that_can_end_a_failed_check_well_is_named_as_the_reason(trap: str, named: str):
@@ -197,3 +201,30 @@ def test_shell_inside_the_script_that_a_signal_ends_well_lets_the_merge_behind_i
         inner = f"{trap}\n{VERIFIED} || {end}"
         script = f"{call.replace('%s', inner)}\n{MERGE}"
         assert clean({"run": script}, files={"ci/check.sh": f"#!/bin/bash\n{inner}\n"}) is holds
+
+
+@pytest.mark.parametrize(
+    ("trap", "named"),
+    [
+        ('trap "log $LEVEL; exit 0" EXIT', "log $LEVEL; exit 0"),
+        ('trap "log ${LEVEL%x}; exit 0" EXIT', "log ${LEVEL%x}; exit 0"),
+        ('trap "log $(date); exit 0" EXIT', "log $(date); exit 0"),
+        ("trap 'log ${{ env.LEVEL }}; exit 0' EXIT", "log ${{ }}; exit 0"),
+        ('trap "log ${{ env.LEVEL }}; exit 0" EXIT', "log ${{ }}; exit 0"),
+        ('command trap -- "log   $LEVEL; exit 0" EXIT', "log $LEVEL; exit 0"),
+        ("$TRAP 'exit 0' EXIT", "$TRAP exit 0 EXIT"),
+        ("trap \"trap 'log $LEVEL; exit 0' EXIT\" EXIT", "trap 'log $LEVEL; exit 0' EXIT"),
+        ("trap \"eval 'log $LEVEL; exit 0'\" EXIT", "eval 'log $LEVEL; exit 0'"),
+        ("trap \"leave() { trap 'log $LEVEL; exit 0' EXIT; }; leave\" EXIT", "leave() { trap 'log $LEVEL; exit 0' EXIT; }; leave"),
+    ],
+)
+def test_trap_is_shown_as_the_script_writes_it_and_no_value_of_a_variable(trap: str, named: str):
+    env = {**ENV, "LEVEL": "loud", "TRAP": "trap"}
+    (reason,) = signatures({**job_of(APPROVED, {"run": f"{trap}\n{VERIFIED}"}, {"run": MERGE}), "env": env}, files={})
+    assert reason == f'step 2 of job "job0" {NO_VERDICT}, {TRAPPED % named}'
+
+
+def test_trap_that_waits_for_a_signal_is_shown_as_the_script_writes_it():
+    script = f'trap "log $LEVEL; exit" TERM\npkill -TERM -P $$\n{VERIFIED}'
+    (reason,) = signatures({**job_of(APPROVED, {"run": script}, {"run": MERGE}), "env": {**ENV, "LEVEL": "loud"}}, files={})
+    assert SENT % "log $LEVEL; exit" in reason

@@ -46,6 +46,10 @@ SIZE = "2 * 1024 * 1024"
 LINES = "50_000"
 KNOB_TIMEOUT = 'int(os.environ.get("MEDUSA_SCANNER_TIMEOUT") or 60)'
 HAND = "review trust boundaries, secrets and injection in the diff by hand, then pass --security '~<n>' to kvb-quality-score"
+ANSWERS = {
+    "bandit": '{"results": [{"test_id": "B307"}]}\n', "gitleaks": '[{"RuleID": "token"}]\n', "hadolint": '[{"code":"DL3007"}]\n',
+    "semgrep": '{"results": [{"check_id": "eval"}]}\n', "shellcheck": '[{"code":2086}]\n',
+}
 MARKERS = ("pid.txt", "child.txt")
 WAIT = 5.0
 START_SECONDS = 20

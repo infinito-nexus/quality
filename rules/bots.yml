@@ -223,6 +223,12 @@ push_rules:
       - gh api -X POST repos/owner/name/releases -f tag_name=v1.2.3
       - gh api repos/owner/name/releases --method POST -f tag_name=v1.2.3
       - pkgmgr release
+cloud_rights:
+  - right: a commit on a branch of its own
+    calls:
+      - git add file.txt
+      - git commit -m topic
+      - git commit -m "let the push wait"
 pull_request:
   branch: chore/quality-bot-baseline
   title: "chore(github): add the quality bot baseline"
@@ -240,7 +246,7 @@ exports:
     path: .github/dependabot.yml
     interval: weekly
     grouped_update_types: [minor, patch]
-    cooldown_days: 7
+    cooldown_days: 0
     updates: version
     ecosystems:
       github-actions:

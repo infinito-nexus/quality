@@ -1,6 +1,7 @@
 import gzip
 import hashlib
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
@@ -17,6 +18,8 @@ INFORMATION_URI = "https://github.com/infinito-nexus/quality"
 SOURCE_ROOT = "%SRCROOT%"
 LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "informational": "note"}
 FILE_LINE = 1
+LINK = re.compile(r"\[([^\[\]]*)\]\(")
+CLOSED = re.compile(r"(?<!\\)((?:\\\\)*)\]\(")
 RUNS_KEY = "sarif_max_runs"
 RESULTS_KEY = "sarif_max_results"
 GZIP_BYTES_KEY = "sarif_max_gzip_bytes"
@@ -73,9 +76,13 @@ def worded(text: str) -> dict:
 
     Returns:
         The SARIF message for it. A brace stands there twice, since a single
-        one starts a placeholder (SARIF 2.1.0, 3.11.5).
+        one starts a placeholder (SARIF 2.1.0, 3.11.5), and the brackets of a
+        `[text](address)` with a backslash, since that shows a link (3.11.6).
+        A `](` alone gets one too, since the text of a link may hold
+        brackets of its own.
     """
-    return {"text": text.replace("{", "{{").replace("}", "}}")}
+    unlinked = CLOSED.sub(r"\1\\](", LINK.sub(r"\\[\1\\](", text))
+    return {"text": unlinked.replace("{", "{{").replace("}", "}}")}
 
 
 def message_of(hit) -> str:

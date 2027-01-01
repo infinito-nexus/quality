@@ -7,6 +7,7 @@ UNSUPPORTED = re.compile(r"^!|\[")
 OWNER = re.compile(r"@[\w.-]+(?:/[\w.-]+)?|[^@\s]+@[^@\s]+")
 DIRECT = "/*"
 EVERYTHING = "*"
+OWNER_FILE = "CODEOWNERS"
 
 
 def owner_rules(data: bytes) -> list:

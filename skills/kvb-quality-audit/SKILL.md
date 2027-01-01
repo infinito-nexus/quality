@@ -3,7 +3,7 @@ name: kvb-quality-audit
 description: >
   Security audit of the code a release changes, with Cloudflare's
   security-audit method, ending in one attestation per tree. Run before
-  every release; kvb-release-cut calls it.
+  every release, by hand or from the program that cuts it.
 ---
 
 The audit follows the vendored upstream skill in `upstream/` (pinned in
@@ -112,8 +112,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
      and every folder before a `../`; a variable alone, as in `$NAME.md`, a
      suffix put together in another way, as in `*$EXT` or `'*.' + ext`, a
      glob a continued line breaks apart, one on a line that is no plain
-     UTF-8 in a file with a NUL, and a translation catalogue, `*.po`, bind
-     no document), agent
+     UTF-8 in a file with a NUL, an unquoted glob of wildcards alone, as in
+     `cat *`, also behind `./` or a folder in a variable, and a translation
+     catalogue, `*.po`, bind no document), agent
      instructions (`SKILL*`, `AGENT*`, `CLAUDE*`, `GEMINI*`, `CONVENTIONS*`,
      `copilot-instructions*`, `*.instructions.md`, `*.prompt.md`,
      `*.chatmode.md`) and anything
@@ -137,7 +138,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    - git in the audited repository: only the calls `diff` and `blob` of the
      plan's `git`, each with every variable of its `env` set; any other call
      may start a program its config names or read other bytes than the commit
-     holds. A changed file is read whole with `blob` at the second id of
+     holds. That `env` replaces each setting the caller hands over through
+     `GIT_CONFIG_COUNT`, so a `safe.directory` belongs into the caller's git
+     config file. A changed file is read whole with `blob` at the second id of
      `pinned`, never from the work tree;
    - profile and `budget`: the plan's; the budget caps every agent
      invocation of every phase;
@@ -170,8 +173,9 @@ judgement. Requirement 011 of the quality repository holds the decisions.
    - also hunt holes in this skill's own logic and trust handling;
    - target code runs only under the upstream sandbox rules; without an
      enforceable sandbox the step is a `needs_validation` record;
-   - models per `kvb-org-perform`; a phase that runs Docker or a test suite
-     goes through `queue.py hold` of `kvb-org-queue`.
+   - your own rules say which model a phase runs on and how heavy commands
+     queue. Without such rules the model of this session judges, and phases
+     that run Docker or a test suite start one after the other.
 3. **Attest.**
 
    ```bash

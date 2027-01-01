@@ -3,21 +3,58 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import os
 import shlex
 import shutil
 import tempfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from launch import Incomplete
 
 from quality import QualityError
 from quality.adapters import refuse_inside
 from quality.environment import outside, tool_environment, validated_path
+from quality.process import run
 
-LINTERS = ("bandit", "gitleaks", "hadolint", "semgrep", "shellcheck")
+
+class Fault(NamedTuple):
+    """
+    Attributes:
+        text: the file of FAULTS that holds the fault.
+        name: the name a linter looks for.
+        words: how medusa starts the linter, FILE for the file.
+        sign: what its report holds once it finds the fault.
+    """
+
+    text: str
+    name: str
+    words: tuple[str, ...]
+    sign: bytes
+
+
+FAULTS = Path(__file__).resolve().parent.parent / "faults"
+FILE = "FILE"
+KNOWN = {
+    "bandit": Fault("call.txt", "call.py", ("-f", "json", FILE), b'"B307"'),
+    "gitleaks": Fault(
+        "token.txt", "token.py",
+        ("detect", "--source", FILE, "--no-git", "--exit-code", "0", "--report-format", "json", "--report-path", "/dev/stdout"),
+        b'"RuleID"',
+    ),
+    "hadolint": Fault("image.txt", "Dockerfile", ("-f", "json", FILE), b'"DL3007"'),
+    "semgrep": Fault(
+        "call.txt", "call.py", ("scan", "--config", "p/security-audit", "--json", "--quiet", "--no-git-ignore", "--", FILE), b'"check_id"',
+    ),
+    "shellcheck": Fault("script.txt", "run.sh", ("-f", "json", FILE), b'"code":2086'),
+}
+LINTERS = tuple(KNOWN)
+TOKEN = f"ghp_{hashlib.sha256(b'quality').hexdigest()[:36]}"
+ANSWER_S = 120
 CONFIGURING = (
     ".ansible-lint*", ".bandit", ".eslintignore", ".eslintrc*", ".gitleaks", ".gitleaks.*", ".gitleaksignore", ".hadolint.y*ml",
     ".semgrepignore", ".shellcheckrc", ".trivyignore*", ".yamllint*", "eslint.config.*", "shellcheckrc",
@@ -183,6 +220,76 @@ def linters(folder: Path, roots: list[Path], own: list[str]) -> dict[str, str]:
     if own:
         put(folder / PYTHON, own, folders)
     return found
+
+
+def finds(name: str, folder: Path, work: Path, env: dict[str, str]) -> bool:
+    """
+    Args:
+        name: a linter of KNOWN.
+        folder: as linters() filled it.
+        work: the private folder of the scan.
+        env: medusa's environment.
+
+    Returns:
+        whether the linter, started as medusa starts it, reports its Fault
+        within ANSWER_S seconds.
+    """
+    fault = KNOWN[name]
+    place = work / "faults" / name / fault.name
+    place.parent.mkdir(parents=True)
+    place.write_text((FAULTS / fault.text).read_text(encoding="utf-8").replace("{token}", TOKEN), encoding="utf-8")
+    words = [str(place) if word == FILE else word for word in fault.words]
+    try:
+        return fault.sign in run([str(folder / name), *words], str(work), env, ANSWER_S).stdout
+    except QualityError:
+        return False
+
+
+def proven(found: dict[str, str], folder: Path, work: Path, env: dict[str, str]) -> dict[str, str]:
+    """
+    Args:
+        found: what linters() returned.
+        folder: as finds() takes it. It holds no other linter afterwards.
+        work: as finds() takes it.
+        env: as finds() takes it.
+
+    Returns:
+        the linters of found that find their Fault. Medusa takes a linter
+        that ends with an error, as semgrep does without its rules, for one
+        that found nothing.
+    """
+    with ThreadPoolExecutor(len(KNOWN)) as pool:
+        told = dict(zip(found, pool.map(lambda name: finds(name, folder, work, env), found), strict=True))
+    for name in found:
+        if not told[name]:
+            (folder / name).unlink()
+    return {name: program for name, program in found.items() if told[name]}
+
+
+def passed(found: dict[str, str]) -> str:
+    """
+    Args:
+        found: what linters() returned.
+
+    Returns:
+        which linters PATH holds that linters() left out, empty without any.
+    """
+    names = [name for name in LINTERS if name not in found and shutil.which(name, path=validated_path(os.environ))]
+    return f"security: {', '.join(names)} on PATH belongs to the repository or does not start, so the scan goes without" if names else ""
+
+
+def silent(found: dict[str, str], told: dict[str, str]) -> str:
+    """
+    Args:
+        found: what linters() returned.
+        told: what proven() returned for it.
+
+    Returns:
+        which linters a scan goes without though they are there, empty
+        without any.
+    """
+    names = [name for name in found if name not in told]
+    return f"security: {', '.join(names)} did not report a file with a known fault, so the scan goes without" if names else ""
 
 
 def named(found: dict[str, str]) -> str:

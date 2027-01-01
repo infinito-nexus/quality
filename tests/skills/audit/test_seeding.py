@@ -25,7 +25,7 @@ from tests.skills.audit.support import (
     rejected_high,
     seed_print,
 )
-from tests.skills.security.support import SecurityCase
+from tests.skills.security.support import ANSWERS, SecurityCase
 from tests.unit.stubs import install_stub
 
 EARLIER = "print(0)\n"
@@ -46,9 +46,9 @@ def scanning(target):
     """
     case = SecurityCase()
     case.setUp()
-    shutil.copytree(SCANNER / "scripts", target.scripts, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(SCANNER, target.scripts.parent, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     for name in LINTERS:
-        install_stub(case.bin, name, "shell/tool.sh", {})
+        install_stub(case.bin, name, "shell/tool.sh", {"stdout": ANSWERS[name]})
     target.env["PATH"] = f"{case.bin}{os.pathsep}{target.env['PATH']}"
     lock = target.skills / SKILL.name / "lock.json"
     document = json.loads(lock.read_text(encoding="utf-8"))
@@ -223,6 +223,19 @@ def test_a_scanner_the_audited_folder_brings_is_none(scanning, linked):
     (case.bin / "gitleaks").unlink()
     target.env["PATH"] = os.pathsep.join([str(target.repo / "tools"), str(case.bin), *(os.path.dirname(shutil.which(name)) for name in ("git", "ssh-keygen"))])
     refused = target.prepare(*place)
+    assert refused.returncode == 2
+    assert "without gitleaks: put each on PATH, outside the repository" in refused.stderr
+
+
+def test_a_scanner_of_another_work_tree_is_none(scanning):
+    target, case = scanning
+    target.commit({"app.py": "print(2)\n"})
+    linked = target.out.parent / "linked"
+    target.git("worktree", "add", "--quiet", "--detach", str(linked))
+    install_stub(linked / "tools", "gitleaks", "shell/tool.sh", {})
+    (case.bin / "gitleaks").unlink()
+    target.env["PATH"] = os.pathsep.join([str(linked / "tools"), str(case.bin), *(os.path.dirname(shutil.which(name)) for name in ("git", "ssh-keygen"))])
+    refused = target.prepare()
     assert refused.returncode == 2
     assert "without gitleaks: put each on PATH, outside the repository" in refused.stderr
 

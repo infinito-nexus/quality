@@ -108,7 +108,7 @@
         - gems.locked
 - id: legal.external-request
   severity: medium
-  summary: New request to a third-party host (CDN, web font, analytics, embed or API); self-host it or name it in the privacy notice
+  summary: New request to a third-party host (CDN, web font, analytics, embed or API); self-host it, or let a person who knows data protection decide, since naming it in the privacy notice gives no legal basis
   legal: 25
   enforcer:
     code:
